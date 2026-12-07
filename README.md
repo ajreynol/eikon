@@ -76,3 +76,17 @@ kept equal to it by differential testing.
 
 Modified BSD, as cvc5; see [LICENSE](LICENSE). eikon is derived from cvc5,
 whose notice and authors are in [licenses/](licenses/).
+
+## How this repository is maintained
+
+This repository is part of the **Eunoia ecosystem** and follows its
+[shared repository policy](https://github.com/ajreynol/kanon/blob/main/docs/policy.md).
+CI checks it against policy contract `1`.
+
+The work is written by AI coding agents under the direction of a human
+maintainer, who sets the scope, decides the pins and the differences Rust
+forces, and decides what reaches `main`; agents work on branches. That
+supervision does not check the port line by
+line against cvc5's C++. Whether eikon behaves as cvc5 does is for
+differential testing against cvc5 to establish, and nothing is compared yet.
+Whether an `unsat` is right is for pathos's verified checker, not for review.
