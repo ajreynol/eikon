@@ -1,0 +1,41 @@
+# The root package is cvc5's `cvc5` library. cvc5's other two build targets,
+# `cvc5parser` and `cvc5-bin`, become packages in src/parser/ and src/main/
+# when they are ported (docs/porting.md, "Where a cvc5 file is in eikon").
+[workspace]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/ajreynol/eikon"
+
+[workspace.lints.rust]
+# eikon is meant to be memory safe: no unsafe code in its own crates.
+unsafe_code = "forbid"
+# eikon keeps cvc5's identifiers as they are spelled in cvc5
+# (`postRewrite`, `d_nm`, `Kind::APPLY_UF`), so that a cvc5 developer finds
+# them by the names they know. These lints would object to that.
+non_snake_case = "allow"
+non_camel_case_types = "allow"
+non_upper_case_globals = "allow"
+
+[workspace.lints.clippy]
+# The same: src/theory/theory.rs is crate::theory::theory, as in cvc5, and
+# cvc5's type names include acronyms (`CDO`, `TNode`).
+module_inception = "allow"
+upper_case_acronyms = "allow"
+
+[package]
+name = "eikon"
+description = "A faithful port of cvc5's safe mode to Rust"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
