@@ -1,6 +1,8 @@
 //! Port of src/expr/node_manager_attributes.h.
 //!
 //! Attributes the NodeManager uses.
+//!
+//! eikon: not `NullableDatatypeAttr`, since safe mode excludes nullable types.
 
 use crate::attribute;
 use crate::expr::node::Node;
@@ -21,8 +23,6 @@ pub mod attr {
     pub struct UnresolvedDatatypeTag;
     /// The tag of the attribute for the datatype of a tuple type.
     pub struct TupleDatatypeTag;
-    /// The tag of the attribute for the datatype of a nullable type.
-    pub struct NullableDatatypeTag;
     /// The tag of the attribute for the index of a datatype.
     pub struct DatatypeIndexTag;
     /// The tag of the attribute for the index of an oracle.
@@ -50,11 +50,6 @@ attribute!(
 attribute!(
     /// The datatype of a tuple type.
     pub TupleDatatypeAttr = Attribute<attr::TupleDatatypeTag, TypeNode>
-);
-
-attribute!(
-    /// The datatype of a nullable type.
-    pub NullableDatatypeAttr = Attribute<attr::NullableDatatypeTag, TypeNode>
 );
 
 attribute!(

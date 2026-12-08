@@ -109,129 +109,10 @@ typerule = "SimpleTypeRule<RBool, AInteger>"
 
 [[kinds]]
 type     = "operator"
-name     = "POW"
-children = 2
-comment  = "arithmetic power"
-typerule = "::cvc5::internal::theory::arith::PowTypeRule"
-
-[[kinds]]
-type     = "operator"
 name     = "POW2"
 children = 1
 comment  = "arithmetic power of 2"
 typerule = "SimpleTypeRule<RInteger, AInteger>" 
-
-[[kinds]]
-type     = "operator"
-name     = "INTS_ISPOW2"
-children = 1
-comment  = "test if an integer is a power of 2"
-typerule = "SimpleTypeRule<RBool, AInteger>" 
-
-[[kinds]]
-type     = "operator"
-name     = "INTS_LOG2"
-children = 1
-comment  = "integer logarithm base 2 (round down to power of 2)"
-typerule = "SimpleTypeRule<RInteger, AInteger>"
-
-[[kinds]]
-type     = "operator"
-name     = "EXPONENTIAL"
-children = 1
-comment  = "exponential"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "SINE"
-children = 1
-comment  = "sine"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "COSINE"
-children = 1
-comment  = "consine"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "TANGENT"
-children = 1
-comment  = "tangent"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "COSECANT"
-children = 1
-comment  = "cosecant"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "SECANT"
-children = 1
-comment  = "secant"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "COTANGENT"
-children = 1
-comment  = "cotangent"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "ARCSINE"
-children = 1
-comment  = "arc sine"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "ARCCOSINE"
-children = 1
-comment  = "arc consine"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "ARCTANGENT"
-children = 1
-comment  = "arc tangent"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "ARCCOSECANT"
-children = 1
-comment  = "arc cosecant"
-typerule = "SimpleTypeRule<RReal, AReal>"
-
-[[kinds]]
-type     = "operator"
-name     = "ARCSECANT"
-children = 1
-comment  = "arc secant"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "ARCCOTANGENT"
-children = 1
-comment  = "arc cotangent"
-typerule = "SimpleTypeRule<RReal, AReal>" 
-
-[[kinds]]
-type     = "operator"
-name     = "SQRT"
-children = 1
-comment  = "square root"
-typerule = "SimpleTypeRule<RReal, AReal>"
 
 [[kinds]]
 type      = "constant"
@@ -288,24 +169,6 @@ comment   = "a multiple-precision integer constant; payload is an instance of th
 typerule  = "::cvc5::internal::theory::arith::ArithConstantTypeRule"
 
 [[kinds]]
-type      = "constant"
-name      = "REAL_ALGEBRAIC_NUMBER_OP"
-class_key = "class"
-cpp_type  = "RealAlgebraicNumber+"
-hasher    = "::cvc5::internal::RealAlgebraicNumberHashFunction"
-header    = "util/real_algebraic_number.h"
-comment   = "a real algebraic number constant; payload is an instance of the cvc5::internal::RealAlgebraicNumber class"
-typerule  = "::cvc5::internal::theory::arith::ArithRealAlgebraicNumberOpTypeRule"
-
-[[kinds]]
-type     = "parameterized"
-K1       = "REAL_ALGEBRAIC_NUMBER"
-K2       = "REAL_ALGEBRAIC_NUMBER_OP"
-children = 0
-comment  = "a real algebraic number constant; payload is an instance of the cvc5::internal::RealAlgebraicNumber class"
-typerule = "::cvc5::internal::theory::arith::ArithRealAlgebraicNumberTypeRule"
-
-[[kinds]]
 type = "operator"
 name     = "LT"
 children = 2
@@ -333,25 +196,6 @@ children = 2
 comment  = "greater than or equal, x >= y"
 typerule = "::cvc5::internal::theory::arith::ArithRelationTypeRule" 
 
-# represents an indexed root predicate. See util/indexed_root_predicate.h for more documentation.
-[[kinds]]
-type      = "constant"
-name      = "INDEXED_ROOT_PREDICATE_OP" 
-class_key = "struct"
-cpp_type  = "IndexedRootPredicate"
-hasher    = "::cvc5::internal::IndexedRootPredicateHashFunction"
-header    = "util/indexed_root_predicate.h"
-comment   = "operator for the indexed root predicate; payload is an instance of the cvc5::internal::IndexedRootPredicate class"
-typerule  = "SimpleTypeRule<RBuiltinOperator>"
-
-[[kinds]]
-type     = "parameterized"
-K1       = "INDEXED_ROOT_PREDICATE"
-K2       = "INDEXED_ROOT_PREDICATE_OP" 
-children = 2
-comment  = "indexed root predicate; first parameter is a INDEXED_ROOT_PREDICATE_OP, second is a real variable compared to zero, third is a polynomial"
-typerule = "::cvc5::internal::theory::arith::IndexedRootPredicateTypeRule"
-
 [[kinds]]
 type     = "operator"
 name     = "IS_INTEGER"
@@ -372,51 +216,3 @@ name     = "TO_REAL"
 children = 1
 comment  = "cast term to real (parameter is an integer-sorted term)"
 typerule = "SimpleTypeRule<RReal, ARealOrInteger>"
-
-[[kinds]]
-type     = "nullaryoperator"
-name     = "PI"
-comment  = "pi"
-typerule = "::cvc5::internal::theory::arith::RealNullaryOperatorTypeRule"
-
-# Integer AND, which is parameterized by a (positive) bitwidth k.
-# ((_ iand k) i1 i2) is equivalent to:
-# (bv2int (bvand ((_ int2bv k) i1) ((_ int2bv k) i2)))
-# for all integers i1, i2.
-[[kinds]]
-type      = "constant"
-name      = "IAND_OP"
-class_key = "struct"
-cpp_type  = "IntAnd"
-hasher    = "::cvc5::internal::UnsignedHashFunction< ::cvc5::internal::IntAnd >"
-header    = "util/iand.h"
-comment   = "operator for integer AND; payload is an instance of the cvc5::internal::IntAnd class"
-typerule  = "SimpleTypeRule<RBuiltinOperator>"
-
-[[kinds]]
-type     = "parameterized"
-K1       = "IAND"
-K2       = "IAND_OP" 
-children = 2
-comment  = "integer version of AND operator; first parameter is an IAND_OP, second and third are integer terms"
-typerule = "::cvc5::internal::theory::arith::IAndTypeRule"
-
-[[kinds]]
-type     = "operator"
-name     = "PIAND"
-children = 3
-comment  = "parametric integer version of AND operator"
-typerule = "SimpleTypeRule<RInteger, AInteger, AInteger, AInteger>"
-
-# Star contains predicate, documented at STAR_CONTAINS in
-# include/cvc5/cvc5_kind.h. For S = {(x_1, ..., x_n) | p},
-#   (int.star-contains (lambda ((x_1 Int) ... (x_n Int)) p) y_1 ... y_n)
-# holds iff (y_1, ..., y_n) is in S*, the set of all finite sums
-# v_1 + ... + v_k with k >= 0 and v_1, ..., v_k in S. The empty sum (k = 0)
-# is the zero vector, so the zero vector is in every S*.
-[[kinds]]
-type     = "operator"
-name     = "STAR_CONTAINS"
-children = "2:"
-comment  = "star contains predicate"
-typerule = "::cvc5::internal::theory::arith::StarContainsTypeRule"

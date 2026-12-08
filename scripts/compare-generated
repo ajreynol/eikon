@@ -6,6 +6,11 @@ the same inputs. This compares what they wrote, under $OUT_DIR/src, with what
 cvc5's own generators wrote under deps/cvc5/build/src, item by item: the
 names, their order and the tables built from them.
 
+eikon's kinds files are cvc5's without the kinds of what safe mode excludes
+(docs/porting.md, "Safe mode decides the scope"). Those kinds, the names in
+cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
+before they are compared, so that the rest must agree, in cvc5's order.
+
   scripts/compare-generated [OUT_DIR]
 
 With no argument it compares the most recent eikon build. It needs the
@@ -60,7 +65,43 @@ def hasher(h):
     return h.replace("::cvc5::internal::", "").replace("crate::", "").replace(" ", "").replace("::<", "<")
 
 
-def compare(what, ours, theirs):
+def kind_names(path):
+    """The names a kinds file declares: kinds, and parameterized kinds' K1."""
+    with open(path, encoding="utf-8") as f:
+        return set(re.findall(r'^(?:name|K1)\s*=\s*"([A-Z_0-9]+)"', f.read(), re.M))
+
+
+def left_out():
+    """The names in cvc5's kinds files that are not in eikon's."""
+    theirs, ours = set(), set()
+    for path in glob.glob(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "*", "kinds.toml")):
+        theirs |= kind_names(path)
+    for path in glob.glob(os.path.join(ROOT, "src", "theory", "*", "kinds.toml")):
+        ours |= kind_names(path)
+    if ours - theirs:
+        print("compare-generated: eikon's kinds files declare what cvc5's do not: "
+              f"{sorted(ours - theirs)}")
+        sys.exit(1)
+    return theirs - ours
+
+
+# What eikon leaves out: set by main.
+LEFT_OUT = set()
+
+
+def without(items, gone):
+    """A table of cvc5's without the entries that name something in gone."""
+    def named(x):
+        return any(v in gone for v in (x if isinstance(x, tuple) else (x,)))
+    if isinstance(items, dict):
+        return {k: v for k, v in items.items() if k not in gone and not named(v)}
+    return [x for x in items if not named(x)]
+
+
+def compare(what, ours, theirs, also=frozenset()):
+    """Compare a table of eikon's with cvc5's, without the entries of cvc5's
+    that name what eikon leaves out, or what is in also."""
+    theirs = without(theirs, LEFT_OUT | also)
     if ours == theirs:
         print(f"same  {what} ({len(ours)})")
         return True
@@ -84,6 +125,9 @@ def main():
         print("compare-generated: no eikon build found; run cargo build first")
         return 2
     ok = True
+    LEFT_OUT.update(left_out())
+    print(f"left out of cvc5's tables: the {len(LEFT_OUT)} kinds and type constants eikon "
+          "does not have")
 
     rs = read(os.path.join(out, "src", "expr", "kind.rs"))
     h = read(os.path.join(CVC5_GEN, "expr", "kind.h"))
@@ -108,6 +152,10 @@ def main():
     # metakind: mkmetakind.py's tables, from metakind_template.{h,cpp}.
     rs = read(os.path.join(out, "src", "expr", "metakind.rs"))
     cpp = read(os.path.join(CVC5_GEN, "expr", "metakind.cpp"))
+    # The payloads of constant kinds, and those that only left-out kinds have.
+    payloads = re.findall(r"case Kind::(\w+):\s*return [\w:<> ]+\(\)\(nv->getConst< (\w+) >", cpp)
+    gone_payloads = ({t for k, t in payloads if k in LEFT_OUT}
+                     - {t for k, t in payloads if k not in LEFT_OUT})
     ok &= compare("metaKindOf, in order",
                   re.findall(r"metakind::(\w+),?\s+/\* (\w+) \*/", block(rs, "metaKinds: &[", "];")),
                   re.findall(r"metakind::(\w+),?\s+/\* (\w+) \*/", block(cpp, "metaKinds[] = {", "};")))
@@ -144,7 +192,8 @@ def main():
                              r"return mkConstInternal<Node, \w+>\(::cvc5::internal::Kind::(\w+), val\);", cpp))
     ok &= compare("mkConst(Kind, const T&): payload, in order",
                   re.findall(r"impl MkConstKind for (\w+) \{\}", rs),
-                  re.findall(r"Node NodeManager::mkConst\(Kind k, const (\w+)& val\)", cpp))
+                  re.findall(r"Node NodeManager::mkConst\(Kind k, const (\w+)& val\)", cpp),
+                  also=gone_payloads)
 
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1

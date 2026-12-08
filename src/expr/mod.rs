@@ -9,8 +9,6 @@ pub mod attribute;
 pub mod attribute_internals;
 pub mod attribute_unique_id;
 pub mod cardinality_constraint;
-pub mod codatatype_bound_variable;
-pub mod emptybag;
 pub mod emptyset;
 pub mod function_array_const;
 pub mod internal_skolem_id;

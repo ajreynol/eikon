@@ -8,8 +8,9 @@
 //! the class is a wrapper around a Rational. Only that code is ported: not the
 //! members, constructor and conversions guarded by `CVC5_POLY_IMP`
 //! (`d_isRational`, `d_value`, `convertToPoly`, the poly::AlgebraicNumber
-//! constructor), nor `friend class PolyConverter`. The constructors from a
-//! polynomial and an interval exist without libpoly, and fail there.
+//! constructor), nor `friend class PolyConverter`. Nor the constructors from
+//! a polynomial and an interval: they exist without libpoly, but fail there,
+//! and only code that needs libpoly calls them.
 //!
 //! cvc5's unit test, test/unit/util/real_algebraic_number_black.cpp, is built
 //! only with libpoly, so it has no port.
@@ -18,9 +19,9 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
+use crate::Assert;
 use crate::util::integer::Integer;
 use crate::util::rational::Rational;
-use crate::{Assert, Unreachable};
 
 /// Represents a real algebraic number based on poly::AlgebraicNumber.
 /// This real algebraic number is represented by a (univariate) polynomial and an
@@ -39,13 +40,6 @@ use crate::{Assert, Unreachable};
 pub struct RealAlgebraicNumber {
     /// Stores the rational, if applicable.
     d_rat: Rational,
-}
-
-/// `Unreachable() << "RealAlgebraicNumber is not available without libpoly."`
-macro_rules! RAN_UNREACHABLE {
-    () => {
-        Unreachable!("RealAlgebraicNumber is not available without libpoly.")
-    };
 }
 
 impl Default for RealAlgebraicNumber {
@@ -99,53 +93,6 @@ impl RealAlgebraicNumber {
     /// constructor.
     pub fn new(x: impl Into<RealAlgebraicNumber>) -> Self {
         x.into()
-    }
-
-    /// Construct from a polynomial with the given coefficients and an open
-    /// interval with the given bounds.
-    ///
-    /// `RealAlgebraicNumber(const std::vector<long>& coefficients, long lower,
-    /// long upper)`
-    pub fn new_poly_long(coefficients: &[i64], _lower: i64, _upper: i64) -> Self {
-        #[cfg(feature = "assertions")]
-        for &c in coefficients {
-            Assert!(
-                i32::MIN as i64 <= c && c <= i32::MAX as i64,
-                "Coefficients need to fit within 32 bit integers. Please use the constructor based on Integer instead."
-            );
-        }
-        let _ = coefficients;
-        RAN_UNREACHABLE!()
-    }
-
-    /// Construct from a polynomial with the given coefficients and an open
-    /// interval with the given bounds. If the bounds are not dyadic, we need to
-    /// perform refinement to find a suitable dyadic interval.
-    /// See poly_utils::toRanWithRefinement for more details.
-    ///
-    /// `RealAlgebraicNumber(const std::vector<Integer>& coefficients, const
-    /// Rational& lower, const Rational& upper)`
-    pub fn new_poly_integer(
-        _coefficients: &[Integer],
-        _lower: &Rational,
-        _upper: &Rational,
-    ) -> Self {
-        RAN_UNREACHABLE!()
-    }
-
-    /// Construct from a polynomial with the given coefficients and an open
-    /// interval with the given bounds. If the bounds are not dyadic, we need to
-    /// perform refinement to find a suitable dyadic interval.
-    /// See poly_utils::toRanWithRefinement for more details.
-    ///
-    /// `RealAlgebraicNumber(const std::vector<Rational>& coefficients, const
-    /// Rational& lower, const Rational& upper)`
-    pub fn new_poly_rational(
-        _coefficients: &[Rational],
-        _lower: &Rational,
-        _upper: &Rational,
-    ) -> Self {
-        RAN_UNREACHABLE!()
     }
 
     /// Check if this real algebraic number is actually rational.

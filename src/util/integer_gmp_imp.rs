@@ -6,7 +6,7 @@
 //! parsing, printing, hashing and the rounding of each division.
 //!
 //! Not ported: `mkRandom`, which only random number generation uses, outside
-//! safe mode.
+//! safe mode, and `isProbablePrime`, which only finite fields use.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -21,7 +21,7 @@ use malachite_nz::integer::Integer as Mpz;
 use malachite_nz::natural::Natural;
 
 use crate::base::stdexcept::invalid_argument;
-use crate::util::gmp_util::{gmpz_hash, mpz_probab_prime_p, mpz_set_str};
+use crate::util::gmp_util::{gmpz_hash, mpz_set_str};
 use crate::util::integer_parse::isValidIntegerLiteral;
 use crate::{Assert, throw};
 
@@ -509,16 +509,6 @@ impl Integer {
         } else {
             self.d_value.unsigned_abs_ref().significant_bits() as usize
         }
-    }
-
-    /// Returns whether `x` is probably a prime.
-    ///
-    /// A false result is always accurate, but a true result may be inaccurate
-    /// with small (approximately 2^{-60}) probability.
-    ///
-    /// GMP tests the absolute value, so that -7 is prime.
-    pub fn isProbablePrime(&self) -> bool {
-        mpz_probab_prime_p(&self.d_value, 30) > 0
     }
 
     /// Return the greatest common divisor of a and b, and in addition set s and t

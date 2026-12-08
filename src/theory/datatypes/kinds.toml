@@ -202,27 +202,6 @@ typerule = "::cvc5::internal::theory::datatypes::DtSygusEvalTypeRule"
 # patterns with no free variables use MATCH_CASE.
 
 [[kinds]]
-type     = "operator"
-name     = "MATCH"
-children = "2:"
-comment  = "match construct"
-typerule = "::cvc5::internal::theory::datatypes::MatchTypeRule"
-
-[[kinds]]
-type     = "operator"
-name     = "MATCH_CASE"
-children = 2
-comment  = "a match case"
-typerule = "::cvc5::internal::theory::datatypes::MatchCaseTypeRule"
-
-[[kinds]]
-type     = "operator"
-name     = "MATCH_BIND_CASE"
-children = 3
-comment  = "a match case with bound variables"
-typerule = "::cvc5::internal::theory::datatypes::MatchBindCaseTypeRule"
-
-[[kinds]]
 type      = "constant"
 name      = "TUPLE_PROJECT_OP"
 class_key = "class"
@@ -239,37 +218,3 @@ K2       = "TUPLE_PROJECT_OP"
 children = 1
 comment  = "projects a tuple from an existing tuple using indices passed in TupleProjectOp"
 typerule = "::cvc5::internal::theory::datatypes::TupleProjectTypeRule"
-
-# For representing codatatype values
-[[kinds]]
-type      = "constant"
-name      = "CODATATYPE_BOUND_VARIABLE"
-class_key = "class"
-cpp_type  = "CodatatypeBoundVariable"
-hasher    = "::cvc5::internal::CodatatypeBoundVariableHashFunction"
-header    = "expr/codatatype_bound_variable.h"
-comment   = "the kind of expressions representing bound variables in codatatype constants, which are de Bruijn indexed variables; payload is an instance of the cvc5::internal::CodatatypeBoundVariable class (used in models)"
-typerule  = "::cvc5::internal::theory::datatypes::CodatatypeBoundVariableTypeRule"
-
-[[kinds]]
-type     = "operator"
-name     = "NULLABLE_TYPE"
-children = "0:"
-comment  = "nullable type"
-[kinds.cardinality]
-computer = "%TYPE%.getDType().getCardinality(%TYPE%)"
-header   = "expr/dtype.h"
-[kinds.well-founded]
-wellfoundedness-computer = "%TYPE%.getDType().isWellFounded()"
-ground-term-computer     = "%TYPE%.getDType().mkGroundTerm(%TYPE%)"
-header                   = "expr/dtype.h"
-[kinds.enumerator]
-class  = "::cvc5::internal::theory::datatypes::DatatypesEnumerator"
-header = "expr/dtype.h"
-
-[[kinds]]
-type     = "operator"
-name     = "NULLABLE_LIFT"
-children = "1:"
-comment  = "application of lift operator; first parameter is the lift operator, remaining ones are its arguments"
-typerule = "::cvc5::internal::theory::datatypes::NullableLiftTypeRule"

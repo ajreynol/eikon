@@ -17,10 +17,6 @@ pub use crate::expr::cardinality_constraint::{
     CardinalityConstraint, CardinalityConstraintHashFunction, CombinedCardinalityConstraint,
     CombinedCardinalityConstraintHashFunction,
 };
-pub use crate::expr::codatatype_bound_variable::{
-    CodatatypeBoundVariable, CodatatypeBoundVariableHashFunction,
-};
-pub use crate::expr::emptybag::{EmptyBag, EmptyBagHashFunction};
 pub use crate::expr::emptyset::{EmptySet, EmptySetHashFunction};
 pub use crate::expr::function_array_const::{FunctionArrayConst, FunctionArrayConstHashFunction};
 pub use crate::expr::internal_skolem_id::{InternalSkolemId, SkolemFlags};
@@ -47,25 +43,6 @@ pub use crate::util::cardinality::{
     Cardinality, CardinalityBeth, CardinalityComparison, CardinalityUnknown,
 };
 pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
-pub use crate::util::finite_field_value::{
-    FfSize, FfSizeHashFunction, FiniteFieldValue, FiniteFieldValueHashFunction,
-};
-pub use crate::util::floatingpoint::{
-    FloatingPoint, FloatingPointConvertSort, FloatingPointConvertSortHashFunction,
-    FloatingPointHashFunction, FloatingPointToBV, FloatingPointToBVHashFunction,
-    FloatingPointToFPFloatingPoint, FloatingPointToFPIEEEBitVector, FloatingPointToFPReal,
-    FloatingPointToFPSignedBitVector, FloatingPointToFPUnsignedBitVector, FloatingPointToSBV,
-    FloatingPointToSBVTotal, FloatingPointToUBV, FloatingPointToUBVTotal,
-};
-pub use crate::util::floatingpoint_literal::FloatingPointLiteral;
-pub use crate::util::floatingpoint_literal_mpfr::FloatingPointLiteralMPFR;
-pub use crate::util::floatingpoint_size::{
-    FloatingPointSize, FloatingPointSizeHashFunction, validExponentSize, validSignificandSize,
-};
-pub use crate::util::iand::IntAnd;
-pub use crate::util::indexed_root_predicate::{
-    IndexedRootPredicate, IndexedRootPredicateHashFunction,
-};
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
 pub use crate::util::real_algebraic_number::{
@@ -73,9 +50,6 @@ pub use crate::util::real_algebraic_number::{
 };
 pub use crate::util::regexp::{
     RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
-};
-pub use crate::util::roundingmode::{
-    CVC5_NUM_ROUNDING_MODES, RoundingMode, RoundingModeHashFunction,
 };
 pub use crate::util::string::{String, strings};
 pub use crate::util::uninterpreted_sort_value::{

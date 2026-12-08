@@ -67,15 +67,12 @@ pub fn kindToString(k: Kind) -> String {
 }
 
 /// Return true if k is a closure kind.
+///
+/// eikon: not `MATCH_BIND_CASE`, which safe mode excludes.
 pub fn isClosureKind(k: Kind) -> bool {
   matches!(
     k,
-    Kind::LAMBDA
-      | Kind::EXISTS
-      | Kind::FORALL
-      | Kind::WITNESS
-      | Kind::SET_COMPREHENSION
-      | Kind::MATCH_BIND_CASE
+    Kind::LAMBDA | Kind::EXISTS | Kind::FORALL | Kind::WITNESS | Kind::SET_COMPREHENSION
   )
 }
 

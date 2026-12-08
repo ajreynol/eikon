@@ -8,27 +8,15 @@ the eikon side is examples/compare_arith.rs. Both read the same cases and print
 one line each; any line that differs is reported.
 
 It also compares BitVector, Cardinality and the structs that are payloads of
-constant kinds (util/{bitvector,divisible,iand,indexed_root_predicate,regexp,
-bool}.h): every public method, the hash functions and printing. For them the
-driver is compiled with cvc5's src/util/{bitvector,cardinality,divisible,
-regexp}.cpp and src/base/{check,exception}.cpp as well.
+constant kinds (util/{bitvector,divisible,regexp,bool}.h): every public
+method, the hash functions and printing. For them the driver is compiled with
+cvc5's src/util/{bitvector,cardinality,divisible,regexp}.cpp and
+src/base/{check,exception}.cpp as well.
 
-It compares cvc5's String, FfSize, FiniteFieldValue, RoundingMode and
-FloatingPointSize with eikon's in the same way, compiled from
-src/util/{string,finite_field_value,roundingmode,floatingpoint_size}.cpp, and
-src/util/floatingpoint.cpp for the printing of FloatingPointSize. An
-exception message is compared as the codes of its characters: cvc5's message
-holds the byte it rejects, eikon's the character of that code
-(src/util/string.rs).
-
-It compares FloatingPoint and the conversion sorts (FloatingPointConvertSort,
-FloatingPointToBV and the classes derived from them) in the same way: the
-literals of IEEE bit-vectors, the special values, NaN's canonical form,
-equality, hashes, packing and printing. The driver is compiled from
-src/util/floatingpoint{,_literal,_literal_mpfr}.cpp with CVC5_USE_MPFR and
-linked with the MPFR that cvc5's build compiled, as cvc5's own build is
-(src/util/floatingpoint_literal_symfpu*.cpp only resolve references that are
-never called; dead code is stripped).
+It compares cvc5's String with eikon's in the same way, compiled from
+src/util/string.cpp. An exception message is compared as the codes of its
+characters: cvc5's message holds the byte it rejects, eikon's the character
+of that code (src/util/string.rs).
 
 It also compares RealAlgebraicNumber as cvc5's safe build has it, without
 libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
@@ -56,14 +44,6 @@ SOURCES = [
     "src/util/integer_parse.cpp",
     "src/util/random.cpp",
     "src/util/string.cpp",
-    "src/util/finite_field_value.cpp",
-    "src/util/roundingmode.cpp",
-    "src/util/floatingpoint_size.cpp",
-    "src/util/floatingpoint.cpp",
-    "src/util/floatingpoint_literal.cpp",
-    "src/util/floatingpoint_literal_mpfr.cpp",
-    "src/util/floatingpoint_literal_symfpu.cpp",
-    "src/util/floatingpoint_literal_symfpu_traits.cpp",
     "src/util/bitvector.cpp",
     "src/util/cardinality.cpp",
     "src/util/divisible.cpp",
@@ -99,26 +79,15 @@ def build_driver():
     gmpxx_lib = cache_value("GMPXX_LIBRARIES")
     if not gmp_inc or not gmp_lib or not gmpxx_lib:
         sys.exit("compare-arith: GMP not found in deps/cvc5/build/CMakeCache.txt")
-    # cvc5's build compiles MPFR into deps/cvc5/build/deps.
-    mpfr_lib = os.path.join(CVC5, "build", "deps", "lib")
     cmd = [
         os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-w", "-D__BUILDING_CVC5LIB",
-        "-DCVC5_USE_MPFR",
         "-I" + os.path.join(CVC5, "src"),
         "-I" + os.path.join(CVC5, "src", "include"),
         "-I" + os.path.join(CVC5, "build", "src"),
         "-I" + os.path.join(CVC5, "build", "include"),
         "-I" + os.path.join(CVC5, "include"),
         "-I" + gmp_inc,
-    ] + inputs + [gmpxx_lib, gmp_lib, "-L" + mpfr_lib, "-lmpfr",
-                  "-Wl,-rpath," + mpfr_lib, "-o", driver]
-    # util/floatingpoint*.cpp include symfpu's headers and MPFR's, and are
-    # linked without the code that needs the rest of cvc5.
-    cmd[1:1] = ["-isystem", os.path.join(CVC5, "build", "deps", "include")]
-    if sys.platform == "darwin":
-        cmd[1:1] = ["-Wl,-dead_strip"]
-    else:
-        cmd[1:1] = ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
+    ] + inputs + [gmpxx_lib, gmp_lib, "-o", driver]
     subprocess.run(cmd, check=True)
     return driver
 
@@ -177,19 +146,11 @@ def random_string(rng):
 
 
 # The kinds of case for String (E for its constructors, T for its methods),
-# FfSize and FiniteFieldValue, RoundingMode and FloatingPointSize, whose
-# fields are separated by tabs, and the share of the cases that are of one of
-# them. The other cases go 60% to Integer and Rational and 40% to BitVector,
-# Cardinality and the structs.
-NEW_KINDS = "ETFRW"
-NEW_SHARE = 0.45
-
-# The kinds of case for FloatingPoint (L for the literal of a bit-vector, M
-# for the special values, N for equality) and the conversion sorts (V), also
-# separated by tabs, and the share of all cases that are of one of them; the
-# shares above apply to the rest.
-FP_KINDS = "LMNV"
-FP_SHARE = 0.2
+# whose fields are separated by tabs, and the share of the cases that are of
+# one of them. The other cases go 60% to Integer and Rational and 40% to
+# BitVector, Cardinality and the structs.
+NEW_KINDS = "ET"
+NEW_SHARE = 0.3
 
 
 def show_codes(v):
@@ -290,225 +251,12 @@ def escape_case(rng):
     return f"E\t{maxCodePoint}\tx{s.encode().hex()}"
 
 
-# For isProbablePrime: primes; numbers that pass a strong probable-prime test
-# to base 2, or a strong Lucas test, without being prime; Carmichael numbers.
-PRIMES = [2, 3, 5, 7, 11, 13, 101, 65537, 1000003, 10**9 + 7, 2**31 - 1,
-          2**61 - 1, 2**64 - 59, 2**89 - 1, 2**107 - 1, 2**127 - 1, 2**255 - 19,
-          21888242871839275222246405745257275088548364400416034343698204186575808495617]
-PSEUDOPRIMES = [2047, 3215031751, 2152302898747, 3474749660383, 341550071728321,
-                3825123056546413051, 318665857834031151167461,
-                3317044064679887385961981, 561, 41041, 825265, 321197185,
-                5394826801, 232250619601, 9746347772161, 5459, 5777, 1033997,
-                1106327, 1241099, 1256293, 1308119, 1311389, 1388903, 1422319,
-                1501439]
-
-
-def probable_prime(n, rng):
-    """A Miller-Rabin test with random bases. It only chooses moduli, which
-    both sides check with isProbablePrime."""
-    if n < 2:
-        return False
-    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
-        if n % p == 0:
-            return n == p
-    d, s = n - 1, 0
-    while d % 2 == 0:
-        d //= 2
-        s += 1
-    for _ in range(20):
-        x = pow(rng.randint(2, n - 2), d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(s - 1):
-            x = x * x % n
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def random_prime(rng):
-    if rng.random() < 0.5:
-        return rng.choice(PRIMES)
-    bits = rng.choice([4, 8, 20, 40, 63, 64, 65, 100, 130, 256])
-    while True:
-        n = rng.getrandbits(bits) | 1 | (1 << (bits - 1))
-        if probable_prime(n, rng):
-            return n
-
-
-def prime_candidate(rng, fixed):
-    r = rng.random()
-    if r < 0.15:
-        return random_prime(rng)
-    if r < 0.3:
-        return rng.choice(PSEUDOPRIMES)
-    if r < 0.45:
-        # a product of two primes, or the square of one
-        p = random_prime(rng)
-        return p * (p if rng.random() < 0.3 else random_prime(rng))
-    if r < 0.55:
-        # a number with a small factor that GMP's trial division may try
-        f = rng.choice([59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109,
-                        113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173])
-        return f * random_prime(rng) * (random_prime(rng) if rng.random() < 0.5 else 1)
-    if r < 0.65:
-        return rng.randint(-1000, 1000)
-    return random_integer(rng, fixed) | (1 if rng.random() < 0.7 else 0)
-
-
-def finite_field_case(rng, fixed):
-    c = prime_candidate(rng, fixed)
-    if rng.random() < 0.3:
-        c = -c
-    m = random_prime(rng)
-    m2 = m if rng.random() < 0.3 else random_prime(rng)
-    if rng.random() < 0.05:
-        m = -m
-
-    def value():
-        if rng.random() < 0.2:
-            return rng.choice([0, 1, -1, m, m - 1, m + 1, -m, 2 * m])
-        return random_integer(rng, fixed)
-
-    return f"F\t{c}\t{m}\t{m2}\t{value()}\t{value()}"
-
-
-def rounding_mode_case(rng):
-    return f"R\t{rng.randint(0, 4)}\t{rng.randint(0, 4)}"
-
-
-def floating_point_size_case(rng):
-    def width():
-        if rng.random() < 0.7:
-            return rng.choice([2, 3, 5, 8, 11, 15, 24, 53, 64, 113, 237])
-        return rng.randint(2, 2**32 - 1)
-
-    e, s = width(), width()
-    e2, s2 = (e, s) if rng.random() < 0.3 else (width(), width())
-    v = rng.choice([0, 1, 2, 3, rng.randint(0, 2**32 - 1)])
-    X = rng.choice([rng.getrandbits(64), rng.getrandbits(32), rng.randint(0, 300)])
-    N = rng.randint(1, 63)
-    return f"W\t{e}\t{s}\t{e2}\t{s2}\t{v}\t{X}\t{N}"
-
-
-# The formats of IEEE 754 (binary16, 32, 64 and 128) and small odd ones.
-FP_FORMATS = [(5, 11), (8, 24), (11, 53), (15, 113), (2, 2), (2, 3), (3, 2),
-              (3, 3), (3, 5), (4, 3), (4, 4), (2, 10), (10, 2), (6, 7)]
-
-
-def fp_format(rng):
-    r = rng.random()
-    if r < 0.6:
-        return rng.choice(FP_FORMATS)
-    if r < 0.85:
-        return rng.randint(2, 20), rng.randint(2, 70)
-    # Exponents wider than 32 bits are truncated by cvc5's conversion of the
-    # exponent, and from 63 bits on MPFR's exponent range cannot hold them;
-    # cvc5's results there are compared as they are.
-    if r < 0.97:
-        return rng.randint(21, 70), rng.randint(2, 130)
-    return rng.choice([63, 64, 65, 66, 127, 128, 129, 130]), rng.randint(2, 70)
-
-
-def fp_field(rng, n):
-    """A field of n bits: often all zeros, all ones, or one bit."""
-    r = rng.random()
-    if r < 0.15:
-        return "0" * n
-    if r < 0.3:
-        return "1" * n
-    if r < 0.45:
-        i = rng.randrange(n)
-        return "0" * i + "1" + "0" * (n - 1 - i)
-    if r < 0.55:
-        return "0" * (n - 1) + "1"
-    if r < 0.65:
-        return "1" * (n - 1) + "0"
-    return "".join(rng.choice("01") for _ in range(n))
-
-
-def fp_bits(rng, e, s):
-    if rng.random() < 0.2:
-        return "".join(rng.choice("01") for _ in range(e + s))
-    return rng.choice("01") + fp_field(rng, e) + fp_field(rng, s - 1)
-
-
-def fp_literal_case(rng):
-    e, s = fp_format(rng)
-    return f"L\t{e}\t{s}\t{fp_bits(rng, e, s)}"
-
-
-def fp_special_case(rng):
-    e, s = fp_format(rng)
-    return f"M\t{e}\t{s}"
-
-
-def fp_equality_case(rng):
-    e, s = fp_format(rng)
-    x = fp_bits(rng, e, s)
-    e2, s2, y = e, s, x
-    r = rng.random()
-    if r < 0.2:
-        pass
-    elif r < 0.4:
-        # two NaNs
-        def nan():
-            sig = fp_field(rng, s - 1)
-            if "1" not in sig:
-                sig = sig[:-1] + "1"
-            return rng.choice("01") + "1" * e + sig
-
-        x, y = nan(), nan()
-    elif r < 0.5:
-        # zeros
-        x = rng.choice("01") + "0" * (e + s - 1)
-        y = rng.choice("01") + "0" * (e + s - 1)
-    elif r < 0.75:
-        # one bit apart
-        i = rng.randrange(e + s)
-        y = x[:i] + ("1" if x[i] == "0" else "0") + x[i + 1:]
-    elif r < 0.85 and e + s > 4:
-        # the same bits in another format
-        e2 = rng.randint(2, e + s - 2)
-        s2 = e + s - e2
-    else:
-        e2, s2 = fp_format(rng)
-        y = fp_bits(rng, e2, s2)
-    return f"N\t{e}\t{s}\t{x}\t{e2}\t{s2}\t{y}"
-
-
-def conversion_sort_case(rng):
-    e, s = fp_format(rng)
-    e2, s2 = (e, s) if rng.random() < 0.3 else fp_format(rng)
-    n = random_u32(rng)
-    n2 = n if rng.random() < 0.3 else random_u32(rng)
-    return f"V\t{e}\t{s}\t{e2}\t{s2}\t{n}\t{n2}"
-
-
-def fp_case(rng):
-    r = rng.random()
-    if r < 0.45:
-        return fp_literal_case(rng)
-    if r < 0.55:
-        return fp_special_case(rng)
-    if r < 0.85:
-        return fp_equality_case(rng)
-    return conversion_sort_case(rng)
-
-
 def new_case(rng, fixed):
-    r = rng.random()
-    if r < 0.3:
+    if rng.random() < 0.45:
         return escape_case(rng)
-    if r < 0.65:
-        return string_case(rng)
-    if r < 0.85:
-        return finite_field_case(rng, fixed)
-    if r < 0.9:
-        return rounding_mode_case(rng)
-    return floating_point_size_case(rng)
+    return string_case(rng)
+
+
 WIDTHS = [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127,
           128, 129, 255, 256, 257]
 
@@ -660,9 +408,6 @@ def cases(seed, count):
     fixed = interesting_integers(rng)
     out = []
     for _ in range(count):
-        if rng.random() < FP_SHARE:
-            out.append(fp_case(rng))
-            continue
         if rng.random() < NEW_SHARE:
             out.append(new_case(rng, fixed))
             continue
@@ -733,7 +478,7 @@ def main():
     for i in diffs[:10]:
         print(f"case {i}: {lines[i]!r}")
         r, o = ref_lines[i].split(" "), our_lines[i].split(" ")
-        if lines[i][0] in NEW_KINDS + FP_KINDS:
+        if lines[i][0] in NEW_KINDS:
             r, o = ref_lines[i].split("\t"), our_lines[i].split("\t")
         for j in range(max(len(r), len(o))):
             rv = r[j] if j < len(r) else "<none>"
@@ -749,13 +494,7 @@ def main():
     summary += ", " + ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
                                 [("B", "bit-vector"), ("S", "bit-vector string"),
                                  ("X", "struct"), ("C", "cardinality"),
-                                 ("E", "string escapes"), ("T", "string"),
-                                 ("F", "finite field"), ("R", "rounding mode"),
-                                 ("W", "floating-point size"),
-                                 ("L", "floating-point literal"),
-                                 ("M", "floating-point special"),
-                                 ("N", "floating-point equality"),
-                                 ("V", "conversion sort")])
+                                 ("E", "string escapes"), ("T", "string")])
     summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")

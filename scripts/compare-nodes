@@ -6,6 +6,12 @@ Ids are given in order of creation, and a node built again after being freed
 gets a new one, so the ids show that eikon creates, finds in the pool, frees
 (as zombies, collected beyond 5000) and reuses nodes as cvc5 does.
 
+A NodeManager starts by making one node for each operator kind. eikon has
+fewer kinds than cvc5 (none of the theories and extensions safe mode
+excludes), so every node the script makes has a smaller id in eikon, by the
+same number. Ids are therefore compared relative to the first id each side
+prints, which is that of a node the script made.
+
 The cvc5 side is scripts/compare-nodes.cpp linked with the object files of
 the reference build (deps/cvc5/build/src: cvc5-obj, cvc5base, cvc5context)
 and the libraries libcvc5 links; the eikon side is examples/compare_nodes.rs.
@@ -116,7 +122,7 @@ def script(seed, count):
         r = rng.random()
         if r < 0.03:
             sorts = ["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U"]
-            t = rng.choice("FPASGQN")
+            t = rng.choice("FPASQN")
             if t == "N":
                 names += 1
                 lines.append(f"T N n{names}")
@@ -183,16 +189,25 @@ def main():
     lines = data.splitlines()
     r, o = ref.stdout.splitlines(), ours.stdout.splitlines()
     made = sum(1 for x in r if x != "-")
+    # The first id each side prints, which the others are relative to.
+    base_r = next((int(x) for x in r if x != "-"), 0)
+    base_o = next((int(x) for x in o if x != "-"), 0)
+
+    def rel(x, base):
+        return x if x == "-" else str(int(x) - base)
+
     for i, (a, b) in enumerate(zip(r, o)):
-        if a != b:
-            print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b}")
+        if rel(a, base_r) != rel(b, base_o):
+            print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b} "
+                  f"(relative to {base_r} and {base_o})")
             return 1
     if len(r) != len(o) or len(r) != len(lines):
         print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
         return 1
-    last = max((int(x) for x in r if x != "-"), default=0)
+    last = max((int(x) - base_r for x in r if x != "-"), default=0)
     print(f"compare-nodes: all {len(lines)} operations the same ({made} nodes and types made, "
-          f"{len(lines) - made} dropped, last id {last}; seed {args.seed})")
+          f"{len(lines) - made} dropped, last id {last} after the first; cvc5's ids are "
+          f"{base_r - base_o} higher; seed {args.seed})")
     return 0
 
 

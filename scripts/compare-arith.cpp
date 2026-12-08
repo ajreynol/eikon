@@ -8,18 +8,11 @@
 // regexp}.cpp (and src/base/{check,exception}.cpp, which they need), and
 // compares BitVector, Cardinality and the structs of the constant kinds.
 //
-// It does the same for cvc5's String, FfSize, FiniteFieldValue, RoundingMode
-// and FloatingPointSize, compiled from src/util/{string,finite_field_value,
-// roundingmode,floatingpoint_size}.cpp, and from src/util/floatingpoint.cpp
-// for the printing of FloatingPointSize. The fields of those lines are
-// separated by tabs, which none of them contains.
+// It does the same for cvc5's String, compiled from src/util/string.cpp. The
+// fields of those lines are separated by tabs, which none of them contains.
 //
 // It is also compiled with cvc5's src/util/real_algebraic_number_poly_imp.cpp,
 // without libpoly as in cvc5's safe build, and compares RealAlgebraicNumber.
-//
-// It does the same for FloatingPoint and the conversion sorts, compiled from
-// src/util/{floatingpoint,floatingpoint_literal,floatingpoint_literal_mpfr}.cpp
-// with CVC5_USE_MPFR and the MPFR of cvc5's build, as cvc5's own build is.
 
 #include <algorithm>
 #include <cstdint>
@@ -30,20 +23,15 @@
 #include <string>
 #include <vector>
 
+#include "base/exception.h"
 #include "util/bitvector.h"
 #include "util/bool.h"
 #include "util/cardinality.h"
 #include "util/divisible.h"
-#include "util/finite_field_value.h"
-#include "util/floatingpoint.h"
-#include "util/floatingpoint_size.h"
-#include "util/iand.h"
-#include "util/indexed_root_predicate.h"
 #include "util/integer.h"
 #include "util/rational.h"
 #include "util/real_algebraic_number.h"
 #include "util/regexp.h"
-#include "util/roundingmode.h"
 #include "util/string.h"
 
 using namespace cvc5::internal;
@@ -396,13 +384,7 @@ void structs(const std::vector<std::string>& f, std::ostream& out)
   UNSIGNED_STRUCT(BitVectorRotateLeft)
   UNSIGNED_STRUCT(BitVectorRotateRight)
   UNSIGNED_STRUCT(IntToBitVector)
-  UNSIGNED_STRUCT(IntAnd)
 #undef UNSIGNED_STRUCT
-  {
-    IndexedRootPredicate x(a), y(bb), z(a);
-    r.push_back(std::to_string(IndexedRootPredicateHashFunction()(x)) + ","
-                + str(x) + "," + b(x == y) + b(x == z));
-  }
   {
     RegExpRepeat x(a), y(bb), z(a);
     r.push_back(std::to_string(RegExpRepeatHashFunction()(x)) + "," + str(x)
@@ -698,118 +680,6 @@ void stringMethods(const std::vector<std::string>& f, std::ostream& out)
   line(r, out);
 }
 
-std::string showFfv(const FiniteFieldValue& v)
-{
-  FiniteFieldValueHashFunction h;
-  return show(v) + "|" + v.toString() + "|" + v.getValue().toString() + "|"
-         + v.getFieldSize().toString() + "|" + v.toInteger().toString() + "|"
-         + v.toSignedInteger().toString() + "|" + std::to_string(h(v)) + "|"
-         + std::to_string(v.hash()) + "|" + b(v.isZero()) + b(v.isOne());
-}
-
-std::string compareFfv(const FiniteFieldValue& x, const FiniteFieldValue& y)
-{
-  return b(x == y) + b(x != y) + b(x < y) + b(x <= y) + b(x > y) + b(x >= y);
-}
-
-// Integer::isProbablePrime on f[1], and FfSize and FiniteFieldValue in the
-// fields of size f[2] and f[3], on the values f[4] and f[5].
-void finiteFields(const std::vector<std::string>& f, std::ostream& out)
-{
-  Integer c(f[1]), m(f[2]), m2(f[3]), a(f[4]), bb(f[5]);
-  std::vector<std::string> r;
-  r.push_back(b(c.isProbablePrime()) + b(m.isProbablePrime())
-              + b(m2.isProbablePrime()));
-  if (m.isProbablePrime() && m2.isProbablePrime())
-  {
-    FfSize s(m), s2(m2);
-    FfSizeHashFunction hs;
-    r.push_back(show(s) + "|" + std::to_string(hs(s)) + "|"
-                + static_cast<const Integer&>(s).toString() + "|"
-                + b(s == s2) + b(s != s2));
-    FiniteFieldValue x(a, s), y(bb, s), z(a, s2), zero(s);
-    r.push_back(showFfv(x));
-    r.push_back(showFfv(y));
-    r.push_back(showFfv(z));
-    r.push_back(showFfv(zero));
-    r.push_back(compareFfv(x, y) + compareFfv(y, x) + compareFfv(x, z)
-                + compareFfv(x, x));
-    r.push_back(showFfv(x + y));
-    r.push_back(showFfv(x - y));
-    r.push_back(showFfv(-x));
-    r.push_back(showFfv(x * y));
-    if (!y.isZero())
-    {
-      r.push_back(showFfv(x / y));
-      r.push_back(showFfv(y.recip()));
-    }
-    FiniteFieldValue t = x;
-    t += y;
-    r.push_back(showFfv(t));
-    t -= x;
-    r.push_back(showFfv(t));
-    t *= x;
-    r.push_back(showFfv(t));
-    if (!y.isZero())
-    {
-      t /= y;
-      r.push_back(showFfv(t));
-    }
-    r.push_back(showFfv(FiniteFieldValue::mkZero(m)));
-    r.push_back(showFfv(FiniteFieldValue::mkOne(m)));
-  }
-  line(r, out);
-}
-
-// RoundingMode: the modes f[1] and f[2], numbered in the order of their
-// declaration.
-void roundingModes(const std::vector<std::string>& f, std::ostream& out)
-{
-  static const RoundingMode modes[] = {
-      RoundingMode::ROUND_NEAREST_TIES_TO_EVEN,
-      RoundingMode::ROUND_TOWARD_POSITIVE,
-      RoundingMode::ROUND_TOWARD_NEGATIVE,
-      RoundingMode::ROUND_TOWARD_ZERO,
-      RoundingMode::ROUND_NEAREST_TIES_TO_AWAY};
-  RoundingMode x = modes[std::stoul(f[1])], y = modes[std::stoul(f[2])];
-  RoundingModeHashFunction h;
-  std::vector<std::string> r;
-  r.push_back(show(x) + "|" + std::to_string(h(x)) + "|"
-              + std::to_string(static_cast<int>(x)));
-  r.push_back(b(x == y) + b(x != y) + b(x < y) + b(x <= y) + b(x > y)
-              + b(x >= y));
-  RoundingMode d = RoundingMode();
-  r.push_back(show(d) + "|" + std::to_string(h(d)));
-  r.push_back(std::to_string(CVC5_NUM_ROUNDING_MODES));
-  line(r, out);
-}
-
-// FloatingPointSize: the formats (f[1], f[2]) and (f[3], f[4]), the
-// validity checks on f[5], and ROLL(f[6], f[7]).
-void floatingPointSizes(const std::vector<std::string>& f, std::ostream& out)
-{
-  uint32_t e = std::stoul(f[1]), s = std::stoul(f[2]), e2 = std::stoul(f[3]),
-           s2 = std::stoul(f[4]), v = std::stoul(f[5]);
-  size_t X = std::stoull(f[6]), N = std::stoull(f[7]);
-  FloatingPointSize x(e, s), y(e2, s2);
-  FloatingPointSize c(x);
-  FloatingPointSizeHashFunction h;
-  std::vector<std::string> r;
-  r.push_back(show(x) + "|" + show(y));
-  r.push_back(std::to_string(h(x)) + "," + std::to_string(h(y)));
-  r.push_back(std::to_string(x.exponentWidth()) + ","
-              + std::to_string(x.significandWidth()) + ","
-              + std::to_string(x.packedWidth()) + ","
-              + std::to_string(x.packedExponentWidth()) + ","
-              + std::to_string(x.packedSignificandWidth()));
-  r.push_back(b(x == y) + b(x == c) + b(c == x));
-  y = x;
-  r.push_back(b(y == x) + show(y));
-  r.push_back(b(validExponentSize(v)) + b(validSignificandSize(v)));
-  r.push_back(std::to_string(FloatingPointSizeHashFunction::ROLL(X, N)));
-  line(r, out);
-}
-
 // A real algebraic number: Z (the default constructor), I:n (from an
 // Integer) or Q:n:d (from a Rational).
 RealAlgebraicNumber ran(const std::string& s)
@@ -869,133 +739,6 @@ void algebraicNumbers(const std::vector<std::string>& f, std::ostream& out)
   out << "\n";
 }
 
-// A FloatingPoint: its printing (in binary and indexed), packing, hash,
-// classification, size and IEEE bit-vectors.
-std::string showFp(const FloatingPoint& x)
-{
-  FloatingPointHashFunction h;
-  BitVector sign, exp, sig;
-  x.getIEEEBitvectors(sign, exp, sig);
-  return x.toString() + "|" + x.toString(true) + "|" + show(x) + "|"
-         + x.pack().toString() + "|" + std::to_string(h(x)) + "|"
-         + b(x.isNaN()) + b(x.isInfinite()) + b(x.isZero()) + b(x.isNegative())
-         + b(x.isNormal()) + "|" + show(x.getSize()) + "|" + sign.toString()
-         + "," + exp.toString() + "," + sig.toString();
-}
-
-// FloatingPoint: the literal of format (f[1], f[2]) whose IEEE bit-vector
-// is f[3], in binary; its copy, its assignment, and the literal of its
-// packing.
-void fpLiterals(const std::vector<std::string>& f, std::ostream& out)
-{
-  uint32_t e = std::stoul(f[1]), s = std::stoul(f[2]);
-  BitVector bv(f[3]);
-  FloatingPoint x(e, s, bv);
-  FloatingPoint y(FloatingPointSize(e, s), bv);
-  FloatingPoint c(x);
-  std::vector<std::string> r;
-  r.push_back(showFp(x));
-  r.push_back(b(x == y) + b(y == x) + b(x == c) + b(c == x) + b(x == x));
-  r.push_back(showFp(y));
-  r.push_back(showFp(c));
-  FloatingPoint a = FloatingPoint::makeNaN(FloatingPointSize(e, s));
-  a = x;
-  r.push_back(b(a == x) + a.toString());
-  FloatingPoint p(e, s, x.pack());
-  r.push_back(b(p == x) + b(x == p) + p.toString());
-  line(r, out);
-}
-
-// FloatingPoint: the special values of format (f[1], f[2]), how they
-// compare with each other, and with the literals of their packings.
-void fpSpecials(const std::vector<std::string>& f, std::ostream& out)
-{
-  uint32_t e = std::stoul(f[1]), s = std::stoul(f[2]);
-  FloatingPointSize z(e, s);
-  std::vector<FloatingPoint> v;
-  v.push_back(FloatingPoint::makeNaN(z));
-  v.push_back(FloatingPoint::makeInf(z, false));
-  v.push_back(FloatingPoint::makeInf(z, true));
-  v.push_back(FloatingPoint::makeZero(z, false));
-  v.push_back(FloatingPoint::makeZero(z, true));
-  std::vector<std::string> r;
-  std::string eq;
-  for (const FloatingPoint& x : v)
-  {
-    r.push_back(showFp(x));
-    for (const FloatingPoint& y : v) eq += b(x == y);
-    eq += b(FloatingPoint(e, s, x.pack()) == x);
-  }
-  r.push_back(eq);
-  line(r, out);
-}
-
-// FloatingPoint: whether the literals of formats (f[1], f[2]) and (f[4],
-// f[5]) with IEEE bit-vectors f[3] and f[6] are equal, and their hashes.
-void fpEqualities(const std::vector<std::string>& f, std::ostream& out)
-{
-  FloatingPoint x(std::stoul(f[1]), std::stoul(f[2]), BitVector(f[3]));
-  FloatingPoint y(std::stoul(f[4]), std::stoul(f[5]), BitVector(f[6]));
-  FloatingPointHashFunction h;
-  std::vector<std::string> r;
-  r.push_back(b(x == y) + b(y == x) + b(h(x) == h(y)));
-  r.push_back(x.toString() + "|" + y.toString());
-  r.push_back(std::to_string(h(x)) + "," + std::to_string(h(y)));
-  line(r, out);
-}
-
-// FloatingPointConvertSort and FloatingPointToBV, and the classes that
-// derive from them: the formats (f[1], f[2]) and (f[3], f[4]), and the
-// widths f[5] and f[6].
-void conversionSorts(const std::vector<std::string>& f, std::ostream& out)
-{
-  uint32_t e = std::stoul(f[1]), s = std::stoul(f[2]), e2 = std::stoul(f[3]),
-           s2 = std::stoul(f[4]), n = std::stoul(f[5]), n2 = std::stoul(f[6]);
-  FloatingPointConvertSort base(e, s), base2(e2, s2);
-  FloatingPointToFPIEEEBitVector a(e, s);
-  FloatingPointToFPFloatingPoint c(e, s);
-  FloatingPointToFPReal d(e, s);
-  FloatingPointToFPSignedBitVector g(e, s);
-  FloatingPointToFPUnsignedBitVector u(e, s);
-  std::vector<std::string> r;
-  r.push_back(show(base) + "|" + show(a) + "|" + show(c) + "|" + show(d) + "|"
-              + show(g) + "|" + show(u) + "|" + show(base.getSize()) + "|"
-              + show(a.getSize()));
-  r.push_back(
-      std::to_string(FloatingPointConvertSortHashFunction<0x1>()(a)) + ","
-      + std::to_string(FloatingPointConvertSortHashFunction<0x2>()(c)) + ","
-      + std::to_string(FloatingPointConvertSortHashFunction<0x4>()(d)) + ","
-      + std::to_string(FloatingPointConvertSortHashFunction<0x8>()(g)) + ","
-      + std::to_string(FloatingPointConvertSortHashFunction<0x10>()(u)) + ","
-      + std::to_string(FloatingPointConvertSortHashFunction<0x1>()(base)));
-  r.push_back(b(base == base2) + b(base == base) + b(base == a)
-              + b(a == FloatingPointToFPIEEEBitVector(e2, s2))
-              + b(c == FloatingPointToFPFloatingPoint(e2, s2))
-              + b(d == FloatingPointToFPReal(e2, s2))
-              + b(g == FloatingPointToFPSignedBitVector(e2, s2))
-              + b(u == FloatingPointToFPUnsignedBitVector(e2, s2)));
-  FloatingPointToBV t(n), t2(n2);
-  FloatingPointToUBV ubv(n);
-  FloatingPointToSBV sbv(n);
-  FloatingPointToUBVTotal ubvt(n);
-  FloatingPointToSBVTotal sbvt(n);
-  r.push_back(show(t) + "|" + show(ubv) + "|" + show(sbv) + "|" + show(ubvt)
-              + "|" + show(sbvt));
-  r.push_back(std::to_string(FloatingPointToBVHashFunction<0x1>()(ubv)) + ","
-              + std::to_string(FloatingPointToBVHashFunction<0x2>()(sbv)) + ","
-              + std::to_string(FloatingPointToBVHashFunction<0x4>()(ubvt))
-              + "," + std::to_string(FloatingPointToBVHashFunction<0x8>()(sbvt))
-              + "," + std::to_string(FloatingPointToBVHashFunction<0x1>()(t)));
-  r.push_back(std::to_string(static_cast<uint32_t>(t)) + ","
-              + std::to_string(t.d_bv_size.d_size) + ","
-              + std::to_string(static_cast<uint32_t>(ubv)));
-  r.push_back(b(t == t2) + b(t == t) + b(ubv == FloatingPointToUBV(n2))
-              + b(sbv == FloatingPointToSBV(n2))
-              + b(ubvt == FloatingPointToUBVTotal(n2))
-              + b(sbvt == FloatingPointToSBVTotal(n2)));
-  line(r, out);
-}
-
 }  // namespace
 
 int main()
@@ -1015,14 +758,7 @@ int main()
     else if (f[0] == "C") cardinalities(f, std::cout);
     else if (f[0] == "E") escapes(f, std::cout);
     else if (f[0] == "T") stringMethods(f, std::cout);
-    else if (f[0] == "F") finiteFields(f, std::cout);
-    else if (f[0] == "R") roundingModes(f, std::cout);
-    else if (f[0] == "W") floatingPointSizes(f, std::cout);
     else if (f[0] == "A") algebraicNumbers(f, std::cout);
-    else if (f[0] == "L") fpLiterals(f, std::cout);
-    else if (f[0] == "M") fpSpecials(f, std::cout);
-    else if (f[0] == "N") fpEqualities(f, std::cout);
-    else if (f[0] == "V") conversionSorts(f, std::cout);
   }
   return 0;
 }

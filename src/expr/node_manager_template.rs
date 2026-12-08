@@ -30,9 +30,15 @@
 // - Trace output (`Trace("gc")`, ...) is not ported: the reference build
 //   has no tracing.
 //
+// Not ported, because safe mode excludes what they make
+// (docs/porting.md, "Safe mode decides the scope"): `roundingModeType`,
+// `mkFloatingPointType`, `mkFiniteFieldType`, `mkBagType`,
+// `mkNullableType`, and the floating-point, finite-field and bag cases of
+// `isSortKindAbstractable` and `mkAbstractType`.
+//
 // Not yet ported: the bound variable manager, datatypes
 // (`getDTypeFor*`, `mkDatatypeType`, `mkMutualDatatypeTypes*`,
-// `mkTupleType`, `mkNullableType`, `mkRecordType` and their caches), oracles
+// `mkTupleType`, `mkRecordType` and their caches), oracles
 // (`mkOracle`, `getOracleFor`), `getType` and `getKindForFunction` (they
 // need the type checker), `mkGroundTerm`, `mkGroundValue`.
 // `mkTypeConst` is declared in cvc5 but never defined.
@@ -386,11 +392,6 @@ impl NodeManager {
         self.mkConstInternal::<TypeNode, TypeConstant>(Kind::TYPE_CONSTANT, &REGEXP_TYPE)
     }
 
-    /// Get the (singleton) type for rounding modes.
-    pub fn roundingModeType(&self) -> TypeNode {
-        self.mkConstInternal::<TypeNode, TypeConstant>(Kind::TYPE_CONSTANT, &ROUNDINGMODE_TYPE)
-    }
-
     /// Get the bound var list type.
     pub fn boundVarListType(&self) -> TypeNode {
         self.mkConstInternal::<TypeNode, TypeConstant>(Kind::TYPE_CONSTANT, &BOUND_VAR_LIST_TYPE)
@@ -482,27 +483,9 @@ impl NodeManager {
         self.mkConstInternal::<TypeNode, TypeConstant>(Kind::TYPE_CONSTANT, &SEXPR_TYPE)
     }
 
-    /// Make the type of floating-point with <code>exp</code> bit exponent and
-    /// <code>sig</code> bit significand
-    pub fn mkFloatingPointType(&self, exp: u32, sig: u32) -> TypeNode {
-        self.mkConstInternal::<TypeNode, FloatingPointSize>(
-            Kind::FLOATINGPOINT_TYPE,
-            &FloatingPointSize::new(exp, sig),
-        )
-    }
-
-    pub fn mkFloatingPointType_size(&self, fs: FloatingPointSize) -> TypeNode {
-        self.mkConstInternal::<TypeNode, FloatingPointSize>(Kind::FLOATINGPOINT_TYPE, &fs)
-    }
-
     /// Make the type of bitvectors of size <code>size</code>
     pub fn mkBitVectorType(&self, size: u32) -> TypeNode {
         self.mkConstInternal::<TypeNode, BitVectorSize>(Kind::BITVECTOR_TYPE, &BitVectorSize::new(size))
-    }
-
-    /// Make the type of finite field elements modulo <code>modulus</code>
-    pub fn mkFiniteFieldType(&self, modulus: &Integer) -> TypeNode {
-        self.mkConstInternal::<TypeNode, FfSize>(Kind::FINITE_FIELD_TYPE, &FfSize::new(modulus.clone()))
     }
 
     /// Make the type of arrays with the given parameterization
@@ -519,12 +502,6 @@ impl NodeManager {
         self.mkTypeNode(Kind::SET_TYPE, elementType)
     }
 
-    /// Make the type of bags with the given parameterization
-    pub fn mkBagType(&self, elementType: &TypeNode) -> TypeNode {
-        Assert!(!elementType.isNull(), "unexpected NULL element type");
-        self.mkTypeNode(Kind::BAG_TYPE, elementType)
-    }
-
     /// Make the type of sequences with the given parameterization
     pub fn mkSequenceType(&self, elementType: &TypeNode) -> TypeNode {
         Assert!(!elementType.isNull(), "unexpected NULL element type");
@@ -536,11 +513,8 @@ impl NodeManager {
     pub fn isSortKindAbstractable(k: Kind) -> bool {
         k == Kind::ABSTRACT_TYPE
             || k == Kind::ARRAY_TYPE
-            || k == Kind::BAG_TYPE
             || k == Kind::BITVECTOR_TYPE
             || k == Kind::TUPLE_TYPE
-            || k == Kind::FINITE_FIELD_TYPE
-            || k == Kind::FLOATINGPOINT_TYPE
             || k == Kind::FUNCTION_TYPE
             || k == Kind::SEQUENCE_TYPE
             || k == Kind::SET_TYPE
@@ -558,11 +532,6 @@ impl NodeManager {
             // ?Set -> (Set ?)
             let a = self.mkAbstractType(Kind::ABSTRACT_TYPE);
             return self.mkSetType(&a);
-        }
-        if k == Kind::BAG_TYPE {
-            // ?Bag -> (Bag ?)
-            let a = self.mkAbstractType(Kind::ABSTRACT_TYPE);
-            return self.mkBagType(&a);
         }
         if k == Kind::SEQUENCE_TYPE {
             // ?Seq -> (Seq ?)
@@ -904,41 +873,16 @@ impl NodeManager {
         nm.mkConstReal(r)
     }
 
-    /// Make a real algebraic number node from a RealAlgebraicNumber.
-    /// If the real algebraic number is found to be rational, this method returns a
-    /// node of kind CONST_RATIONAL. Otherwise, it returns a node of kind
-    /// REAL_ALGEBRIAC_NUMBER.
+    /// Make a real algebraic number node from a RealAlgebraicNumber, which is
+    /// rational: this method returns a node of kind CONST_RATIONAL (or
+    /// CONST_INTEGER).
     ///
-    /// It is, unfortunately, not entirely possible to provide the usual uniqueness
-    /// guarantees for real algebraic number nodes. As a REAL_ALGEBRIAC_NUMBER node
-    /// may turn out to be rational later on, it may be semantically equal to a
-    /// CONST_RATIONAL node, although the comparison operator would always return
-    /// false. For this reason, comparisons should be performed by evaluating (i.e.
-    /// rewriting) the EQUAL predicate, or by inspecting the values manually. Note
-    /// that the comparison operators for RealAlgebraicNumber properly support
-    /// Rational as well.
+    /// eikon: without libpoly every RealAlgebraicNumber is rational, so the
+    /// kind REAL_ALGEBRAIC_NUMBER and the loop that builds it are not ported.
     pub fn mkRealAlgebraicNumber(&self, ran: &RealAlgebraicNumber) -> Node {
-        if ran.isRational() {
-            // may generate an integer it is it integral
-            return self.mkConstRealOrInt(&ran.toRational());
-        }
-        // Creating this node may refine the ran to the point where isRational returns
-        // true
-        let mut inner = self.mkConst_kind(Kind::REAL_ALGEBRAIC_NUMBER_OP, ran);
-
-        // Keep doing this until it either is rational or we have a fixed point.
-        loop {
-            let cur: RealAlgebraicNumber = inner.getConst::<RealAlgebraicNumber>().clone();
-            if cur.isRational() {
-                // may generate an integer it is it integral
-                return self.mkConstRealOrInt(&cur.toRational());
-            }
-            if cur == *ran {
-                break;
-            }
-            inner = self.mkConst_kind(Kind::REAL_ALGEBRAIC_NUMBER_OP, &cur);
-        }
-        self.mkNode(Kind::REAL_ALGEBRAIC_NUMBER, &inner)
+        Assert!(ran.isRational());
+        // may generate an integer it is it integral
+        self.mkConstRealOrInt(&ran.toRational())
     }
 
     /// Create a node with children.

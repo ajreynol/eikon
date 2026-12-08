@@ -63,7 +63,6 @@ fn main() {
                 "P" => nm.mkPredicateType(&[sortOf(&nm, f[2]), sortOf(&nm, f[3])]),
                 "A" => NodeManager::mkArrayType(&sortOf(&nm, f[2]), &sortOf(&nm, f[3])),
                 "S" => nm.mkSetType(&sortOf(&nm, f[2])),
-                "G" => nm.mkBagType(&sortOf(&nm, f[2])),
                 "Q" => nm.mkSequenceType(&sortOf(&nm, f[2])),
                 _ => nm.mkSort_name(f[2], None),
             };

@@ -13,7 +13,7 @@
 //   T F <s> <t>           mkFunctionType(s, t), dropped at once
 //   T P <s> <t>           mkPredicateType({s, t}), dropped at once
 //   T A <s> <t>           mkArrayType(s, t), dropped at once
-//   T S|G|Q <s>           mkSetType, mkBagType or mkSequenceType(s), dropped
+//   T S|Q <s>             mkSetType or mkSequenceType(s), dropped at once
 //   T N <name>            mkSort(name), dropped at once
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
@@ -110,7 +110,6 @@ int main()
           case 'P': tn = nm.mkPredicateType({sa, sb}); break;
           case 'A': tn = NodeManager::mkArrayType(sa, sb); break;
           case 'S': tn = nm.mkSetType(sa); break;
-          case 'G': tn = nm.mkBagType(sa); break;
           default: tn = nm.mkSequenceType(sa); break;
         }
       }

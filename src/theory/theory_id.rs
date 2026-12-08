@@ -4,6 +4,10 @@
 //! sets, table indices, and `THEORY_NONE + n` for the modules of the theory
 //! engine), so it is a newtype over that integer with its values as
 //! module-level constants, rather than a Rust enum.
+//!
+//! eikon: without the theories safe mode disables (THEORY_FF, THEORY_FP,
+//! THEORY_SEP, THEORY_BAGS), so the theories after them have other numbers
+//! than in cvc5, in the same order.
 
 use std::fmt;
 
@@ -20,19 +24,15 @@ pub const THEORY_BOOL: TheoryId = TheoryId(1);
 pub const THEORY_UF: TheoryId = TheoryId(2);
 pub const THEORY_ARITH: TheoryId = TheoryId(3);
 pub const THEORY_BV: TheoryId = TheoryId(4);
-pub const THEORY_FF: TheoryId = TheoryId(5);
-pub const THEORY_FP: TheoryId = TheoryId(6);
-pub const THEORY_ARRAYS: TheoryId = TheoryId(7);
-pub const THEORY_DATATYPES: TheoryId = TheoryId(8);
-pub const THEORY_SEP: TheoryId = TheoryId(9);
-pub const THEORY_SETS: TheoryId = TheoryId(10);
-pub const THEORY_BAGS: TheoryId = TheoryId(11);
-pub const THEORY_STRINGS: TheoryId = TheoryId(12);
-pub const THEORY_QUANTIFIERS: TheoryId = TheoryId(13);
-pub const THEORY_LAST: TheoryId = TheoryId(14);
+pub const THEORY_ARRAYS: TheoryId = TheoryId(5);
+pub const THEORY_DATATYPES: TheoryId = TheoryId(6);
+pub const THEORY_SETS: TheoryId = TheoryId(7);
+pub const THEORY_STRINGS: TheoryId = TheoryId(8);
+pub const THEORY_QUANTIFIERS: TheoryId = TheoryId(9);
+pub const THEORY_LAST: TheoryId = TheoryId(10);
 // Note theory engine modules use theory identifiers THEORY_NONE + n for n>0
 // for the purposes of identifying the source of lemmas.
-pub const THEORY_NONE: TheoryId = TheoryId(15);
+pub const THEORY_NONE: TheoryId = TheoryId(11);
 
 pub const THEORY_FIRST: TheoryId = TheoryId(0);
 pub const THEORY_SAT_SOLVER: TheoryId = THEORY_LAST;
@@ -52,14 +52,10 @@ pub fn toString(theoryId: TheoryId) -> &'static str {
         THEORY_UF => "THEORY_UF",
         THEORY_ARITH => "THEORY_ARITH",
         THEORY_BV => "THEORY_BV",
-        THEORY_FF => "THEORY_FF",
-        THEORY_FP => "THEORY_FP",
         THEORY_ARRAYS => "THEORY_ARRAYS",
         THEORY_DATATYPES => "THEORY_DATATYPES",
         THEORY_SAT_SOLVER => "THEORY_SAT_SOLVER",
-        THEORY_SEP => "THEORY_SEP",
         THEORY_SETS => "THEORY_SETS",
-        THEORY_BAGS => "THEORY_BAGS",
         THEORY_STRINGS => "THEORY_STRINGS",
         THEORY_QUANTIFIERS => "THEORY_QUANTIFIERS",
         _ => "UNKNOWN_THEORY",
@@ -80,13 +76,9 @@ pub fn getStatsPrefix(theoryId: TheoryId) -> String {
         THEORY_UF => "theory::uf::",
         THEORY_ARITH => "theory::arith::",
         THEORY_BV => "theory::bv::",
-        THEORY_FF => "theory::ff::",
-        THEORY_FP => "theory::fp::",
         THEORY_ARRAYS => "theory::arrays::",
         THEORY_DATATYPES => "theory::datatypes::",
-        THEORY_SEP => "theory::sep::",
         THEORY_SETS => "theory::sets::",
-        THEORY_BAGS => "theory::bags::",
         THEORY_STRINGS => "theory::strings::",
         THEORY_QUANTIFIERS => "theory::quantifiers::",
         _ => "unknown::",

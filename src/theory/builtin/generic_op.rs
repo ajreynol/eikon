@@ -3,9 +3,12 @@
 //! Generic operator.
 //!
 //! Not yet ported: `getIndicesForOperator`, `getOperatorForIndices` and
-//! `getConcreteApp`, which need the floating-point payloads, expr/dtype and
-//! theory/evaluator, and `operator<<`, which prints a Kind through
-//! printer/printer.
+//! `getConcreteApp`, which need expr/dtype and theory/evaluator, and
+//! `operator<<`, which prints a Kind through printer/printer.
+//!
+//! eikon: `isNumeralIndexedOperatorKind` lists only the kinds safe mode keeps
+//! (not `IAND`, the floating-point conversions, the relation operators or
+//! the bag tables; docs/porting.md, "Safe mode decides the scope").
 
 use crate::expr::kind::{Kind, KindHashFunction};
 
@@ -47,24 +50,6 @@ impl GenericOp {
             || k == Kind::BITVECTOR_ROTATE_RIGHT
             || k == Kind::INT_TO_BITVECTOR
             || k == Kind::BITVECTOR_BIT
-            || k == Kind::IAND
-            || k == Kind::FLOATINGPOINT_TO_FP_FROM_FP
-            || k == Kind::FLOATINGPOINT_TO_FP_FROM_IEEE_BV
-            || k == Kind::FLOATINGPOINT_TO_FP_FROM_SBV
-            || k == Kind::FLOATINGPOINT_TO_FP_FROM_REAL
-            || k == Kind::FLOATINGPOINT_TO_FP_FROM_UBV
-            || k == Kind::FLOATINGPOINT_TO_SBV
-            || k == Kind::FLOATINGPOINT_TO_UBV
-            || k == Kind::FLOATINGPOINT_TO_SBV_TOTAL
-            || k == Kind::FLOATINGPOINT_TO_UBV_TOTAL
-            || k == Kind::RELATION_AGGREGATE
-            || k == Kind::RELATION_PROJECT
-            || k == Kind::RELATION_GROUP
-            || k == Kind::TABLE_PROJECT
-            || k == Kind::RELATION_TABLE_JOIN
-            || k == Kind::TABLE_AGGREGATE
-            || k == Kind::TABLE_JOIN
-            || k == Kind::TABLE_GROUP
     }
 }
 

@@ -12,20 +12,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// `KINDS_TOML_FILES` in src/CMakeLists.txt, in its order, which is the
-/// order of `Kind`.
+/// order of `Kind`; without the theories safe mode disables (ff, fp, sep,
+/// bags).
 const KINDS_TOML_FILES: &[&str] = &[
     "src/theory/builtin/kinds.toml",
     "src/theory/booleans/kinds.toml",
     "src/theory/uf/kinds.toml",
     "src/theory/arith/kinds.toml",
     "src/theory/bv/kinds.toml",
-    "src/theory/ff/kinds.toml",
-    "src/theory/fp/kinds.toml",
     "src/theory/arrays/kinds.toml",
     "src/theory/datatypes/kinds.toml",
-    "src/theory/sep/kinds.toml",
     "src/theory/sets/kinds.toml",
-    "src/theory/bags/kinds.toml",
     "src/theory/strings/kinds.toml",
     "src/theory/quantifiers/kinds.toml",
 ];

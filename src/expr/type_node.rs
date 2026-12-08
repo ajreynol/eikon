@@ -13,12 +13,17 @@
 //! `greatestLowerBound`, `unifyInternal`, `isComparableTo`, `isRecord`,
 //! `isInstantiatedDatatype`, `isInstantiated`, `instantiate` for datatypes,
 //! `isParameterInstantiatedDatatype`, `isCodatatype`, `isSygusDatatype` and
-//! `getDType`; `getBitVectorSize`, `isBitVector(size)`, `getFfSize`,
-//! `isFloatingPoint(exp, sig)` and the floating-point sizes (they wait for
-//! util/bitvector, util/finite_field_value and util/floatingpoint_size);
+//! `getDType`; `getBitVectorSize` and `isBitVector(size)` (they wait for
+//! util/bitvector);
 //! `getAbstractedKind`, `isFullyAbstract` and `isMaybeKind` (they wait for
 //! theory/builtin/abstract_type); and printing (`toString`, `toStream`,
 //! `printAst`, `operator<<`), which goes through printer/printer.
+//!
+//! Not ported, because safe mode excludes their types (docs/porting.md,
+//! "Safe mode decides the scope"): `isRoundingMode`, `isFiniteField`,
+//! `getFfSize`, `isBag`, `getBagElementType`, `isNullable`,
+//! `getNullableElementType`, `isFloatingPoint` and the floating-point sizes,
+//! and the nullable case of `isDatatype`.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -247,12 +252,6 @@ impl TypeNode {
             && *self.getConst::<TypeConstant>() == TypeConstant::REGEXP_TYPE
     }
 
-    /// Is this the RoundingMode type?
-    pub fn isRoundingMode(&self) -> bool {
-        self.getKind() == Kind::TYPE_CONSTANT
-            && *self.getConst::<TypeConstant>() == TypeConstant::ROUNDINGMODE_TYPE
-    }
-
     /// Is this the Integer type?
     pub fn isInteger(&self) -> bool {
         self.getKind() == Kind::TYPE_CONSTANT
@@ -280,11 +279,6 @@ impl TypeNode {
         self.getKind() == Kind::ARRAY_TYPE
     }
 
-    /// Is this a finite-field type?
-    pub fn isFiniteField(&self) -> bool {
-        self.getKind() == Kind::FINITE_FIELD_TYPE
-    }
-
     /// Is this a Set type?
     pub fn isSet(&self) -> bool {
         self.getKind() == Kind::SET_TYPE
@@ -293,11 +287,6 @@ impl TypeNode {
     /// Is this a Relation type?
     pub fn isRelation(&self) -> bool {
         self.getKind() == Kind::SET_TYPE && self.index(0).getKind() == Kind::TUPLE_TYPE
-    }
-
-    /// Is this a Bag type?
-    pub fn isBag(&self) -> bool {
-        self.getKind() == Kind::BAG_TYPE
     }
 
     /// Is this a Sequence type?
@@ -349,12 +338,6 @@ impl TypeNode {
     /// Get the element type (for set types)
     pub fn getSetElementType(&self) -> TypeNode {
         Assert!(self.isSet());
-        self.index(0)
-    }
-
-    /// Get the element type (for bag types)
-    pub fn getBagElementType(&self) -> TypeNode {
-        Assert!(self.isBag());
         self.index(0)
     }
 
@@ -446,11 +429,6 @@ impl TypeNode {
         self.getKind() == Kind::TUPLE_TYPE
     }
 
-    /// Is this a nullable type?
-    pub fn isNullable(&self) -> bool {
-        self.getKind() == Kind::NULLABLE_TYPE
-    }
-
     /// Get the length of a tuple type
     pub fn getTupleLength(&self) -> usize {
         Assert!(self.isTuple());
@@ -467,17 +445,6 @@ impl TypeNode {
         args
     }
 
-    /// Get the element type of a nullable type
-    pub fn getNullableElementType(&self) -> TypeNode {
-        Assert!(self.isNullable());
-        self.index(0)
-    }
-
-    /// Is this a floating-point type?
-    pub fn isFloatingPoint(&self) -> bool {
-        self.getKind() == Kind::FLOATINGPOINT_TYPE
-    }
-
     /// Is this a bit-vector type?
     pub fn isBitVector(&self) -> bool {
         self.getKind() == Kind::BITVECTOR_TYPE
@@ -486,10 +453,7 @@ impl TypeNode {
     /// Is this a datatype type?
     pub fn isDatatype(&self) -> bool {
         let k = self.getKind();
-        k == Kind::DATATYPE_TYPE
-            || k == Kind::PARAMETRIC_DATATYPE
-            || k == Kind::TUPLE_TYPE
-            || k == Kind::NULLABLE_TYPE
+        k == Kind::DATATYPE_TYPE || k == Kind::PARAMETRIC_DATATYPE || k == Kind::TUPLE_TYPE
     }
 
     /// Is this a parametric datatype type?
