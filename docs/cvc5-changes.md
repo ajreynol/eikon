@@ -1,0 +1,167 @@
+# What we think should change in cvc5
+
+This list is for cvc5's maintainers. eikon ports cvc5's safe build to Rust,
+file by file, at commit
+[3c7bf3e8](https://github.com/cvc5/cvc5/tree/3c7bf3e8de9492898539f0a8a3b1eea481de1f34).
+A port that close is a careful reading of the code, and it turns up things
+that look wrong. Each entry below says what happens at that commit, gives an
+input that shows it and what the safe build (`configure.sh safe`, run with no
+options unless one is shown) prints, points to the source, says why we think
+it is wrong, and suggests a change.
+
+eikon matches cvc5's behaviour anyway. The one exception is when safe mode
+means to exclude something but lets it through; then eikon leaves it out (see
+[porting.md](porting.md)). An entry is removed when the pin moves past a
+fix.
+
+## Extended set operators get past safe mode
+
+Safe mode turns off the extended set operators: `setDefaultsPre` sets
+`--sets-exp` to false
+([set_defaults.cpp:154](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L154)),
+and `--sets-exp` is an expert option, so it cannot be turned back on. But
+`set.universe`, `set.complement` and `set.comprehension` are not in
+`IllegalChecker`, which is where safe mode rejects other excluded kinds
+([illegal_checker.cpp:39-167](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L39-L167);
+the relations are at lines 103-114). The only check is in
+`TheorySets::ppRewrite`
+([theory_sets.cpp:140-151](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets.cpp#L140-L151)),
+and it never sees a term that is rewritten or substituted away before then.
+So whether safe mode answers depends on how the input happens to be
+preprocessed:
+
+```smt2
+(set-logic ALL)
+(set-option :produce-models true)
+(declare-const x (Set Int))
+(assert (= x (as set.universe (Set Int))))
+(check-sat)
+(get-model)
+```
+
+```
+sat
+(
+(define-fun x () (Set Int) (as set.universe (Set Int)))
+)
+```
+
+```smt2
+(set-logic ALL)
+(declare-const y (Set Int))
+(assert (not (= (set.complement y) (set.complement y))))
+(check-sat)
+```
+
+```
+unsat
+```
+
+The same answer comes with `--check-proofs`. If the input gets as far as the
+sets solver, safe mode refuses it:
+
+```smt2
+(set-logic ALL)
+(declare-const x (Set Int))
+(assert (= x (as set.universe (Set Int))))
+(assert (= x (as set.empty (Set Int))))
+(check-sat)
+```
+
+```
+(error "Extended set operators are not supported in default mode, try --sets-exp.")
+```
+
+These answers are right, but safe mode is supposed to work at the level of
+the input, the same way every time: it should accept an input whole or
+reject it. Here the same operator is accepted in one input and refused in
+another. The error is a plain `LogicException`, without the "Logic
+restricted in safe mode." prefix that the other refusals have, and it
+suggests an option that safe mode refuses:
+
+```
+$ cvc5 --sets-exp input.smt2
+(error "Fatal error in option parsing: expert option sets-exp cannot be set in safe mode.")
+```
+
+**Suggested change:** when `--sets-exp` is off, put `SET_UNIVERSE`,
+`SET_COMPLEMENT` and `SET_COMPREHENSION` into `IllegalChecker`, as the
+relations are when `--rels-exp` is off. `SET_UNIVERSE` is also built
+internally, but only on paths that need `--sets-exp` or `--sets-card-exp`.
+Make the error in `ppRewrite` a `SafeLogicException`, or let it give way to
+the `IllegalChecker` check.
+
+## Safe-mode errors suggest options that safe mode refuses
+
+In safe and stable builds, the hints in `IllegalChecker` and
+`NoOpTheoryRewriter` are compiled out with
+`#if !defined(CVC5_SAFE_MODE) && !defined(CVC5_STABLE_MODE)`
+([illegal_checker.cpp:195-213](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L195-L213),
+[theory_rewriter.cpp:143-153](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/theory_rewriter.cpp#L143-L153)).
+Other messages keep their hints in every build. `SafeLogicException` adds a
+prefix in a safe build but keeps the rest of the message
+([logic_exception.h:48-61](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/logic_exception.h#L48-L61)).
+So the safe build suggests expert options that it then refuses:
+
+| Input | Safe build prints | Source |
+| --- | --- | --- |
+| `(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))` | `Logic restricted in safe mode. Codatatypes not available in this configuration, try --datatypes-exp.` | [theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes.cpp#L374-L383) |
+| `(set-logic HO_ALL)` and a constraint | `Logic restricted in safe mode. Higher-order logic not available in this configuration, try --uf-ho-exp.` | [theory_uf.cpp:123-131](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/uf/theory_uf.cpp#L123-L131) |
+| `(set-logic QF_UFC)` | `Logic restricted in safe mode. Logic with cardinality constraints not available in this configuration, try --uf-card-exp.` | [theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/uf/theory_uf.cpp#L102-L111) |
+| `set.universe`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets.cpp#L144-L150) |
+
+The same kind of hint is in `match` (`--datatypes-exp`,
+[theory_datatypes.cpp:393-399](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes.cpp#L393-L399)),
+the arithmetic extensions (`--arith-exp`,
+[theory_arith.cpp:137-144](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arith/theory_arith.cpp#L137-L144)),
+set cardinality (`--sets-card-exp`) and relations (`--rels-exp`,
+[theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets_private.cpp#L212-L237)).
+In those cases `IllegalChecker` rejects the input first, so the hint is not
+printed.
+
+Passing the suggested option makes things worse. The refusal says the
+option already has the value it was given, and that leaving it out may help:
+
+```
+$ cvc5 --datatypes-exp input.smt2
+(error "Fatal error in option parsing: expert option datatypes-exp cannot be set in safe mode. The value for datatypes-exp is already its current value (true). Omitting this option may avoid this exception.")
+```
+
+It is the default that is `true`. `setDefaultsPre` then sets the option to
+false in safe mode
+([set_defaults.cpp:144-146](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L144-L146)).
+The code knows this
+([solver_engine.cpp:2427-2435](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/solver_engine.cpp#L2427-L2435),
+"note this is not the case for options which safe mode explicitly
+disables"), but it prints the remark anyway. The same happens for
+`--uf-ho-exp` and `--uf-card-exp`.
+
+**Suggested change:** make `SafeLogicException` take the hint as a separate
+argument and drop it in safe and stable builds, as `IllegalChecker` already
+does. Don't print the "already its current value" remark for an option that
+`setDefaultsPre` fixes.
+
+## Kinds that nothing builds
+
+Three kinds are declared and handled in places, but nothing constructs them:
+
+- `ARRAY_LAMBDA`
+  ([arrays/kinds.toml:71-81](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arrays/kinds.toml#L71-L81)).
+  Its comment says it is "used internally for substitutions in models (e.g.
+  the Boolean terms converter)", and that converter is gone. Only its type
+  rule
+  ([theory_arrays_type_rules.cpp:230](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arrays/theory_arrays_type_rules.cpp#L230))
+  and the Alethe node converter mention it.
+- `BITVECTOR_ACKERMANNIZE_UDIV` and `BITVECTOR_ACKERMANNIZE_UREM`
+  ([bv/kinds.toml:381-393](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/bv/kinds.toml#L381-L393)).
+  `TheoryBV` registers them as semi-evaluated
+  ([theory_bv.cpp:86-87](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/bv/theory_bv.cpp#L86-L87)),
+  and the Alethe node converter has a case for them, but nothing makes a
+  node of either kind.
+
+We checked by searching `src/`, `include/` and the RARE files for each name,
+and for anything that would build them.
+
+**Suggested change:** delete them, together with their type rules and the
+cases that handle them. Each one takes a `Kind` value, and so a slot in
+every table indexed by kind.

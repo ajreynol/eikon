@@ -35,8 +35,14 @@ must match, where a cvc5 file goes, and what is still undecided).
   `deps/cvc5`, not from memory of cvc5 or from another revision. Match the
   binary's behaviour, not your reading of the code: when unsure, run
   `deps/cvc5/build/bin/cvc5` (a safe build) on a small input. Behaviour you
-  think is a bug in cvc5 still gets matched, and recorded. Never edit
-  `deps/cvc5`.
+  think is a bug in cvc5 still gets matched, and recorded (next rule). Never
+  edit `deps/cvc5`.
+- **Notice what is wrong in cvc5, and write it down for cvc5.** A bug, a
+  check that lets through what safe mode means to exclude, a message that
+  suggests an option safe mode refuses, dead code: add it to
+  `docs/cvc5-changes.md`, which is addressed to cvc5's maintainers, with an
+  input, the safe build's output, links into cvc5's source at the pin, why it
+  is wrong, and a suggested change.
 - **ava6 is not the reference.** It can show which code safe mode reaches,
   and the kind of deletion wanted; it is out of date and restructured, so
   never port from it, and never delete because ava6 did.
@@ -55,9 +61,17 @@ must match, where a cvc5 file goes, and what is still undecided).
   disables, the extensions it rejects, code that only libraries absent from
   the safe build reach, and branches for option values safe mode never has.
   Before deleting, check in cvc5's source that safe mode rejects every use
-  and builds none internally, and check on the reference binary; when unsure,
-  keep it. Remove whole entries and say in the file what was left out. The
-  list and the rules are in `docs/porting.md`, "Safe mode decides the scope".
+  and builds none internally (search for the payload class and in the RARE
+  files too), and check on the reference binary; when unsure, keep it. What
+  safe mode means to exclude but lets through (its option is expert) goes
+  too, and the leak goes into `docs/cvc5-changes.md`. Remove whole entries
+  and say in the file what was left out. The list and the rules are in
+  `docs/porting.md`, "Safe mode decides the scope".
+- **Take liberties in low-level details that answers do not depend on.**
+  Enumerations are numbered without what was deleted, and error messages
+  need not match cvc5's word for word. Note what such a liberty could change
+  in the comparison with cvc5, at the level of answers on cvc5's regressions
+  (`docs/porting.md`).
 - **Memory safety is a requirement.** Never relax `unsafe_code = "forbid"`.
   No dependency that binds C or C++; ask the user before adding any dependency
   that contains `unsafe` code.
@@ -68,7 +82,9 @@ must match, where a cvc5 file goes, and what is still undecided).
 ## Git
 
 Commit as you go, on a branch of its own, with messages that say what changed
-and why. Don't push, merge into `main` or rewrite history without the user.
+and why. For now, while development is rapid, merge finished work into `main`
+(fast-forward) and push `main`. Don't rewrite history or force-push without
+the user.
 
 ## Reporting
 

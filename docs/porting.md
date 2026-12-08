@@ -10,9 +10,19 @@ and are decided once, here, before the code depends on them.
 its `safe` build, is the ground truth.** eikon ports that revision's source
 and is compared with that build's binary. When eikon and cvc5 differ, eikon
 is wrong. That includes behaviour that looks like a bug in cvc5: it is
-matched, and recorded. [scripts/fetch-cvc5](../scripts/fetch-cvc5) restores
-the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`, as
-[scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
+matched, and recorded (below). [scripts/fetch-cvc5](../scripts/fetch-cvc5)
+restores the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`,
+as [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
+
+**What is wrong in cvc5 is written down for cvc5.** Porting cvc5 file by file
+is a close reading of it, and it finds things that are wrong: a bug, a check
+that lets through what safe mode means to exclude, a message that suggests
+an option safe mode refuses, code that nothing reaches. Each is recorded in
+[cvc5-changes.md](cvc5-changes.md), which is addressed to cvc5's
+maintainers: what happens at the pin, with an input that shows it, where in
+cvc5's source, why it is wrong, and what we suggest. eikon matches cvc5's
+behaviour anyway, with one exception: what safe mode means to exclude but
+lets through is deleted like the rest (below).
 
 **Safe mode decides the scope, and what it excludes is deleted.** cvc5's
 `safe` build (`configure.sh safe`) defines `CVC5_SAFE_MODE`: its
@@ -32,49 +42,70 @@ developer finds everything else where cvc5 has it. In detail:
 
 - **Deleted:** the theories safe mode disables (floating point, finite
   fields, bags, separation logic); the extensions it rejects in any input
-  (transcendental functions, `^`, `sqrt`, `iand`, `int.log2`, `match`,
-  nullables, codatatypes, relations, `set.map` and the other set operators
-  that take a function, recursive function definitions, `declare-pool`,
-  higher-order logic); and code that only the libraries the safe build
-  lacks reach (libpoly: irrational algebraic numbers, indexed root
-  predicates, coverings; CoCoA; normaliz: `int.star-contains`). Kinds that
-  nothing in cvc5 builds (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`,
-  `INTS_ISPOW2`) go too.
+  (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
+  codatatypes, relations, `set.map` and the other set operators that take a
+  function, recursive function definitions, `declare-pool`, higher-order
+  logic); oracles, whose option `--oracles` is expert; the extended set
+  operators `set.universe`, `set.complement` and `set.comprehension`, which
+  safe mode means to exclude (`--sets-exp` is expert) although cvc5 lets
+  some inputs with them through
+  ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
+  and code that only the libraries the safe build lacks reach (libpoly:
+  irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
+  normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
+  (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`) go too.
 - **Simplified:** code that can run only under option values safe mode
   never has. An option that safe mode fixes (an expert option, an option
   that does not support proofs, one that `setDefaultsPre` sets) has its one
   value, and the branches for the others are deleted.
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
-  `set.card` (bounded integers under finite model finding), `int.pow2` (the
-  RARE rewrites of bit-vectors and UF), array constants (models),
-  `HO_APPLY` and function constants, and pools (`:pool` annotations need no
-  `declare-pool`). Also what cvc5 answers in safe mode on some inputs, even
-  where it rejects others: `set.universe`, `set.complement` and
-  `set.comprehension`.
+  `set.card` (bounded integers under finite model finding), `int.pow2`,
+  `int.ispow2` and `int.log2` (the RARE rewrites of bit-vectors, and of UF
+  for `int.pow2`), array constants (models), `HO_APPLY` and function
+  constants, and pools (`:pool` annotations need no `declare-pool`).
 
 Before something is deleted, cvc5's source must show that safe mode rejects
 every input that uses it and that no code safe mode runs builds it, and,
 where it has a syntax, the reference binary must reject a small input that
-uses it. When in doubt, keep it. A file that leaves something out says so,
-in a line that names it.
+uses it. The search covers the payload class as well as the kind, since
+`mkConst` of a payload builds its kind without naming it, and the RARE
+rewrite files as well as the C++. When in doubt, keep it. A file that leaves
+something out says so, in a line that names it. Where cvc5 lets through what
+safe mode means to exclude (its option is expert, or it has no proofs),
+eikon deletes it all the same, and the leak goes into
+[cvc5-changes.md](cvc5-changes.md).
 
-Two consequences. An input that uses something deleted is an error in eikon
+Consequences. An input that uses something deleted is an error in eikon
 too, but not at the same point or with the same message: eikon's parser may
-not know the symbol. And `Kind` and `TheoryId` are numbered without what was
-deleted, in cvc5's order; so is the `NodeManager`'s first batch of nodes (one
-per operator kind), so every later node id is smaller than cvc5's by the same
-number (125 at the pin), and the order of terms is unchanged.
+not know the symbol. An input that cvc5 lets through although safe mode
+means to exclude it is an error in eikon, where cvc5 answers. And every
+enumeration (`Kind`, `TheoryId`, `InternalSkolemId`, and later the proof
+rules, rewrites, inferences and the rest) is numbered without what was
+deleted, in cvc5's order: eikon does not pad them to keep cvc5's numbers.
 
-Open: cvc5 sometimes turns such a number into a term. Proofs carry kinds and
-theories as integer constants (`ProofRuleChecker::mkKindNode`,
-`BuiltinProofRuleChecker::mkTheoryIdNode`), and internal skolems carry their
-`InternalSkolemId` (`SkolemManager::mkInternalSkolemFunction`). Where eikon's
-number differs, it makes a different integer constant, which can change the
-ids of the terms made after it. Either eikon keeps cvc5's numbers for these
-(explicit discriminants), or the difference is accepted. Until this is
-decided, `InternalSkolemId` keeps its one value for higher-order logic
-(`HO_TYPE_MATCH_PRED`), so that the others keep cvc5's numbers.
+That changes node ids, and how much it matters is judged at the granularity
+at which eikon is to be compared with cvc5: the answer on each of cvc5's
+regressions that safe mode admits, with its options, as telos compares them,
+and the models and values they print. The `NodeManager` makes one node per
+operator kind first, so every later node id is smaller than cvc5's by the
+same number (126 at the pin), and the order of terms is unchanged; ids are
+printed only for unnamed variables (`var_<id>`), which have not been seen in
+a model or a value. cvc5 also turns some of these numbers into terms:
+internal skolems carry their `InternalSkolemId`
+(`SkolemManager::mkInternalSkolemFunction`) and quantifier attributes theirs
+(`QuantAttributes::mkAttrInternal`), and proofs carry kinds, theories,
+rules, rewrites, inferences and trust ids as integer constants
+(`ProofRuleChecker::mkKindNode`, `BuiltinProofRuleChecker::mkTheoryIdNode`,
+`mkInferenceIdNode`, `mkTrustId`, ...). Where eikon's number differs, it makes
+a different small integer at the same moment. Whether that integer is new
+can differ, which shifts the ids of later terms by one but not their order;
+what changes is the order of that integer among the other terms. It can
+therefore change which side of an equality a small integer ends up on, and
+with that the search and the model, but not whether an answer is right. On
+the testbed it may move a borderline case between an answer, `unknown` and a
+timeout. A difference traced to it is recorded here; if there are many, this
+decision is revisited.
 
 **ava6 is a map, not a reference.** [ava6](https://github.com/ajreynol/ava6)
 strips cvc5 down to a fixed core close to safe mode. It shows the kind of
@@ -99,6 +130,8 @@ Open: how often to re-pin, and on what trigger.
 `get-value`. The options compared are the ones safe mode admits: the
 defaults, and the defaults with any one regular option. An input that cvc5
 rejects in safe mode is out of scope: eikon must reject it too, in any way.
+So is an input that cvc5 lets through although safe mode means to exclude
+it (above): eikon rejects it.
 
 **Not compared:** the text of proofs (eikon's need only be accepted by
 pathos), statistics, timing, and trace and debug output.
@@ -111,18 +144,23 @@ created before it, cvc5 orders terms by id, and that order decides, for
 example, which side of an equality comes first after rewriting:
 `(simplify (= y x))` prints `(= x y)` when `x` was declared first. So eikon
 creates terms when cvc5 does, frees them when cvc5 does (below), and a
-difference in ids is a bug.
+difference in the order of terms is a bug, except where an enumeration is
+numbered without what was deleted (above).
 
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
 same model" is not defined there. Such places are recorded as found, and
 matched once upstream fixes them (the pinned commit is one such fix).
 
-Open: whether error messages and the output of other commands (`get-info`,
-`get-unsat-core`, …) must match word for word. Whether eikon must reproduce
-the iteration order of C++'s `std::unordered_map` where cvc5's behaviour
-depends on it (it differs between the C++ standard libraries of Linux and
-macOS).
+**Errors need not match word for word.** Where cvc5 reports an error on an
+input in scope, eikon reports one, but its message, and for an input out of
+scope its point, may differ. The same holds for other minor details of
+output, which are decided as they come up and recorded here.
+
+Open: whether the output of other commands (`get-info`, `get-unsat-core`,
+…) must match word for word. Whether eikon must reproduce the iteration
+order of C++'s `std::unordered_map` where cvc5's behaviour depends on it (it
+differs between the C++ standard libraries of Linux and macOS).
 
 ## How it is checked
 

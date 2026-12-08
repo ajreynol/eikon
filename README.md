@@ -31,8 +31,9 @@ without being redesigned.
   logic, bags, finite fields, floating point, the theories' expert
   extensions, and code that only libraries absent from the safe build
   reach. Code that safe mode makes unreachable, such as branches for option
-  values it never allows, is simplified away. This is the one liberty eikon
-  takes with cvc5's code, as ava6 does.
+  values it never allows, is simplified away. This is the main liberty eikon
+  takes with cvc5's code, as ava6 does; the others are low-level details
+  that answers do not depend on, such as the wording of errors.
 - **Checked by pathos.** eikon writes CPC proofs as cvc5 does, and the rule
   is that it answers `unsat` only when the verified checker of
   [pathos](https://github.com/daniel-larraz/pathos) has said `correct` of
@@ -49,7 +50,9 @@ without being redesigned.
 
 - **Whether cvc5 is right.** A faithful port is as right as cvc5, plus its
   own mistakes. Its proofs are cvc5's proofs, so it is not a second,
-  independent producer of CPC.
+  independent producer of CPC. Porting cvc5 closely does turn up what looks
+  wrong in it, and that is written down for cvc5's maintainers in
+  [docs/cvc5-changes.md](docs/cvc5-changes.md).
 - **Whether `sat` is right.** pathos checks refutations, not models. A model
   from eikon is checked only as cvc5 checks its own (`--check-models`).
 - **How an SMT solver should be designed.** [telos](https://github.com/ajreynol/telos)
