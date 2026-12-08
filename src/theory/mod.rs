@@ -1,5 +1,7 @@
 //! cvc5's `src/theory/`, and its namespace `cvc5::internal::theory`.
 
+pub mod builtin;
+pub mod datatypes;
 pub mod theory_id;
 
 pub use self::theory_id::*;

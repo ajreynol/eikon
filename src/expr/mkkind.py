@@ -41,6 +41,7 @@ class CodeGenerator:
         self.type_constant_descriptions = ""
         self.kind_to_theory_id = ""
         self.kind_printers = ""
+        self.kind_values = ""
         self.kinds_enum_header = ""
         self.type_constant_list = ""
         self.template_data = ""
@@ -55,6 +56,8 @@ class CodeGenerator:
         self.kinds_enum_header_replacement_pattern = b'${kind_decls}'
         self.type_constant_list_replacement_pattern = b'${type_constant_list}'
         self.kind_printers_replacement_pattern = b'${kind_printers}'
+        # eikon: the kinds in order, for `Kind::new(i)` (`Kind(i)` in C++).
+        self.kind_values_replacement_pattern = b'${kind_values}'
         self.kind_to_theory_id_replacement_pattern = b'${kind_to_theory_id}'
         self.type_constant_descriptions_replacement_pattern = b'${type_constant_descriptions}'
         self.type_constant_to_theory_id_replacement_pattern = b'${type_constant_to_theory_id}'
@@ -115,6 +118,7 @@ class CodeGenerator:
 
                 self.kinds_enum_header += f"  /// {kind_comment} ({self.register_kind_counter})\n  {kind_name},\n"
                 self.kind_printers += f"    Kind::{kind_name} => \"{kind_name}\",\n"
+                self.kind_values += f"      Kind::{kind_name},\n"
                 self.kind_to_theory_id += f"        Kind::{kind_name} => return {theory_id},\n"
             elif kind_type == "sort":
                 self.register_sort(kind, theory_id)
@@ -202,6 +206,8 @@ class CodeGenerator:
                            self.kinds_enum_header)
         self.fill_template(self.kind_printers_replacement_pattern,
                            self.kind_printers)
+        self.fill_template(self.kind_values_replacement_pattern,
+                           self.kind_values)
         self.fill_template(self.kind_to_theory_id_replacement_pattern,
                            self.kind_to_theory_id)
 

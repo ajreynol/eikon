@@ -1,0 +1,8 @@
+# Node, TNode and TypeNode hash and compare by their NodeValue's id and
+# address, which never change, so they are sound keys although a NodeValue
+# has interior mutability (its reference count).
+ignore-interior-mutability = [
+    "eikon::expr::node::TNode",
+    "eikon::expr::node::Node",
+    "eikon::expr::type_node::TypeNode",
+]

@@ -41,6 +41,17 @@ ${kind_printers}
     Kind::LAST_KIND => "LAST_KIND",
     }
   }
+
+  /// eikon: `Kind(i)`, the kind whose value is `i`, from -1
+  /// (`UNDEFINED_KIND`) to `LAST_KIND`.
+  pub fn new(i: i32) -> Kind {
+    static kinds: &[Kind] = &[
+      Kind::UNDEFINED_KIND,
+      Kind::NULL_EXPR,
+${kind_values}      Kind::LAST_KIND,
+    ];
+    kinds[(i + 1) as usize]
+  }
 }
 
 /// Returns true if the given kind is associative. This is used by ExprManager

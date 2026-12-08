@@ -23,3 +23,4 @@ pub mod real_algebraic_number_poly_imp;
 pub mod regexp;
 pub mod roundingmode;
 pub mod string;
+pub mod uninterpreted_sort_value;

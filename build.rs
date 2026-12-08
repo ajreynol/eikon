@@ -96,4 +96,20 @@ fn main() {
         "src/expr/kind_template.rs",
         "src/expr/kind.rs",
     );
+    generate(
+        &python,
+        &root,
+        &out,
+        "src/expr/mkmetakind.py",
+        "src/expr/metakind_template.rs",
+        "src/expr/metakind.rs",
+    );
+    generate(
+        &python,
+        &root,
+        &out,
+        "src/expr/mkmetakind.py",
+        "src/expr/node_manager_template.rs",
+        "src/expr/node_manager.rs",
+    );
 }

@@ -13,6 +13,9 @@
 #   T(...)                   T::new(...)     (any other constructor)
 #   (*e)                     e.star()        (unary operator*)
 #
+# rust_path does the same for a type or function-object name in expression
+# position: ::cvc5::internal::F< ::cvc5::internal::T > is crate::F::<crate::T>.
+#
 # An expression it cannot read is passed through unchanged, so the Rust
 # compiler reports it where it is used.
 ##
@@ -38,3 +41,12 @@ def rust_expr(expr):
     e = _CONSTRUCTOR.sub(
         lambda m: f'{m.group(1)}::default()' if m.group(2) else f'{m.group(1)}::new(', e)
     return e
+
+
+def rust_path(cxx):
+    """The Rust path, in expression position, for a C++ type or functor name
+    such as ::cvc5::internal::UnsignedHashFunction< ::cvc5::internal::BitVectorSize >:
+    namespaces become module paths and template arguments a turbofish."""
+    p = re.sub(r'\s+', '', str(cxx))
+    p = re.sub(r'(?:^|(?<=[^\w]))(?:::)?cvc5::internal::', 'crate::', p)
+    return p.replace('<', '::<')

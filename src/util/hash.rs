@@ -1,5 +1,17 @@
 //! Port of src/util/hash.h.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::BuildHasherDefault;
+
+/// eikon: the map eikon uses where cvc5 uses `std::unordered_map`: std's,
+/// with a hasher that has no random seed, so that a run does not depend on
+/// one. Its iteration order is not cvc5's (docs/porting.md).
+pub type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
+
+/// eikon: the set eikon uses where cvc5 uses `std::unordered_set`; see
+/// `HashMap`.
+pub type HashSet<K> = std::collections::HashSet<K, BuildHasherDefault<DefaultHasher>>;
+
 pub mod fnv1a {
     pub const offsetBasis: u64 = 14695981039346656037;
 
