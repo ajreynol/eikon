@@ -429,6 +429,15 @@ but not yet agreed with the maintainer:
   `Option<&mut dyn fmt::Write>`; `(*errOut) << a << b` is
   `let _ = write!(errOut, "{}{}", a, b)`, since a C++ stream's failure is
   not checked either. A `std::stringstream` is a `String`.
+- Passing `errOut` on and using it again (`checkMaybeBitVector(t, errOut)`
+  in a loop) reborrows it as `NodeManager::getType` does:
+  `errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)`.
+  `errOut.as_deref_mut()` keeps the trait object's lifetime, so it borrows
+  `errOut` for good and fails in a loop.
+- A write to `*errOut` that cvc5 does not guard with `if (errOut)` is
+  `errOut.unwrap()`: where cvc5 dereferences a null pointer, eikon panics.
+  Each such place is in [cvc5-changes.md](cvc5-changes.md)
+  ([src/theory/bv/theory_bv_type_rules.rs](../src/theory/bv/theory_bv_type_rules.rs)).
 - An exception that holds a node (`TypeCheckingExceptionPrivate`) cannot
   carry it in the panic, which must be `Send`: it holds a key into a table
   of the thread that threw it, which keeps the node, counted, until the
@@ -437,6 +446,13 @@ but not yet agreed with the maintainer:
 - Printing (`operator<<` of a `Kind`, `Node` or `TypeNode`) goes through
   printer/printer, which is not yet ported. Until it is, `Display` writes a
   kind's name and a node's short `Debug` form; only error messages use it.
+- `if (a) { if (b) { ... } }`, whose outer block holds nothing else, is
+  `if a && b { ... }`, and `if (a && errOut)` (or an `if (errOut)` alone
+  inside `if (a)`) is `if a && let Some(errOut) = errOut { ... }`, because
+  Clippy's `collapsible_if` rejects the nested form. The alternative is to
+  allow the lint in the workspace and keep cvc5's nesting.
+- A statement after a `throw` (`throw ...; return TypeNode::null();`) is
+  left out: `throw!` does not return, and Rust warns of unreachable code.
 
 **Not yet decided**, and code that depends on one waits:
 
