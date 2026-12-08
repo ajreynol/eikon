@@ -2,8 +2,9 @@
 //!
 //! eikon has no GMP: malachite stands in for it (docs/porting.md, "Where Rust
 //! forces a difference"). What cvc5 takes from GMP's behaviour, rather than
-//! from its own code, is reproduced here: the hash of an integer, and the
-//! syntax `mpz_set_str` accepts.
+//! from its own code, is reproduced here: the hash of an integer, the
+//! syntax `mpz_set_str` accepts, and the primality test of
+//! `mpz_probab_prime_p`.
 
 use malachite_base::num::conversion::traits::FromStringBase;
 use malachite_nz::integer::Integer as Mpz;
@@ -204,4 +205,234 @@ pub fn mpq_cmp(num1: &Mpz, den1: &Natural, num2: &Mpz, den2: &Natural) -> i64 {
         sign_of(p1.cmp(&p2))
     };
     if num1_sign < 0 { -cc } else { cc }
+}
+
+/// `isprime(t)` of GMP 6.3.0 (mpz/pprime_p.c): trial division of an odd
+/// `t >= 3`.
+fn isprime(t: u64) -> bool {
+    let mut d: u64 = 3;
+    loop {
+        let q = t / d;
+        let r = t - q * d;
+        if q < d {
+            return true;
+        }
+        d += 2;
+        if r == 0 {
+            return false;
+        }
+    }
+}
+
+/// `mpz_probab_prime_p(n, reps)` of GMP 6.3.0 (mpz/pprime_p.c and
+/// mpz/millerrabin.c): 2 if `n` is prime, 1 if it is probably prime, 0 if it
+/// is composite. GMP tests `|n|`: up to 1000000 by trial division; above, by
+/// trial division by small primes and then the Baillie-PSW test (a strong
+/// probable-prime test to base 2 and a strong Lucas test), answering 2 for a
+/// number below 52 * 2^40 that passes and 1 for a larger one.
+///
+/// For a number of more than 64 bits that passes Baillie-PSW, GMP then runs
+/// `reps - 24` more Miller-Rabin tests with bases drawn from its default
+/// random generator. Those are not reproduced: they can only turn the answer
+/// to 0 for a composite number that passes Baillie-PSW, and no such number is
+/// known.
+pub fn mpz_probab_prime_p(n: &Mpz, reps: i32) -> i32 {
+    use malachite_base::num::arithmetic::traits::Parity;
+    use malachite_base::num::logic::traits::SignificantBits;
+    let _ = reps;
+    // Handle small and negative n: GMP tests the absolute value.
+    let n = n.unsigned_abs_ref();
+    if *n <= 1000000u32 {
+        let n0 = u64::try_from(n).unwrap_or(0);
+        let is_prime = if n0 & 1 == 1 && n0 > 1 {
+            isprime(n0)
+        } else {
+            n0 == 2
+        };
+        return if is_prime { 2 } else { 0 };
+    }
+
+    // If n is now even, it is not a prime.
+    if n.even() {
+        return 0;
+    }
+
+    // Check if n has small factors: PP is the product of the odd primes up
+    // to 53.
+    const PP: u64 = 0xE221F97C30E94E1D;
+    let r = u64::try_from(&(n % Natural::from(PP))).unwrap_or(0);
+    for p in [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53] {
+        if r % p == 0 {
+            return 0;
+        }
+    }
+
+    // Do more dividing. We collect small primes, using umul_ppmm, until we
+    // overflow a single limb. We divide our number by the small primes
+    // product, and look for factors in the remainder. (As in GMP, the primes
+    // still collected when the loop ends are not tried.)
+    {
+        const PP_FIRST_OMITTED: u64 = 59;
+        let ln2 = n.significant_bits();
+        let mut primes: Vec<u64> = Vec::new();
+        let mut p: u64 = 1;
+        let mut q = PP_FIRST_OMITTED;
+        while q < ln2 {
+            if isprime(q) {
+                let prod = u128::from(p) * u128::from(q);
+                if prod >> 64 != 0 {
+                    let r = u64::try_from(&(n % Natural::from(p))).unwrap_or(0);
+                    while let Some(prime) = primes.pop() {
+                        if r % prime == 0 {
+                            return 0;
+                        }
+                    }
+                    p = q;
+                } else {
+                    p = prod as u64;
+                }
+                primes.push(q);
+            }
+            q += 2;
+        }
+    }
+
+    // Perform a number of Miller-Rabin tests: mpz_millerrabin. Find q and k,
+    // where q is odd and n = 1 + 2**k * q.
+    let nm = n >> 1u32;
+    let k = nm.trailing_zeros().unwrap_or(0);
+    let q = &nm >> k;
+    let k = k + 1;
+    // BPSW test
+    let is_prime = millerrabin(n, &Natural::from(2u32), &q, k) && mpz_stronglucas(n);
+    if !is_prime {
+        return 0;
+    }
+    // Consider numbers up to 35*2^46 that pass the SPRP test as primes.
+    if *n < 52u64 << 40 {
+        return 2;
+    }
+    1
+}
+
+/// `millerrabin(n, x, y, q, k)` of GMP 6.3.0 (mpz/millerrabin.c): the strong
+/// probable-prime test to base `x` of `n = 1 + 2^k * q`.
+fn millerrabin(n: &Natural, x: &Natural, q: &Natural, k: u64) -> bool {
+    use malachite_base::num::arithmetic::traits::{ModPow, ModSquare};
+    let mut y = x.mod_pow(q, n);
+    let nm1 = n - Natural::from(1u32);
+    if y == 1u32 || y == nm1 {
+        return true;
+    }
+    for _ in 1..k {
+        y = (&y).mod_square(n);
+        if y == nm1 {
+            return true;
+        }
+        // y == 1 means that the previous y was a non-trivial square root
+        // of 1 (mod n). y == 0 means that n is a power of the base.
+        // In either case, n is not prime.
+        if y <= 1u32 {
+            return false;
+        }
+    }
+    false
+}
+
+/// The Jacobi symbol (a/b) of an odd b > 0.
+fn jacobi(a: u64, b: u64) -> i32 {
+    let (mut a, mut b) = (a % b, b);
+    let mut result = 1;
+    while a != 0 {
+        while a % 2 == 0 {
+            a /= 2;
+            if b % 8 == 3 || b % 8 == 5 {
+                result = -result;
+            }
+        }
+        std::mem::swap(&mut a, &mut b);
+        if a % 4 == 3 && b % 4 == 3 {
+            result = -result;
+        }
+        a %= b;
+    }
+    if b == 1 { result } else { 0 }
+}
+
+/// `mpz_stronglucas(n)` of GMP 6.3.0 (mpz/stronglucas.c): the strong Lucas
+/// test of an odd `n` prime to 6, with the parameters suggested for the BPSW
+/// test: P = 1 and Q = (1 - D) / 4, for the first D of 5, -7, 9, -11, ...
+/// with (D/n) = -1. A square, and an `n` with a factor in common with a D
+/// met before that one, are composite.
+fn mpz_stronglucas(n: &Natural) -> bool {
+    use malachite_base::num::arithmetic::traits::{CheckedSqrt, DivMod, Parity};
+    use malachite_base::num::logic::traits::{BitAccess, SignificantBits};
+    if n.checked_sqrt().is_some() {
+        // A square is composite.
+        return false;
+    }
+    // For the Ds of the sequence, which are 1 modulo 4, (D/n) = (n/|D|).
+    let mut absD: u64 = 5;
+    let mut negative = false;
+    let D: i64 = loop {
+        let r = u64::try_from(&(n % Natural::from(absD))).unwrap_or(0);
+        match jacobi(r, absD) {
+            -1 => {
+                break if negative {
+                    -(absD as i64)
+                } else {
+                    absD as i64
+                };
+            }
+            0 => return false,
+            _ => {}
+        }
+        absD += 2;
+        negative = !negative;
+    };
+    let P: i64 = 1;
+    let Q: i64 = (1 - D) / 4;
+    let nn = Mpz::from(n.clone());
+    let modn = |x: Mpz| -> Mpz { x.div_mod(&nn).1 };
+    let half = |x: Mpz| -> Mpz {
+        if x.even() {
+            x >> 1u32
+        } else {
+            (x + &nn) >> 1u32
+        }
+    };
+    // n + 1 = d * 2^s, with d odd.
+    let np1 = n + Natural::from(1u32);
+    let s = np1.trailing_zeros().unwrap_or(0);
+    let d = &np1 >> s;
+    // U_k, V_k and Q^k for k = 1, then for the longer prefixes of the bits
+    // of d, up to k = d.
+    let mut U = Mpz::from(1);
+    let mut V = Mpz::from(P);
+    let mut Qk = modn(Mpz::from(Q));
+    for i in (0..d.significant_bits() - 1).rev() {
+        U = modn(&U * &V);
+        V = modn(&V * &V - Mpz::from(2) * &Qk);
+        Qk = modn(&Qk * &Qk);
+        if d.get_bit(i) {
+            let U1 = half(modn(Mpz::from(P) * &U + &V));
+            let V1 = half(modn(Mpz::from(D) * &U + Mpz::from(P) * &V));
+            U = U1;
+            V = V1;
+            Qk = modn(&Qk * Mpz::from(Q));
+        }
+    }
+    // n is a strong Lucas probable prime if U_d = 0 or V_{d 2^r} = 0 for
+    // some 0 <= r < s.
+    if U == 0 || V == 0 {
+        return true;
+    }
+    for _ in 1..s {
+        V = modn(&V * &V - Mpz::from(2) * &Qk);
+        if V == 0 {
+            return true;
+        }
+        Qk = modn(&Qk * &Qk);
+    }
+    false
 }
