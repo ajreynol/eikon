@@ -142,8 +142,7 @@ fn mkSkolem_with_name() {
     assert_eq!(x.getKind(), Kind::DUMMY_SKOLEM);
     assert_eq!(x.getNumChildren(), 0);
     assert_eq!(x.getAttribute(VarNameAttr), "x");
-    // ASSERT_EQ(x.getType(), *d_boolTypeNode): getType waits for the type
-    // checker.
+    assert_eq!(x.getType(None), t.d_boolTypeNode);
 }
 
 #[test]

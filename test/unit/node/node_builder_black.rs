@@ -14,8 +14,6 @@
 //!   indexes with `usize`, as for Node.
 //! - The fixture's members are the constant `d_specKind` and the function
 //!   `push_back`, which takes the fixture.
-//! - `getType` is not yet ported, so `leftist_building` does not check the
-//!   types of the node it builds.
 
 use eikon::{Kind, Node, NodeBuilder, Rational};
 
@@ -454,11 +452,10 @@ fn leftist_building() {
 
     let n = Node::from(nb);
     assert_eq!(n.getNumChildren(), 3);
-    // eikon: getType is not yet ported.
-    // assert_eq!(n.getType(), t.d_realTypeNode);
-    // assert_eq!(n[0].getType(), t.d_boolTypeNode);
-    // assert_eq!(n[1].getType(), t.d_realTypeNode);
-    // assert_eq!(n[2].getType(), t.d_realTypeNode);
+    assert_eq!(n.getType(None), t.d_realTypeNode);
+    assert_eq!(n[0].getType(None), t.d_boolTypeNode);
+    assert_eq!(n[1].getType(None), t.d_realTypeNode);
+    assert_eq!(n[2].getType(None), t.d_realTypeNode);
 
     let nota = t.d_nodeManager.mkNode(Kind::NOT, &a);
     let nota_or_b_or_c = t.d_nodeManager.mkNode(Kind::OR, (&nota, &b, &c));
