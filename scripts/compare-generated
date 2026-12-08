@@ -49,6 +49,17 @@ def rust_enum(text, start):
     return re.findall(r"^\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*-?\d+)?\s*(?:,|$)", block(text, start, "\n}"), re.M)
 
 
+def arity(a):
+    """An arity bound, with the names of NodeValue's constant made alike."""
+    return "MAX_CHILDREN" if a.endswith("MAX_CHILDREN") else a
+
+
+def hasher(h):
+    """A hash function's name, with cvc5's namespace and eikon's crate root
+    removed and the spaces and turbofish of template arguments made alike."""
+    return h.replace("::cvc5::internal::", "").replace("crate::", "").replace(" ", "").replace("::<", "<")
+
+
 def compare(what, ours, theirs):
     if ours == theirs:
         print(f"same  {what} ({len(ours)})")
@@ -93,6 +104,48 @@ def main():
     ok &= compare("TypeConstant descriptions",
                   dict(re.findall(r'^\s*([A-Z_]+_TYPE\w*) => "([^"]*)"', rs, re.M)),
                   dict(re.findall(r'case ([A-Z_]+_TYPE\w*): return "([^"]*)";', cpp)))
+
+    # metakind: mkmetakind.py's tables, from metakind_template.{h,cpp}.
+    rs = read(os.path.join(out, "src", "expr", "metakind.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "expr", "metakind.cpp"))
+    ok &= compare("metaKindOf, in order",
+                  re.findall(r"metakind::(\w+),?\s+/\* (\w+) \*/", block(rs, "metaKinds: &[", "];")),
+                  re.findall(r"metakind::(\w+),?\s+/\* (\w+) \*/", block(cpp, "metaKinds[] = {", "};")))
+    for name in ("lbs", "ubs"):
+        ok &= compare(f"{'getMinArityForKind' if name == 'lbs' else 'getMaxArityForKind'} ({name}), in order",
+                      [(arity(a), k) for a, k in re.findall(r"([\w:]+),?\s+/\* (\w+) \*/",
+                                                            block(rs, f"{name}: &[", "];"))],
+                      [(arity(a), k) for a, k in re.findall(r"([\w:]+),?\s+/\* (\w+) \*/",
+                                                            block(cpp, f"{name}[] = {{", "};"))])
+    ok &= compare("operatorToKind",
+                  dict(re.findall(r"Kind::(\w+) => return Kind::(\w+),",
+                                  block(rs, "pub fn operatorToKind", "\n}"))),
+                  dict(re.findall(r"case Kind::(\w+): return Kind::(\w+);",
+                                  block(cpp, "Kind operatorToKind", "\n}"))))
+    ok &= compare("constHash: payload and hash function of each constant kind",
+                  {k: (hasher(h), t) for k, h, t in re.findall(
+                      r"Kind::(\w+) => \{\s*return ([\w:<>]+)::hash\(c\.downcast_ref::<(\w+)>", rs)},
+                  {k: (hasher(h), t) for k, h, t in re.findall(
+                      r"case Kind::(\w+):\s*return ([\w:<> ]+)\(\)\(nv->getConst< (\w+) >\(\)\);", cpp)})
+    ok &= compare("NodeValueCompare::compare: payload of each constant kind",
+                  dict(re.findall(r"Kind::(\w+) => \{\s*return NodeValueConstCompare::<(\w+), pool>", rs)),
+                  dict(re.findall(r"case Kind::(\w+):\s*return NodeValueConstCompare<Kind::\w+, (\w+), pool>",
+                                  cpp)))
+    ok &= compare("deleteNodeValueConstant: payload of each constant kind",
+                  dict(re.findall(r"Kind::(\w+) => \{\s*destroy_at::<(\w+)>", rs)),
+                  dict(re.findall(r"case Kind::(\w+):\s*std::destroy_at\(reinterpret_cast< (\w+)\* >", cpp)))
+
+    # node_manager: the specializations of mkConst that mkmetakind.py writes.
+    rs = read(os.path.join(out, "src", "expr", "node_manager.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "expr", "node_manager.cpp"))
+    ok &= compare("mkConst<T>(const T&): payload and kind, in order",
+                  re.findall(r"impl MkConst for (\w+) \{\s*const KIND: Kind = Kind::(\w+);", rs),
+                  re.findall(r"Node NodeManager::mkConst<(\w+)>\(const \w+& val\)\s*\{\s*"
+                             r"return mkConstInternal<Node, \w+>\(::cvc5::internal::Kind::(\w+), val\);", cpp))
+    ok &= compare("mkConst(Kind, const T&): payload, in order",
+                  re.findall(r"impl MkConstKind for (\w+) \{\}", rs),
+                  re.findall(r"Node NodeManager::mkConst\(Kind k, const (\w+)& val\)", cpp))
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 
