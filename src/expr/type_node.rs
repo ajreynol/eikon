@@ -5,19 +5,13 @@
 //! returns a `TypeNode` by value in cvc5, is the method `index` rather than
 //! `std::ops::Index` (which can only lend a reference).
 //!
-//! Not yet ported: the methods that need datatypes (expr/dtype), type
-//! properties (expr/type_properties), cardinalities (util/cardinality), type
+//! Not yet ported: the methods that need type properties
+//! (expr/type_properties), cardinalities (util/cardinality), type
 //! enumerators or options: `getCardinality`, `getCardinalityClass`,
-//! `isCardinalityLessThan`, `isClosedEnumerable`, `isFirstClass`,
-//! `isWellFounded`, `isInstanceOf`, `leastUpperBound`,
-//! `greatestLowerBound`, `unifyInternal`, `isComparableTo`, `isRecord`,
-//! `isInstantiatedDatatype`, `isInstantiated`, `instantiate` for datatypes,
-//! `isParameterInstantiatedDatatype`, `isCodatatype`, `isSygusDatatype` and
-//! `getDType`; `getBitVectorSize` and `isBitVector(size)` (they wait for
-//! util/bitvector);
-//! `getAbstractedKind`, `isFullyAbstract` and `isMaybeKind` (they wait for
-//! theory/builtin/abstract_type); and printing (`toString`, `toStream`,
-//! `printAst`, `operator<<`), which goes through printer/printer.
+//! `isCardinalityLessThan`, `isClosedEnumerable`, `isWellFounded`;
+//! `getBitVectorSize` and `isBitVector(size)` (they wait for
+//! util/bitvector); and printing (`toString`, `toStream`, `printAst`,
+//! `operator<<`), which goes through printer/printer.
 //!
 //! Not ported, because safe mode excludes their types (docs/porting.md,
 //! "Safe mode decides the scope"): `isRoundingMode`, `isFiniteField`,
@@ -32,6 +26,7 @@ use std::rc::Rc;
 
 use crate::Assert;
 use crate::expr::attribute_internals::AttrKind;
+use crate::expr::dtype::DType;
 use crate::expr::kind::{Kind, TypeConstant};
 use crate::expr::metakind::metakind;
 use crate::expr::metakind::{MetaKind, metaKindOf};
@@ -233,6 +228,27 @@ impl TypeNode {
     /// Returns true if this type is a null type.
     pub fn isNull(&self) -> bool {
         NodeValue::isNullValue(&self.d_nv)
+    }
+
+    /// Is this a first-class type?
+    /// First-class types are types for which:
+    /// (1) we handle equalities between terms of that type, and
+    /// (2) they are allowed to be parameters of parametric types (e.g. index or
+    /// element types of arrays).
+    ///
+    /// Examples of types that are first-class include sorts, records, tuples,
+    /// datatypes, arrays, bitvectors, integers and booleans.
+    ///
+    /// Examples of types that are not first-class include constructor types,
+    /// selector types, tester types, regular expressions and SExprs.
+    pub fn isFirstClass(&self) -> bool {
+        let k = self.getKind();
+        k != Kind::CONSTRUCTOR_TYPE
+            && k != Kind::SELECTOR_TYPE
+            && k != Kind::TESTER_TYPE
+            && k != Kind::UPDATER_TYPE
+            && k != Kind::ABSTRACT_TYPE
+            && (k != Kind::TYPE_CONSTANT || *self.getConst::<TypeConstant>() != TypeConstant::SEXPR_TYPE)
     }
 
     /// Is this the Boolean type?
@@ -460,7 +476,7 @@ impl TypeNode {
 
     /// Get the types of the parameters of an instantiated type.
     pub fn getInstantiatedParamTypes(&self) -> Vec<TypeNode> {
-        // Assert(isInstantiated()): waits for expr/dtype.
+        Assert!(self.isInstantiated());
         let mut params = Vec::new();
         for i in 1..self.getNumChildren() {
             params.push(self.index(i));
@@ -504,6 +520,11 @@ impl TypeNode {
         self.getKind() == Kind::TUPLE_TYPE
     }
 
+    /// Is this a record type?
+    pub fn isRecord(&self) -> bool {
+        self.getKind() == Kind::DATATYPE_TYPE && self.getDType().isRecord()
+    }
+
     /// Get the length of a tuple type
     pub fn getTupleLength(&self) -> usize {
         Assert!(self.isTuple());
@@ -536,16 +557,68 @@ impl TypeNode {
         self.getKind() == Kind::PARAMETRIC_DATATYPE
     }
 
-    /// Is this an instantiated uninterpreted sort?
+    /// Is this a codatatype type
+    pub fn isCodatatype(&self) -> bool {
+        if self.isDatatype() {
+            return self.getDType().isCodatatype();
+        }
+        false
+    }
+
+    /// Is this a fully instantiated datatype type
+    pub fn isInstantiatedDatatype(&self) -> bool {
+        let k = self.getKind();
+        if k == Kind::DATATYPE_TYPE || k == Kind::TUPLE_TYPE {
+            return true;
+        }
+        if k != Kind::PARAMETRIC_DATATYPE {
+            return false;
+        }
+        let dt = self.index(0).getDType();
+        let n = dt.getNumParameters();
+        Assert!(n < self.getNumChildren());
+        for i in 0..n {
+            if dt.getParameter(i) == self.index(i + 1) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Is this an uninterpreted sort constructed from instantiating an
+    /// uninterpreted sort constructor?
     pub fn isInstantiatedUninterpretedSort(&self) -> bool {
         self.getKind() == Kind::INSTANTIATED_SORT_TYPE
     }
 
-    /// Instantiate parametric type (parametric datatype or uninterpreted
-    /// sort constructor).
+    /// Return true if this is an instantiated parametric datatype or
+    /// uninterpreted sort constructor type.
+    pub fn isInstantiated(&self) -> bool {
+        self.isInstantiatedDatatype() || self.isInstantiatedUninterpretedSort()
+    }
+
+    /// Is this a sygus datatype type
+    pub fn isSygusDatatype(&self) -> bool {
+        if self.isDatatype() {
+            return self.getDType().isSygus();
+        }
+        false
+    }
+
+    /// Instantiate parametric type (parametric datatype or uninterpreted sort
+    /// constructor type).
     ///
-    /// eikon: only uninterpreted sort constructors yet (datatypes wait for
-    /// expr/dtype).
+    /// The parameter params should be non-empty for parametric datatypes and
+    /// sort constructors.
+    ///
+    /// If this TypeNode is a parametric datatype, this constructs the
+    /// instantiated version of this parametric datatype. For example, passing
+    /// (par (T) (List T)), { Int } will return (List Int).
+    ///
+    /// If this is an uninterpreted sort constructor type, this constructs the
+    /// instantiated version of this sort constructor. For example, for a sort
+    /// constructor declared via (declare-sort U 2), passing { Int, Int } will
+    /// generate the instantiated sort (U Int Int).
     pub fn instantiate(&self, params: &[TypeNode]) -> TypeNode {
         let nm = self.getNodeManager();
         let k = self.getKind();
@@ -562,6 +635,14 @@ impl TypeNode {
             Assert!(self.isUninterpretedSortConstructor());
             nm.mkSort_ctor(self, params)
         }
+    }
+
+    /// Is this an instantiated datatype parameter
+    pub fn isParameterInstantiatedDatatype(&self, n: usize) -> bool {
+        Assert!(self.getKind() == Kind::PARAMETRIC_DATATYPE);
+        let dt = self.index(0).getDType();
+        Assert!(n < dt.getNumParameters());
+        dt.getParameter(n) != self.index(n + 1)
     }
 
     /// Is this a constructor type?
@@ -582,6 +663,14 @@ impl TypeNode {
     /// Is this a datatype updater type?
     pub fn isDatatypeUpdater(&self) -> bool {
         self.getKind() == Kind::UPDATER_TYPE
+    }
+
+    /// Get the internal Datatype specification from a datatype type.
+    ///
+    /// eikon: the NodeManager's `Rc` of it, where cvc5 returns a reference
+    /// (docs/porting.md, "Conventions to confirm").
+    pub fn getDType(&self) -> Rc<DType> {
+        self.getNodeManager().getDTypeFor(self)
     }
 
     /// Is this a fully instantiated uninterpreted sort?
