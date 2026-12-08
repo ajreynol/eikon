@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Compare eikon's NodeManager with cvc5's, on random scripts of node
+operations: the id of every node made must be the same.
+
+Ids are given in order of creation, and a node built again after being freed
+gets a new one, so the ids show that eikon creates, finds in the pool, frees
+(as zombies, collected beyond 5000) and reuses nodes as cvc5 does.
+
+The cvc5 side is scripts/compare-nodes.cpp linked with the object files of
+the reference build (deps/cvc5/build/src: cvc5-obj, cvc5base, cvc5context)
+and the libraries libcvc5 links; the eikon side is examples/compare_nodes.rs.
+The script's operations are listed in compare-nodes.cpp. This script tracks
+the sort of each live node, so that every node it asks for is well sorted.
+
+Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
+Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
+Exit status: 0 same, 1 different, 2 could not run.
+"""
+
+import argparse
+import os
+import random
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILD = os.path.join(ROOT, "deps", "cvc5", "build")
+OUT = os.path.join(ROOT, "target", "compare-nodes")
+
+
+def flags(name):
+    """A variable of cvc5-obj's flags.make, split into arguments."""
+    path = os.path.join(BUILD, "src", "CMakeFiles", "cvc5-obj.dir", "flags.make")
+    with open(path) as f:
+        for line in f:
+            if line.startswith(name + " = "):
+                return line[len(name) + 3:].split()
+    raise SystemExit(f"compare-nodes: no {name} in {path}")
+
+
+def link_inputs():
+    """What libcvc5 is linked from, as its link.txt says, but for itself."""
+    src = os.path.join(BUILD, "src")
+    with open(os.path.join(src, "CMakeFiles", "cvc5.dir", "link.txt")) as f:
+        words = f.read().split()
+    inputs = []
+    for w in words:
+        w = w.strip('"')
+        if w.endswith(".o") or w.endswith(".a") or w.endswith(".dylib") or w.endswith(".so"):
+            if os.path.basename(w).startswith("libcvc5."):
+                continue
+            inputs.append(w if os.path.isabs(w) else os.path.normpath(os.path.join(src, w)))
+    return inputs
+
+
+def build_driver():
+    driver = os.path.join(OUT, "driver")
+    source = os.path.join(ROOT, "scripts", "compare-nodes.cpp")
+    inputs = link_inputs()
+    if os.path.exists(driver) and all(
+        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [source]
+    ):
+        return driver
+    os.makedirs(OUT, exist_ok=True)
+    obj = os.path.join(OUT, "driver.o")
+    subprocess.run(["c++"] + flags("CXX_DEFINES") + flags("CXX_INCLUDES")
+                   + ["-O2", "-std=c++17", "-w", "-c", source, "-o", obj], check=True)
+    libdirs = sorted({os.path.dirname(i) for i in inputs if not i.endswith(".o")})
+    subprocess.run(["c++", "-o", driver, obj] + inputs
+                   + [f"-Wl,-rpath,{d}" for d in libdirs], check=True)
+    return driver
+
+
+KINDS = {
+    # kind: (child sort, number of children (None: 2 to 5), result sort)
+    "NOT": ("B", 1, "B"),
+    "AND": ("B", None, "B"),
+    "OR": ("B", None, "B"),
+    "XOR": ("B", 2, "B"),
+    "IMPLIES": ("B", 2, "B"),
+    "ADD": ("I", None, "I"),
+    "MULT": ("I", None, "I"),
+    "SUB": ("I", 2, "I"),
+    "NEG": ("I", 1, "I"),
+    "LT": ("I", 2, "B"),
+    "LEQ": ("I", 2, "B"),
+    "BITVECTOR_ADD": ("V8", None, "V8"),
+    "BITVECTOR_AND": ("V8", None, "V8"),
+    "BITVECTOR_NOT": ("V8", 1, "V8"),
+}
+
+
+def script(seed, count):
+    rng = random.Random(seed)
+    live = []  # the sort of each live node
+    lines = []
+
+    def pick(sort):
+        return [i for i, s in enumerate(live) if s == sort]
+
+    def push(line, sort):
+        lines.append(line)
+        live.append(sort)
+
+    names = 0
+    while len(lines) < count:
+        r = rng.random()
+        # Drop more as the live set grows, so that it stays near a few
+        # hundred nodes and freed nodes pile up as zombies.
+        if live and r < min(0.6, len(live) / 600):
+            i = rng.randrange(len(live))
+            lines.append(f"D {i}")
+            live[i] = live[-1]
+            live.pop()
+            continue
+        r = rng.random()
+        if r < 0.03:
+            sorts = ["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U"]
+            t = rng.choice("FPASGQN")
+            if t == "N":
+                names += 1
+                lines.append(f"T N n{names}")
+            else:
+                binary = t in "FPA"
+                lines.append(f"T {t} {rng.choice(sorts)}" + (f" {rng.choice(sorts)}" if binary else ""))
+            continue
+        if r < 0.08:
+            names += 1
+            sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U"])
+            op = "S" if rng.random() < 0.85 else "B"
+            # A fresh sort (U) has nothing to combine with; it still makes
+            # nodes, so keep it but never pick it as a child.
+            push(f"{op} {op.lower()}{names} {sort}", sort if sort[0] != "V" or sort == "V8" else "-")
+        elif r < 0.12:
+            push(f"C {rng.randint(0, 1)}", "B")
+        elif r < 0.20:
+            push(f"Z {rng.choice([rng.randint(-5, 5), rng.randint(-10**6, 10**6)])}", "I")
+        elif r < 0.22:
+            push(f"Q {rng.randint(-20, 20)} {rng.randint(1, 20)}", "R")
+        else:
+            k = rng.choice(list(KINDS) + ["EQUAL", "ITE"])
+            if k == "EQUAL":
+                sort = rng.choice(["B", "I", "V8"])
+                cands = pick(sort)
+                if not cands:
+                    continue
+                push(f"N EQUAL {rng.choice(cands)} {rng.choice(cands)}", "B")
+            elif k == "ITE":
+                sort = rng.choice(["B", "I", "V8"])
+                conds, cands = pick("B"), pick(sort)
+                if not conds or not cands:
+                    continue
+                push(f"N ITE {rng.choice(conds)} {rng.choice(cands)} {rng.choice(cands)}", sort)
+            else:
+                child, n, result = KINDS[k]
+                cands = pick(child)
+                if not cands:
+                    continue
+                n = n or rng.randint(2, 5)
+                push(f"N {k} " + " ".join(str(rng.choice(cands)) for _ in range(n)), result)
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--count", type=int, default=50000)
+    ap.add_argument("--assertions", action="store_true",
+                    help="build eikon with the assertions feature")
+    args = ap.parse_args()
+    if not os.path.exists(os.path.join(BUILD, "src", "CMakeFiles", "cvc5.dir", "link.txt")):
+        print("compare-nodes: no reference build; run scripts/fetch-cvc5")
+        return 2
+    driver = build_driver()
+    cargo = ["cargo", "build", "--quiet", "--release", "--example", "compare_nodes"]
+    if args.assertions:
+        cargo += ["--features", "assertions"]
+    subprocess.run(cargo, cwd=ROOT, check=True)
+    eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
+    data = script(args.seed, args.count)
+    ref = subprocess.run([driver], input=data, capture_output=True, text=True, check=True)
+    ours = subprocess.run([eikon], input=data, capture_output=True, text=True, check=True)
+    lines = data.splitlines()
+    r, o = ref.stdout.splitlines(), ours.stdout.splitlines()
+    made = sum(1 for x in r if x != "-")
+    for i, (a, b) in enumerate(zip(r, o)):
+        if a != b:
+            print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b}")
+            return 1
+    if len(r) != len(o) or len(r) != len(lines):
+        print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
+        return 1
+    last = max((int(x) for x in r if x != "-"), default=0)
+    print(f"compare-nodes: all {len(lines)} operations the same ({made} nodes and types made, "
+          f"{len(lines) - made} dropped, last id {last}; seed {args.seed})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
