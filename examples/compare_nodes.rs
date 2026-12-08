@@ -14,6 +14,11 @@ fn sortOf(nm: &NodeManager, s: &str) -> TypeNode {
         "I" => nm.integerType(),
         "R" => nm.realType(),
         "V" => nm.mkBitVectorType(s[1..].parse().unwrap()),
+        "A" => {
+            let index = sortOf(nm, &s[1..2]);
+            let elem = sortOf(nm, &s[2..]);
+            NodeManager::mkArrayType(&index, &elem)
+        }
         _ => nm.mkSort(),
     }
 }
@@ -26,6 +31,7 @@ fn kindOf(k: &str) -> Kind {
         "XOR" => Kind::XOR,
         "IMPLIES" => Kind::IMPLIES,
         "EQUAL" => Kind::EQUAL,
+        "DISTINCT" => Kind::DISTINCT,
         "ITE" => Kind::ITE,
         "ADD" => Kind::ADD,
         "MULT" => Kind::MULT,
@@ -36,6 +42,8 @@ fn kindOf(k: &str) -> Kind {
         "BITVECTOR_ADD" => Kind::BITVECTOR_ADD,
         "BITVECTOR_AND" => Kind::BITVECTOR_AND,
         "BITVECTOR_NOT" => Kind::BITVECTOR_NOT,
+        "SELECT" => Kind::SELECT,
+        "STORE" => Kind::STORE,
         _ => panic!("unknown kind {k}"),
     }
 }

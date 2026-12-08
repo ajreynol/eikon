@@ -21,7 +21,8 @@
 //   T N <name>            mkSort(name), dropped at once
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
-// (mkBitVectorType(w)) or U (a fresh mkSort()). Each pushing operation prints
+// (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t), for one-letter sorts s
+// and t) or U (a fresh mkSort()). Each pushing operation prints
 // the id of its node, T the id of its type; D prints "-". The script's N may
 // name children of any sort, so that the type checker sees ill-typed terms.
 
@@ -47,6 +48,13 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
     case 'I': return nm.integerType();
     case 'R': return nm.realType();
     case 'V': return nm.mkBitVectorType(std::stoul(s.substr(1)));
+    case 'A':
+    {
+      // in order, as eikon makes them
+      TypeNode index = sortOf(nm, s.substr(1, 1));
+      TypeNode elem = sortOf(nm, s.substr(2));
+      return NodeManager::mkArrayType(index, elem);
+    }
     default: return nm.mkSort();
   }
 }
@@ -60,6 +68,7 @@ static Kind kindOf(const std::string& k)
       {"XOR", Kind::XOR},
       {"IMPLIES", Kind::IMPLIES},
       {"EQUAL", Kind::EQUAL},
+      {"DISTINCT", Kind::DISTINCT},
       {"ITE", Kind::ITE},
       {"ADD", Kind::ADD},
       {"MULT", Kind::MULT},
@@ -70,6 +79,8 @@ static Kind kindOf(const std::string& k)
       {"BITVECTOR_ADD", Kind::BITVECTOR_ADD},
       {"BITVECTOR_AND", Kind::BITVECTOR_AND},
       {"BITVECTOR_NOT", Kind::BITVECTOR_NOT},
+      {"SELECT", Kind::SELECT},
+      {"STORE", Kind::STORE},
   };
   return kinds.at(k);
 }

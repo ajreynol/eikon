@@ -19,10 +19,19 @@ The script's operations are listed in compare-nodes.cpp. This script tracks
 the sort of each live node, so that most nodes it asks for are well sorted;
 some are made of children of any sort, and the script asks for the type of
 nodes, with and without checking, so that well-typed and ill-typed terms go
-through the type checker. It asks only for nodes whose kinds' type rules
-eikon has ported (TYPED_KINDS).
+through the type checker. It asks for a type without checking only of nodes
+that no ill-sorted array application is part of: on those, cvc5's type rules
+take the index type of a type that is not an array, which is outside their
+contract (and beyond the end of the type's children in a build without
+assertions).
+
+Each side runs under a limit on its memory and its time (--max-memory, in
+MB, and --timeout, in seconds): a wrong eikon can take all the memory of the
+machine, as one did when it printed a shared term without sharing in a type
+error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
+                             [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
 Exit status: 0 same, 1 different, 2 could not run.
 """
@@ -32,6 +41,8 @@ import os
 import random
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "deps", "cvc5", "build")
@@ -81,6 +92,33 @@ def build_driver():
     return driver
 
 
+def run_limited(cmd, data, max_mb, timeout):
+    """The output of cmd on input data; exits if cmd fails, or uses more than
+    max_mb of resident memory or more than timeout seconds."""
+    with tempfile.TemporaryFile("w+") as fin, tempfile.TemporaryFile("w+") as fout:
+        fin.write(data)
+        fin.seek(0)
+        p = subprocess.Popen(cmd, stdin=fin, stdout=fout, text=True)
+        start = time.time()
+        while p.poll() is None:
+            rss = subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)],
+                                 capture_output=True, text=True).stdout.strip()
+            over = None
+            if rss and int(rss) > max_mb * 1024:
+                over = f"more than {max_mb} MB"
+            elif time.time() - start > timeout:
+                over = f"more than {timeout} s"
+            if over:
+                p.kill()
+                p.wait()
+                raise SystemExit(f"compare-nodes: {cmd[0]} stopped: it took {over}")
+            time.sleep(0.05)
+        if p.returncode != 0:
+            raise SystemExit(f"compare-nodes: {cmd[0]} failed with status {p.returncode}")
+        fout.seek(0)
+        return fout.read()
+
+
 KINDS = {
     # kind: (child sort, number of children (None: 2 to 5), result sort)
     "NOT": ("B", 1, "B"),
@@ -99,17 +137,19 @@ KINDS = {
     "BITVECTOR_NOT": ("V8", 1, "V8"),
 }
 
+# Kinds whose children are of more than one sort, made by cases in script(),
+# with their number of children.
+OTHER_KINDS = {"EQUAL": 2, "DISTINCT": None, "ITE": 3, "SELECT": 2, "STORE": 3}
 
-# The kinds whose type rules eikon has ported, and those of the nodes the
-# script makes otherwise (variables, Boolean constants): the script asks for
-# the type of a node only if every kind in it is here.
-TYPED_KINDS = {"NOT", "AND", "OR", "XOR", "IMPLIES", "EQUAL", "ITE", "S", "B", "C"}
+# Array sorts: A, then the index and the element sort.
+ARRAYS = ["AII", "AIB", "ABI", "AIR"]
 
 
 def script(seed, count):
     rng = random.Random(seed)
     live = []  # the sort of each live node ("?" if it may be ill-typed)
-    typed = []  # whether the type rules of each live node are ported
+    # whether an ill-sorted SELECT or STORE is part of each live node
+    badarray = []
     compound = []  # whether each live node is an application (made by N)
     lines = []
 
@@ -119,8 +159,8 @@ def script(seed, count):
     def push(line, sort, kind=None, children=()):
         lines.append(line)
         live.append(sort)
-        typed.append((kind or line.split()[0]) in TYPED_KINDS
-                     and all(typed[c] for c in children))
+        badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
+                        or any(badarray[c] for c in children))
         compound.append(line[0] == "N")
 
     names = 0
@@ -133,8 +173,8 @@ def script(seed, count):
             lines.append(f"D {i}")
             live[i] = live[-1]
             live.pop()
-            typed[i] = typed[-1]
-            typed.pop()
+            badarray[i] = badarray[-1]
+            badarray.pop()
             compound[i] = compound[-1]
             compound.pop()
             continue
@@ -142,23 +182,25 @@ def script(seed, count):
         if r < 0.06:
             # Ask for the type of a node, with or without checking.
             # Mostly applications, which the type rules are for.
-            cands = [i for i, t in enumerate(typed) if t]
+            cands = range(len(live))
             apps = [i for i in cands if compound[i]]
             if apps and rng.random() < 0.8:
                 cands = apps
             if cands:
-                lines.append(f"{rng.choice('GY')} {rng.choice(cands)} {rng.randint(0, 1)}")
+                i = rng.choice(cands)
+                check = 1 if badarray[i] else rng.randint(0, 1)
+                lines.append(f"{rng.choice('GY')} {i} {check}")
             continue
         if r < 0.10 and live:
             # A node whose children are of any sort, likely ill-typed.
-            k = rng.choice(list(KINDS) + ["EQUAL", "ITE"])
-            n = {"EQUAL": 2, "ITE": 3}.get(k) or KINDS[k][1] or rng.randint(2, 5)
+            k = rng.choice(list(KINDS) + list(OTHER_KINDS))
+            n = OTHER_KINDS.get(k) or KINDS.get(k, (None, None))[1] or rng.randint(2, 5)
             children = [rng.randrange(len(live)) for _ in range(n)]
             push(f"N {k} " + " ".join(map(str, children)), "?", k, children)
             continue
         r = rng.random()
         if r < 0.03:
-            sorts = ["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U"]
+            sorts = ["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
             t = rng.choice("FPASQN")
             if t == "N":
                 names += 1
@@ -169,7 +211,8 @@ def script(seed, count):
             continue
         if r < 0.08:
             names += 1
-            sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U"])
+            sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U"]
+                              + ARRAYS)
             op = "S" if rng.random() < 0.85 else "B"
             # A fresh sort (U) has nothing to combine with; it still makes
             # nodes, so keep it but never pick it as a child.
@@ -181,21 +224,30 @@ def script(seed, count):
         elif r < 0.22:
             push(f"Q {rng.randint(-20, 20)} {rng.randint(1, 20)}", "R")
         else:
-            k = rng.choice(list(KINDS) + ["EQUAL", "ITE"])
-            if k == "EQUAL":
-                sort = rng.choice(["B", "I", "V8"])
+            k = rng.choice(list(KINDS) + list(OTHER_KINDS))
+            if k in ("EQUAL", "DISTINCT"):
+                sort = rng.choice(["B", "I", "V8", rng.choice(ARRAYS)])
                 cands = pick(sort)
                 if not cands:
                     continue
-                children = [rng.choice(cands), rng.choice(cands)]
-                push(f"N EQUAL {children[0]} {children[1]}", "B", "EQUAL", children)
+                n = OTHER_KINDS[k] or rng.randint(2, 5)
+                children = [rng.choice(cands) for _ in range(n)]
+                push(f"N {k} " + " ".join(map(str, children)), "B", k, children)
             elif k == "ITE":
-                sort = rng.choice(["B", "I", "V8"])
+                sort = rng.choice(["B", "I", "V8", rng.choice(ARRAYS)])
                 conds, cands = pick("B"), pick(sort)
                 if not conds or not cands:
                     continue
                 children = [rng.choice(conds), rng.choice(cands), rng.choice(cands)]
                 push("N ITE " + " ".join(map(str, children)), sort, "ITE", children)
+            elif k in ("SELECT", "STORE"):
+                a = rng.choice(ARRAYS)
+                cands = [pick(a), pick(a[1]), pick(a[2])][: OTHER_KINDS[k]]
+                if not all(cands):
+                    continue
+                children = [rng.choice(c) for c in cands]
+                push(f"N {k} " + " ".join(map(str, children)),
+                     a[2] if k == "SELECT" else a, k, children)
             else:
                 child, n, result = KINDS[k]
                 cands = pick(child)
@@ -213,6 +265,10 @@ def main():
     ap.add_argument("--count", type=int, default=50000)
     ap.add_argument("--assertions", action="store_true",
                     help="build eikon with the assertions feature")
+    ap.add_argument("--max-memory", type=int, default=2000,
+                    help="stop a side that uses more than this many MB")
+    ap.add_argument("--timeout", type=int, default=300,
+                    help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
     if not os.path.exists(os.path.join(BUILD, "src", "CMakeFiles", "cvc5.dir", "link.txt")):
         print("compare-nodes: no reference build; run scripts/fetch-cvc5")
@@ -224,10 +280,10 @@ def main():
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
     data = script(args.seed, args.count)
-    ref = subprocess.run([driver], input=data, capture_output=True, text=True, check=True)
-    ours = subprocess.run([eikon], input=data, capture_output=True, text=True, check=True)
+    ref = run_limited([driver], data, args.max_memory, args.timeout)
+    ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
-    r, o = ref.stdout.splitlines(), ours.stdout.splitlines()
+    r, o = ref.splitlines(), ours.splitlines()
     made = sum(1 for line in lines if line[0] in "SBCZQNT")
     typed_ops = sum(1 for line in lines if line[0] in "GY")
     errors = sum(1 for x in r if x in ("E", "null"))
