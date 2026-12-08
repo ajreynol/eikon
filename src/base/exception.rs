@@ -3,15 +3,18 @@
 //! cvc5 throws C++ exceptions; eikon throws them as panics whose payload is a
 //! [`Thrown`], and catches them with [`catch`] where cvc5 has a `try`
 //! (docs/porting.md, "Where Rust forces a difference"). cvc5's exception
-//! classes inherit from [`Exception`]; here each class holds its base class as
-//! its first field, and [`ExceptionClass`] gives the dynamic type tests that a
-//! C++ `catch` of a base class performs.
+//! classes inherit from [`Exception`], and it from `std::exception`
+//! ([`stdexcept`]); here each class holds its base class as its first field,
+//! and [`ExceptionClass`] gives the dynamic type tests that a C++ `catch` of a
+//! base class performs.
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
+
+use crate::base::stdexcept;
 
 /// The name of the enclosing function, for messages that use
 /// `__PRETTY_FUNCTION__` in cvc5.
@@ -36,32 +39,30 @@ macro_rules! throw {
 }
 
 /// The interface every exception class implements: what a C++ `catch` needs
-/// to know of a thrown object, and the one virtual method of `Exception`.
+/// to know of a thrown object, and the virtual methods of `std::exception`
+/// and `Exception`.
 pub trait ExceptionClass: Any + Send + fmt::Debug {
-    /// The `Exception` base-class subobject.
-    fn exception(&self) -> &Exception;
-    /// The `Exception` base-class subobject, mutably.
-    fn exception_mut(&mut self) -> &mut Exception;
+    /// `virtual const char* what() const noexcept`
+    fn what(&self) -> &str;
     /// The subobject of class `t`, if this object is a `t` or derives from
     /// it: what `catch (T& e)` binds `e` to.
     fn upcast(&self, t: TypeId) -> Option<&dyn Any>;
-    /// `virtual void toStream(std::ostream& os) const`
+    /// `virtual void toStream(std::ostream& os) const` of `Exception`. A
+    /// class that does not derive from `Exception` prints `what()`.
     fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
-        self.exception().toStream(os)
+        os.write_str(self.what())
     }
 }
 
 /// Declares that `$class` derives from `$base` (another exception class),
-/// holding it in the field `$field`.
+/// holding it in the field `$field`, and overrides none of its virtual
+/// methods.
 #[macro_export]
 macro_rules! exception_class {
     ($class:ty : $base:ty, $field:ident) => {
         impl $crate::base::exception::ExceptionClass for $class {
-            fn exception(&self) -> &$crate::base::exception::Exception {
-                $crate::base::exception::ExceptionClass::exception(&self.$field)
-            }
-            fn exception_mut(&mut self) -> &mut $crate::base::exception::Exception {
-                $crate::base::exception::ExceptionClass::exception_mut(&mut self.$field)
+            fn what(&self) -> &str {
+                $crate::base::exception::ExceptionClass::what(&self.$field)
             }
             fn upcast(&self, t: ::std::any::TypeId) -> Option<&dyn ::std::any::Any> {
                 if t == ::std::any::TypeId::of::<$class>() {
@@ -69,6 +70,9 @@ macro_rules! exception_class {
                 } else {
                     $crate::base::exception::ExceptionClass::upcast(&self.$field, t)
                 }
+            }
+            fn toStream(&self, os: &mut dyn ::std::fmt::Write) -> ::std::fmt::Result {
+                $crate::base::exception::ExceptionClass::toStream(&self.$field, os)
             }
         }
     };
@@ -89,9 +93,9 @@ impl Thrown {
             .upcast(TypeId::of::<T>())
             .and_then(|a| a.downcast_ref::<T>())
     }
-    /// The `Exception` base-class subobject.
-    pub fn exception(&self) -> &Exception {
-        self.0.exception()
+    /// `e.what()`
+    pub fn what(&self) -> &str {
+        self.0.what()
     }
     /// `cout << e`
     pub fn toString(&self) -> String {
@@ -145,6 +149,7 @@ pub fn rethrow(t: Thrown) -> ! {
 /// `class Exception : public std::exception`
 #[derive(Clone, Debug)]
 pub struct Exception {
+    pub(crate) base: stdexcept::exception,
     pub(crate) d_msg: String,
 }
 
@@ -152,6 +157,7 @@ impl Default for Exception {
     /// `Exception()`
     fn default() -> Self {
         Exception {
+            base: stdexcept::exception,
             d_msg: "Unknown exception".to_string(),
         }
     }
@@ -160,7 +166,10 @@ impl Default for Exception {
 impl Exception {
     /// `Exception(const std::string& msg)` and `Exception(const char* msg)`
     pub fn new(msg: impl Into<String>) -> Self {
-        Exception { d_msg: msg.into() }
+        Exception {
+            base: stdexcept::exception,
+            d_msg: msg.into(),
+        }
     }
     /// NON-VIRTUAL METHOD for setting and printing the error message
     pub fn setMessage(&mut self, msg: impl Into<String>) {
@@ -168,10 +177,6 @@ impl Exception {
     }
     pub fn getMessage(&self) -> String {
         self.d_msg.clone()
-    }
-    /// overridden from base class std::exception
-    pub fn what(&self) -> &str {
-        &self.d_msg
     }
     /// Get this exception as a string.
     pub fn toString(&self) -> String {
@@ -182,17 +187,15 @@ impl Exception {
 }
 
 impl ExceptionClass for Exception {
-    fn exception(&self) -> &Exception {
-        self
-    }
-    fn exception_mut(&mut self) -> &mut Exception {
-        self
+    /// overridden from base class std::exception
+    fn what(&self) -> &str {
+        &self.d_msg
     }
     fn upcast(&self, t: TypeId) -> Option<&dyn Any> {
         if t == TypeId::of::<Exception>() {
             Some(self)
         } else {
-            None
+            self.base.upcast(t)
         }
     }
     fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
