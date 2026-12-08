@@ -214,12 +214,18 @@ impl PartialEq for RealAlgebraicNumber {
 impl Eq for RealAlgebraicNumber {}
 
 impl PartialOrd for RealAlgebraicNumber {
+    fn partial_cmp(&self, rhs: &RealAlgebraicNumber) -> Option<Ordering> {
+        Some(self.cmp(rhs))
+    }
+}
+
+impl Ord for RealAlgebraicNumber {
     /// Compare two real algebraic numbers.
     ///
     /// `operator<`, `operator<=`, `operator>` and `operator>=`, which compare
     /// the rationals (`a > b` is `b < a`, and `a >= b` is `b <= a`).
-    fn partial_cmp(&self, rhs: &RealAlgebraicNumber) -> Option<Ordering> {
-        PartialOrd::partial_cmp(self.getRationalValue(), rhs.getRationalValue())
+    fn cmp(&self, rhs: &RealAlgebraicNumber) -> Ordering {
+        Ord::cmp(self.getRationalValue(), rhs.getRationalValue())
     }
 }
 
