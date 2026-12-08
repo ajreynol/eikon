@@ -1,8 +1,4 @@
 //! Port of test/unit/node/node_type_rules.cpp.
-//!
-//! The type of an integer constant waits for the type rules of arithmetic
-//! (theory/arith/theory_arith_type_rules), so `gradual_types` does not yet
-//! check the concatenation of a term of abstract type with an integer.
 
 use eikon::{Kind, Node, NodeManager, Rational, TypeNode};
 
@@ -24,7 +20,7 @@ fn gradual_types() {
     let kat = sm.mkDummySkolem("kat", &at, None);
     let kaseqt = sm.mkDummySkolem("kaseqt", &aseqt, None);
     let ksit = sm.mkDummySkolem("ksit", &sit, None);
-    let _one = nm.mkConstInt(&Rational::from(1));
+    let one = nm.mkConstInt(&Rational::from(1));
 
     let t1 = getTypeConcat(&nm, &kat, &kat);
     assert!(t1 == at);
@@ -32,7 +28,6 @@ fn gradual_types() {
     assert!(t2 == aseqt);
     let t3 = getTypeConcat(&nm, &kat, &ksit);
     assert!(t3 == sit);
-    // eikon: waits for the type rules of arithmetic.
-    // let t4 = getTypeConcat(&nm, &kat, &_one);
-    // assert!(t4.isNull());
+    let t4 = getTypeConcat(&nm, &kat, &one);
+    assert!(t4.isNull());
 }

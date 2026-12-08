@@ -199,3 +199,33 @@ promises to return the null type for an ill-typed term, throws on these.
 what is expected, for example "Expecting the term of an add-to-pool
 annotation to have the element type of the pool."; and write the other
 three errors to `errOut` and return the null type, as the other rules do.
+
+## A type rule writes to a null error stream
+
+A type rule's `errOut` may be null: `Node::getType` and `getTypeOrNull`
+first compute the type with no stream, and `getType` computes it again with
+one only to build its exception
+([node.h:1333-1352](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/expr/node.h#L1333-L1352)).
+Every type rule checks `if (errOut)` before it writes, but for one:
+`BitVectorConstantSymbolicTypeRule::computeType`, the rule of
+`CONST_BITVECTOR_SYMBOLIC` (`@bv`), writes `(*errOut) << "expecting integer
+argument to symbolic bitvector constant"` without the check
+([theory_bv_type_rules.cpp:126-138](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/bv/theory_bv_type_rules.cpp#L126-L138)).
+So checking the type of an `@bv` whose argument is not an integer
+dereferences a null pointer, where it should return the null type:
+
+```c++
+NodeManager nm;
+Node n = nm.mkNode(Kind::CONST_BITVECTOR_SYMBOLIC,
+                   nm.mkConst(true), nm.mkConstInt(Rational(4)));
+n.getTypeOrNull(true);  // or n.getType(true)
+```
+
+Linked with the safe build's objects, this ends with a segmentation fault.
+No input reaches it: `@bv` is built only by `RewriteDbNodeConverter`, with
+integer constants
+([rewrite_db_term_process.cpp:80-89](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/rewriter/rewrite_db_term_process.cpp#L80-L89)).
+eikon matches it as far as safe Rust allows: it panics there.
+
+**Suggested change:** wrap the write in `if (errOut)`, as the other rules
+do.

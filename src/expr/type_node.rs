@@ -13,8 +13,7 @@
 //! `greatestLowerBound`, `unifyInternal`, `isComparableTo`, `isRecord`,
 //! `isInstantiatedDatatype`, `isInstantiated`, `instantiate` for datatypes,
 //! `isParameterInstantiatedDatatype`, `isCodatatype`, `isSygusDatatype` and
-//! `getDType`; `getBitVectorSize` and `isBitVector(size)` (they wait for
-//! util/bitvector);
+//! `getDType`; `isBitVector(size)`, which nothing ported calls yet;
 //! `getAbstractedKind`, `isFullyAbstract` and `isMaybeKind` (they wait for
 //! theory/builtin/abstract_type); and printing (`toString`, `toStream`,
 //! `printAst`, `operator<<`), which goes through printer/printer.
@@ -41,6 +40,7 @@ use crate::expr::node_manager::NodeManager;
 use crate::expr::node_manager_attributes::{SortArityAttr, UnresolvedDatatypeAttr, VarNameAttr};
 use crate::expr::node_value::NodeValue;
 use crate::theory::builtin::abstract_type::AbstractType;
+use crate::util::bitvector::BitVectorSize;
 use crate::util::hash::HashMap;
 
 /// Encapsulation of an NodeValue pointer for Types. The reference count is
@@ -582,6 +582,12 @@ impl TypeNode {
     /// Is this a datatype updater type?
     pub fn isDatatypeUpdater(&self) -> bool {
         self.getKind() == Kind::UPDATER_TYPE
+    }
+
+    /// Get the size of this bit-vector type.
+    pub fn getBitVectorSize(&self) -> u32 {
+        Assert!(self.isBitVector());
+        u32::from(*self.getConst::<BitVectorSize>())
     }
 
     /// Is this a fully instantiated uninterpreted sort?
