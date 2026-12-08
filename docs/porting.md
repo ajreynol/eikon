@@ -16,7 +16,8 @@ the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`, as
 
 **Safe mode decides the scope.** cvc5's `safe` build (`configure.sh safe`)
 defines `CVC5_SAFE_MODE`: its `--safe-mode` option defaults to `safe`, it is
-built without libpoly and CoCoA, and some error messages differ. Safe mode
+built without libpoly and CoCoA (but with MPFR, which its floating-point
+constants use), and some error messages differ. Safe mode
 turns off the theories and extensions without full proof and model support,
 and allows at most one regular option besides the defaults; the list at the
 pin is in
@@ -243,7 +244,14 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
   machine integer.
 - A hash function object (`struct RationalHashFunction { size_t
   operator()(const Rational&) }`) is a unit struct with an associated
-  function `hash`: `RationalHashFunction::hash(&q)`.
+  function `hash`: `RationalHashFunction::hash(&q)`. It takes its argument
+  by reference even where C++ takes it by value (`KindHashFunction`), so
+  that generated code calls every hasher the same way.
+- A conversion operator to a machine integer (`operator uint32_t() const`)
+  is `From<T> for u32`; a type that has one is `Copy`.
+- A template's non-type parameter is a const generic:
+  `FloatingPointConvertSortHashFunction<0x1>` is
+  `FloatingPointConvertSortHashFunction::<0x1>`.
 - The C++ standard library's exceptions that cvc5 throws or catches
   (`std::invalid_argument`, …) keep their names in
   [src/base/stdexcept.rs](../src/base/stdexcept.rs), and cvc5's `Exception`

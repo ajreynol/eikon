@@ -72,8 +72,8 @@ pub fn isClosureKind(k: Kind) -> bool {
 pub struct KindHashFunction;
 
 impl KindHashFunction {
-  pub fn hash(k: Kind) -> usize {
-    k as i32 as usize
+  pub fn hash(k: &Kind) -> usize {
+    *k as i32 as usize
   }
 }
 
@@ -89,8 +89,8 @@ pub use self::TypeConstant::*;
 pub struct TypeConstantHashFunction;
 
 impl TypeConstantHashFunction {
-  pub fn hash(tc: TypeConstant) -> usize {
-    tc as usize
+  pub fn hash(tc: &TypeConstant) -> usize {
+    *tc as usize
   }
 }
 
