@@ -3,6 +3,18 @@
 //! paths of the files. This file has no cvc5 counterpart.
 
 mod test;
+mod test_node;
+
+mod node {
+    mod attribute_black;
+    mod attribute_white;
+    mod kind_map_black;
+    mod node_black;
+    mod node_builder_black;
+    mod node_manager_black;
+    mod node_manager_white;
+    mod node_traversal_black;
+}
 
 mod util {
     mod assert_white;
