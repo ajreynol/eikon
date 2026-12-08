@@ -50,6 +50,8 @@ developer finds everything else where cvc5 has it. In detail:
   safe mode means to exclude (`--sets-exp` is expert) although cvc5 lets
   some inputs with them through
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
+  `eqrange`, likewise (`--arrays-exp` is expert;
+  [cvc5-changes.md](cvc5-changes.md#eqrange-gets-past-safe-mode));
   and code that only the libraries the safe build lacks reach (libpoly:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
   normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
@@ -89,7 +91,7 @@ at which eikon is to be compared with cvc5: the answer on each of cvc5's
 regressions that safe mode admits, with its options, as telos compares them,
 and the models and values they print. The `NodeManager` makes one node per
 operator kind first, so every later node id is smaller than cvc5's by the
-same number (126 at the pin), and the order of terms is unchanged; ids are
+same number (127 at the pin), and the order of terms is unchanged; ids are
 printed only for unnamed variables (`var_<id>`), which have not been seen in
 a model or a value. cvc5 also turns some of these numbers into terms:
 internal skolems carry their `InternalSkolemId`

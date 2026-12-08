@@ -91,6 +91,85 @@ internally, but only on paths that need `--sets-exp` or `--sets-card-exp`.
 Make the error in `ppRewrite` a `SafeLogicException`, or let it give way to
 the `IllegalChecker` check.
 
+## `eqrange` gets past safe mode
+
+The same holds for `eqrange`. Safe mode turns off the experimental arrays
+features: `setDefaultsPre` sets `--arrays-exp` to false
+([set_defaults.cpp:153](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L153)),
+and `--arrays-exp` is an expert option
+([arrays_options.toml:52-58](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/arrays_options.toml#L52-L58)).
+The parser accepts `eqrange` in every logic with arrays
+([smt2_state.cpp:857](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/parser/smt2/smt2_state.cpp#L857)).
+`IllegalChecker` rejects array constants when `--arrays-exp` is off, but
+not `EQ_RANGE`
+([illegal_checker.cpp:56-61](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L56-L61)).
+The only check is in `TheoryArrays::ppRewrite`
+([theory_arrays.cpp:316-330](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arrays/theory_arrays.cpp#L316-L330)),
+which sees an `eqrange` in an assertion but not one under a quantifier:
+
+```smt2
+(set-logic ALL)
+(declare-const a (Array Int Int))
+(declare-const b (Array Int Int))
+(assert (eqrange a b 0 3))
+(check-sat)
+```
+
+```
+(error "Term of kind `eqrange` not supported in default mode, try `--arrays-exp`.")
+```
+
+```smt2
+(set-logic ALL)
+(declare-const a (Array Int Int))
+(declare-const b (Array Int Int))
+(assert (forall ((i Int)) (eqrange a b i (+ i 1))))
+(check-sat)
+(get-info :reason-unknown)
+```
+
+```
+unknown
+(:reason-unknown incomplete)
+```
+
+`get-value` evaluates it, and `--parse-only` accepts it without an error:
+
+```smt2
+(set-logic ALL)
+(set-option :produce-models true)
+(declare-const a (Array Int Int))
+(declare-const b (Array Int Int))
+(check-sat)
+(get-value ((eqrange a b 0 3)))
+```
+
+```
+sat
+(((eqrange a b 0 3) true))
+```
+
+The refusal is a plain `LogicException`, without the "Logic restricted in
+safe mode." prefix, and it suggests an option that safe mode refuses:
+
+```
+$ cvc5 --arrays-exp input.smt2
+(error "Fatal error in option parsing: expert option arrays-exp cannot be set in safe mode.")
+```
+
+`IllegalChecker` would close both gaps: it looks under quantifiers (an
+array constant under a `forall` is refused with "Logic restricted in safe
+mode. Cannot handle assertion with term of kind STORE_ALL in this
+configuration."), and `get-value` goes through it (`(get-value ((sin x)))`
+is refused the same way). Nothing in cvc5 builds `EQ_RANGE` itself: only the
+parser and the API make it, and the rewriter, the skolem cache and the proof
+rule `ARRAYS_EQ_RANGE_EXPAND` only take it apart. (`simplify` goes through
+no safe-mode check, for any kind: `(simplify (sin x))` prints `(sin x)`.)
+
+**Suggested change:** when `--arrays-exp` is off, put `EQ_RANGE` into
+`IllegalChecker` beside `STORE_ALL`, and make the error in `ppRewrite` a
+`SafeLogicException`, or let `IllegalChecker` reject the input first.
+
 ## Safe-mode errors suggest options that safe mode refuses
 
 In safe and stable builds, the hints in `IllegalChecker` and
@@ -109,6 +188,7 @@ So the safe build suggests expert options that it then refuses:
 | `(set-logic HO_ALL)` and a constraint | `Logic restricted in safe mode. Higher-order logic not available in this configuration, try --uf-ho-exp.` | [theory_uf.cpp:123-131](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/uf/theory_uf.cpp#L123-L131) |
 | `(set-logic QF_UFC)` | `Logic restricted in safe mode. Logic with cardinality constraints not available in this configuration, try --uf-card-exp.` | [theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/uf/theory_uf.cpp#L102-L111) |
 | `set.universe`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets.cpp#L144-L150) |
+| `eqrange`, as above | ``Term of kind `eqrange` not supported in default mode, try `--arrays-exp`.`` | [theory_arrays.cpp:321-329](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arrays/theory_arrays.cpp#L321-L329) |
 
 The same kind of hint is in `match` (`--datatypes-exp`,
 [theory_datatypes.cpp:393-399](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes.cpp#L393-L399)),
