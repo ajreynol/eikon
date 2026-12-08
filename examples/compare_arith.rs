@@ -1,6 +1,9 @@
 //! eikon only: the eikon side of scripts/compare-arith, which prints for each
 //! case what scripts/compare-arith.cpp prints with cvc5's Integer and
-//! Rational, BitVector, Cardinality and the structs of the constant kinds.
+//! Rational.
+//!
+//! It does the same for BitVector, Cardinality and the structs of the
+//! constant kinds.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -8,14 +11,16 @@
 use std::io::{BufRead, Write};
 
 use eikon::base::exception::catch;
+use eikon::{Integer, Rational};
+
 use eikon::{
     BitVector, BitVectorBit, BitVectorBitHashFunction, BitVectorExtract,
     BitVectorExtractHashFunction, BitVectorHashFunction, BitVectorRepeat, BitVectorRotateLeft,
     BitVectorRotateRight, BitVectorSignExtend, BitVectorSize, BitVectorZeroExtend,
     BoolHashFunction, Cardinality, CardinalityBeth, CardinalityUnknown, Divisible,
     DivisibleHashFunction, IndexedRootPredicate, IndexedRootPredicateHashFunction, IntAnd,
-    IntToBitVector, Integer, Rational, RegExpLoop, RegExpLoopHashFunction, RegExpRepeat,
-    RegExpRepeatHashFunction, UnsignedHashFunction,
+    IntToBitVector, RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
+    UnsignedHashFunction,
 };
 
 fn unhex(h: &str) -> String {

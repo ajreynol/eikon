@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Compare eikon's Integer, Rational, BitVector and Cardinality with cvc5's.
+"""Compare eikon's Integer and Rational with cvc5's, on random cases.
 
-The cases are random. The cvc5 side is scripts/compare-arith.cpp compiled with
-cvc5's own src/util/{integer_gmp_imp,rational_gmp_imp,integer_parse,random,
-bitvector,cardinality,divisible,regexp}.cpp and src/base/{check,exception}.cpp
-from deps/cvc5 and the GMP that cvc5's build found
-(deps/cvc5/build/CMakeCache.txt); the eikon side is examples/compare_arith.rs.
-Both read the same cases and print one line each; any line that differs is
-reported. Besides Integer and Rational, the cases cover BitVector, Cardinality
-and the structs that are payloads of constant kinds (util/{bitvector,divisible,
-iand,indexed_root_predicate,regexp,bool}.h): every public method, the hash
-functions and printing.
+The cvc5 side is scripts/compare-arith.cpp compiled with cvc5's own
+src/util/{integer_gmp_imp,rational_gmp_imp,integer_parse,random}.cpp from
+deps/cvc5 and the GMP that cvc5's build found (deps/cvc5/build/CMakeCache.txt);
+the eikon side is examples/compare_arith.rs. Both read the same cases and print
+one line each; any line that differs is reported.
+
+It also compares BitVector, Cardinality and the structs that are payloads of
+constant kinds (util/{bitvector,divisible,iand,indexed_root_predicate,regexp,
+bool}.h): every public method, the hash functions and printing. For them the
+driver is compiled with cvc5's src/util/{bitvector,cardinality,divisible,
+regexp}.cpp and src/base/{check,exception}.cpp as well.
 
 Usage: scripts/compare-arith [--seed N] [--count N]
 Needs deps/cvc5 configured (scripts/fetch-cvc5) and a C++ compiler.
@@ -328,9 +329,10 @@ def main():
     for line in lines:
         kinds[line[0]] = kinds.get(line[0], 0) + 1
     summary = ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
-                        [("I", "integer"), ("Q", "rational"), ("P", "parse"), ("D", "double"),
-                         ("B", "bit-vector"), ("S", "bit-vector string"), ("X", "struct"),
-                         ("C", "cardinality")])
+                        [("I", "integer"), ("Q", "rational"), ("P", "parse"), ("D", "double")])
+    summary += ", " + ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
+                                [("B", "bit-vector"), ("S", "bit-vector string"),
+                                 ("X", "struct"), ("C", "cardinality")])
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")
         return 1
