@@ -165,3 +165,37 @@ and for anything that would build them.
 **Suggested change:** delete them, together with their type rules and the
 cases that handle them. Each one takes a `Kind` value, and so a slot in
 every table indexed by kind.
+
+## A pool annotation's type error names another attribute
+
+When the term of `:inst-add-to-pool` or `:skolem-add-to-pool` does not have
+the element type of the pool, the error is about `INST_ATTRIBUTE`, which the
+input does not use:
+
+```smt2
+(set-logic ALL)
+(declare-fun P (Int) Bool)
+(declare-const S (Set Bool))
+(assert (forall ((x Int)) (! (P x) :inst-add-to-pool ((+ x 1) S))))
+(check-sat)
+```
+
+```
+(error "Parse Error: input.smt2:4.64: Expecting a keyword at the head of INST_ATTRIBUTE.")
+```
+
+`QuantifierAnnotationTypeRule::computeType` writes the message of the
+`INST_ATTRIBUTE` case in its `INST_ADD_TO_POOL` and `SKOLEM_ADD_TO_POOL`
+case
+([theory_quantifiers_type_rules.cpp:181-197](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/theory_quantifiers_type_rules.cpp#L181-L197)).
+
+The same rule also throws `TypeCheckingExceptionPrivate` in three places
+(a non-keyword head of `INST_ATTRIBUTE`, a non-set argument of `INST_POOL`,
+`INST_ADD_TO_POOL` or `SKOLEM_ADD_TO_POOL`), where the other type rules
+write to `errOut` and return the null type. So `getTypeOrNull(true)`, which
+promises to return the null type for an ill-typed term, throws on these.
+
+**Suggested change:** write a message that names the annotation and says
+what is expected, for example "Expecting the term of an add-to-pool
+annotation to have the element type of the pool."; and write the other
+three errors to `errOut` and return the null type, as the other rules do.

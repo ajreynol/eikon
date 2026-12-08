@@ -14,6 +14,11 @@ mod node {
     mod node_manager_black;
     mod node_manager_white;
     mod node_traversal_black;
+    mod node_type_rules;
+}
+
+mod theory {
+    mod theory_sets_type_rules_white;
 }
 
 mod util {
