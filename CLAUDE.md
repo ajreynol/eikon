@@ -2,10 +2,10 @@
 
 eikon is a port of cvc5 to Rust: cvc5's safe build (`configure.sh safe`) at
 the commit pinned in `scripts/deps.lock`, file for file, with cvc5's layout
-and names, so that a cvc5 developer can navigate it. It is held to cvc5 by
-differential testing (same verdicts, same models), it is memory safe, and it
-answers `unsat` only when pathos's verified checker accepts its CPC proof. The
-port has begun with the term layer.
+and names, so that a cvc5 developer can navigate it, and without what safe
+mode excludes. It is held to cvc5 by differential testing (same verdicts, same
+models), it is memory safe, and it answers `unsat` only when pathos's verified
+checker accepts its CPC proof. The port has begun with the term layer.
 
 Read first: `README.md`, then `docs/porting.md` (the rules: the reference, what
 must match, where a cvc5 file goes, and what is still undecided).
@@ -22,9 +22,9 @@ must match, where a cvc5 file goes, and what is still undecided).
   reference binary `deps/cvc5/build/bin/cvc5`; `--source` only fetches.
 - `scripts/compare-generated` compares eikon's generated code with cvc5's;
   run it after changing a generator, a template or a kinds file.
-- `scripts/compare-arith` runs cvc5's own `Integer` and `Rational`, compiled
-  from `deps/cvc5`, beside eikon's on random cases; run it after changing
-  `src/util/{integer,rational,gmp_util}*`.
+- `scripts/compare-arith` runs cvc5's own `Integer`, `Rational` and other
+  `src/util` classes, compiled from `deps/cvc5`, beside eikon's on random
+  cases; run it after changing `src/util/`.
 - `scripts/compare-nodes` runs cvc5's own `NodeManager`, linked from the
   reference build, beside eikon's on random scripts and compares node ids;
   run it after changing `src/expr/node*` or `src/expr/skolem_manager.rs`.
@@ -37,19 +37,27 @@ must match, where a cvc5 file goes, and what is still undecided).
   `deps/cvc5/build/bin/cvc5` (a safe build) on a small input. Behaviour you
   think is a bug in cvc5 still gets matched, and recorded. Never edit
   `deps/cvc5`.
-- **ava6 is not the reference.** It can show which code safe mode reaches;
-  it is out of date and restructured, so never port from it.
+- **ava6 is not the reference.** It can show which code safe mode reaches,
+  and the kind of deletion wanted; it is out of date and restructured, so
+  never port from it, and never delete because ava6 did.
 - **Never change `scripts/deps.json` or `scripts/deps.lock` without the
   user.** They define what "faithful" means.
 - **A cvc5 developer must find the code where they would look for it.**
   Same path (`src/X/y.{h,cpp}` is `src/X/y.rs`), same identifiers, the same
   order of definitions, and a first line naming the cvc5 files ported. Diverge
-  only where Rust forces it.
+  only where Rust forces it, or where safe mode lets code go (below).
 - **A difference forced by Rust is decided once.** The open ones are listed in
   `docs/porting.md`, "Where Rust forces a difference". Decide one with the
   user, record it there with its reason, and apply it the same way everywhere;
   do not invent a local workaround.
-- **Only safe mode.** Do not port code that safe mode cannot reach.
+- **Only safe mode, and delete what it excludes.** Do not port code that safe
+  mode cannot reach, and delete what eikon already has of it: the theories it
+  disables, the extensions it rejects, code that only libraries absent from
+  the safe build reach, and branches for option values safe mode never has.
+  Before deleting, check in cvc5's source that safe mode rejects every use
+  and builds none internally, and check on the reference binary; when unsure,
+  keep it. Remove whole entries and say in the file what was left out. The
+  list and the rules are in `docs/porting.md`, "Safe mode decides the scope".
 - **Memory safety is a requirement.** Never relax `unsafe_code = "forbid"`.
   No dependency that binds C or C++; ask the user before adding any dependency
   that contains `unsafe` code.

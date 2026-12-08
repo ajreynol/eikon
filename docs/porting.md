@@ -14,27 +14,76 @@ matched, and recorded. [scripts/fetch-cvc5](../scripts/fetch-cvc5) restores
 the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`, as
 [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 
-**Safe mode decides the scope.** cvc5's `safe` build (`configure.sh safe`)
-defines `CVC5_SAFE_MODE`: its `--safe-mode` option defaults to `safe`, it is
-built without libpoly and CoCoA (but with MPFR, which its floating-point
-constants use), and some error messages differ. Safe mode
-turns off the theories and extensions without full proof and model support,
-and allows at most one regular option besides the defaults; the list at the
-pin is in
-[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197).
-Code that safe mode cannot reach is not ported. An input or option cvc5
-rejects in safe mode, eikon rejects too, at the same point: the safe build
-parses and type-checks terms of a disabled theory (floating point, bags,
-finite fields, separation logic) and rejects them when they reach the
-rewriter or an assertion. So eikon keeps every theory's kinds and type rules,
-but not the solvers of the disabled ones.
+**Safe mode decides the scope, and what it excludes is deleted.** cvc5's
+`safe` build (`configure.sh safe`) defines `CVC5_SAFE_MODE`: its
+`--safe-mode` option defaults to `safe`, it is built without libpoly and
+CoCoA, and some error messages differ. Safe mode turns off the theories and
+extensions without full proof and model support, and allows at most one
+regular option besides the defaults; the list at the pin is in
+[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197),
+and the kinds it rejects in input are in
+[`IllegalChecker`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L39-L167).
+
+eikon is faithful to cvc5 within safe mode, and takes liberties in what it
+deletes and simplifies because of safe mode, as ava6 does. What safe mode
+excludes is not in eikon at all: not its solver, its kinds, type rules,
+payload classes, type constructors, options, rewrites or tests. A cvc5
+developer finds everything else where cvc5 has it. In detail:
+
+- **Deleted:** the theories safe mode disables (floating point, finite
+  fields, bags, separation logic); the extensions it rejects in any input
+  (transcendental functions, `^`, `sqrt`, `iand`, `int.log2`, `match`,
+  nullables, codatatypes, relations, `set.map` and the other set operators
+  that take a function, recursive function definitions, `declare-pool`,
+  higher-order logic); and code that only the libraries the safe build
+  lacks reach (libpoly: irrational algebraic numbers, indexed root
+  predicates, coverings; CoCoA; normaliz: `int.star-contains`). Kinds that
+  nothing in cvc5 builds (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`,
+  `INTS_ISPOW2`) go too.
+- **Simplified:** code that can run only under option values safe mode
+  never has. An option that safe mode fixes (an expert option, an option
+  that does not support proofs, one that `setDefaultsPre` sets) has its one
+  value, and the branches for the others are deleted.
+- **Kept**, although safe mode rejects it in input: what code that safe mode
+  runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
+  `set.card` (bounded integers under finite model finding), `int.pow2` (the
+  RARE rewrites of bit-vectors and UF), array constants (models),
+  `HO_APPLY` and function constants, and pools (`:pool` annotations need no
+  `declare-pool`). Also what cvc5 answers in safe mode on some inputs, even
+  where it rejects others: `set.universe`, `set.complement` and
+  `set.comprehension`.
+
+Before something is deleted, cvc5's source must show that safe mode rejects
+every input that uses it and that no code safe mode runs builds it, and,
+where it has a syntax, the reference binary must reject a small input that
+uses it. When in doubt, keep it. A file that leaves something out says so,
+in a line that names it.
+
+Two consequences. An input that uses something deleted is an error in eikon
+too, but not at the same point or with the same message: eikon's parser may
+not know the symbol. And `Kind` and `TheoryId` are numbered without what was
+deleted, in cvc5's order; so is the `NodeManager`'s first batch of nodes (one
+per operator kind), so every later node id is smaller than cvc5's by the same
+number (125 at the pin), and the order of terms is unchanged.
+
+Open: cvc5 sometimes turns such a number into a term. Proofs carry kinds and
+theories as integer constants (`ProofRuleChecker::mkKindNode`,
+`BuiltinProofRuleChecker::mkTheoryIdNode`), and internal skolems carry their
+`InternalSkolemId` (`SkolemManager::mkInternalSkolemFunction`). Where eikon's
+number differs, it makes a different integer constant, which can change the
+ids of the terms made after it. Either eikon keeps cvc5's numbers for these
+(explicit discriminants), or the difference is accepted. Until this is
+decided, `InternalSkolemId` keeps its one value for higher-order logic
+(`HO_TYPE_MATCH_PRED`), so that the others keep cvc5's numbers.
 
 **ava6 is a map, not a reference.** [ava6](https://github.com/ajreynol/ava6)
-strips cvc5 down to a fixed core close to safe mode, so it is a quick way to
-see which code safe mode probably reaches. It was forked from cvc5 in
-September 2026 and has since been restructured (one central equality
-engine, CaDiCaL only, removed options), so its behaviour is not cvc5's. Use
-it to find code, never to decide what eikon does.
+strips cvc5 down to a fixed core close to safe mode. It shows the kind of
+deletion eikon makes, and it is a quick way to see which code safe mode
+probably reaches. It was forked from cvc5 in September 2026 and has since
+been restructured (one central equality engine, CaDiCaL only, removed
+options), so its behaviour is not cvc5's, and it deletes some things safe
+mode keeps (sygus). Use it to find code, never to decide what eikon does or
+deletes: that is decided from cvc5 at the pin.
 
 **Re-pinning is deliberate.** Moving the commit in `scripts/deps.lock` is a
 change of its own: it ports upstream's changes between the old pin and the
@@ -48,7 +97,8 @@ Open: how often to re-pin, and on what trigger.
 **Verdicts and models.** On the same input and options, eikon gives the same
 `sat`, `unsat` or `unknown` as cvc5, and the same values for `get-model` and
 `get-value`. The options compared are the ones safe mode admits: the
-defaults, and the defaults with any one regular option.
+defaults, and the defaults with any one regular option. An input that cvc5
+rejects in safe mode is out of scope: eikon must reject it too, in any way.
 
 **Not compared:** the text of proofs (eikon's need only be accepted by
 pathos), statistics, timing, and trace and debug output.
@@ -95,19 +145,18 @@ compare. Meanwhile:
   does this for `Integer` and `Rational` ([scripts/compare-arith.cpp](../scripts/compare-arith.cpp)
   against [examples/compare_arith.rs](../examples/compare_arith.rs)): every
   method, hashes, parse errors and printing.
-  It does the same for `String`, `FfSize`, `FiniteFieldValue`, `RoundingMode`
-  and `FloatingPointSize`, for `RealAlgebraicNumber` as the safe build
-  compiles it (without libpoly), for `Integer::isProbablePrime`, and for
-  `FloatingPoint` and the conversion sorts, with cvc5's MPFR literal linked
-  with the MPFR of cvc5's build.
+  It does the same for `String`, `BitVector`, `Cardinality`, the payloads of
+  constant kinds, and `RealAlgebraicNumber` as the safe build compiles it
+  (without libpoly).
 - **The term layer against cvc5's.** [scripts/compare-nodes](../scripts/compare-nodes)
   links a driver ([scripts/compare-nodes.cpp](../scripts/compare-nodes.cpp))
   with the reference build's object files, and runs cvc5's `NodeManager`
   beside eikon's ([examples/compare_nodes.rs](../examples/compare_nodes.rs))
   on random scripts that make skolems, bound variables, constants, terms and
-  types, and drop them. The id of every node made must be the same, which
-  shows that nodes are found in the pool, freed as zombies, collected and
-  renumbered as in cvc5.
+  types, and drop them. The id of every node made must be the same, up to
+  the constant by which eikon's ids are smaller (above), which shows that
+  nodes are found in the pool, freed as zombies, collected and renumbered as
+  in cvc5.
 
 ## Where a cvc5 file is in eikon
 
@@ -155,8 +204,7 @@ default.
 
 **Not ported:** `src/lib/` (C replacements for platform functions),
 `src/include/` (export macros), the C, Java and Python bindings in
-`src/api/{c,java,python}`, and code that only safe mode's excluded features
-reach.
+`src/api/{c,java,python}`, and what safe mode excludes (above).
 
 ## Generated code
 
@@ -171,9 +219,12 @@ properties from the theories' `kinds.toml` (`src/expr/mkkind.py`,
 [build.rs](../build.rs) runs them as cvc5's CMake does, writing under
 `$OUT_DIR/src` what cvc5 writes under `build/src`. A ported generator differs
 from cvc5's only in what it writes, and its file says so. The inputs are
-cvc5's files, copied unchanged: every theory's `kinds.toml`, including those
-of theories safe mode disables, since together they fix the numbering of
-`Kind`. A C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes
+cvc5's files, copied, without what safe mode excludes: the `kinds.toml` of a
+theory safe mode disables is not copied, and from the others whole entries
+are removed (with the comments above them), never edited, so that what
+remains is cvc5's text. [scripts/compare-generated](../scripts/compare-generated)
+leaves the missing kinds out of cvc5's tables and checks that the rest agree,
+in cvc5's order. A C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes
 one Rust template (`kind_template.rs`). The kinds files carry C++
 expressions, which [src/expr/rust_expr.py](../src/expr/rust_expr.py)
 translates by the conventions below.
@@ -232,12 +283,6 @@ only with options eikon does not set, but it brings dependencies that contain
 multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
 `either`. To be confirmed with the maintainer.
 
-MPFR, which the reference build's floating-point literals use
-(`CVC5_USE_MPFR`), is reproduced in the same way and is not bound: the MPFR
-4.2.2 functions that `util/floatingpoint_literal_mpfr.cpp` calls are
-reimplemented on `Integer`, in that file
-([src/util/floatingpoint_literal_mpfr.rs](../src/util/floatingpoint_literal_mpfr.rs)).
-
 Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
 present), so the GMP whose behaviour eikon matches is pinned by nothing in
 `scripts/deps.lock`.
@@ -280,8 +325,8 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
 - A conversion operator to a machine integer (`operator uint32_t() const`)
   is `From<T> for u32`; a type that has one is `Copy`.
 - A template's non-type parameter is a const generic:
-  `FloatingPointConvertSortHashFunction<0x1>` is
-  `FloatingPointConvertSortHashFunction::<0x1>`.
+  `NodeValueConstCompare<T, pool>` is `NodeValueConstCompare::<T, pool>`
+  with `const pool: bool`.
 - The C++ standard library's exceptions that cvc5 throws or catches
   (`std::invalid_argument`, …) keep their names in
   [src/base/stdexcept.rs](../src/base/stdexcept.rs), and cvc5's `Exception`

@@ -1,16 +1,17 @@
 # eikon
 
-**eikon is a port of cvc5 to Rust, and it does not solve anything yet.**
-Its aim is the same solver, file for file, made memory safe, with every
-`unsat` it gives checked by a verified checker. It ports cvc5's safe build
+**eikon is a port of cvc5 to Rust, and it does not solve anything yet.** Its
+aim is the same solver, file for file, made memory safe, with every `unsat`
+it gives checked by a verified checker. It ports cvc5's safe build
 (`configure.sh safe`, which runs with `--safe-mode=safe`) at one pinned
-revision. It keeps cvc5's architecture, file layout and names, so that a
-cvc5 developer can find their way around it, and it is held to cvc5 by
-differential testing. What exists is the start of the term layer: cvc5's
-`Kind`, generated from cvc5's own kinds files by its generator ported to
-write Rust, and identical to the one cvc5 generates; and the parts of
-`src/base` and `src/theory` it rests on. The rules of the port are in
-[docs/porting.md](docs/porting.md).
+revision, and leaves out what safe mode excludes. It keeps cvc5's
+architecture, file layout and names, so that a cvc5 developer can find their
+way around it, and it is held to cvc5 by differential testing. What exists
+is the start of the term layer: `Node`, `TypeNode`, `NodeManager` and their
+attributes, with cvc5's `Kind` generated from cvc5's own kinds files by its
+generator ported to write Rust; the payloads of constants in `src/util`; and
+the parts of `src/base` and `src/theory` they rest on. The rules of the port
+are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
 
@@ -22,11 +23,16 @@ without being redesigned.
   same models as cvc5 on the same input and options. cvc5 at the commit in
   [scripts/deps.lock](scripts/deps.lock) is the ground truth, and a
   difference from it is a bug in eikon. Proofs need not be identical to cvc5's.
-- **Safe mode only.** cvc5's safe mode admits no expert options or theories,
-  and no feature without full proof and model support. Separation logic,
-  bags, finite fields, floating point and the theories' expert extensions
-  are therefore outside eikon, by cvc5's own reckoning
+- **Safe mode only, and nothing outside it.** cvc5's safe mode admits no
+  expert options or theories, and no feature without full proof and model
+  support
   ([`set_defaults.cpp`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197)).
+  What it excludes is not ported, and is deleted where it was: separation
+  logic, bags, finite fields, floating point, the theories' expert
+  extensions, and code that only libraries absent from the safe build
+  reach. Code that safe mode makes unreachable, such as branches for option
+  values it never allows, is simplified away. This is the one liberty eikon
+  takes with cvc5's code, as ava6 does.
 - **Checked by pathos.** eikon writes CPC proofs as cvc5 does, and the rule
   is that it answers `unsat` only when the verified checker of
   [pathos](https://github.com/daniel-larraz/pathos) has said `correct` of
@@ -48,8 +54,9 @@ without being redesigned.
   from eikon is checked only as cvc5 checks its own (`--check-models`).
 - **How an SMT solver should be designed.** [telos](https://github.com/ajreynol/telos)
   ports cvc5's behaviour to Lean, takes total liberty with the architecture,
-  and proves its answers correct. eikon takes no liberty: its design is
-  cvc5's, and it diverges only where Rust forces it to.
+  and proves its answers correct. eikon's design is cvc5's: it leaves out
+  what safe mode excludes, and otherwise diverges only where Rust forces it
+  to.
 - **Anything outside safe mode.**
 
 ## Running it
@@ -58,9 +65,10 @@ Nothing runs yet. `cargo build` builds the library and `cargo test` runs
 the unit tests ported from cvc5. The build needs Rust 1.100 or later, and
 runs cvc5's code generators, ported, with Python 3.11 or later (or an older
 Python with the `tomli` package); set `PYTHON` to choose the interpreter.
-`scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`, and
-`scripts/compare-generated` then compares eikon's generated code with
-cvc5's.
+`scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`;
+`scripts/compare-generated`, `scripts/compare-arith` and
+`scripts/compare-nodes` then compare eikon's generated code, numbers and
+term layer with cvc5's.
 
 ## The name
 
@@ -76,7 +84,8 @@ project rather than its aim. In English it reads as *icon*.
 [cvc5](https://github.com/cvc5/cvc5) is what is ported and the reference for
 every comparison. [ava6](https://github.com/ajreynol/ava6), a C++ reduction
 of cvc5 to a fixed core close to safe mode, is a map of what safe mode
-reaches. It is out of date and never the reference. pathos's `pathos-eo`
+reaches, and the model for what eikon deletes. It is out of date and never
+the reference. pathos's `pathos-eo`
 applied the same method at checker scale, as a faithful Rust port of Ethos
 kept equal to it by differential testing.
 
