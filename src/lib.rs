@@ -12,5 +12,15 @@ pub mod theory;
 pub mod util;
 
 pub use crate::expr::kind::{Kind, TypeConstant};
+pub use crate::util::finite_field_value::{
+    FfSize, FfSizeHashFunction, FiniteFieldValue, FiniteFieldValueHashFunction,
+};
+pub use crate::util::floatingpoint_size::{
+    FloatingPointSize, FloatingPointSizeHashFunction, validExponentSize, validSignificandSize,
+};
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
+pub use crate::util::roundingmode::{
+    CVC5_NUM_ROUNDING_MODES, RoundingMode, RoundingModeHashFunction,
+};
+pub use crate::util::string::{String, strings};
