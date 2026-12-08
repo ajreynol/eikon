@@ -96,7 +96,9 @@ compare. Meanwhile:
   against [examples/compare_arith.rs](../examples/compare_arith.rs)): every
   method, hashes, parse errors and printing.
   It does the same for `String`, `FfSize`, `FiniteFieldValue`, `RoundingMode`
-  and `FloatingPointSize`, and for `Integer::isProbablePrime`.
+  and `FloatingPointSize`, and for `Integer::isProbablePrime`, and for
+  `FloatingPoint` and the conversion sorts, with cvc5's MPFR literal linked
+  with the MPFR of cvc5's build.
 
 ## Where a cvc5 file is in eikon
 
@@ -209,6 +211,12 @@ only with options eikon does not set, but it brings dependencies that contain
 `unsafe` code: `wide` and `bytemuck` (SIMD, in its baseline FFT
 multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
 `either`. To be confirmed with the maintainer.
+
+MPFR, which the reference build's floating-point literals use
+(`CVC5_USE_MPFR`), is reproduced in the same way and is not bound: the MPFR
+4.2.2 functions that `util/floatingpoint_literal_mpfr.cpp` calls are
+reimplemented on `Integer`, in that file
+([src/util/floatingpoint_literal_mpfr.rs](../src/util/floatingpoint_literal_mpfr.rs)).
 
 Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
 present), so the GMP whose behaviour eikon matches is pinned by nothing in
