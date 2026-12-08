@@ -13,6 +13,14 @@ bool}.h): every public method, the hash functions and printing. For them the
 driver is compiled with cvc5's src/util/{bitvector,cardinality,divisible,
 regexp}.cpp and src/base/{check,exception}.cpp as well.
 
+It compares cvc5's String, FfSize, FiniteFieldValue, RoundingMode and
+FloatingPointSize with eikon's in the same way, compiled from
+src/util/{string,finite_field_value,roundingmode,floatingpoint_size}.cpp, and
+src/util/floatingpoint.cpp for the printing of FloatingPointSize (linked with
+dead code stripped, since the rest of it needs symfpu). An exception message
+is compared as the codes of its characters: cvc5's message holds the byte it
+rejects, eikon's the character of that code (src/util/string.rs).
+
 Usage: scripts/compare-arith [--seed N] [--count N]
 Needs deps/cvc5 configured (scripts/fetch-cvc5) and a C++ compiler.
 Exit status: 0 same, 1 different, 2 could not run.
@@ -33,6 +41,11 @@ SOURCES = [
     "src/util/rational_gmp_imp.cpp",
     "src/util/integer_parse.cpp",
     "src/util/random.cpp",
+    "src/util/string.cpp",
+    "src/util/finite_field_value.cpp",
+    "src/util/roundingmode.cpp",
+    "src/util/floatingpoint_size.cpp",
+    "src/util/floatingpoint.cpp",
     "src/util/bitvector.cpp",
     "src/util/cardinality.cpp",
     "src/util/divisible.cpp",
@@ -76,6 +89,13 @@ def build_driver():
         "-I" + os.path.join(CVC5, "include"),
         "-I" + gmp_inc,
     ] + inputs + [gmpxx_lib, gmp_lib, "-o", driver]
+    # util/floatingpoint.cpp includes symfpu's headers, and is linked without
+    # the code that needs the rest of cvc5.
+    cmd[1:1] = ["-isystem", os.path.join(CVC5, "build", "deps", "include")]
+    if sys.platform == "darwin":
+        cmd[1:1] = ["-Wl,-dead_strip"]
+    else:
+        cmd[1:1] = ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
     subprocess.run(cmd, check=True)
     return driver
 
@@ -133,6 +153,227 @@ def random_string(rng):
     return base, s
 
 
+# The kinds of case for String (E for its constructors, T for its methods),
+# FfSize and FiniteFieldValue, RoundingMode and FloatingPointSize, whose
+# fields are separated by tabs, and the share of the cases that are of one of
+# them. The other cases go 60% to Integer and Rational and 40% to BitVector,
+# Cardinality and the structs.
+NEW_KINDS = "ETFRW"
+NEW_SHARE = 0.45
+
+
+def show_codes(v):
+    return ",".join(f"{c:x}" for c in v) if v else "-"
+
+
+# Alphabets of code points for the strings of the "T" cases: few letters, so
+# that searches succeed; digits and what Rational reads, for toNumber; the
+# characters of escape sequences; and code points at the ends of the ranges.
+ALPHABETS = [
+    [0x61, 0x62],
+    [0x61, 0x62, 0x63],
+    list(range(0x30, 0x3A)),
+    [0x30, 0x31, 0x39, 0x20, 0x09, 0x2D, 0x2E, 0x78, 0x41],
+    [0x5C, 0x75, 0x7B, 0x7D, 0x61, 0x31],
+    [0x00, 0x09, 0x1F, 0x20, 0x7E, 0x7F, 0x80, 0xFF, 0xD800, 0xFFFF,
+     0x2FFFF, 0x30000, 0x10FFFF, 0x41, 0x5C],
+]
+
+# Code points at the ends of the ranges of isDigit, isHexDigit and
+# isPrintable, and of the code points.
+EDGE_CODES = [0, 31, 32, 47, 48, 57, 58, 64, 65, 70, 71, 96, 97, 102, 103,
+              126, 127, 128, 0xFFFF, 0x10FFFF, 0x110000, 0xFFFFFFFF]
+
+
+def random_codes(rng, alphabet, n):
+    return [rng.choice(alphabet) for _ in range(n)]
+
+
+def string_case(rng):
+    alphabet = rng.choice(ALPHABETS)
+    r = rng.random()
+    if r < 0.1:
+        # a^m b in a^n (b): the case for which cvc5 searches in linear time
+        x = [0x61] * rng.randint(0, 80) + ([0x62] if rng.random() < 0.5 else [])
+        y = [0x61] * rng.randint(0, 40) + [0x62]
+    else:
+        x = random_codes(rng, alphabet, rng.choice([0, 1, 2, 3, 5, 8, 20, 60, 200]))
+        if r < 0.5 and x:
+            # a substring of x
+            a = rng.randint(0, len(x))
+            y = x[a:rng.randint(a, len(x))]
+        else:
+            y = random_codes(rng, alphabet, rng.choice([0, 1, 2, 3, 5, 16, 17, 20, 30]))
+    if rng.random() < 0.3 and x:
+        a = rng.randint(0, len(x))
+        z = x[a:rng.randint(a, len(x))]
+    else:
+        z = random_codes(rng, alphabet, rng.choice([0, 1, 2, 4, 20]))
+    n = rng.randint(0, max(len(x), len(y)) + 3)
+    st = rng.randint(0, len(x) + 3)
+    i = rng.randint(0, len(x) + 2)
+    j = rng.randint(0, len(x) + 2)
+    big = [rng.choice([rng.randint(0, 0x10FFFF), rng.randint(0x110000, 0xFFFFFFFF),
+                       rng.choice(EDGE_CODES)]) for _ in range(rng.randint(0, 6))]
+    chars = [rng.choice([rng.choice(EDGE_CODES), rng.randint(0, 300)])
+             for _ in range(rng.randint(0, 8))]
+    fields = [show_codes(x), show_codes(y), show_codes(z), n, st, i, j,
+              show_codes(big), show_codes(chars)]
+    return "T\t" + "\t".join(str(f) for f in fields)
+
+
+def escape_string(rng):
+    """A string full of escape sequences, valid or not, and backslashes."""
+    hexd = "0123456789abcdefABCDEF"
+    pieces = []
+    for _ in range(rng.randint(0, 8)):
+        r = rng.random()
+        if r < 0.25:
+            # \u{d...} with zero to seven digits, sometimes left open
+            d = "".join(rng.choice(hexd) for _ in range(rng.randint(0, 7)))
+            if rng.random() < 0.5:
+                d = rng.choice("0123") + d[:4]
+            pieces.append("\\u{" + d + ("}" if rng.random() < 0.85 else ""))
+        elif r < 0.4:
+            # \u dddd, sometimes cut short
+            pieces.append("\\u" + "".join(rng.choice(hexd) for _ in range(rng.randint(0, 5))))
+        elif r < 0.55:
+            pieces.append(rng.choice([
+                "\\", "\\\\", "\\u", "\\u{", "\\u}", "u{", "}", "{", "\\u{}", "\\x",
+                "\\u{g}", "\\u12}", "\\u{10FFFF}", "\\u{FFFFF}", "\\u{100000}",
+                "\\u{2FFFF}", "\\u{30000}", "\\u{0000001}", "\\ud800"]))
+        elif r < 0.96:
+            pieces.append("".join(chr(rng.randint(32, 126)) for _ in range(rng.randint(1, 4))))
+        elif r < 0.98:
+            # a character that must be escaped
+            pieces.append(chr(rng.choice([0, 9, 10, 31, 127])))
+        else:
+            # a character outside ASCII, which is more than one byte
+            pieces.append(rng.choice(["é", "ÿ", "\U0001F600", "\u0080"]))
+    return "".join(pieces)
+
+
+def escape_case(rng):
+    s = escape_string(rng)
+    maxCodePoint = rng.choice([196607, 196607, 0xFFFFF, 0x100000, 0x10FFFF,
+                               rng.randint(196607, 0x10FFFF)])
+    return f"E\t{maxCodePoint}\tx{s.encode().hex()}"
+
+
+# For isProbablePrime: primes; numbers that pass a strong probable-prime test
+# to base 2, or a strong Lucas test, without being prime; Carmichael numbers.
+PRIMES = [2, 3, 5, 7, 11, 13, 101, 65537, 1000003, 10**9 + 7, 2**31 - 1,
+          2**61 - 1, 2**64 - 59, 2**89 - 1, 2**107 - 1, 2**127 - 1, 2**255 - 19,
+          21888242871839275222246405745257275088548364400416034343698204186575808495617]
+PSEUDOPRIMES = [2047, 3215031751, 2152302898747, 3474749660383, 341550071728321,
+                3825123056546413051, 318665857834031151167461,
+                3317044064679887385961981, 561, 41041, 825265, 321197185,
+                5394826801, 232250619601, 9746347772161, 5459, 5777, 1033997,
+                1106327, 1241099, 1256293, 1308119, 1311389, 1388903, 1422319,
+                1501439]
+
+
+def probable_prime(n, rng):
+    """A Miller-Rabin test with random bases. It only chooses moduli, which
+    both sides check with isProbablePrime."""
+    if n < 2:
+        return False
+    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+        if n % p == 0:
+            return n == p
+    d, s = n - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        s += 1
+    for _ in range(20):
+        x = pow(rng.randint(2, n - 2), d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(s - 1):
+            x = x * x % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def random_prime(rng):
+    if rng.random() < 0.5:
+        return rng.choice(PRIMES)
+    bits = rng.choice([4, 8, 20, 40, 63, 64, 65, 100, 130, 256])
+    while True:
+        n = rng.getrandbits(bits) | 1 | (1 << (bits - 1))
+        if probable_prime(n, rng):
+            return n
+
+
+def prime_candidate(rng, fixed):
+    r = rng.random()
+    if r < 0.15:
+        return random_prime(rng)
+    if r < 0.3:
+        return rng.choice(PSEUDOPRIMES)
+    if r < 0.45:
+        # a product of two primes, or the square of one
+        p = random_prime(rng)
+        return p * (p if rng.random() < 0.3 else random_prime(rng))
+    if r < 0.55:
+        # a number with a small factor that GMP's trial division may try
+        f = rng.choice([59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109,
+                        113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173])
+        return f * random_prime(rng) * (random_prime(rng) if rng.random() < 0.5 else 1)
+    if r < 0.65:
+        return rng.randint(-1000, 1000)
+    return random_integer(rng, fixed) | (1 if rng.random() < 0.7 else 0)
+
+
+def finite_field_case(rng, fixed):
+    c = prime_candidate(rng, fixed)
+    if rng.random() < 0.3:
+        c = -c
+    m = random_prime(rng)
+    m2 = m if rng.random() < 0.3 else random_prime(rng)
+    if rng.random() < 0.05:
+        m = -m
+
+    def value():
+        if rng.random() < 0.2:
+            return rng.choice([0, 1, -1, m, m - 1, m + 1, -m, 2 * m])
+        return random_integer(rng, fixed)
+
+    return f"F\t{c}\t{m}\t{m2}\t{value()}\t{value()}"
+
+
+def rounding_mode_case(rng):
+    return f"R\t{rng.randint(0, 4)}\t{rng.randint(0, 4)}"
+
+
+def floating_point_size_case(rng):
+    def width():
+        if rng.random() < 0.7:
+            return rng.choice([2, 3, 5, 8, 11, 15, 24, 53, 64, 113, 237])
+        return rng.randint(2, 2**32 - 1)
+
+    e, s = width(), width()
+    e2, s2 = (e, s) if rng.random() < 0.3 else (width(), width())
+    v = rng.choice([0, 1, 2, 3, rng.randint(0, 2**32 - 1)])
+    X = rng.choice([rng.getrandbits(64), rng.getrandbits(32), rng.randint(0, 300)])
+    N = rng.randint(1, 63)
+    return f"W\t{e}\t{s}\t{e2}\t{s2}\t{v}\t{X}\t{N}"
+
+
+def new_case(rng, fixed):
+    r = rng.random()
+    if r < 0.3:
+        return escape_case(rng)
+    if r < 0.65:
+        return string_case(rng)
+    if r < 0.85:
+        return finite_field_case(rng, fixed)
+    if r < 0.9:
+        return rounding_mode_case(rng)
+    return floating_point_size_case(rng)
 WIDTHS = [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127,
           128, 129, 255, 256, 257]
 
@@ -255,6 +496,9 @@ def cases(seed, count):
     fixed = interesting_integers(rng)
     out = []
     for _ in range(count):
+        if rng.random() < NEW_SHARE:
+            out.append(new_case(rng, fixed))
+            continue
         kind = rng.random()
         if kind >= 0.6:
             kind = rng.random()
@@ -319,6 +563,8 @@ def main():
     for i in diffs[:10]:
         print(f"case {i}: {lines[i]!r}")
         r, o = ref_lines[i].split(" "), our_lines[i].split(" ")
+        if lines[i][0] in NEW_KINDS:
+            r, o = ref_lines[i].split("\t"), our_lines[i].split("\t")
         for j in range(max(len(r), len(o))):
             rv = r[j] if j < len(r) else "<none>"
             ov = o[j] if j < len(o) else "<none>"
@@ -332,7 +578,10 @@ def main():
                         [("I", "integer"), ("Q", "rational"), ("P", "parse"), ("D", "double")])
     summary += ", " + ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
                                 [("B", "bit-vector"), ("S", "bit-vector string"),
-                                 ("X", "struct"), ("C", "cardinality")])
+                                 ("X", "struct"), ("C", "cardinality"),
+                                 ("E", "string escapes"), ("T", "string"),
+                                 ("F", "finite field"), ("R", "rounding mode"),
+                                 ("W", "floating-point size")])
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")
         return 1

@@ -23,6 +23,12 @@ pub use crate::util::cardinality::{
     Cardinality, CardinalityBeth, CardinalityComparison, CardinalityUnknown,
 };
 pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
+pub use crate::util::finite_field_value::{
+    FfSize, FfSizeHashFunction, FiniteFieldValue, FiniteFieldValueHashFunction,
+};
+pub use crate::util::floatingpoint_size::{
+    FloatingPointSize, FloatingPointSizeHashFunction, validExponentSize, validSignificandSize,
+};
 pub use crate::util::iand::IntAnd;
 pub use crate::util::indexed_root_predicate::{
     IndexedRootPredicate, IndexedRootPredicateHashFunction,
@@ -32,3 +38,7 @@ pub use crate::util::rational::{Rational, RationalHashFunction};
 pub use crate::util::regexp::{
     RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
 };
+pub use crate::util::roundingmode::{
+    CVC5_NUM_ROUNDING_MODES, RoundingMode, RoundingModeHashFunction,
+};
+pub use crate::util::string::{String, strings};
