@@ -51,6 +51,7 @@ std::vector<std::string> split(const std::string& line)
   {
     out.push_back(field);
   }
+  if (!line.empty() && line.back() == '\t') out.push_back("");  // getline drops an empty last field
   return out;
 }
 
