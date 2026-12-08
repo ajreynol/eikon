@@ -88,6 +88,17 @@ impl From<Natural> for Integer {
 }
 
 impl Integer {
+    /// eikon only: `Integer(z)` in a constant expression. A `static const`
+    /// member of a cvc5 class that holds an Integer (`Cardinality::INTEGERS`)
+    /// is an associated `const` in eikon, which needs a `const fn` to build.
+    pub const fn new_const(z: i64) -> Integer {
+        Integer {
+            d_value: Mpz::const_from_signed(z),
+        }
+    }
+}
+
+impl Integer {
     /// `Integer(signed int z)`, `Integer(unsigned long int z)`, and the other
     /// constructors from a machine integer.
     pub fn new(z: impl Into<Integer>) -> Self {
