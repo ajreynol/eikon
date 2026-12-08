@@ -461,6 +461,23 @@ but not yet agreed with the maintainer:
   workspace and keep cvc5's nesting everywhere.
 - A statement after a `throw` (`throw ...; return TypeNode::null();`) is
   left out: `throw!` does not return, and Rust warns of unreachable code.
+- An object that cvc5 owns through a `std::unique_ptr` and lends as a
+  `const` reference, or shares through `std::shared_ptr`s, is shared as an
+  `Rc`. The NodeManager owns its datatypes as `Rc<DType>`s, and the
+  functions that return `const DType&` (`TypeNode::getDType`,
+  `NodeManager::getDTypeFor`, `DType::datatypeOf`) return a clone of the
+  `Rc`; a DType's constructors and a constructor's selectors are
+  `Rc<DTypeConstructor>`s and `Rc<DTypeSelector>`s, shared between copies as
+  in cvc5 ([src/expr/dtype.rs](../src/expr/dtype.rs)). An `operator[]` that
+  lends such an object is the method `index`, which returns its `Rc`. A copy
+  that cvc5 makes of such an object only to read it (`DType dt =
+  t.getDType();`) is the `Rc` instead; the copy only counts references to
+  nodes that the original keeps, so no node is made or freed differently.
+- What cvc5 changes in an object it reaches only through a `const` reference
+  or a shared pointer (with `const_cast`, or in a `mutable` member, such as
+  `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
+  and the methods that change it take `&self`.
+- A class's `friend`s reach its private members, which are `pub(crate)`.
 
 **Not yet decided**, and code that depends on one waits:
 

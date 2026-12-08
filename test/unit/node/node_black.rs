@@ -17,10 +17,17 @@
 //!   generator rather than C's `rand()` after `srand(0)`; any size from 2 to
 //!   1001 tests the same thing.
 //! - Not yet ported: `toString`, `toStream` and `dagifier`, which print
-//!   through printer/printer, and `isConst`, which needs expr/type_checker
-//!   and expr/dtype.
+//!   through printer/printer, and the assertions of `isConst` on `STORE`
+//!   nodes, which wait for `ArrayStoreTypeRule::computeIsConst` (it needs
+//!   the cardinalities of types, expr/type_properties).
 
-use eikon::{Kind, Node, NodeBuilder, NodeManager, TNode, TypeNode};
+use std::rc::Rc;
+
+use eikon::expr::dtype::DType;
+use eikon::expr::dtype_cons::DTypeConstructor;
+use eikon::{
+    ArrayStoreAll, BitVector, Kind, Node, NodeBuilder, NodeManager, Rational, TNode, TypeNode,
+};
 
 #[cfg(feature = "assertions")]
 use crate::ASSERT_DEATH;
@@ -659,6 +666,92 @@ fn for_each_over_tnodes_as_tnode() {
     assert!(
         children.len() == skolems.len() && children.iter().zip(skolems.iter()).all(|(c, s)| c == s)
     );
+}
+
+#[test]
+fn isConst() {
+    let t = TestNode::SetUp();
+    let nm = &t.d_nodeManager;
+    // more complicated "constants" exist in datatypes and arrays theories
+    let list = DType::new("list");
+    let consC = Rc::new(DTypeConstructor::new("cons", None));
+    consC.addArg("car", &nm.integerType());
+    consC.addArgSelf("cdr");
+    list.addConstructor(consC);
+    list.addConstructor(Rc::new(DTypeConstructor::new("nil", None)));
+    let listType = nm.mkDatatypeType(&list);
+    let dt = listType.getDType();
+    let lcons = dt.getConstructors();
+    let cons = lcons[0].getConstructor();
+    let nil = lcons[1].getConstructor();
+    let x = t
+        .d_skolemManager()
+        .mkDummySkolem("x", &nm.integerType(), None);
+    let cons_x_nil = nm.mkNode(
+        Kind::APPLY_CONSTRUCTOR,
+        (&cons, &x, &nm.mkNode(Kind::APPLY_CONSTRUCTOR, &nil)),
+    );
+    let cons_1_nil = nm.mkNode(
+        Kind::APPLY_CONSTRUCTOR,
+        (
+            &cons,
+            &nm.mkConstInt(&Rational::from(1)),
+            &nm.mkNode(Kind::APPLY_CONSTRUCTOR, &nil),
+        ),
+    );
+    let cons_1_cons_2_nil = nm.mkNode(
+        Kind::APPLY_CONSTRUCTOR,
+        (
+            &cons,
+            &nm.mkConstInt(&Rational::from(1)),
+            &nm.mkNode(
+                Kind::APPLY_CONSTRUCTOR,
+                (
+                    &cons,
+                    &nm.mkConstInt(&Rational::from(2)),
+                    &nm.mkNode(Kind::APPLY_CONSTRUCTOR, &nil),
+                ),
+            ),
+        ),
+    );
+    assert!(nm.mkNode(Kind::APPLY_CONSTRUCTOR, &nil).isConst());
+    assert!(!cons_x_nil.isConst());
+    assert!(cons_1_nil.isConst());
+    assert!(cons_1_cons_2_nil.isConst());
+
+    let arrType = NodeManager::mkArrayType(&nm.integerType(), &nm.integerType());
+    let zero = nm.mkConstInt(&Rational::from(0));
+    let storeAll = nm.mkConst(&ArrayStoreAll::new(&arrType, &zero));
+    assert!(storeAll.isConst());
+
+    // eikon: waits for ArrayStoreTypeRule::computeIsConst.
+    // let one = nm.mkConstInt(&Rational::from(1));
+    // let arr = nm.mkNode(Kind::STORE, (&storeAll, &zero, &zero));
+    // assert!(!arr.isConst());
+    // let arr = nm.mkNode(Kind::STORE, (&storeAll, &zero, &one));
+    // assert!(arr.isConst());
+    // let arr2 = nm.mkNode(Kind::STORE, (&arr, &one, &zero));
+    // assert!(!arr2.isConst());
+    // let arr2 = nm.mkNode(Kind::STORE, (&arr, &zero, &one));
+    // assert!(!arr2.isConst());
+
+    let arrType = NodeManager::mkArrayType(&nm.mkBitVectorType(1), &nm.mkBitVectorType(1));
+    let zero = nm.mkConst(&BitVector::new(1, 0u32));
+    let storeAll = nm.mkConst(&ArrayStoreAll::new(&arrType, &zero));
+    assert!(storeAll.isConst());
+
+    // eikon: waits for ArrayStoreTypeRule::computeIsConst.
+    // let one = nm.mkConst(&BitVector::new(1, 1u32));
+    // let arr = nm.mkNode(Kind::STORE, (&storeAll, &zero, &zero));
+    // assert!(!arr.isConst());
+    // let arr = nm.mkNode(Kind::STORE, (&storeAll, &zero, &one));
+    // assert!(arr.isConst());
+    // let arr2 = nm.mkNode(Kind::STORE, (&arr, &one, &zero));
+    // assert!(!arr2.isConst());
+    // let arr2 = nm.mkNode(Kind::STORE, (&arr, &one, &one));
+    // assert!(!arr2.isConst());
+    // let arr2 = nm.mkNode(Kind::STORE, (&arr, &zero, &one));
+    // assert!(!arr2.isConst());
 }
 
 fn level0(nm: &NodeManager) -> Node {
