@@ -13,4 +13,6 @@ pub mod integer_gmp_imp;
 pub mod integer_parse;
 pub mod rational;
 pub mod rational_gmp_imp;
+pub mod real_algebraic_number;
+pub mod real_algebraic_number_poly_imp;
 pub mod regexp;

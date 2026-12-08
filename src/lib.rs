@@ -29,6 +29,9 @@ pub use crate::util::indexed_root_predicate::{
 };
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
+pub use crate::util::real_algebraic_number::{
+    RealAlgebraicNumber, RealAlgebraicNumberHashFunction,
+};
 pub use crate::util::regexp::{
     RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
 };
