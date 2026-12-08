@@ -25,6 +25,15 @@ take the index type of a type that is not an array, which is outside their
 contract (and beyond the end of the type's children in a build without
 assertions).
 
+It also declares datatypes, a few at a time, which may refer to each other
+(through unresolved sorts) and to those declared before, and applies their
+constructors, selectors and testers, and those of tuples, to well-sorted and
+to ill-sorted arguments; and it asks whether nodes are constants. A type
+rule computes the type of its operator without checking, so the operator of
+an ill-sorted application is never a node with an ill-sorted array
+application in it, and a tester's is always a tester (cvc5's rule takes it
+to be one; docs/cvc5-changes.md).
+
 Each side runs under a limit on its memory and its time (--max-memory, in
 MB, and --timeout, in seconds): a wrong eikon can take all the memory of the
 machine, as one did when it printed a shared term without sharing in a type
@@ -138,8 +147,13 @@ KINDS = {
 }
 
 # Kinds whose children are of more than one sort, made by cases in script(),
-# with their number of children.
-OTHER_KINDS = {"EQUAL": 2, "DISTINCT": None, "ITE": 3, "SELECT": 2, "STORE": 3}
+# with their number of children (for a datatype application, with its
+# operator).
+OTHER_KINDS = {"EQUAL": 2, "DISTINCT": None, "ITE": 3, "SELECT": 2, "STORE": 3,
+               "APPLY_CONSTRUCTOR": None, "APPLY_SELECTOR": 2, "APPLY_TESTER": 2}
+
+# Tuple sorts: P, then the sorts of the two components.
+TUPLES = ["PII", "PIB", "PBR"]
 
 # Array sorts: A, then the index and the element sort.
 ARRAYS = ["AII", "AIB", "ABI", "AIR"]
@@ -151,6 +165,12 @@ def script(seed, count):
     # whether an ill-sorted SELECT or STORE is part of each live node
     badarray = []
     compound = []  # whether each live node is an application (made by N)
+    # whether a STORE is part of each live node: eikon cannot yet say whether
+    # a STORE is a constant (ArrayStoreTypeRule::computeIsConst)
+    hasstore = []
+    # the datatypes declared (D<m>): for each, the sorts of the arguments of
+    # each of its constructors
+    dts = []
     lines = []
 
     def pick(sort):
@@ -162,6 +182,48 @@ def script(seed, count):
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
         compound.append(line[0] == "N")
+        hasstore.append(kind == "STORE" or any(hasstore[c] for c in children))
+
+    def datatype_sorts():
+        return [f"D{m}" for m in range(len(dts))] + TUPLES
+
+    def constructors(sort):
+        """The sorts of the arguments of each constructor of a datatype sort."""
+        if sort[0] == "P":
+            return [[sort[1], sort[2]]]
+        return dts[int(sort[1:])]
+
+    def declare():
+        """A DT operation: one to three datatypes, which may refer to each
+        other and to the datatypes declared before."""
+        nonlocal names
+        base = len(dts)
+        n = rng.randint(1, 3)
+        words, decl = [str(n)], []
+        for k in range(n):
+            names += 1
+            ctors = []
+            for i in range(rng.randint(1, 3)):
+                args = []
+                for _ in range(rng.randint(0, 3)):
+                    sorts = ["B", "I", "R", "V8"] + datatype_sorts()[:base]
+                    if i > 0:
+                        # The first constructor refers to no datatype of
+                        # this declaration, so that each is well founded.
+                        sorts += [f"@{j}" for j in range(n)] * 2
+                    args.append(rng.choice(sorts))
+                ctors.append(args)
+            words += [f"d{names}", str(len(ctors))]
+            for args in ctors:
+                names += 1
+                words += [f"c{names}", str(len(args))]
+                for a in args:
+                    names += 1
+                    words += [f"s{names}", a]
+            decl.append([[f"D{base + int(a[1:])}" if a[0] == "@" else a for a in args]
+                         for args in ctors])
+        dts.extend(decl)
+        lines.append("DT " + " ".join(words))
 
     names = 0
     while len(lines) < count:
@@ -171,14 +233,20 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            live[i] = live[-1]
-            live.pop()
-            badarray[i] = badarray[-1]
-            badarray.pop()
-            compound[i] = compound[-1]
-            compound.pop()
+            for v in (live, badarray, compound, hasstore):
+                v[i] = v[-1]
+                v.pop()
             continue
         r = rng.random()
+        if r < 0.015:
+            # Ask whether a node is a constant, mostly an application.
+            cands = [i for i in range(len(live)) if not hasstore[i]]
+            apps = [i for i in cands if compound[i]]
+            if apps and rng.random() < 0.8:
+                cands = apps
+            if cands:
+                lines.append(f"K {rng.choice(cands)}")
+            continue
         if r < 0.06:
             # Ask for the type of a node, with or without checking.
             # Mostly applications, which the type rules are for.
@@ -196,11 +264,32 @@ def script(seed, count):
             k = rng.choice(list(KINDS) + list(OTHER_KINDS))
             n = OTHER_KINDS.get(k) or KINDS.get(k, (None, None))[1] or rng.randint(2, 5)
             children = [rng.randrange(len(live)) for _ in range(n)]
+            if k.startswith("APPLY_"):
+                # The operator: cvc5's type rules compute its type without
+                # checking, which on an ill-sorted SELECT or STORE is outside
+                # their contract; and the tester's rule takes the operator to
+                # be a tester (docs/cvc5-changes.md).
+                op = k.split("_")[1][0]
+                if op == "T" or rng.random() < 0.5:
+                    sort = rng.choice(datatype_sorts())
+                    ctors = constructors(sort)
+                    i = rng.randrange(len(ctors))
+                    if op == "S" and not ctors[i]:
+                        continue
+                    j = f" {rng.randrange(len(ctors[i]))}" if op == "S" else ""
+                    push(f"O {op} {sort} {i}{j}", "op", "O")
+                    children[0] = len(live) - 1
+                elif badarray[children[0]]:
+                    continue
             push(f"N {k} " + " ".join(map(str, children)), "?", k, children)
             continue
         r = rng.random()
+        if r < 0.004 and len(dts) < 60:
+            declare()
+            continue
         if r < 0.03:
-            sorts = ["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
+            sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
+                     + [rng.choice(datatype_sorts())])
             t = rng.choice("FPASQN")
             if t == "N":
                 names += 1
@@ -212,7 +301,7 @@ def script(seed, count):
         if r < 0.08:
             names += 1
             sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U"]
-                              + ARRAYS)
+                              + ARRAYS + datatype_sorts())
             op = "S" if rng.random() < 0.85 else "B"
             # A fresh sort (U) has nothing to combine with; it still makes
             # nodes, so keep it but never pick it as a child.
@@ -248,6 +337,27 @@ def script(seed, count):
                 children = [rng.choice(c) for c in cands]
                 push(f"N {k} " + " ".join(map(str, children)),
                      a[2] if k == "SELECT" else a, k, children)
+            elif k.startswith("APPLY_"):
+                sort = rng.choice(datatype_sorts())
+                ctors = constructors(sort)
+                i = rng.randrange(len(ctors))
+                if k == "APPLY_CONSTRUCTOR":
+                    cands = [pick(a) for a in ctors[i]]
+                    result, line = sort, f"O C {sort} {i}"
+                else:
+                    if k == "APPLY_SELECTOR" and not ctors[i]:
+                        continue
+                    cands = [pick(sort)]
+                    if k == "APPLY_SELECTOR":
+                        j = rng.randrange(len(ctors[i]))
+                        result, line = ctors[i][j], f"O S {sort} {i} {j}"
+                    else:
+                        result, line = "B", f"O T {sort} {i}"
+                if not all(cands):
+                    continue
+                push(line, "op", "O")
+                children = [len(live) - 1] + [rng.choice(c) for c in cands]
+                push(f"N {k} " + " ".join(map(str, children)), result, k, children)
             else:
                 child, n, result = KINDS[k]
                 cands = pick(child)
@@ -284,18 +394,22 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNT")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTO")
     typed_ops = sum(1 for line in lines if line[0] in "GY")
     errors = sum(1 for x in r if x in ("E", "null"))
-    def is_id(x):
-        return x not in ("-", "E", "null")
+    declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
+    consts = sum(1 for x in r if x == "t")
 
-    # The first id each side prints, which the others are relative to.
-    base_r = next((int(x) for x in r if is_id(x)), 0)
-    base_o = next((int(x) for x in o if is_id(x)), 0)
+    # The ids on a line (a DT prints several), and the first id each side
+    # prints, which the others are relative to.
+    def ids(x):
+        return [int(t) for t in x.split() if t.isdigit()]
+
+    base_r = next((ids(x)[0] for x in r if ids(x)), 0)
+    base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        return str(int(x) - base) if is_id(x) else x
+        return " ".join(str(int(t) - base) if t.isdigit() else t for t in x.split())
 
     for i, (a, b) in enumerate(zip(r, o)):
         if rel(a, base_r) != rel(b, base_o):
@@ -305,8 +419,9 @@ def main():
     if len(r) != len(o) or len(r) != len(lines):
         print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
         return 1
-    last = max((int(x) - base_r for x in r if is_id(x)), default=0)
+    last = max((i - base_r for x in r for i in ids(x)), default=0)
     print(f"compare-nodes: all {len(lines)} operations the same ({made} nodes and types made, "
+          f"{declared} datatypes declared, {consts} constants found, "
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
           f"{len(lines) - made - typed_ops} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")

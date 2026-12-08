@@ -19,12 +19,27 @@
 //   T A <s> <t>           mkArrayType(s, t), dropped at once
 //   T S|Q <s>             mkSetType or mkSequenceType(s), dropped at once
 //   T N <name>            mkSort(name), dropped at once
+//   K <i>                 live[i].isConst(): t or f
+//   DT <n> <datatype>...  mkMutualDatatypeTypes of n datatypes, each
+//                         <name> <c> <constructor>..., each constructor
+//                         <name> <a> <selector>..., each selector
+//                         <name> <sort>; first mkUnresolvedDatatypeSort of
+//                         each name, in order. The sort @<k> is the k-th
+//                         datatype of this DT: its own (addArgSelf) or
+//                         another's unresolved sort. Prints the ids of the
+//                         types made, which are D<m> from then on.
+//   O C|T <s> <i>         push the constructor or tester of the i-th
+//                         constructor of the datatype sort s (D<m> or P<s><t>)
+//   O S <s> <i> <j>       push the selector of its j-th argument
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
-// (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t), for one-letter sorts s
-// and t) or U (a fresh mkSort()). Each pushing operation prints
+// (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t)), P<s><t>
+// (mkTupleType({s, t})), for one-letter sorts s and t, D<m> (the m-th
+// datatype declared) or U (a fresh mkSort()). Each pushing operation prints
 // the id of its node, T the id of its type; D prints "-". The script's N may
 // name children of any sort, so that the type checker sees ill-typed terms.
+// N's children for a parameterized kind (APPLY_CONSTRUCTOR, APPLY_SELECTOR,
+// APPLY_TESTER) begin with the operator.
 
 #include <iostream>
 #include <map>
@@ -32,6 +47,8 @@
 #include <string>
 #include <vector>
 
+#include "expr/dtype.h"
+#include "expr/dtype_cons.h"
 #include "expr/node.h"
 #include "expr/node_manager.h"
 #include "expr/skolem_manager.h"
@@ -39,6 +56,9 @@
 #include "util/rational.h"
 
 using namespace cvc5::internal;
+
+// the datatypes declared so far (D<m>)
+static std::vector<TypeNode> datatypes;
 
 static TypeNode sortOf(NodeManager& nm, const std::string& s)
 {
@@ -55,6 +75,13 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
       TypeNode elem = sortOf(nm, s.substr(2));
       return NodeManager::mkArrayType(index, elem);
     }
+    case 'P':
+    {
+      TypeNode first = sortOf(nm, s.substr(1, 1));
+      TypeNode second = sortOf(nm, s.substr(2));
+      return nm.mkTupleType({first, second});
+    }
+    case 'D': return datatypes[std::stoul(s.substr(1))];
     default: return nm.mkSort();
   }
 }
@@ -81,6 +108,9 @@ static Kind kindOf(const std::string& k)
       {"BITVECTOR_NOT", Kind::BITVECTOR_NOT},
       {"SELECT", Kind::SELECT},
       {"STORE", Kind::STORE},
+      {"APPLY_CONSTRUCTOR", Kind::APPLY_CONSTRUCTOR},
+      {"APPLY_SELECTOR", Kind::APPLY_SELECTOR},
+      {"APPLY_TESTER", Kind::APPLY_TESTER},
   };
   return kinds.at(k);
 }
@@ -134,6 +164,86 @@ int main()
       }
       continue;
     }
+    if (op == "K")
+    {
+      size_t i;
+      in >> i;
+      std::cout << (live[i].isConst() ? "t" : "f") << "\n";
+      continue;
+    }
+    if (op == "DT")
+    {
+      size_t n;
+      in >> n;
+      std::vector<std::string> names;
+      std::vector<std::vector<std::pair<std::string,
+                                        std::vector<std::pair<std::string,
+                                                              std::string>>>>>
+          specs;
+      for (size_t k = 0; k < n; k++)
+      {
+        std::string name;
+        size_t c;
+        in >> name >> c;
+        names.push_back(name);
+        specs.emplace_back();
+        for (size_t i = 0; i < c; i++)
+        {
+          std::string cname;
+          size_t a;
+          in >> cname >> a;
+          specs.back().emplace_back(cname,
+                                    std::vector<std::pair<std::string,
+                                                          std::string>>());
+          for (size_t j = 0; j < a; j++)
+          {
+            std::string sname, sort;
+            in >> sname >> sort;
+            specs.back().back().second.emplace_back(sname, sort);
+          }
+        }
+      }
+      std::vector<TypeNode> unresolved;
+      for (const std::string& name : names)
+      {
+        unresolved.push_back(nm.mkUnresolvedDatatypeSort(name));
+      }
+      std::vector<DType> dts;
+      for (size_t k = 0; k < n; k++)
+      {
+        DType dt(names[k]);
+        for (const auto& [cname, args] : specs[k])
+        {
+          std::shared_ptr<DTypeConstructor> c =
+              std::make_shared<DTypeConstructor>(cname);
+          for (const auto& [sname, sort] : args)
+          {
+            if (sort[0] != '@')
+            {
+              c->addArg(sname, sortOf(nm, sort));
+            }
+            else if (std::stoul(sort.substr(1)) == k)
+            {
+              c->addArgSelf(sname);
+            }
+            else
+            {
+              c->addArg(sname, unresolved[std::stoul(sort.substr(1))]);
+            }
+          }
+          dt.addConstructor(c);
+        }
+        dts.push_back(dt);
+      }
+      std::vector<TypeNode> types = nm.mkMutualDatatypeTypes(dts);
+      for (size_t k = 0; k < types.size(); k++)
+      {
+        std::cout << (k > 0 ? " " : "") << types[k].getId();
+        datatypes.push_back(types[k]);
+      }
+      std::cout << "\n";
+      continue;
+    }
     if (op == "T")
     {
       std::string t, a, b;
@@ -169,6 +279,27 @@ int main()
       n = op == "S" ? sm->mkDummySkolem(name, sortOf(nm, sort))
                     : NodeManager::mkBoundVar(name, sortOf(nm, sort));
     }
+    else if (op == "O")
+    {
+      std::string t, sort;
+      size_t i, j;
+      in >> t >> sort >> i;
+      TypeNode dtt = sortOf(nm, sort);
+      const DTypeConstructor& c = dtt.getDType()[i];
+      if (t == "C")
+      {
+        n = c.getConstructor();
+      }
+      else if (t == "T")
+      {
+        n = c.getTester();
+      }
+      else
+      {
+        in >> j;
+        n = c.getSelector(j);
+      }
+    }
     else if (op == "C")
     {
       int b;
@@ -202,5 +333,7 @@ int main()
     std::cout << n.getId() << "\n";
     live.push_back(n);
   }
+  // before the NodeManager goes
+  datatypes.clear();
   return 0;
 }
