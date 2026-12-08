@@ -26,6 +26,9 @@ non_upper_case_globals = "allow"
 # cvc5's type names include acronyms (`CDO`, `TNode`).
 module_inception = "allow"
 upper_case_acronyms = "allow"
+# cvc5's method names are kept even where they are those of a standard trait
+# (`Rational::cmp`, `Node::eq`).
+should_implement_trait = "allow"
 
 [package]
 name = "eikon"
@@ -55,3 +58,8 @@ path = "test/unit/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+malachite-base = "0.15.0"
+malachite-nz = "0.15.0"
+malachite-q = "0.15.0"

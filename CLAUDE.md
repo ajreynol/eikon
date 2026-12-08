@@ -22,6 +22,9 @@ must match, where a cvc5 file goes, and what is still undecided).
   reference binary `deps/cvc5/build/bin/cvc5`; `--source` only fetches.
 - `scripts/compare-generated` compares eikon's generated code with cvc5's;
   run it after changing a generator, a template or a kinds file.
+- `scripts/compare-arith` runs cvc5's own `Integer` and `Rational`, compiled
+  from `deps/cvc5`, beside eikon's on random cases; run it after changing
+  `src/util/{integer,rational,gmp_util}*`.
 
 ## Rules
 

@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Compare eikon's Integer and Rational with cvc5's, on random cases.
+
+The cvc5 side is scripts/compare-arith.cpp compiled with cvc5's own
+src/util/{integer_gmp_imp,rational_gmp_imp,integer_parse,random}.cpp from
+deps/cvc5 and the GMP that cvc5's build found (deps/cvc5/build/CMakeCache.txt);
+the eikon side is examples/compare_arith.rs. Both read the same cases and print
+one line each; any line that differs is reported.
+
+Usage: scripts/compare-arith [--seed N] [--count N]
+Needs deps/cvc5 configured (scripts/fetch-cvc5) and a C++ compiler.
+Exit status: 0 same, 1 different, 2 could not run.
+"""
+
+import argparse
+import os
+import random
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CVC5 = os.path.join(ROOT, "deps", "cvc5")
+OUT = os.path.join(ROOT, "target", "compare-arith")
+SOURCES = [
+    "src/util/integer_gmp_imp.cpp",
+    "src/util/rational_gmp_imp.cpp",
+    "src/util/integer_parse.cpp",
+    "src/util/random.cpp",
+]
+
+
+def cache_value(name):
+    cache = os.path.join(CVC5, "build", "CMakeCache.txt")
+    with open(cache) as f:
+        for line in f:
+            m = re.match(rf"^{name}:[A-Z]+=(.*)$", line.strip())
+            if m:
+                return m.group(1)
+    return None
+
+
+def build_driver():
+    driver = os.path.join(OUT, "driver")
+    inputs = [os.path.join(ROOT, "scripts", "compare-arith.cpp")] + [
+        os.path.join(CVC5, s) for s in SOURCES
+    ]
+    if os.path.exists(driver) and all(
+        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs
+    ):
+        return driver
+    os.makedirs(OUT, exist_ok=True)
+    gmp_inc = cache_value("GMP_INCLUDE_DIR")
+    gmp_lib = cache_value("GMP_LIBRARIES")
+    gmpxx_lib = cache_value("GMPXX_LIBRARIES")
+    if not gmp_inc or not gmp_lib or not gmpxx_lib:
+        sys.exit("compare-arith: GMP not found in deps/cvc5/build/CMakeCache.txt")
+    cmd = [
+        os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-w", "-D__BUILDING_CVC5LIB",
+        "-I" + os.path.join(CVC5, "src"),
+        "-I" + os.path.join(CVC5, "src", "include"),
+        "-I" + os.path.join(CVC5, "build", "src"),
+        "-I" + os.path.join(CVC5, "build", "include"),
+        "-I" + os.path.join(CVC5, "include"),
+        "-I" + gmp_inc,
+    ] + inputs + [gmpxx_lib, gmp_lib, "-o", driver]
+    subprocess.run(cmd, check=True)
+    return driver
+
+
+def interesting_integers(rng):
+    vals = [0, 1, -1, 2, -2]
+    for k in (7, 8, 31, 32, 63, 64, 65, 127, 128, 129):
+        for d in (-1, 0, 1):
+            vals.append((1 << k) + d)
+            vals.append(-((1 << k) + d))
+    return vals
+
+
+def random_integer(rng, fixed):
+    r = rng.random()
+    if r < 0.3:
+        return rng.choice(fixed)
+    if r < 0.5:
+        return rng.randint(-40, 40)
+    bits = rng.choice([8, 30, 62, 64, 66, 100, 200, 400])
+    v = rng.getrandbits(bits)
+    return -v if rng.random() < 0.5 else v
+
+
+def random_numeral(rng, base):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"[: max(base, 2) if base else 10]
+    n = rng.randint(1, 30)
+    return "".join(rng.choice(digits) for _ in range(n))
+
+
+def random_string(rng):
+    base = rng.choice([0, 2, 8, 10, 16, 36])
+    r = rng.random()
+    if r < 0.4:
+        s = random_numeral(rng, base if base else 10)
+        if rng.random() < 0.3:
+            s = "-" + s
+        if base == 0 and rng.random() < 0.5:
+            s = rng.choice(["0x", "0X", "0b", "0", "-0x", "-0b"]) + s
+    elif r < 0.6:
+        # a fraction with a nonzero denominator
+        s = random_numeral(rng, base if base else 10)
+        d = rng.choice("123456789") + random_numeral(rng, 10)[:5]
+        s = s + "/" + d
+    elif r < 0.8:
+        # a decimal
+        s = random_numeral(rng, 10) + "." + random_numeral(rng, 10)
+        if rng.random() < 0.3:
+            s = "-" + s
+    else:
+        pieces = ["1", " ", "-", "+", "x", "0x", "/7", ".", "z", "\t", "", "08", "9"]
+        s = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 5)))
+    if "/" in s and re.fullmatch(r"[0\s]*", s.split("/", 1)[1]):
+        s = s.split("/", 1)[0]
+    return base, s
+
+
+def cases(seed, count):
+    rng = random.Random(seed)
+    fixed = interesting_integers(rng)
+    out = []
+    for _ in range(count):
+        kind = rng.random()
+        if kind < 0.5:
+            a = random_integer(rng, fixed)
+            b = random_integer(rng, fixed)
+            out.append(f"I\t{a}\t{b}\t{rng.randint(0, 140)}\t{rng.randint(0, 140)}")
+        elif kind < 0.8:
+            n1, n2 = random_integer(rng, fixed), random_integer(rng, fixed)
+            d1 = random_integer(rng, fixed) or 1
+            d2 = random_integer(rng, fixed) or 1
+            out.append(f"Q\t{n1}\t{d1}\t{n2}\t{d2}")
+        elif kind < 0.95:
+            base, s = random_string(rng)
+            # a denominator that reads as zero in base 0 or 8 (e.g. "/08") is
+            # left out: GMP divides by zero
+            if "/" in s:
+                den = s.split("/", 1)[1]
+                if re.fullmatch(r"\s*0*", den):
+                    continue
+            out.append(f"P\t{base}\t{s.encode().hex()}")
+        else:
+            out.append(f"D\t{rng.getrandbits(64) & ~(0x7ff << 52) | (rng.randint(900, 1150) << 52):x}")
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--count", type=int, default=20000)
+    args = ap.parse_args()
+    if not os.path.exists(os.path.join(CVC5, "build", "CMakeCache.txt")):
+        print("compare-arith: deps/cvc5 is not configured; run scripts/fetch-cvc5")
+        return 2
+    driver = build_driver()
+    subprocess.run(
+        ["cargo", "build", "--quiet", "--release", "--example", "compare_arith"],
+        cwd=ROOT, check=True,
+    )
+    eikon = os.path.join(ROOT, "target", "release", "examples", "compare_arith")
+    lines = cases(args.seed, args.count)
+    data = "\n".join(lines) + "\n"
+    ref = subprocess.run([driver], input=data, capture_output=True, text=True, check=True)
+    ours = subprocess.run([eikon], input=data, capture_output=True, text=True, check=True)
+    ref_lines = ref.stdout.splitlines()
+    our_lines = ours.stdout.splitlines()
+    if len(ref_lines) != len(lines) or len(our_lines) != len(lines):
+        print(f"compare-arith: {len(lines)} cases, cvc5 printed {len(ref_lines)} lines, "
+              f"eikon {len(our_lines)}")
+        return 1
+    diffs = [i for i in range(len(lines)) if ref_lines[i] != our_lines[i]]
+    for i in diffs[:10]:
+        print(f"case {i}: {lines[i]!r}")
+        r, o = ref_lines[i].split(" "), our_lines[i].split(" ")
+        for j in range(max(len(r), len(o))):
+            rv = r[j] if j < len(r) else "<none>"
+            ov = o[j] if j < len(o) else "<none>"
+            if rv != ov:
+                print(f"  field {j}: cvc5 {rv}")
+                print(f"  field {j}: eikon {ov}")
+    kinds = {}
+    for line in lines:
+        kinds[line[0]] = kinds.get(line[0], 0) + 1
+    summary = ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
+                        [("I", "integer"), ("Q", "rational"), ("P", "parse"), ("D", "double")])
+    if diffs:
+        print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")
+        return 1
+    print(f"compare-arith: all {len(lines)} cases the same ({summary}; seed {args.seed})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

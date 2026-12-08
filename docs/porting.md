@@ -88,6 +88,12 @@ compare. Meanwhile:
   compares what eikon's generators wrote with what cvc5's wrote in its
   build: the names, their order and the tables made from them. It needs
   the reference build.
+- **Classes against cvc5's own code.** Where a cvc5 class can be compiled on
+  its own, a driver compiles it from `deps/cvc5` and runs it beside eikon's
+  port on the same random cases. [scripts/compare-arith](../scripts/compare-arith)
+  does this for `Integer` and `Rational` ([scripts/compare-arith.cpp](../scripts/compare-arith.cpp)
+  against [examples/compare_arith.rs](../examples/compare_arith.rs)): every
+  method, hashes, parse errors and printing.
 
 ## Where a cvc5 file is in eikon
 
@@ -186,10 +192,24 @@ exception class holds its base class as its first field, and
 base class ([src/base/exception.rs](../src/base/exception.rs)). The panic
 hook stays silent for exceptions. Builds must keep `panic = "unwind"`.
 
-**Arbitrary-precision numbers** (decided, not yet ported). malachite replaces
-GMP in `util/integer` and `util/rational`. It is LGPL-3.0-only, which is the
-situation cvc5 is in with GMP; its `unsafe` code (AVX2 multiplication, Python
-bindings) is compiled only with options eikon does not set.
+**Arbitrary-precision numbers** (decided). malachite replaces GMP in
+`util/integer` and `util/rational`; the rest of eikon sees only `Integer`
+and `Rational`, so the choice stays in those files. Where cvc5's behaviour
+shows GMP's own, eikon reproduces GMP 6.3.0, the version the reference build
+links ([src/util/gmp_util.rs](../src/util/gmp_util.rs)): the syntax
+`mpz_set_str` accepts, the limb-wise hash, the truncation of `mpz_get_si`,
+the cofactors of `mpz_gcdext`, and the value of `mpq_cmp`, which is a
+signed limb count where sizes decide and which `Rational::cmp` and `absCmp`
+return. malachite is LGPL-3.0-only, which is the situation cvc5 is in with
+GMP. Its own `unsafe` code (AVX2 multiplication, Python bindings) is compiled
+only with options eikon does not set, but it brings dependencies that contain
+`unsafe` code: `wide` and `bytemuck` (SIMD, in its baseline FFT
+multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
+`either`. To be confirmed with the maintainer.
+
+Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
+present), so the GMP whose behaviour eikon matches is pinned by nothing in
+`scripts/deps.lock`.
 
 **Fatal errors.** `Assert`, `AlwaysAssert`, `Unreachable`, `Unhandled` and
 their relatives are macros (`Assert!(cond, "msg {}", x)` for
@@ -215,6 +235,21 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
   constants ([src/theory/theory_id.rs](../src/theory/theory_id.rs)).
 - `__PRETTY_FUNCTION__` is `function_name!()`, the Rust path of the enclosing
   function.
+- Constructors that the rule above cannot tell apart are told apart by a
+  suffix on `new`: `Integer::new(5)`, `Integer::new_str("5", None)`,
+  `Rational::new_frac(1, 2)`.
+- An implicit conversion from a machine integer (`Integer z = 5;`,
+  `q == 0`) is `From`, with `PartialEq` and `PartialOrd` against the
+  machine integer.
+- A hash function object (`struct RationalHashFunction { size_t
+  operator()(const Rational&) }`) is a unit struct with an associated
+  function `hash`: `RationalHashFunction::hash(&q)`.
+- The C++ standard library's exceptions that cvc5 throws or catches
+  (`std::invalid_argument`, …) keep their names in
+  [src/base/stdexcept.rs](../src/base/stdexcept.rs), and cvc5's `Exception`
+  derives from its `exception` as in C++.
+- A method whose cvc5 name is that of a standard trait method (`Rational::cmp`)
+  keeps it; Clippy's `should_implement_trait` is allowed.
 
 **Not yet decided**, and code that depends on one waits:
 

@@ -8,4 +8,8 @@ mod util {
     mod assert_white;
     mod check_white;
     mod exception_black;
+    mod integer_black;
+    mod integer_white;
+    mod rational_black;
+    mod rational_white;
 }

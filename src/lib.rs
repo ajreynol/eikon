@@ -9,5 +9,8 @@
 pub mod base;
 pub mod expr;
 pub mod theory;
+pub mod util;
 
 pub use crate::expr::kind::{Kind, TypeConstant};
+pub use crate::util::integer::Integer;
+pub use crate::util::rational::{Rational, RationalHashFunction};
