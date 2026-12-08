@@ -416,6 +416,27 @@ but not yet agreed with the maintainer:
   getRationalValue() const` and `Rational& getRationalValue()`), only the
   const one is ported; callers of the other use the field.
 - A bare `#ifdef CVC5_ASSERTIONS` block is `#[cfg(feature = "assertions")]`.
+- A C++ template with type parameters whose code calls static members of its
+  arguments (`SimpleTypeRule<R, A0, A1, A2>` calling `R::mkType(nm)`) is a
+  generic struct holding a `PhantomData` of its parameters, with cvc5's
+  defaults, and what it calls is a trait the arguments implement, named for
+  their role (`ReturnType`, `ArgType`); a `static constexpr` member is an
+  associated constant. Generated code names it with a turbofish
+  (`SimpleTypeRule::<RBool, AInteger>::computeType`), and Rust fills in the
+  defaults ([src/expr/type_checker_util.rs](../src/expr/type_checker_util.rs)).
+- `std::ostream&` is `&mut dyn fmt::Write` and `std::ostream*` (a stream
+  that may be null, such as a type rule's `errOut`) is
+  `Option<&mut dyn fmt::Write>`; `(*errOut) << a << b` is
+  `let _ = write!(errOut, "{}{}", a, b)`, since a C++ stream's failure is
+  not checked either. A `std::stringstream` is a `String`.
+- An exception that holds a node (`TypeCheckingExceptionPrivate`) cannot
+  carry it in the panic, which must be `Send`: it holds a key into a table
+  of the thread that threw it, which keeps the node, counted, until the
+  exception is dropped, as cvc5's `new Node(node)` does until its destructor
+  ([src/expr/node.rs](../src/expr/node.rs)).
+- Printing (`operator<<` of a `Kind`, `Node` or `TypeNode`) goes through
+  printer/printer, which is not yet ported. Until it is, `Display` writes a
+  kind's name and a node's short `Debug` form; only error messages use it.
 
 **Not yet decided**, and code that depends on one waits:
 

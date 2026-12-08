@@ -109,4 +109,12 @@ fn main() {
         "src/expr/node_manager_template.rs",
         "src/expr/node_manager.rs",
     );
+    generate(
+        &python,
+        &root,
+        &out,
+        "src/expr/mkexpr.py",
+        "src/expr/type_checker_template.rs",
+        "src/expr/type_checker.rs",
+    );
 }

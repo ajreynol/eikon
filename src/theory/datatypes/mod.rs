@@ -2,3 +2,6 @@
 //! `cvc5::internal::theory::datatypes`.
 
 pub mod project_op;
+pub mod theory_datatypes_type_rules;
+
+pub use self::theory_datatypes_type_rules::*;

@@ -39,14 +39,14 @@
 //
 // Not yet ported: the bound variable manager, datatypes
 // (`getDTypeFor*`, `mkDatatypeType`, `mkMutualDatatypeTypes*`,
-// `mkTupleType`, `mkRecordType` and their caches), `getType` and
-// `getKindForFunction` (they need the type checker), `mkGroundTerm`,
-// `mkGroundValue`.
+// `mkTupleType`, `mkRecordType` and their caches), `getKindForFunction`,
+// `mkGroundTerm`, `mkGroundValue`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::rc::{Rc, Weak};
 
 use crate::expr::attribute::{AttrIdVec, AttributeManager};
@@ -62,6 +62,7 @@ use crate::expr::node_manager_attributes::{
 use crate::expr::internal_skolem_id::SkolemFlags;
 use crate::expr::node_value::NodeValue;
 use crate::expr::skolem_manager::SkolemManager;
+use crate::expr::type_checker::TypeChecker;
 use crate::expr::type_node::TypeNode;
 use crate::util::hash::HashMap;
 use crate::*;
@@ -366,6 +367,93 @@ impl NodeManager {
     /// Deletes a list of attributes from the NM's AttributeManager.
     pub fn deleteAttributes(&self, ids: &AttrIdVec) {
         self.d_attrManager.deleteAttributes(ids);
+    }
+
+    /// Returns the type for the given node. If check is true, a
+    /// type check is performed as well, and an error is written to errOut if
+    /// the node is ill-typed. If check is false, the type is
+    /// computed with the minimum checking required, and the null type may
+    /// be returned when no type can be computed.
+    ///
+    /// Note that type computation is constant-time if `check` is false, as
+    /// the result is cached. Once computed (with or without checking), a
+    /// node's type is constant and will be cached.
+    ///
+    /// @param n the Node for which we want a type
+    /// @param check whether we should check the type as we compute it
+    /// (default: false)
+    /// @param errOut An (optional) output stream to print type checking errors
+    ///
+    /// eikon: `std::ostream* errOut` is `Option<&mut dyn fmt::Write>`, and
+    /// cvc5's do-while loop over `visit` is a `while let`, which is the same
+    /// loop since `visit` starts with `n`.
+    pub fn getType(n: &TNode, check: Option<bool>, mut errOut: Option<&mut dyn fmt::Write>) -> TypeNode {
+        let check = check.unwrap_or(false);
+        let mut typeNode = TypeNode::null();
+        let ta = TypeAttr;
+        let tca = TypeCheckedAttr;
+        let nm = n.getNodeManager();
+        let hasType = nm.getAttribute_ret(n, ta, &mut typeNode);
+        let needsCheck = check && !nm.getAttribute(n, tca);
+        if hasType && !needsCheck {
+            return typeNode;
+        }
+        let mut visited: HashMap<TNode, bool> = HashMap::default();
+        let mut visit: Vec<TNode> = Vec::new();
+        visit.push(n.clone());
+        while let Some(cur) = visit.pop() {
+            // already computed (and checked, if necessary) this type
+            if !nm.getAttribute(&cur, ta).isNull() && (!check || nm.getAttribute(&cur, tca)) {
+                continue;
+            }
+            let it = visited.get(&cur).copied();
+            // we have yet to visit children
+            match it {
+                None => {
+                    // See if it has a type inferrable at pre traversal. We only do this
+                    // if we are not checking, since preComputeType by design does not
+                    // check the children types.
+                    if !check {
+                        typeNode = TypeChecker::preComputeType(&nm, &cur);
+                        if !typeNode.isNull() {
+                            visited.insert(cur.clone(), true);
+                            nm.setAttribute(&cur, ta, typeNode.clone());
+                            // note that the result of preComputeType is not cached
+                            continue;
+                        }
+                    }
+                    // we are checking, or pre-compute type is not available
+                    visited.insert(cur.clone(), false);
+                    visit.push(cur.clone());
+                    visit.extend(cur.begin().cloned());
+                }
+                Some(false) => {
+                    visited.insert(cur.clone(), true);
+                    // children now have types assigned
+                    typeNode = TypeChecker::computeType(
+                        &nm,
+                        &cur,
+                        Some(check),
+                        errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
+                    );
+                    // if null, immediately return without further caching
+                    if typeNode.isNull() {
+                        return typeNode;
+                    }
+                    nm.setAttribute(&cur, ta, typeNode.clone());
+                    let tc = check || nm.getAttribute(&cur, tca);
+                    nm.setAttribute(&cur, tca, tc);
+                }
+                Some(true) => {}
+            }
+        }
+
+        /* The type should be have been computed and stored. */
+        Assert!(n.hasAttribute(ta));
+        /* The check should have happened, if we asked for it. */
+        Assert!(!check || n.getAttribute(tca));
+        // should be the last type computed in the above loop
+        typeNode
     }
 
     /// Get the (singleton) type for Booleans.

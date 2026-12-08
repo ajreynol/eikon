@@ -9,11 +9,16 @@
 //! `NodeTemplate<true>` could not then be borrowed as a
 //! `NodeTemplate<false>` without copying it.
 //!
-//! Not yet ported: `TypeCheckingExceptionPrivate` and `UnknownTypeException`,
-//! `getType`, `getTypeOrNull` and `isConst` (they need expr/type_checker),
-//! the skolem accessors (expr/skolem_manager), and printing: `toString`,
-//! `toStream`, `printAst` and `operator<<`, which print through
-//! printer/printer.
+//! A thrown exception must be `Send` (docs/porting.md, "Exceptions") and a
+//! `Node` is not, so `TypeCheckingExceptionPrivate` holds the key of its node
+//! in a table of the thread that threw it. The table holds the node, counted,
+//! until the exception is dropped, as cvc5's `new Node(node)` does until the
+//! exception's destructor, so the node is freed when cvc5 frees it.
+//!
+//! Not yet ported: the skolem accessors (expr/skolem_manager), and printing:
+//! `toString`, `toStream`, `printAst` and `operator<<`, which print through
+//! printer/printer. Until printing is ported, `Display` writes the short form
+//! of `Debug`, which only error messages use.
 
 use std::borrow::Borrow;
 use std::cmp::Ordering;
@@ -23,6 +28,8 @@ use std::ops::{Deref, Index};
 use std::rc::Rc;
 
 use crate::Assert;
+use crate::attribute;
+use crate::base::exception::{Exception, ExceptionClass};
 use crate::expr::attribute_internals::AttrKind;
 use crate::expr::kind::{Kind, isClosureKind};
 use crate::expr::metakind::metakind;
@@ -31,7 +38,126 @@ use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_manager_attributes::VarNameAttr;
 use crate::expr::node_value::{self, NodeValue};
+use crate::expr::type_checker::TypeChecker;
+use crate::expr::type_node::TypeNode;
+use crate::throw;
 use crate::util::hash::HashMap;
+
+/// Exception thrown during the type-checking phase, it can be
+/// thrown by node.getType().
+pub struct TypeCheckingExceptionPrivate {
+    pub(crate) base: Exception,
+    /// The node responsible for the failure
+    ///
+    /// eikon: its key in `TYPE_CHECKING_EXCEPTION_NODES` (above).
+    d_node: u64,
+}
+
+thread_local! {
+    /// eikon: the nodes of the `TypeCheckingExceptionPrivate`s of this
+    /// thread that are not yet dropped, by key, and the next key.
+    static TYPE_CHECKING_EXCEPTION_NODES: std::cell::RefCell<(u64, HashMap<u64, Node>)> =
+        std::cell::RefCell::new((0, HashMap::default()));
+}
+
+impl TypeCheckingExceptionPrivate {
+    /// Construct the exception with the problematic node and the message
+    /// @param node the problematic node
+    /// @param message the message explaining the failure
+    pub fn new(node: &TNode, message: impl Into<std::string::String>) -> Self {
+        let d_node = TYPE_CHECKING_EXCEPTION_NODES.with(|t| {
+            let mut t = t.borrow_mut();
+            let key = t.0;
+            t.0 += 1;
+            t.1.insert(key, Node::from(node));
+            key
+        });
+        TypeCheckingExceptionPrivate {
+            base: Exception::new(message),
+            d_node,
+        }
+    }
+
+    /// Get the Node that caused the type-checking to fail.
+    /// @return the node
+    pub fn getNode(&self) -> Node {
+        TYPE_CHECKING_EXCEPTION_NODES.with(|t| t.borrow().1[&self.d_node].clone())
+    }
+}
+
+impl Drop for TypeCheckingExceptionPrivate {
+    /// Destructor
+    fn drop(&mut self) {
+        // eikon: the node is dropped after the table is released, since
+        // dropping it may reclaim zombies.
+        let n = TYPE_CHECKING_EXCEPTION_NODES.with(|t| t.borrow_mut().1.remove(&self.d_node));
+        drop(n);
+    }
+}
+
+impl fmt::Debug for TypeCheckingExceptionPrivate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypeCheckingExceptionPrivate")
+            .field("d_msg", &self.base.d_msg)
+            .finish()
+    }
+}
+
+impl ExceptionClass for TypeCheckingExceptionPrivate {
+    fn what(&self) -> &str {
+        ExceptionClass::what(&self.base)
+    }
+    fn upcast(&self, t: std::any::TypeId) -> Option<&dyn std::any::Any> {
+        if t == std::any::TypeId::of::<TypeCheckingExceptionPrivate>() {
+            Some(self)
+        } else {
+            ExceptionClass::upcast(&self.base, t)
+        }
+    }
+    /// Returns the message corresponding to the type-checking failure.
+    /// We prefer toStream() to toString() because that keeps the expr-depth
+    /// and expr-language settings present in the stream.
+    fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
+        let n = self.getNode();
+        write!(
+            os,
+            "Error during type checking: {}\n{}\nThe ill-typed expression: {}",
+            self.base.d_msg, n, n
+        )
+    }
+}
+
+pub struct UnknownTypeException {
+    pub(crate) base: TypeCheckingExceptionPrivate,
+}
+
+impl fmt::Debug for UnknownTypeException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnknownTypeException")
+            .field("base", &self.base)
+            .finish()
+    }
+}
+
+crate::exception_class!(UnknownTypeException: TypeCheckingExceptionPrivate, base);
+
+impl UnknownTypeException {
+    pub fn new(n: &TNode) -> Self {
+        UnknownTypeException {
+            base: TypeCheckingExceptionPrivate::new(
+                n,
+                "this expression contains an element of unknown type (such as an \
+                 abstract value); its type cannot be computed until it is substituted away",
+            ),
+        }
+    }
+}
+
+/// Is this node constant? (and has that been computed yet?)
+pub struct IsConstTag;
+pub struct IsConstComputedTag;
+attribute!(pub IsConstAttr = Attribute<IsConstTag, bool>);
+attribute!(pub IsConstComputedAttr = Attribute<IsConstComputedTag, bool>);
 
 /// `NodeTemplate<false>`: a reference to a NodeValue that does not count.
 pub struct TNode {
@@ -90,7 +216,27 @@ impl TNode {
         NodeValue::isNullValue(&self.d_nv)
     }
 
-    // isConst: not yet ported (it needs expr/type_checker).
+    /// Returns true if this node represents a constant
+    /// @return true if const
+    pub fn isConst(&self) -> bool {
+        self.assertTNodeNotExpired();
+        if self.isNull() {
+            return false;
+        }
+        let mk = self.getMetaKind();
+        if mk == metakind::CONSTANT {
+            true
+        } else if mk == metakind::VARIABLE {
+            false
+        } else if self.getAttribute(IsConstComputedAttr) {
+            self.getAttribute(IsConstAttr)
+        } else {
+            let bval = TypeChecker::computeIsConst(&self.getNodeManager(), self);
+            self.setAttribute(IsConstAttr, bval);
+            self.setAttribute(IsConstComputedAttr, true);
+            bval
+        }
+    }
 
     /// Returns true if this node represents a variable
     pub fn isVar(&self) -> bool {
@@ -150,6 +296,45 @@ impl TNode {
     pub fn hasOperator(&self) -> bool {
         self.assertTNodeNotExpired();
         NodeManager::hasOperator(self.getKind())
+    }
+
+    /// Returns the type of this node.
+    /// @param check whether we should check the type as we compute it
+    /// (default: false)
+    /// @return the type
+    ///
+    /// Note that type computation is constant-time if `check` is false, as
+    /// the result is cached. Once computed (with or without checking), a
+    /// node's type is constant and will be cached: subsequent calls to
+    /// getType() without type checking will be constant-time; and if
+    /// checking was requested, subsequent calls to getType(), with or
+    /// without type checking, will be constant time.
+    ///
+    /// NOTE: A TypeCheckingException can be thrown even when type checking is
+    /// not requested. getType() will always return a valid and correct type
+    /// and, thus, an exception will be thrown when no valid or correct type
+    /// can be computed (e.g., if the arguments to a bit-vector operation
+    /// aren't bit-vectors). When type checking is not requested, getType()
+    /// will do the minimum amount of checking required to return a valid
+    /// result.
+    pub fn getType(&self, check: Option<bool>) -> TypeNode {
+        self.assertTNodeNotExpired();
+        let check = check.unwrap_or(false);
+        let tn = NodeManager::getType(self, Some(check), None);
+        if tn.isNull() {
+            // recompute with an error stream and throw a type exception
+            let mut errOutTmp = std::string::String::new();
+            let _ = NodeManager::getType(self, Some(check), Some(&mut errOutTmp));
+            throw!(TypeCheckingExceptionPrivate::new(self, errOutTmp));
+        }
+        tn
+    }
+
+    /// Same as getType, but does not throw a type exception if this term is
+    /// not well-typed. Instead, this method will return the null type.
+    pub fn getTypeOrNull(&self, check: Option<bool>) -> TypeNode {
+        self.assertTNodeNotExpired();
+        NodeManager::getType(self, check, None)
     }
 
     /// Has name? Return true if this node has an associated variable
@@ -774,9 +959,26 @@ impl fmt::Debug for TNode {
     }
 }
 
+/// `std::ostream& operator<<(std::ostream& out, TNode n)`
+///
+/// eikon: printing goes through printer/printer, which is not yet ported.
+/// Until it is, this writes the short form of `Debug`, which only error
+/// messages use.
+impl fmt::Display for TNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.d_nv, f)
+    }
+}
+
 impl fmt::Debug for Node {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&self.d_tn, f)
+    }
+}
+
+impl fmt::Display for Node {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.d_tn, f)
     }
 }
 

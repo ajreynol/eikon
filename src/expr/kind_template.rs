@@ -2,8 +2,9 @@
 // to make kind.rs. It is not compiled as it stands; build.rs writes the filled
 // template to $OUT_DIR/src/expr/kind.rs, which src/expr/mod.rs includes.
 //
-// Not yet ported: `std::ostream& operator<<(std::ostream&, Kind)`, which
-// prints through printer/printer.
+// `std::ostream& operator<<(std::ostream&, Kind)` prints through
+// printer/printer, which is not yet ported. Until it is, `Display` writes the
+// kind's name (`toString`), which only error messages use.
 
 use crate::base::exception::IllegalArgumentException;
 #[allow(unused_imports)]
@@ -64,6 +65,15 @@ pub fn isAssociative(k: Kind) -> bool {
 
 pub fn kindToString(k: Kind) -> String {
   k.toString().to_string()
+}
+
+impl std::fmt::Display for Kind {
+  /// `std::ostream& operator<<(std::ostream& out, Kind k)`
+  ///
+  /// eikon: until printer/printer is ported, the kind's name (above).
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(self.toString())
+  }
 }
 
 /// Return true if k is a closure kind.

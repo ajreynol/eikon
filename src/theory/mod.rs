@@ -1,8 +1,19 @@
 //! cvc5's `src/theory/`, and its namespace `cvc5::internal::theory`.
 
+pub mod arith;
+pub mod arrays;
+pub mod booleans;
 pub mod builtin;
+pub mod bv;
 pub mod datatypes;
+pub mod quantifiers;
+pub mod sets;
+pub mod strings;
 pub mod theory_id;
+pub mod uf;
+
+/// The namespace `theory::boolean`, whose files are in `src/theory/booleans/`.
+pub use self::booleans as boolean;
 
 pub use self::theory_id::*;
 

@@ -40,6 +40,7 @@ use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_manager_attributes::{SortArityAttr, UnresolvedDatatypeAttr, VarNameAttr};
 use crate::expr::node_value::NodeValue;
+use crate::theory::builtin::abstract_type::AbstractType;
 use crate::util::hash::HashMap;
 
 /// Encapsulation of an NodeValue pointer for Types. The reference count is
@@ -299,6 +300,11 @@ impl TypeNode {
         self.getKind() == Kind::ABSTRACT_TYPE
     }
 
+    /// Is this a fully abstract type?
+    pub fn isFullyAbstract(&self) -> bool {
+        self.getKind() == Kind::ABSTRACT_TYPE && self.getAbstractedKind() == Kind::ABSTRACT_TYPE
+    }
+
     /// Get the index type (for array types)
     pub fn getArrayIndexType(&self) -> TypeNode {
         Assert!(self.isArray());
@@ -347,6 +353,37 @@ impl TypeNode {
         self.index(0)
     }
 
+    /// Get the abstract kind (for abstract types)
+    pub fn getAbstractedKind(&self) -> Kind {
+        Assert!(self.isAbstract());
+        let ak = self.getConst::<AbstractType>();
+        ak.getKind()
+    }
+
+    /// Is maybe kind. Return true if an instance of this type may have kind
+    /// k. This is true if the kind of this sort is k, or if it is a abstract
+    /// type whose abstracted kind is k or ABSTRACT_TYPE (the fully abstract
+    /// type).
+    ///
+    /// For example:
+    /// isMaybeKind ? BITVECTOR_TYPE = true
+    /// isMaybeKind ? SET_TYPE = true
+    /// isMaybeKind ?Set SET_TYPE = true
+    /// isMaybeKind (Set Int) SET_TYPE = true
+    /// isMaybeKind (_ BitVec 4) SET_TYPE = false
+    /// isMaybeKind ?BitVec SET_TYPE = false
+    pub fn isMaybeKind(&self, k: Kind) -> bool {
+        let tk = self.getKind();
+        if tk == k {
+            return true;
+        }
+        if tk == Kind::ABSTRACT_TYPE {
+            let tak = self.getAbstractedKind();
+            return tak == Kind::ABSTRACT_TYPE || tak == k;
+        }
+        false
+    }
+
     /// Is this a function type?
     pub fn isFunction(&self) -> bool {
         self.getKind() == Kind::FUNCTION_TYPE
@@ -360,6 +397,44 @@ impl TypeNode {
             || self.getKind() == Kind::CONSTRUCTOR_TYPE
             || self.getKind() == Kind::SELECTOR_TYPE
             || self.getKind() == Kind::TESTER_TYPE
+    }
+
+    /// Is instance of, returns true if this type is equivalent to the
+    /// leastUpperBound (see TypeNode::leastUpperBound) of itself and t.
+    pub fn isInstanceOf(&self, t: &TypeNode) -> bool {
+        self.leastUpperBound(t) == *self
+    }
+
+    /// Is comparable to type t, returns true if this type and t have a
+    /// non-null leastUpperBound (see TypeNode::leastUpperBound).
+    pub fn isComparableTo(&self, t: &TypeNode) -> bool {
+        // could do join or meet here
+        !self.unifyInternal(t, true).isNull()
+    }
+
+    /// Least upper bound with type.
+    ///
+    /// We consider a partial order on types such that T1 <= T2 if T2 is an
+    /// instance of T1.
+    ///
+    /// This returns the most specific type that is an instance
+    /// of both this and t, or null if this type and t are incompatible.
+    ///
+    /// For example:
+    /// ?BitVec <lub> ? = ?BitVec
+    /// (Array ?BitVec Int) <lub> (Array (_ BitVec 4) ?) = (Array (_ BitVec 4) Int)
+    /// (Array ? Int) <lub> (Array ? Real) = null.
+    pub fn leastUpperBound(&self, t: &TypeNode) -> TypeNode {
+        self.unifyInternal(t, true)
+    }
+
+    /// Greatest lower bound with type. The dual of leastUpperBound, for
+    /// example:
+    /// ?BitVec <glb> ? = ?
+    /// (Array ?BitVec Int) <glb> (Array (_ BitVec 4) ?) = (Array ?BitVec ?)
+    /// (Array ? Int) <glb> (Array ? Real) = null.
+    pub fn greatestLowerBound(&self, t: &TypeNode) -> TypeNode {
+        self.unifyInternal(t, false)
     }
 
     /// Get the argument types of a function, datatype constructor,
@@ -562,6 +637,74 @@ impl TypeNode {
         Assert!(self.getKind() == Kind::INSTANTIATED_SORT_TYPE);
         self.index(0)
     }
+
+    /// Unify internal, for computing leastUpperBound and greatestLowerBound
+    fn unifyInternal(&self, t: &TypeNode, isLub: bool) -> TypeNode {
+        Assert!(!self.isNull() && !t.isNull());
+        if *self == *t {
+            return t.clone();
+        }
+        if t.isAbstract() {
+            let tak = t.getAbstractedKind();
+            if tak == Kind::ABSTRACT_TYPE {
+                // everything is unifiable with the fully abstract type
+                return if isLub { self.clone() } else { t.clone() };
+            }
+            // ABSTRACT_TYPE{k} is unifiable with types with kind k
+            if self.getKind() == tak {
+                return if isLub { self.clone() } else { t.clone() };
+            }
+        }
+        // same as above, swapping this and t
+        if self.isAbstract() {
+            let ak = self.getAbstractedKind();
+            if ak == Kind::ABSTRACT_TYPE {
+                return if isLub { t.clone() } else { self.clone() };
+            }
+            if t.getKind() == ak {
+                return if isLub { t.clone() } else { self.clone() };
+            }
+        }
+        let k = self.getKind();
+        let tk = t.getKind();
+        if k == Kind::TYPE_CONSTANT {
+            // Special case: String is comparable to (Seq ?). This must be a
+            // special case since String is defined in RARE/Eunoia to be
+            // (Seq Char), but String is a base type in cvc5's internals. This
+            // special case could be removed if `String` was a macro for
+            // `(Seq Char)`, however this would lead to complications, since
+            // `Char` is intentionally a sort we do not export in our API.
+            if tk == Kind::SEQUENCE_TYPE && t.index(0).isFullyAbstract() && self.isString() {
+                return if isLub { self.clone() } else { t.clone() };
+            }
+            return TypeNode::null();
+        }
+        if k != tk {
+            // Symmetric special case as above for comparing String and (Seq ?).
+            if k == Kind::SEQUENCE_TYPE && self.index(0).isFullyAbstract() && t.isString() {
+                return if isLub { t.clone() } else { self.clone() };
+            }
+            // different kinds, or distinct constants
+            return TypeNode::null();
+        }
+        let nchild = self.getNumChildren();
+        if nchild == 0 || nchild != t.getNumChildren() {
+            // different arities
+            return TypeNode::null();
+        }
+        let mut nb = NodeBuilder::new(&self.getNodeManager(), Some(k));
+        for i in 0..nchild {
+            let c = self.index(i);
+            let tc = t.index(i);
+            let jc = c.unifyInternal(&tc, isLub);
+            if jc.isNull() {
+                // incompatible component type
+                return jc;
+            }
+            nb <<= &jc;
+        }
+        nb.constructTypeNode()
+    }
 }
 
 /// An iterator over the children of a TypeNode, which it gives as
@@ -650,6 +793,17 @@ impl From<&TNode> for TypeNode {
 /// eikon: a short form for debugging and test failures, since printing goes
 /// through printer/printer.
 impl fmt::Debug for TypeNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.d_nv, f)
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const TypeNode& n)`
+///
+/// eikon: printing goes through printer/printer, which is not yet ported.
+/// Until it is, this writes the short form of `Debug`, which only error
+/// messages use.
+impl fmt::Display for TypeNode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&*self.d_nv, f)
     }

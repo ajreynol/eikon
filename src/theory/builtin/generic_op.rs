@@ -5,12 +5,16 @@
 //! Not yet ported: `getIndicesForOperator`, `getOperatorForIndices` and
 //! `getConcreteApp`, which need expr/dtype and theory/evaluator, and
 //! `operator<<`, which prints a Kind through printer/printer.
+//! `getConcreteApp` is declared, since a type rule calls it, and stops with
+//! `Unimplemented!` until it is ported.
 //!
 //! eikon: `isNumeralIndexedOperatorKind` lists only the kinds safe mode keeps
 //! (not `IAND`, the floating-point conversions, the relation operators or
 //! the bag tables; docs/porting.md, "Safe mode decides the scope").
 
+use crate::Unimplemented;
 use crate::expr::kind::{Kind, KindHashFunction};
+use crate::expr::node::Node;
 
 /// The payload for abstract types, which carries a kind specifying the kind
 /// of type this abstract type abstracts.
@@ -50,6 +54,14 @@ impl GenericOp {
             || k == Kind::BITVECTOR_ROTATE_RIGHT
             || k == Kind::INT_TO_BITVECTOR
             || k == Kind::BITVECTOR_BIT
+    }
+
+    /// Get the concrete term corresponding to the application of
+    /// APPLY_INDEXED_SYMBOLIC. Requires all indices to be constant.
+    ///
+    /// eikon: not yet ported (above).
+    pub fn getConcreteApp(_app: &Node) -> Node {
+        Unimplemented!("GenericOp::getConcreteApp is not yet ported")
     }
 }
 

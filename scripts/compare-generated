@@ -195,6 +195,20 @@ def main():
                   re.findall(r"Node NodeManager::mkConst\(Kind k, const (\w+)& val\)", cpp),
                   also=gone_payloads)
 
+    # type_checker: the cases mkexpr.py writes, kind and type rule, in order.
+    rs = read(os.path.join(out, "src", "expr", "type_checker.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "expr", "type_checker.cpp"))
+    for what, rs_re, cpp_re in (
+            ("preComputeType", r"Kind::(\w+) => \{\s*typeNode = ([\w:<>, ]+)::preComputeType\(",
+             r"case Kind::(\w+):\s*typeNode = ([\w:<>, ]+)::preComputeType\("),
+            ("computeType", r"Kind::(\w+) => \{\s*typeNode = ([\w:<>, ]+)::computeType\(",
+             r"case Kind::(\w+):\s*typeNode = ([\w:<>, ]+)::computeType\("),
+            ("computeIsConst", r"Kind::(\w+) => \{\s*return ([\w:<>, ]+)::computeIsConst\(",
+             r"case Kind::(\w+):\s*return ([\w:<>, ]+)::computeIsConst\(")):
+        ok &= compare(f"TypeChecker::{what}: kind and type rule, in order",
+                      [(k, hasher(c)) for k, c in re.findall(rs_re, rs)],
+                      [(k, hasher(c)) for k, c in re.findall(cpp_re, cpp)])
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 
