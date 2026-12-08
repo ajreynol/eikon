@@ -25,6 +25,9 @@ must match, where a cvc5 file goes, and what is still undecided).
 - `scripts/compare-arith` runs cvc5's own `Integer` and `Rational`, compiled
   from `deps/cvc5`, beside eikon's on random cases; run it after changing
   `src/util/{integer,rational,gmp_util}*`.
+- `scripts/compare-nodes` runs cvc5's own `NodeManager`, linked from the
+  reference build, beside eikon's on random scripts and compares node ids;
+  run it after changing `src/expr/node*` or `src/expr/skolem_manager.rs`.
 
 ## Rules
 

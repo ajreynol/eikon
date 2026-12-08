@@ -96,9 +96,18 @@ compare. Meanwhile:
   against [examples/compare_arith.rs](../examples/compare_arith.rs)): every
   method, hashes, parse errors and printing.
   It does the same for `String`, `FfSize`, `FiniteFieldValue`, `RoundingMode`
-  and `FloatingPointSize`, and for `Integer::isProbablePrime`, and for
+  and `FloatingPointSize`, for `RealAlgebraicNumber` as the safe build
+  compiles it (without libpoly), for `Integer::isProbablePrime`, and for
   `FloatingPoint` and the conversion sorts, with cvc5's MPFR literal linked
   with the MPFR of cvc5's build.
+- **The term layer against cvc5's.** [scripts/compare-nodes](../scripts/compare-nodes)
+  links a driver ([scripts/compare-nodes.cpp](../scripts/compare-nodes.cpp))
+  with the reference build's object files, and runs cvc5's `NodeManager`
+  beside eikon's ([examples/compare_nodes.rs](../examples/compare_nodes.rs))
+  on random scripts that make skolems, bound variables, constants, terms and
+  types, and drop them. The id of every node made must be the same, which
+  shows that nodes are found in the pool, freed as zombies, collected and
+  renumbered as in cvc5.
 
 ## Where a cvc5 file is in eikon
 
@@ -178,16 +187,27 @@ cvc5 relies on things that safe Rust does not allow as written. Each case is
 decided once, recorded here with its reason, and applied the same way
 everywhere.
 
-**Shared terms** (decided, not yet ported). A `NodeValue` lives behind an
-`Rc` and is immutable once built. The `NodeManager`'s pool holds one strong
-reference to each, and a `Node` or `TypeNode` holds another. When a drop
-leaves only the pool's reference, the value becomes a zombie, as in cvc5:
-it stays in the pool, keeps its id if built again, and is freed with the
-other zombies once there are more than 5000. The saturation of cvc5's
-reference count at 2^20 - 1 is reproduced. A `TNode` does not count: it is a
-`Weak` handle, so a `TNode` used after its node is freed panics where cvc5's
-behaviour is undefined. The reason is the term order above: ids depend on
-when cvc5 frees terms, so eikon frees them at the same points.
+**Shared terms** (decided; ported in src/expr). A `NodeValue` lives behind
+an `Rc` and is immutable once built, but for its reference count `d_rc` (a
+`Cell`) and its constant's payload (a `RefCell`, emptied when the value is
+freed). The `NodeManager` lives behind an `Rc` too, and its pool holds one
+`Rc` to each value. A `Node` or `TypeNode` holds another and counts itself in
+`d_rc`, as cvc5 does. When a drop brings `d_rc` to zero, the value becomes a
+zombie, as in cvc5: it stays in the pool, keeps its id if built again, and
+is freed with the other zombies once there are more than 5000. The
+saturation of cvc5's reference count at 2^20 - 1 is reproduced. A constant
+is looked up without copying its payload, as cvc5's "non-inlined" lookup
+does, so the counts of nodes inside payloads match cvc5's. The reason is the
+term order above: ids depend on when cvc5 frees terms, so eikon frees them
+at the same points.
+
+A `TNode` holds an `Rc` but does not count in `d_rc`. A `TNode` used after
+its node is freed therefore reads a value that Rust keeps alive: with the
+`assertions` feature it fails cvc5's assertion, and without it the value is
+stale where cvc5's behaviour is undefined. A `Node` dereferences to a
+`TNode`, so a `&Node` is a `&TNode` wherever a function takes one. (This
+replaces the `Weak` handle first planned, which a `Node` could not
+dereference to.)
 
 **Exceptions** (decided). `throw e` is `throw!(e)`, a panic whose payload is
 a `Thrown`; `try`/`catch` is `catch(|| ...)`, which returns what the panic
@@ -269,6 +289,51 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
 - A method whose cvc5 name is that of a standard trait method (`Rational::cmp`)
   keeps it; Clippy's `should_implement_trait` is allowed.
 
+**Conventions to confirm.** Applied in the term layer and the util payloads,
+but not yet agreed with the maintainer:
+
+- Among overloads told apart by a suffix, the one cvc5 declares first keeps
+  the bare name: `mkSort()`, `mkSort_name(name, fresh)`,
+  `mkSort_ctor(constructor, children)`; `mkFunctionType(domain, range)`,
+  `mkFunctionType_args(argTypes, range)`, `mkFunctionType_sorts(sorts)`.
+  Overloads on the number or kind of children are one generic function:
+  `mkNode(head, children)` takes a `Kind` or an operator node, and one
+  node, a tuple of nodes, a slice or a vector.
+- `operator<<` on a builder (not a stream) is `Shl` on `&mut NodeBuilder`
+  (`&mut nb << &a << Kind::AND`). A statement `nb << a;` is `nb <<= &a;`
+  (`ShlAssign`), and `nb << a << b;` is `let _ = &mut nb << &a << &b;`,
+  because Rust requires the result of `<<` to be used.
+- `operator[]` is `Index` with a `usize`, where cvc5 takes an `int`; the
+  `int` reaches the function cvc5's operator calls (`n[usize::MAX]` is
+  cvc5's `n[-1]`). Where C++ returns a new object rather than a reference
+  (`TypeNode::operator[]`), it is the method `index(i)`.
+- A node's `begin()` returns a Rust iterator, which is also its end, so
+  `end()` and `rend()` are not ported: `i == n.end()` is
+  `i.next().is_none()`. `rbegin()` is the reversed iterator; `begin(Kind)`
+  is `begin_kind(k)`.
+- A C++ iterator class that cvc5 code drives itself
+  ([src/expr/node_traversal.rs](../src/expr/node_traversal.rs)) keeps its
+  API: preincrement `inc`, postincrement `inc_post`, `operator*` `star`, and
+  an `operator==` that is not const is the method `eq(&mut self, &mut
+  other)`. Its iterable also implements `IntoIterator`, with a `next()` that
+  makes the calls of C++'s range-for in its order (`it != end`, `*it`, the
+  body, `++it`), so callbacks such as `skipIf` see what the loop body did.
+- `std::function<R(A)>` is `Rc<dyn Fn(&A) -> R + 'a>`, shared as C++
+  copies it.
+- A specialisation `std::hash<T>` for a cvc5 type, called as
+  `std::hash<T>()(x)`, is the unit struct `THashFunction` (`NodeHashFunction`,
+  `TypeNodeHashFunction`), with `impl Hash` calling it.
+- `typedef expr::Attribute<Tag, T> Name;` is `attribute!(pub Name =
+  Attribute<Tag, T>);`. A static member that C++ initialises before `main`
+  (an attribute's `s_id`) is initialised on first use.
+- `getConst<T>()` returns a `Ref<T>` borrowed from the payload's `RefCell`,
+  where cvc5 returns `const T&`.
+- A cast from an integer to `Kind` (`Kind(i)`) is `Kind::new(i)`.
+- Of a const and a non-const accessor pair (`const Rational&
+  getRationalValue() const` and `Rational& getRationalValue()`), only the
+  const one is ported; callers of the other use the field.
+- A bare `#ifdef CVC5_ASSERTIONS` block is `#[cfg(feature = "assertions")]`.
+
 **Not yet decided**, and code that depends on one waits:
 
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
@@ -279,6 +344,17 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
   another.
 - **Inheritance and virtual methods** in general (exceptions have their own
   scheme), and **templates**.
+- **White tests' access to private members.** cvc5 compiles its white tests
+  with `-fno-access-control`, so they call private members
+  (`NodeManager::mkVar(const TypeNode&)`) and read private fields
+  (`Node::s_null`, `NodeBuilder::d_nv`). Rust's tests see only `pub` items.
+  The tests that need them wait (node_white, attribute_white's
+  `attributes`).
+- **Iteration order of hash containers.** eikon's `HashMap` and `HashSet`
+  ([src/util/hash.rs](../src/util/hash.rs)) are std's with a fixed hasher, so
+  their order is deterministic, but it is not the order in which cvc5's
+  `std::unordered_map` iterates. Code whose result depends on that order
+  cannot match cvc5 until this is settled.
 
 ## The rule for `unsat`
 
