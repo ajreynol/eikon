@@ -16,10 +16,19 @@ regexp}.cpp and src/base/{check,exception}.cpp as well.
 It compares cvc5's String, FfSize, FiniteFieldValue, RoundingMode and
 FloatingPointSize with eikon's in the same way, compiled from
 src/util/{string,finite_field_value,roundingmode,floatingpoint_size}.cpp, and
-src/util/floatingpoint.cpp for the printing of FloatingPointSize (linked with
-dead code stripped, since the rest of it needs symfpu). An exception message
-is compared as the codes of its characters: cvc5's message holds the byte it
-rejects, eikon's the character of that code (src/util/string.rs).
+src/util/floatingpoint.cpp for the printing of FloatingPointSize. An
+exception message is compared as the codes of its characters: cvc5's message
+holds the byte it rejects, eikon's the character of that code
+(src/util/string.rs).
+
+It compares FloatingPoint and the conversion sorts (FloatingPointConvertSort,
+FloatingPointToBV and the classes derived from them) in the same way: the
+literals of IEEE bit-vectors, the special values, NaN's canonical form,
+equality, hashes, packing and printing. The driver is compiled from
+src/util/floatingpoint{,_literal,_literal_mpfr}.cpp with CVC5_USE_MPFR and
+linked with the MPFR that cvc5's build compiled, as cvc5's own build is
+(src/util/floatingpoint_literal_symfpu*.cpp only resolve references that are
+never called; dead code is stripped).
 
 It also compares RealAlgebraicNumber as cvc5's safe build has it, without
 libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
@@ -51,6 +60,10 @@ SOURCES = [
     "src/util/roundingmode.cpp",
     "src/util/floatingpoint_size.cpp",
     "src/util/floatingpoint.cpp",
+    "src/util/floatingpoint_literal.cpp",
+    "src/util/floatingpoint_literal_mpfr.cpp",
+    "src/util/floatingpoint_literal_symfpu.cpp",
+    "src/util/floatingpoint_literal_symfpu_traits.cpp",
     "src/util/bitvector.cpp",
     "src/util/cardinality.cpp",
     "src/util/divisible.cpp",
@@ -86,17 +99,21 @@ def build_driver():
     gmpxx_lib = cache_value("GMPXX_LIBRARIES")
     if not gmp_inc or not gmp_lib or not gmpxx_lib:
         sys.exit("compare-arith: GMP not found in deps/cvc5/build/CMakeCache.txt")
+    # cvc5's build compiles MPFR into deps/cvc5/build/deps.
+    mpfr_lib = os.path.join(CVC5, "build", "deps", "lib")
     cmd = [
         os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-w", "-D__BUILDING_CVC5LIB",
+        "-DCVC5_USE_MPFR",
         "-I" + os.path.join(CVC5, "src"),
         "-I" + os.path.join(CVC5, "src", "include"),
         "-I" + os.path.join(CVC5, "build", "src"),
         "-I" + os.path.join(CVC5, "build", "include"),
         "-I" + os.path.join(CVC5, "include"),
         "-I" + gmp_inc,
-    ] + inputs + [gmpxx_lib, gmp_lib, "-o", driver]
-    # util/floatingpoint.cpp includes symfpu's headers, and is linked without
-    # the code that needs the rest of cvc5.
+    ] + inputs + [gmpxx_lib, gmp_lib, "-L" + mpfr_lib, "-lmpfr",
+                  "-Wl,-rpath," + mpfr_lib, "-o", driver]
+    # util/floatingpoint*.cpp include symfpu's headers and MPFR's, and are
+    # linked without the code that needs the rest of cvc5.
     cmd[1:1] = ["-isystem", os.path.join(CVC5, "build", "deps", "include")]
     if sys.platform == "darwin":
         cmd[1:1] = ["-Wl,-dead_strip"]
@@ -166,6 +183,13 @@ def random_string(rng):
 # Cardinality and the structs.
 NEW_KINDS = "ETFRW"
 NEW_SHARE = 0.45
+
+# The kinds of case for FloatingPoint (L for the literal of a bit-vector, M
+# for the special values, N for equality) and the conversion sorts (V), also
+# separated by tabs, and the share of all cases that are of one of them; the
+# shares above apply to the rest.
+FP_KINDS = "LMNV"
+FP_SHARE = 0.2
 
 
 def show_codes(v):
@@ -369,6 +393,111 @@ def floating_point_size_case(rng):
     return f"W\t{e}\t{s}\t{e2}\t{s2}\t{v}\t{X}\t{N}"
 
 
+# The formats of IEEE 754 (binary16, 32, 64 and 128) and small odd ones.
+FP_FORMATS = [(5, 11), (8, 24), (11, 53), (15, 113), (2, 2), (2, 3), (3, 2),
+              (3, 3), (3, 5), (4, 3), (4, 4), (2, 10), (10, 2), (6, 7)]
+
+
+def fp_format(rng):
+    r = rng.random()
+    if r < 0.6:
+        return rng.choice(FP_FORMATS)
+    if r < 0.85:
+        return rng.randint(2, 20), rng.randint(2, 70)
+    # Exponents wider than 32 bits are truncated by cvc5's conversion of the
+    # exponent, and from 63 bits on MPFR's exponent range cannot hold them;
+    # cvc5's results there are compared as they are.
+    if r < 0.97:
+        return rng.randint(21, 70), rng.randint(2, 130)
+    return rng.choice([63, 64, 65, 66, 127, 128, 129, 130]), rng.randint(2, 70)
+
+
+def fp_field(rng, n):
+    """A field of n bits: often all zeros, all ones, or one bit."""
+    r = rng.random()
+    if r < 0.15:
+        return "0" * n
+    if r < 0.3:
+        return "1" * n
+    if r < 0.45:
+        i = rng.randrange(n)
+        return "0" * i + "1" + "0" * (n - 1 - i)
+    if r < 0.55:
+        return "0" * (n - 1) + "1"
+    if r < 0.65:
+        return "1" * (n - 1) + "0"
+    return "".join(rng.choice("01") for _ in range(n))
+
+
+def fp_bits(rng, e, s):
+    if rng.random() < 0.2:
+        return "".join(rng.choice("01") for _ in range(e + s))
+    return rng.choice("01") + fp_field(rng, e) + fp_field(rng, s - 1)
+
+
+def fp_literal_case(rng):
+    e, s = fp_format(rng)
+    return f"L\t{e}\t{s}\t{fp_bits(rng, e, s)}"
+
+
+def fp_special_case(rng):
+    e, s = fp_format(rng)
+    return f"M\t{e}\t{s}"
+
+
+def fp_equality_case(rng):
+    e, s = fp_format(rng)
+    x = fp_bits(rng, e, s)
+    e2, s2, y = e, s, x
+    r = rng.random()
+    if r < 0.2:
+        pass
+    elif r < 0.4:
+        # two NaNs
+        def nan():
+            sig = fp_field(rng, s - 1)
+            if "1" not in sig:
+                sig = sig[:-1] + "1"
+            return rng.choice("01") + "1" * e + sig
+
+        x, y = nan(), nan()
+    elif r < 0.5:
+        # zeros
+        x = rng.choice("01") + "0" * (e + s - 1)
+        y = rng.choice("01") + "0" * (e + s - 1)
+    elif r < 0.75:
+        # one bit apart
+        i = rng.randrange(e + s)
+        y = x[:i] + ("1" if x[i] == "0" else "0") + x[i + 1:]
+    elif r < 0.85 and e + s > 4:
+        # the same bits in another format
+        e2 = rng.randint(2, e + s - 2)
+        s2 = e + s - e2
+    else:
+        e2, s2 = fp_format(rng)
+        y = fp_bits(rng, e2, s2)
+    return f"N\t{e}\t{s}\t{x}\t{e2}\t{s2}\t{y}"
+
+
+def conversion_sort_case(rng):
+    e, s = fp_format(rng)
+    e2, s2 = (e, s) if rng.random() < 0.3 else fp_format(rng)
+    n = random_u32(rng)
+    n2 = n if rng.random() < 0.3 else random_u32(rng)
+    return f"V\t{e}\t{s}\t{e2}\t{s2}\t{n}\t{n2}"
+
+
+def fp_case(rng):
+    r = rng.random()
+    if r < 0.45:
+        return fp_literal_case(rng)
+    if r < 0.55:
+        return fp_special_case(rng)
+    if r < 0.85:
+        return fp_equality_case(rng)
+    return conversion_sort_case(rng)
+
+
 def new_case(rng, fixed):
     r = rng.random()
     if r < 0.3:
@@ -531,6 +660,9 @@ def cases(seed, count):
     fixed = interesting_integers(rng)
     out = []
     for _ in range(count):
+        if rng.random() < FP_SHARE:
+            out.append(fp_case(rng))
+            continue
         if rng.random() < NEW_SHARE:
             out.append(new_case(rng, fixed))
             continue
@@ -601,7 +733,7 @@ def main():
     for i in diffs[:10]:
         print(f"case {i}: {lines[i]!r}")
         r, o = ref_lines[i].split(" "), our_lines[i].split(" ")
-        if lines[i][0] in NEW_KINDS:
+        if lines[i][0] in NEW_KINDS + FP_KINDS:
             r, o = ref_lines[i].split("\t"), our_lines[i].split("\t")
         for j in range(max(len(r), len(o))):
             rv = r[j] if j < len(r) else "<none>"
@@ -619,7 +751,11 @@ def main():
                                  ("X", "struct"), ("C", "cardinality"),
                                  ("E", "string escapes"), ("T", "string"),
                                  ("F", "finite field"), ("R", "rounding mode"),
-                                 ("W", "floating-point size")])
+                                 ("W", "floating-point size"),
+                                 ("L", "floating-point literal"),
+                                 ("M", "floating-point special"),
+                                 ("N", "floating-point equality"),
+                                 ("V", "conversion sort")])
     summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")

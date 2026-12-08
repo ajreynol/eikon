@@ -9,9 +9,13 @@
 //! FloatingPointSize. `String` is std's here, and cvc5's is `eikon::String`.
 //!
 //! And for RealAlgebraicNumber, as cvc5's safe build has it, without libpoly.
+//!
+//! It does the same for FloatingPoint and the conversion sorts.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
+// `x == x` is compared deliberately: C++ derives it from operator==.
+#![allow(clippy::eq_op)]
 
 use std::io::{BufRead, Write};
 
@@ -23,6 +27,13 @@ use eikon::{
     CVC5_NUM_ROUNDING_MODES, FfSize, FfSizeHashFunction, FiniteFieldValue,
     FiniteFieldValueHashFunction, FloatingPointSize, FloatingPointSizeHashFunction, RoundingMode,
     RoundingModeHashFunction, validExponentSize, validSignificandSize,
+};
+use eikon::{
+    FloatingPoint, FloatingPointConvertSort, FloatingPointConvertSortHashFunction,
+    FloatingPointHashFunction, FloatingPointToBV, FloatingPointToBVHashFunction,
+    FloatingPointToFPFloatingPoint, FloatingPointToFPIEEEBitVector, FloatingPointToFPReal,
+    FloatingPointToFPSignedBitVector, FloatingPointToFPUnsignedBitVector, FloatingPointToSBV,
+    FloatingPointToSBVTotal, FloatingPointToUBV, FloatingPointToUBVTotal,
 };
 use eikon::{Integer, Rational};
 
@@ -1006,6 +1017,165 @@ fn algebraic_numbers(f: &[&str]) -> String {
     r.join(" ")
 }
 
+fn show_fp(x: &FloatingPoint) -> String {
+    let mut sign = BitVector::default();
+    let mut exp = BitVector::default();
+    let mut sig = BitVector::default();
+    x.getIEEEBitvectors(&mut sign, &mut exp, &mut sig);
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{},{},{}",
+        x.toString(None),
+        x.toString(Some(true)),
+        x,
+        x.pack().toString(None),
+        FloatingPointHashFunction::hash(x),
+        [
+            b(x.isNaN()),
+            b(x.isInfinite()),
+            b(x.isZero()),
+            b(x.isNegative()),
+            b(x.isNormal())
+        ]
+        .concat(),
+        x.getSize(),
+        sign.toString(None),
+        exp.toString(None),
+        sig.toString(None)
+    )
+}
+
+fn fp_literals(f: &[&str]) -> String {
+    let e: u32 = f[1].parse().unwrap();
+    let s: u32 = f[2].parse().unwrap();
+    let bv = BitVector::new_str(f[3], None);
+    let x = FloatingPoint::new(e, s, &bv);
+    let y = FloatingPoint::new_size(&FloatingPointSize::new(e, s), &bv);
+    let c = x.clone();
+    let mut r: Vec<String> = Vec::new();
+    r.push(show_fp(&x));
+    r.push([b(x == y), b(y == x), b(x == c), b(c == x), b(x == x)].concat());
+    r.push(show_fp(&y));
+    r.push(show_fp(&c));
+    let mut a = FloatingPoint::makeNaN(&FloatingPointSize::new(e, s));
+    a.clone_from(&x);
+    r.push(format!("{}{}", b(a == x), a.toString(None)));
+    let p = FloatingPoint::new(e, s, &x.pack());
+    r.push(format!("{}{}{}", b(p == x), b(x == p), p.toString(None)));
+    r.join("\t")
+}
+
+fn fp_specials(f: &[&str]) -> String {
+    let e: u32 = f[1].parse().unwrap();
+    let s: u32 = f[2].parse().unwrap();
+    let z = FloatingPointSize::new(e, s);
+    let v = [
+        FloatingPoint::makeNaN(&z),
+        FloatingPoint::makeInf(&z, false),
+        FloatingPoint::makeInf(&z, true),
+        FloatingPoint::makeZero(&z, false),
+        FloatingPoint::makeZero(&z, true),
+    ];
+    let mut r: Vec<String> = Vec::new();
+    let mut eq = String::new();
+    for x in &v {
+        r.push(show_fp(x));
+        for y in &v {
+            eq.push_str(b(x == y));
+        }
+        eq.push_str(b(FloatingPoint::new(e, s, &x.pack()) == *x));
+    }
+    r.push(eq);
+    r.join("\t")
+}
+
+fn fp_equalities(f: &[&str]) -> String {
+    let w = |i: usize| -> u32 { f[i].parse().unwrap() };
+    let x = FloatingPoint::new(w(1), w(2), &BitVector::new_str(f[3], None));
+    let y = FloatingPoint::new(w(4), w(5), &BitVector::new_str(f[6], None));
+    let (hx, hy) = (
+        FloatingPointHashFunction::hash(&x),
+        FloatingPointHashFunction::hash(&y),
+    );
+    let mut r: Vec<String> = Vec::new();
+    r.push([b(x == y), b(y == x), b(hx == hy)].concat());
+    r.push(format!("{}|{}", x.toString(None), y.toString(None)));
+    r.push(format!("{hx},{hy}"));
+    r.join("\t")
+}
+
+fn conversion_sorts(f: &[&str]) -> String {
+    let w = |i: usize| -> u32 { f[i].parse().unwrap() };
+    let (e, s, e2, s2, n, n2) = (w(1), w(2), w(3), w(4), w(5), w(6));
+    let base = FloatingPointConvertSort::new(e, s);
+    let base2 = FloatingPointConvertSort::new(e2, s2);
+    let a = FloatingPointToFPIEEEBitVector::new(e, s);
+    let c = FloatingPointToFPFloatingPoint::new(e, s);
+    let d = FloatingPointToFPReal::new(e, s);
+    let g = FloatingPointToFPSignedBitVector::new(e, s);
+    let u = FloatingPointToFPUnsignedBitVector::new(e, s);
+    let mut r: Vec<String> = Vec::new();
+    r.push(format!(
+        "{base}|{a}|{c}|{d}|{g}|{u}|{}|{}",
+        base.getSize(),
+        a.getSize()
+    ));
+    r.push(format!(
+        "{},{},{},{},{},{}",
+        FloatingPointConvertSortHashFunction::<0x1>::hash(&a),
+        FloatingPointConvertSortHashFunction::<0x2>::hash(&c),
+        FloatingPointConvertSortHashFunction::<0x4>::hash(&d),
+        FloatingPointConvertSortHashFunction::<0x8>::hash(&g),
+        FloatingPointConvertSortHashFunction::<0x10>::hash(&u),
+        FloatingPointConvertSortHashFunction::<0x1>::hash(&base)
+    ));
+    r.push(
+        [
+            b(base == base2),
+            b(base == base),
+            b(base == *a),
+            b(a == FloatingPointToFPIEEEBitVector::new(e2, s2)),
+            b(c == FloatingPointToFPFloatingPoint::new(e2, s2)),
+            b(d == FloatingPointToFPReal::new(e2, s2)),
+            b(g == FloatingPointToFPSignedBitVector::new(e2, s2)),
+            b(u == FloatingPointToFPUnsignedBitVector::new(e2, s2)),
+        ]
+        .concat(),
+    );
+    let t = FloatingPointToBV::new(n);
+    let t2 = FloatingPointToBV::new(n2);
+    let ubv = FloatingPointToUBV::new(n);
+    let sbv = FloatingPointToSBV::new(n);
+    let ubvt = FloatingPointToUBVTotal::new(n);
+    let sbvt = FloatingPointToSBVTotal::new(n);
+    r.push(format!("{t}|{ubv}|{sbv}|{ubvt}|{sbvt}"));
+    r.push(format!(
+        "{},{},{},{},{}",
+        FloatingPointToBVHashFunction::<0x1>::hash(&ubv),
+        FloatingPointToBVHashFunction::<0x2>::hash(&sbv),
+        FloatingPointToBVHashFunction::<0x4>::hash(&ubvt),
+        FloatingPointToBVHashFunction::<0x8>::hash(&sbvt),
+        FloatingPointToBVHashFunction::<0x1>::hash(&t)
+    ));
+    r.push(format!(
+        "{},{},{}",
+        u32::from(t),
+        t.d_bv_size.d_size,
+        u32::from(*ubv)
+    ));
+    r.push(
+        [
+            b(t == t2),
+            b(t == t),
+            b(ubv == FloatingPointToUBV::new(n2)),
+            b(sbv == FloatingPointToSBV::new(n2)),
+            b(ubvt == FloatingPointToUBVTotal::new(n2)),
+            b(sbvt == FloatingPointToSBVTotal::new(n2)),
+        ]
+        .concat(),
+    );
+    r.join("\t")
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -1027,6 +1197,10 @@ fn main() {
             "R" => rounding_modes(&f),
             "W" => floating_point_sizes(&f),
             "A" => algebraic_numbers(&f),
+            "L" => fp_literals(&f),
+            "M" => fp_specials(&f),
+            "N" => fp_equalities(&f),
+            "V" => conversion_sorts(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

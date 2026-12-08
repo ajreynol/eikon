@@ -26,6 +26,15 @@ pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
 pub use crate::util::finite_field_value::{
     FfSize, FfSizeHashFunction, FiniteFieldValue, FiniteFieldValueHashFunction,
 };
+pub use crate::util::floatingpoint::{
+    FloatingPoint, FloatingPointConvertSort, FloatingPointConvertSortHashFunction,
+    FloatingPointHashFunction, FloatingPointToBV, FloatingPointToBVHashFunction,
+    FloatingPointToFPFloatingPoint, FloatingPointToFPIEEEBitVector, FloatingPointToFPReal,
+    FloatingPointToFPSignedBitVector, FloatingPointToFPUnsignedBitVector, FloatingPointToSBV,
+    FloatingPointToSBVTotal, FloatingPointToUBV, FloatingPointToUBVTotal,
+};
+pub use crate::util::floatingpoint_literal::FloatingPointLiteral;
+pub use crate::util::floatingpoint_literal_mpfr::FloatingPointLiteralMPFR;
 pub use crate::util::floatingpoint_size::{
     FloatingPointSize, FloatingPointSizeHashFunction, validExponentSize, validSignificandSize,
 };
