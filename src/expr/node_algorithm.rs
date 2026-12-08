@@ -1,0 +1,192 @@
+//! Port of src/expr/node_algorithm.{h,cpp}: the functions that datatypes
+//! (expr/dtype, expr/dtype_cons) use.
+//!
+//! Common algorithms on nodes.
+//!
+//! This file implements common algorithms applied to nodes, such as checking if
+//! a node contains a free or a bound variable.
+//!
+//! Not yet ported: the other functions (`hasSubterm`, `hasSubtermMulti`,
+//! `hasSubtermKind(s)`, `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
+//! `hasFreeVar`, `hasFreeOrShadowedVar`, `hasClosure`,
+//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getVariables`,
+//! `getSymbols`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
+//! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
+//! `hasAbstractSubterm`).
+//!
+//! Trace output (`Trace("bva")`) is not ported.
+
+use crate::attribute;
+use crate::expr::kind::Kind;
+use crate::expr::node::{Node, TNode};
+use crate::expr::type_node::TypeNode;
+use crate::util::hash::HashSet;
+
+struct HasBoundVarTag;
+struct HasBoundVarComputedTag;
+attribute!(
+    /// Attribute true for expressions with bound variables in them
+    HasBoundVarAttr = Attribute<HasBoundVarTag, bool>
+);
+attribute!(HasBoundVarComputedAttr = Attribute<HasBoundVarComputedTag, bool>);
+
+/// Returns true iff the node n contains a bound variable, that is a node of
+/// kind BOUND_VARIABLE. This bound variable may or may not be free.
+/// @param n The node under investigation
+/// @return true iff this node contains a bound variable
+pub fn hasBoundVar(n: &TNode) -> bool {
+    if !n.getAttribute(HasBoundVarComputedAttr) {
+        let mut hasBv = false;
+        if n.getKind() == Kind::BOUND_VARIABLE {
+            hasBv = true;
+        } else {
+            for i in n {
+                if hasBoundVar(i) {
+                    hasBv = true;
+                    break;
+                }
+            }
+        }
+        if !hasBv && n.hasOperator() {
+            hasBv = hasBoundVar(&n.getOperator());
+        }
+        n.setAttribute(HasBoundVarAttr, hasBv);
+        n.setAttribute(HasBoundVarComputedAttr, true);
+        return hasBv;
+    }
+    n.getAttribute(HasBoundVarAttr)
+}
+
+/// Check variables internal, which is used as a helper to implement many of the
+/// methods in this file.
+///
+/// This computes the free variables in n, that is, the subterms of n of kind
+/// BOUND_VARIABLE that are not bound in n or occur in scope, adds these to fvs
+/// if computeFv is true.
+///
+/// @param n The node under investigation
+/// @param fvs The set which free variables are added to
+/// @param scope The scope we are considering.
+/// @param wasShadow Flag set to true if variable shadowing was encountered.
+/// Only computed if checkShadow is true.
+/// @param computeFv If this flag is false, then we only return true/false and
+/// do not add to fvs.
+/// @param checkShadow If this flag is true, we immediately return true if a
+/// variable is shadowing. If this flag is false, we give an assertion failure
+/// when this occurs.
+/// @return true iff this node contains a free variable.
+fn checkVariablesInternal(
+    n: &TNode,
+    fvs: &mut HashSet<Node>,
+    scope: &mut HashSet<TNode>,
+    wasShadow: &mut bool,
+    computeFv: Option<bool>,
+    checkShadow: Option<bool>,
+) -> bool {
+    let computeFv = computeFv.unwrap_or(true);
+    let checkShadow = checkShadow.unwrap_or(false);
+    let mut visited: HashSet<TNode> = HashSet::default();
+    let mut visit: Vec<TNode> = Vec::new();
+    visit.push(n.clone());
+    while let Some(cur) = visit.pop() {
+        // can skip if it doesn't have a bound variable
+        if !hasBoundVar(&cur) {
+            continue;
+        }
+        if visited.insert(cur.clone()) {
+            if cur.getKind() == Kind::BOUND_VARIABLE {
+                if !scope.contains(&cur) {
+                    if computeFv {
+                        fvs.insert(Node::from(&cur));
+                    } else {
+                        return true;
+                    }
+                }
+            } else if cur.isClosure() {
+                // add to scope
+                let mut boundvars: Vec<TNode> = Vec::new();
+                for cn in &cur[0] {
+                    if scope.contains(cn) {
+                        if checkShadow {
+                            *wasShadow = true;
+                            return true;
+                        }
+                    } else {
+                        // add to scope if it is not shadowing
+                        boundvars.push(cn.clone());
+                        scope.insert(cn.clone());
+                    }
+                }
+                // must make recursive call to use separate cache
+                if checkVariablesInternal(
+                    &cur[1],
+                    fvs,
+                    scope,
+                    wasShadow,
+                    Some(computeFv),
+                    Some(checkShadow),
+                ) && !computeFv
+                {
+                    return true;
+                }
+                // cleanup
+                for cn in &boundvars {
+                    scope.remove(cn);
+                }
+            } else {
+                if cur.hasOperator() {
+                    visit.push(TNode::from(&cur.getOperator()));
+                }
+                visit.extend(cur.begin().cloned());
+            }
+        }
+    }
+
+    !fvs.is_empty()
+}
+
+/// Same as above, without checking for shadowing
+fn getVariablesInternal(
+    n: &TNode,
+    fvs: &mut HashSet<Node>,
+    scope: &mut HashSet<TNode>,
+    computeFv: Option<bool>,
+) -> bool {
+    let computeFv = computeFv.unwrap_or(true);
+    let mut wasShadow = false;
+    checkVariablesInternal(n, fvs, scope, &mut wasShadow, Some(computeFv), Some(false))
+}
+
+/// Get the free variables in n, that is, the subterms of n of kind
+/// BOUND_VARIABLE that are not bound in n, adds these to fvs.
+///
+/// NOTE: this method should only be called on terms that do not have shadowing,
+/// which is the case if n is rewritten.
+///
+/// @param n The node under investigation
+/// @param fvs The set which free variables are added to
+/// @return true iff this node contains a free variable.
+pub fn getFreeVariables(n: &TNode, fvs: &mut HashSet<Node>) -> bool {
+    let mut scope: HashSet<TNode> = HashSet::default();
+    getVariablesInternal(n, fvs, &mut scope, None)
+}
+
+/// Get component types in type t. This adds all types that are subterms of t
+/// when viewed as a term. For example, if t is (Array T1 T2), then
+/// (Array T1 T2), T1 and T2 are component types of t.
+/// @param t The type node under investigation
+/// @param types The set which component types are added to.
+pub fn getComponentTypes(t: &TypeNode, types: &mut HashSet<TypeNode>) {
+    let mut toProcess: Vec<TypeNode> = Vec::new();
+    toProcess.push(t.clone());
+    while let Some(curr) = toProcess.pop() {
+        // if not already visited
+        if !types.contains(&curr) {
+            types.insert(curr.clone());
+            // get component types from the children
+            for i in 0..curr.getNumChildren() {
+                toProcess.push(curr.index(i));
+            }
+        }
+    }
+}

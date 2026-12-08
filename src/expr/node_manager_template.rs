@@ -29,27 +29,42 @@
 //   do.
 // - Trace output (`Trace("gc")`, ...) is not ported: the reference build
 //   has no tracing.
+// - The NodeManager owns its DTypes as `Rc`s (`d_dtypes`), and
+//   `getDTypeForIndex` and `getDTypeFor` return a clone of one where cvc5
+//   returns `const DType&` (docs/porting.md, "Conventions to confirm");
+//   `getDTypeFor(Node)` is `getDTypeFor_node`. `mkDatatypeType` takes
+//   `&DType` where cvc5 takes `DType&`, which it only copies, and
+//   `mkRecordType` takes the slice of a `Record`. The children of the tuple
+//   and record type caches are `Rc`s, so that no borrow of a cache is held
+//   while a child makes its type, which calls `mkDatatypeType`.
+// - The names that the tuple and record type caches give their datatypes,
+//   constructors and selectors contain the printed types, which differ from
+//   cvc5's until printer/printer is ported (see `impl Display for
+//   TypeNode`). No node depends on them.
 //
 // Not ported, because safe mode excludes what they make
 // (docs/porting.md, "Safe mode decides the scope"): `roundingModeType`,
 // `mkFloatingPointType`, `mkFiniteFieldType`, `mkBagType`,
-// `mkNullableType`, oracles (`mkOracle`, `getOracleFor`, `d_oracles`), and
-// the floating-point, finite-field and bag cases of `isSortKindAbstractable`
-// and `mkAbstractType`.
+// `mkNullableType` and its cache `d_nt_cache`, the nullable cases of
+// `getDTypeFor` and `mkMutualDatatypeTypesInternal`, oracles (`mkOracle`,
+// `getOracleFor`, `d_oracles`), and the floating-point, finite-field and bag
+// cases of `isSortKindAbstractable` and `mkAbstractType`.
 //
-// Not yet ported: the bound variable manager, datatypes
-// (`getDTypeFor*`, `mkDatatypeType`, `mkMutualDatatypeTypes*`,
-// `mkTupleType`, `mkRecordType` and their caches), `getKindForFunction`,
+// Not yet ported: the bound variable manager, `getKindForFunction`,
 // `mkGroundTerm`, `mkGroundValue`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fmt::Write as _;
 use std::rc::{Rc, Weak};
 
+use crate::base::exception::Exception;
 use crate::expr::attribute::{AttrIdVec, AttributeManager};
+use crate::expr::dtype::DType;
+use crate::expr::dtype_cons::DTypeConstructor;
 use crate::expr::kind::TypeConstant::*;
 use crate::expr::kind::{self, Kind, TypeConstant};
 use crate::expr::metakind::metakind::{self, NodeValueCompare};
@@ -57,7 +72,8 @@ use crate::expr::metakind::{metaKindOf, MetaKind, NodeValuePoolEq};
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::{NodeBuilder, NodeBuilderArg, NodeBuilderArgs};
 use crate::expr::node_manager_attributes::{
-    SortArityAttr, TypeAttr, TypeCheckedAttr, UnresolvedDatatypeAttr, VarNameAttr,
+    DatatypeIndexAttr, SortArityAttr, TupleDatatypeAttr, TypeAttr, TypeCheckedAttr,
+    UnresolvedDatatypeAttr, VarNameAttr,
 };
 use crate::expr::internal_skolem_id::SkolemFlags;
 use crate::expr::node_value::NodeValue;
@@ -66,7 +82,10 @@ use crate::expr::type_checker::TypeChecker;
 use crate::expr::type_node::TypeNode;
 use crate::util::hash::HashMap;
 use crate::*;
-use crate::{attribute, AlwaysAssert, Assert, AssertArgument, Unhandled};
+use crate::{attribute, throw, AlwaysAssert, Assert, AssertArgument, Unhandled};
+
+/// `using Record = std::vector<std::pair<std::string, TypeNode>>;`
+pub type Record = Vec<(std::string::String, TypeNode)>;
 
 mod detail {
     use std::cell::{Cell, RefCell};
@@ -199,6 +218,117 @@ type NodeValuePool = HashMap<usize, Vec<Rc<NodeValue>>>;
 /// expr::NodeValueIDHashFunction, expr::NodeValueIDEquality> NodeValueIDSet;`
 type NodeValueIDSet = HashMap<u64, Rc<NodeValue>>;
 
+/// A map of tuple types to their corresponding datatype type, which are
+/// TypeNode of kind TUPLE_TYPE.
+///
+/// eikon: a child is an `Rc`, so that no borrow of `d_children` is held while
+/// it makes its type (see the top of this file).
+#[derive(Default)]
+struct TupleTypeCache {
+    d_children: RefCell<BTreeMap<TypeNode, Rc<TupleTypeCache>>>,
+    d_data: RefCell<TypeNode>,
+}
+
+impl TupleTypeCache {
+    fn getTupleType(&self, nm: &NodeManager, types: &[TypeNode], index: Option<usize>) -> TypeNode {
+        let index = index.unwrap_or(0);
+        if index == types.len() {
+            if self.d_data.borrow().isNull() {
+                let mut sst = std::string::String::new();
+                sst.push_str("__cvc5_tuple");
+                for t in types {
+                    let _ = write!(sst, "_{}", t);
+                }
+                let dt = DType::new(sst.clone(), None);
+                dt.setTuple();
+                let ssc = format!("{}_ctor", sst);
+                let c = Rc::new(DTypeConstructor::new(ssc, None));
+                for (i, t) in types.iter().enumerate() {
+                    let ss = format!("{}_stor_{}", sst, i);
+                    c.addArg(ss, t);
+                }
+                dt.addConstructor(c);
+                let d_data = nm.mkDatatypeType(&dt);
+                let old = self.d_data.replace(d_data);
+                drop(old);
+                Assert!(self.d_data.borrow().isTuple());
+            }
+            return self.d_data.borrow().clone();
+        }
+        let child = self.d_children.borrow().get(&types[index]).cloned();
+        let child = match child {
+            Some(child) => child,
+            None => {
+                let child = Rc::new(TupleTypeCache::default());
+                self.d_children
+                    .borrow_mut()
+                    .insert(types[index].clone(), child.clone());
+                child
+            }
+        };
+        child.getTupleType(nm, types, Some(index + 1))
+    }
+}
+
+/// Same as above, for records
+#[derive(Default)]
+struct RecTypeCache {
+    d_children: RefCell<BTreeMap<TypeNode, BTreeMap<std::string::String, Rc<RecTypeCache>>>>,
+    d_data: RefCell<TypeNode>,
+}
+
+impl RecTypeCache {
+    fn getRecordType(
+        &self,
+        nm: &NodeManager,
+        rec: &[(std::string::String, TypeNode)],
+        index: Option<usize>,
+    ) -> TypeNode {
+        let index = index.unwrap_or(0);
+        if index == rec.len() {
+            if self.d_data.borrow().isNull() {
+                let mut sst = std::string::String::new();
+                sst.push_str("__cvc5_record");
+                for i in rec {
+                    let _ = write!(sst, "_{}_{}", i.0, i.1);
+                }
+                let dt = DType::new(sst.clone(), None);
+                dt.setRecord();
+                let ssc = format!("{}_ctor", sst);
+                let c = Rc::new(DTypeConstructor::new(ssc, None));
+                for i in rec {
+                    c.addArg(i.0.clone(), &i.1);
+                }
+                dt.addConstructor(c);
+                let d_data = nm.mkDatatypeType(&dt);
+                let old = self.d_data.replace(d_data);
+                drop(old);
+                Assert!(self.d_data.borrow().isRecord());
+            }
+            return self.d_data.borrow().clone();
+        }
+        let child = self
+            .d_children
+            .borrow()
+            .get(&rec[index].1)
+            .and_then(|m| m.get(&rec[index].0))
+            .cloned();
+        let child = match child {
+            Some(child) => child,
+            None => {
+                let child = Rc::new(RecTypeCache::default());
+                self.d_children
+                    .borrow_mut()
+                    .entry(rec[index].1.clone())
+                    .or_default()
+                    .insert(rec[index].0.clone(), child.clone());
+                child
+            }
+        };
+        child.getRecordType(nm, rec, Some(index + 1))
+    }
+}
+
 /// The node manager.
 pub struct NodeManager {
     /// eikon: this NodeManager, which its NodeValues and NodeBuilders refer
@@ -251,11 +381,17 @@ pub struct NodeManager {
     /// unique vars per (Kind,Type)
     d_unique_vars: RefCell<BTreeMap<Kind, BTreeMap<TypeNode, Node>>>,
 
+    /// A list of datatypes owned by this node manager
+    d_dtypes: RefCell<Vec<Rc<DType>>>,
+
     /// A mapping for sorts allocated by mkSortConstructor where fresh is false
     d_nfreshSorts: RefCell<BTreeMap<(std::string::String, usize), TypeNode>>,
 
     /// A mapping for variables constructed when fresh is false
     d_nfreshVars: RefCell<BTreeMap<(std::string::String, TypeNode), Node>>,
+
+    d_tt_cache: TupleTypeCache,
+    d_rt_cache: RecTypeCache,
 }
 
 impl NodeManager {
@@ -273,8 +409,11 @@ impl NodeManager {
             d_maxedOut: RefCell::new(Vec::new()),
             d_operators: OnceCell::new(),
             d_unique_vars: RefCell::new(BTreeMap::new()),
+            d_dtypes: RefCell::new(Vec::new()),
             d_nfreshSorts: RefCell::new(BTreeMap::new()),
             d_nfreshVars: RefCell::new(BTreeMap::new()),
+            d_tt_cache: TupleTypeCache::default(),
+            d_rt_cache: RecTypeCache::default(),
         });
 
         nm.poolInsert(&NodeValue::null());
@@ -350,6 +489,47 @@ impl NodeManager {
     /// Get this node manager's skolem manager
     pub fn getSkolemManager(&self) -> &SkolemManager {
         &self.d_skManager
+    }
+
+    /// Return the datatype at the given index owned by this class. Type nodes are
+    /// associated with datatypes through the DatatypeIndexAttr attribute. The
+    /// argument index is intended to be a value taken from that class.
+    ///
+    /// Type nodes must access their DTypes through a level of indirection to
+    /// prevent cycles in the Node AST (as DTypes themselves contain Nodes), which
+    /// would lead to memory leaks. Thus TypeNode are given a DatatypeIndexAttr
+    /// attribute which is used as an index to retrieve the DType via this call.
+    pub fn getDTypeForIndex(&self, index: usize) -> Rc<DType> {
+        // if this assertion fails, it is likely due to not managing datatypes
+        // properly w.r.t. multiple NodeManagers.
+        let d_dtypes = self.d_dtypes.borrow();
+        Assert!(index < d_dtypes.len());
+        d_dtypes[index].clone()
+    }
+
+    /// Get the DType for a type. If tn is a datatype type, then we retrieve its
+    /// internal index and use the above method to lookup its datatype.
+    ///
+    /// If it is a tuple, then we lookup its datatype representation and call
+    /// this method on it.
+    pub fn getDTypeFor(&self, tn: &TypeNode) -> Rc<DType> {
+        let k = tn.getKind();
+        if k == Kind::DATATYPE_TYPE {
+            let index = tn.getAttribute(DatatypeIndexAttr) as usize;
+            return self.getDTypeForIndex(index);
+        } else if k == Kind::TUPLE_TYPE {
+            // lookup its datatype encoding
+            let dtt = self.getAttribute(tn, TupleDatatypeAttr);
+            Assert!(!dtt.isNull());
+            return self.getDTypeFor(&dtt);
+        }
+        Assert!(k == Kind::PARAMETRIC_DATATYPE);
+        self.getDTypeFor(&tn.index(0))
+    }
+
+    /// Same as above, for node
+    pub fn getDTypeFor_node(&self, n: &TNode) -> Rc<DType> {
+        self.getDTypeFor(&TypeNode::from(n))
     }
 
     /// Get the (singleton) operator of an OPERATOR-kinded kind.  The
@@ -567,6 +747,24 @@ impl NodeManager {
         self.mkFunctionType_sorts(&sortNodes)
     }
 
+    /// Make a tuple type with types from
+    /// <code>types</code>. <code>types</code> must have at least one
+    /// element.
+    ///
+    /// @param types a vector of types
+    /// @returns the tuple type (types[0], ..., types[n])
+    pub fn mkTupleType(&self, types: &[TypeNode]) -> TypeNode {
+        self.d_tt_cache.getTupleType(self, types, None)
+    }
+
+    /// Make a record type with the description from rec.
+    ///
+    /// @param rec a description of the record
+    /// @returns the record type
+    pub fn mkRecordType(&self, rec: &[(std::string::String, TypeNode)]) -> TypeNode {
+        self.d_rt_cache.getRecordType(self, rec, None)
+    }
+
     /// @returns the symbolic expression type
     pub fn sExprType(&self) -> TypeNode {
         self.mkConstInternal::<TypeNode, TypeConstant>(Kind::TYPE_CONSTANT, &SEXPR_TYPE)
@@ -628,6 +826,27 @@ impl NodeManager {
             return self.mkSequenceType(&a);
         }
         self.mkConstInternal::<TypeNode, AbstractType>(Kind::ABSTRACT_TYPE, &AbstractType::new(k))
+    }
+
+    /// Make a type representing the given datatype.
+    pub fn mkDatatypeType(&self, datatype: &DType) -> TypeNode {
+        // Not worth a special implementation; this doesn't need to be fast
+        // code anyway.
+        let datatypes: Vec<DType> = vec![datatype.clone()];
+        let result = self.mkMutualDatatypeTypes(&datatypes);
+        Assert!(result.len() == 1);
+        result[0].clone()
+    }
+
+    /// Make a set of types representing the given datatypes, which may be
+    /// mutually recursive.
+    pub fn mkMutualDatatypeTypes(&self, datatypes: &[DType]) -> Vec<TypeNode> {
+        let mut unresolvedTypes: BTreeSet<TypeNode> = BTreeSet::new();
+        // scan the list of datatypes to find unresolved datatypes
+        for dt in datatypes {
+            dt.collectUnresolvedDatatypeTypes(&mut unresolvedTypes);
+        }
+        self.mkMutualDatatypeTypesInternal(datatypes, &unresolvedTypes)
     }
 
     /// Make a type representing a constructor with the given argument (subfield)
@@ -1053,6 +1272,181 @@ impl NodeManager {
         usort
     }
 
+    /// Make a set of types representing the given datatypes, which may
+    /// be mutually recursive.  unresolvedTypes is a set of SortTypes
+    /// that were used as placeholders in the Datatypes for the Datatypes
+    /// of the same name.  This is just a more complicated version of the
+    /// above mkMutualDatatypeTypes() function, but is required to handle
+    /// complex types.
+    ///
+    /// For example, unresolvedTypes might contain the single sort "list"
+    /// (with that name reported from SortType::getName()).  The
+    /// datatypes list might have the single datatype
+    ///
+    ///   DATATYPE
+    ///     list = cons(car:ARRAY INT OF list, cdr:list) | nil;
+    ///   END;
+    ///
+    /// To represent the Type of the array, the user had to create a
+    /// placeholder type (an uninterpreted sort) to stand for "list" in
+    /// the type of "car".  It is this placeholder sort that should be
+    /// passed in unresolvedTypes.  If the datatype was of the simpler
+    /// form:
+    ///
+    ///   DATATYPE
+    ///     list = cons(car:list, cdr:list) | nil;
+    ///   END;
+    ///
+    /// then no complicated Type needs to be created, and the above,
+    /// simpler form of mkMutualDatatypeTypes() is enough.
+    fn mkMutualDatatypeTypesInternal(
+        &self,
+        datatypes: &[DType],
+        unresolvedTypes: &BTreeSet<TypeNode>,
+    ) -> Vec<TypeNode> {
+        let mut nameResolutions: BTreeMap<std::string::String, TypeNode> = BTreeMap::new();
+        let mut dtts: Vec<TypeNode> = Vec::new();
+
+        // First do some sanity checks, set up the final Type to be used for
+        // each datatype, and set up the "named resolutions" used to handle
+        // simple self- and mutual-recursion, for example in the definition
+        // "nat = succ(pred:nat) | zero", a named resolution can handle the
+        // pred selector.
+        for dt in datatypes {
+            Assert!(!dt.isResolved(), "datatype is already resolved");
+            let index = self.d_dtypes.borrow().len();
+            self.d_dtypes.borrow_mut().push(Rc::new(dt.clone()));
+            let dtp = self.getDTypeForIndex(index);
+
+            let mut dtnb = NodeBuilder::new(self, Some(Kind::DATATYPE_TYPE));
+            let mut typeNode = dtnb.constructTypeNode();
+            typeNode.setAttribute(DatatypeIndexAttr, index as u64);
+            if dtp.getNumParameters() == 0 {
+                // if the datatype is a tuple, the type will be (TUPLE_TYPE ...)
+                if dt.isTuple() {
+                    let dtt = typeNode.clone();
+                    let dc = dt.index(0);
+                    let mut tupleTypes: Vec<TypeNode> = Vec::new();
+                    for i in 0..dc.getNumArgs() {
+                        // selector should be initialized to the range type, it is not null
+                        // or unresolved since tuples are not recursive
+                        tupleTypes.push(dc.index(i).getType());
+                    }
+                    // Set its datatype representation
+                    typeNode = self.mkTypeNode(Kind::TUPLE_TYPE, &tupleTypes);
+                    typeNode.setAttribute(TupleDatatypeAttr, dtt);
+                }
+            } else {
+                let cons = typeNode.clone();
+                let mut params: Vec<TypeNode> = Vec::new();
+                params.push(cons);
+                for ip in 0..dtp.getNumParameters() {
+                    params.push(dtp.getParameter(ip));
+                }
+                typeNode = self.mkTypeNode(Kind::PARAMETRIC_DATATYPE, &params);
+            }
+            if nameResolutions.contains_key(&dtp.getName()) {
+                throw!(Exception::new(format!(
+                    "cannot construct two datatypes at the same time with the same name ({})",
+                    dtp.getName()
+                )));
+            }
+            nameResolutions.insert(dtp.getName(), typeNode.clone());
+            dtts.push(typeNode);
+        }
+
+        // Second, set up the type substitution map for complex type
+        // resolution (e.g. if "list" is the type we're defining, and it has
+        // a selector of type "ARRAY INT OF list", this can't be taken care
+        // of using the named resolutions that we set up above.  A
+        // preliminary array type was set up, and now needs to have "list"
+        // substituted in it for the correct type.
+        //
+        // @TODO get rid of named resolutions altogether and handle
+        // everything with these resolutions?
+        let mut paramTypes: Vec<TypeNode> = Vec::new();
+        let mut paramReplacements: Vec<TypeNode> = Vec::new();
+        let mut placeholders: Vec<TypeNode> = Vec::new(); // to hold the "unresolved placeholders"
+        let mut replacements: Vec<TypeNode> = Vec::new(); // to hold our final, resolved types
+        for ut in unresolvedTypes {
+            let name = ut.getName();
+            let Some(resolver) = nameResolutions.get(&name) else {
+                throw!(Exception::new(format!(
+                    "cannot resolve type {}; it's not among the datatypes being defined",
+                    name
+                )));
+            };
+            // We will instruct the Datatype to substitute "ut" (the
+            // unresolved SortType used as a placeholder in complex types)
+            // with "(*resolver).second" (the TypeNode we created in the
+            // first step, above).
+            if ut.isUninterpretedSort() {
+                placeholders.push(ut.clone());
+                replacements.push(resolver.clone());
+            } else {
+                Assert!(ut.isUninterpretedSortConstructor());
+                paramTypes.push(ut.clone());
+                paramReplacements.push(resolver.clone());
+            }
+        }
+
+        // Lastly, perform the final resolutions and checks.
+        for ut in &dtts {
+            let dt = ut.getDType();
+            if !dt.isResolved() {
+                dt.resolve(
+                    &nameResolutions,
+                    &placeholders,
+                    &replacements,
+                    &paramTypes,
+                    &paramReplacements,
+                );
+            }
+            // Check the datatype has been resolved properly.
+            for i in 0..dt.getNumConstructors() {
+                let c = dt.index(i);
+                let testerType = c.getTester().getType(None);
+                Assert!(c.isResolved(), "constructor not resolved");
+                Assert!(
+                    testerType.isDatatypeTester(),
+                    "malformed tester in datatype post-resolution"
+                );
+                Assert!(
+                    testerType.index(0) == *ut,
+                    "mismatched tester in datatype post-resolution"
+                );
+                let ctorType = c.getConstructor().getType(None);
+                Assert!(
+                    ctorType.isDatatypeConstructor()
+                        && ctorType.getNumChildren() == c.getNumArgs() + 1
+                        && ctorType.getRangeType() == *ut,
+                    "malformed constructor in datatype post-resolution"
+                );
+                // for all selectors...
+                for j in 0..c.getNumArgs() {
+                    let a = c.index(j);
+                    let selectorType = a.getType();
+                    Assert!(
+                        a.isResolved()
+                            && selectorType.isDatatypeSelector()
+                            && selectorType.index(0) == *ut,
+                        "malformed selector in datatype post-resolution"
+                    );
+                    // This next one's a "hard" check, performed in non-debug builds
+                    // as well; the other ones should all be guaranteed by the
+                    // cvc5::internal::DType class, but this actually needs to be checked.
+                    if !selectorType.getRangeType().isFirstClass() {
+                        throw!(Exception::new(
+                            "cannot use fields in datatypes that are not first class types"
+                        ));
+                    }
+                }
+            }
+        }
+
+        dtts
+    }
+
     /// Look up a NodeValue in the pool associated to this NodeManager.
     /// The NodeValue argument need not be a "completely-constructed"
     /// NodeValue.
@@ -1330,7 +1724,13 @@ impl Drop for NodeManager {
 
         self.d_unique_vars.borrow_mut().clear();
 
+        self.d_tt_cache.d_children.borrow_mut().clear();
+        *self.d_tt_cache.d_data.borrow_mut() = TypeNode::null();
+        self.d_rt_cache.d_children.borrow_mut().clear();
+        *self.d_rt_cache.d_data.borrow_mut() = TypeNode::null();
+
         // clear the datatypes and declared sorts
+        self.d_dtypes.borrow_mut().clear();
         self.d_nfreshSorts.borrow_mut().clear();
         self.d_nfreshVars.borrow_mut().clear();
 

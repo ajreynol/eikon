@@ -1,0 +1,608 @@
+//! Port of src/expr/dtype_cons.{h,cpp}.
+//!
+//! A class representing a datatype constructor.
+//!
+//! eikon: a DTypeConstructor is shared as an `Rc` where cvc5 shares a
+//! `std::shared_ptr`, and what cvc5 sets through that pointer (its
+//! arguments, its sygus operator, and what resolution sets) is in
+//! `RefCell`s, so its methods take `&self` (docs/porting.md, "Conventions
+//! to confirm"). `operator[]` returns the selector's `Rc`, as the method
+//! `index`, and `getArgs` lends the vector. Its friend DType reaches its
+//! fields, which are `pub(crate)`. Of the overloads of `addArg`, the one
+//! that takes a selector is `addArg_selector`. Trace output is not ported.
+//!
+//! Not yet ported:
+//! - what needs the cardinalities, cardinality classes and ground terms of
+//!   types (expr/type_properties, through TypeNode::getCardinality,
+//!   getCardinalityClass and NodeManager::mkGroundTerm): `getCardinality`,
+//!   `getCardinalityClass`, `hasFiniteExternalArgType`,
+//!   `computeCardinalityInfo`, `computeCardinality`, `computeGroundTerm`,
+//!   and the cache `d_cardInfo`;
+//! - the shared selectors, which are skolem functions
+//!   (`SkolemManager::mkSkolemFunction`): `getSharedSelector`,
+//!   `getSelectorIndexInternal`, `computeSharedSelectors`, and the caches
+//!   `d_sharedSelectors` and `d_sharedSelectorIndex`;
+//! - `std::hash<DTypeConstructor>`, which hashes the name with the C++
+//!   standard library's `std::hash<std::string>`, and which only the API's
+//!   hash functions use.
+//!
+//! Left out: `d_testerName`, which cvc5 declares but never sets or reads.
+//! Printing a node or type (`toStream`) uses `Display`, which writes a short
+//! form until printer/printer is ported.
+
+use std::cell::{Ref, RefCell};
+use std::fmt;
+use std::rc::Rc;
+
+use crate::expr;
+use crate::expr::ascription_type::AscriptionType;
+use crate::expr::dtype::{DType, DTypeConsIndexAttr, DTypeIndexAttr};
+use crate::expr::dtype_selector::DTypeSelector;
+use crate::expr::internal_skolem_id::SkolemFlags;
+use crate::expr::kind::Kind;
+use crate::expr::node::Node;
+use crate::expr::node_builder::NodeBuilder;
+use crate::expr::node_manager::NodeManager;
+use crate::expr::type_matcher::TypeMatcher;
+use crate::expr::type_node::TypeNode;
+use crate::util::hash::HashSet;
+use crate::{Assert, Unimplemented, attribute};
+
+pub struct SygusAnyConstAttributeId;
+attribute!(
+    /// Attribute true for variables that represent any constant
+    pub SygusAnyConstAttribute = Attribute<SygusAnyConstAttributeId, bool>
+);
+
+/// The Node-level representation of a constructor for a datatype, which
+/// currently resides in the Expr-level DatatypeConstructor class
+/// (expr/datatype.h).
+pub struct DTypeConstructor {
+    /// the name of the constructor
+    pub(crate) d_name: std::string::String,
+    /// the constructor expression
+    pub(crate) d_constructor: RefCell<Node>,
+    /// the tester for this constructor
+    pub(crate) d_tester: RefCell<Node>,
+    /// the arguments of this constructor
+    pub(crate) d_args: RefCell<Vec<Rc<DTypeSelector>>>,
+    /// sygus operator
+    pub(crate) d_sygusOp: RefCell<Node>,
+    /// weight
+    pub(crate) d_weight: u32,
+}
+
+impl DTypeConstructor {
+    /// Create a new datatype constructor with the given name for the
+    /// constructor and the same name (prefixed with "is_") for the
+    /// tester.  The actual constructor and tester (meaning, the Nodes
+    /// representing operators for these entities) aren't created until
+    /// resolution time.
+    ///
+    /// weight is the value that this constructor carries when computing size
+    /// for SyGuS. For example, if A, B, C have weights 0, 1, and 3 respectively,
+    /// then C( B( A() ), B( A() ) ) has size 5.
+    pub fn new(name: impl Into<std::string::String>, weight: Option<u32>) -> DTypeConstructor {
+        let name = name.into();
+        let weight = weight.unwrap_or(1);
+        // We don't want to introduce a new data member, because eventually
+        // we're going to be a constant stuffed inside a node.  So we stow
+        // the tester name away inside the constructor name until
+        // resolution.
+        let c = DTypeConstructor {
+            d_name: name,
+            d_constructor: RefCell::new(Node::null()),
+            d_tester: RefCell::new(Node::null()),
+            d_args: RefCell::new(Vec::new()),
+            d_sygusOp: RefCell::new(Node::null()),
+            d_weight: weight,
+        };
+        Assert!(!c.d_name.is_empty());
+        c
+    }
+
+    /// Add an argument (i.e., a data field) of the given name and type
+    /// to this constructor.  Selector names need not be unique;
+    /// they are for convenience and pretty-printing only.
+    pub fn addArg(&self, selectorName: impl Into<std::string::String>, rangeType: &TypeNode) {
+        let selectorName = selectorName.into();
+        // We don't want to introduce a new data member, because eventually
+        // we're going to be a constant stuffed inside a node.  So we stow
+        // the selector type away inside a var until resolution (when we can
+        // create the proper selector type)
+        Assert!(!self.isResolved());
+        Assert!(!rangeType.isNull());
+        let sel = NodeManager::mkDummySkolem(
+            &format!("unresolved_{}", selectorName),
+            rangeType,
+            Some(SkolemFlags::SKOLEM_EXACT_NAME),
+        );
+        // can use null updater for now
+        let nullNode = Node::null();
+        let a = Rc::new(DTypeSelector::new(selectorName, sel, nullNode));
+        self.addArg_selector(a);
+    }
+
+    /// Add an argument, given a pointer to a selector object.
+    pub fn addArg_selector(&self, a: Rc<DTypeSelector>) {
+        self.d_args.borrow_mut().push(a);
+    }
+
+    /// Add a self-referential (i.e., a data field) of the given name
+    /// to this Datatype constructor that refers to the enclosing
+    /// Datatype.  For example, using the familiar "nat" Datatype, to
+    /// create the "pred" field for "succ" constructor, one uses
+    /// succ::addArgSelf("pred")---the actual Type
+    /// cannot be passed because the Datatype is still under
+    /// construction.  Selector names need not be unique; they are for
+    /// convenience and pretty-printing only.
+    ///
+    /// This is a special case of
+    /// DTypeConstructor::addArg(std::string).
+    pub fn addArgSelf(&self, selectorName: impl Into<std::string::String>) {
+        let nullNode = Node::null();
+        let a = Rc::new(DTypeSelector::new(
+            selectorName.into() + "\0",
+            nullNode.clone(),
+            nullNode,
+        ));
+        self.addArg_selector(a);
+    }
+
+    /// Get the name of this constructor.
+    pub fn getName(&self) -> &str {
+        &self.d_name
+    }
+
+    /// Get the constructor operator of this constructor.  The
+    /// DType must be resolved.
+    pub fn getConstructor(&self) -> Node {
+        Assert!(self.isResolved());
+        self.d_constructor.borrow().clone()
+    }
+
+    /// Get the specialized constructor term of this constructor, which is
+    /// the constructor wrapped in a APPLY_TYPE_ASCRIPTION. This is required
+    /// for constructing applications of constructors for parametric datatypes.
+    pub fn getInstantiatedConstructor(&self, returnType: &TypeNode) -> Node {
+        Assert!(self.isResolved());
+        let nm = returnType.getNodeManager();
+        let asc = nm.mkConst(&AscriptionType::new(
+            self.getInstantiatedConstructorType(returnType),
+        ));
+        let d_constructor = self.d_constructor.borrow().clone();
+        nm.mkNode(Kind::APPLY_TYPE_ASCRIPTION, (&asc, &d_constructor))
+    }
+
+    /// Get the tester operator of this constructor.  The
+    /// DType must be resolved.
+    pub fn getTester(&self) -> Node {
+        Assert!(self.isResolved());
+        self.d_tester.borrow().clone()
+    }
+
+    //-------------------------------------- sygus
+
+    /// set sygus
+    ///
+    /// Set that this constructor is a sygus datatype constructor that encodes
+    /// operator op. If op is a skolem with id SYGUS_ANY_CONSTANT, then this
+    /// is treated as the "any constant" constructor.
+    pub fn setSygus(&self, op: &Node) {
+        Assert!(!self.isResolved());
+        let old = self.d_sygusOp.replace(op.clone());
+        drop(old);
+        if op.getKind() == Kind::SKOLEM {
+            // check if stands for the "any constant" constructor
+            //
+            // eikon: `op.getInternalSkolemId()` waits for the skolem
+            // functions of SkolemManager, which make the only nodes of kind
+            // SKOLEM. If op is the "any constant" skolem, cvc5 marks it with
+            // SygusAnyConstAttribute, which is a faster lookup.
+            Unimplemented!(
+                "DTypeConstructor::setSygus of a skolem waits for SkolemManager's skolem functions"
+            );
+        }
+    }
+
+    /// get sygus op
+    ///
+    /// This method returns the operator or term that this constructor represents
+    /// in the sygus encoding. This may be a builtin operator, defined function,
+    /// variable, or constant that this constructor encodes in this deep embedding.
+    pub fn getSygusOp(&self) -> Node {
+        Assert!(self.isResolved());
+        self.d_sygusOp.borrow().clone()
+    }
+
+    /// is this a sygus identity function?
+    ///
+    /// This returns true if the sygus operator of this datatype constructor is
+    /// of the form (lambda (x) x).
+    pub fn isSygusIdFunc(&self) -> bool {
+        Assert!(self.isResolved());
+        let d_sygusOp = self.d_sygusOp.borrow().clone();
+        Assert!(!d_sygusOp.isNull());
+        d_sygusOp.getKind() == Kind::LAMBDA
+            && d_sygusOp[0].getNumChildren() == 1
+            && d_sygusOp[0][0] == d_sygusOp[1]
+    }
+
+    /// is this the "any constant" constructor?
+    pub fn isSygusAnyConstant(&self) -> bool {
+        Assert!(self.isResolved());
+        let d_sygusOp = self.d_sygusOp.borrow().clone();
+        Assert!(!d_sygusOp.isNull());
+        Self::isSygusAnyConstantOp(&d_sygusOp)
+    }
+
+    /// is n is the "any constant" sygus operator?
+    pub fn isSygusAnyConstantOp(n: &Node) -> bool {
+        n.getAttribute(SygusAnyConstAttribute)
+    }
+
+    /// get weight
+    ///
+    /// Get the weight of this constructor. This value is used when computing the
+    /// size of datatype terms that involve this constructor.
+    pub fn getWeight(&self) -> u32 {
+        Assert!(self.isResolved());
+        self.d_weight
+    }
+
+    //-------------------------------------- end sygus
+
+    /// Get the number of arguments (so far) of this DType constructor.
+    pub fn getNumArgs(&self) -> usize {
+        self.d_args.borrow().len()
+    }
+
+    /// Get the specialized constructor type for a parametric
+    /// constructor; this call is only permitted after resolution.
+    /// Given a (concrete) returnType, the constructor's concrete
+    /// type in this parametric datatype is returned.
+    ///
+    /// For instance, if the datatype is list[T], with constructor
+    /// "cons[T]" of type "T -> list[T] -> list[T]", then calling
+    /// this function with "list[int]" will return the concrete
+    /// "cons" constructor type for lists of int---namely,
+    /// "int -> list[int] -> list[int]".
+    pub fn getInstantiatedConstructorType(&self, returnType: &TypeNode) -> TypeNode {
+        Assert!(self.isResolved());
+        Assert!(
+            returnType.isDatatype(),
+            "DTypeConstructor::getInstantiatedConstructorType: expected datatype, got {}",
+            returnType
+        );
+        let d_constructor = self.d_constructor.borrow().clone();
+        let ctn = d_constructor.getType(None);
+        let dt = DType::datatypeOf(&d_constructor);
+        if !dt.isParametric() {
+            // if the datatype is not parametric, then no specialization is needed
+            return ctn;
+        }
+        let dtt = dt.getTypeNode();
+        let mut m = TypeMatcher::new(&dtt);
+        m.doMatching(&dtt, returnType);
+        let mut subst: Vec<TypeNode> = Vec::new();
+        m.getMatches(&mut subst);
+        let params = dt.getParameters();
+        ctn.substitute_iter(&params, &subst, None)
+    }
+
+    /// Get the list of arguments to this constructor.
+    pub fn getArgs(&self) -> Ref<'_, Vec<Rc<DTypeSelector>>> {
+        self.d_args.borrow()
+    }
+
+    /// Returns true iff this constructor has already been
+    /// resolved.
+    pub fn isResolved(&self) -> bool {
+        !self.d_tester.borrow().isNull()
+    }
+
+    /// Get the ith DTypeConstructor arg.
+    ///
+    /// eikon: `operator[]`, which returns a reference, returns the
+    /// selector's `Rc`.
+    pub fn index(&self, index: usize) -> Rc<DTypeSelector> {
+        Assert!(index < self.getNumArgs());
+        Rc::clone(&self.d_args.borrow()[index])
+    }
+
+    /// Get argument type. Returns the return type of the i^th selector of this
+    /// constructor.
+    pub fn getArgType(&self, index: usize) -> TypeNode {
+        Assert!(index < self.getNumArgs());
+        self.index(index).getType().getDatatypeSelectorRangeType()
+    }
+
+    /// get selector internal
+    ///
+    /// This gets the (unshared) selector for the index^th argument
+    /// of this constructor.
+    pub fn getSelector(&self, index: usize) -> Node {
+        Assert!(self.isResolved());
+        Assert!(index < self.getNumArgs());
+        self.d_args.borrow()[index].getSelector()
+    }
+
+    /// get selector index for name
+    ///
+    /// Returns the index of selector with the given name, or -1 if it
+    /// does not exist.
+    pub fn getSelectorIndexForName(&self, name: &str) -> i32 {
+        for i in 0..self.getNumArgs() {
+            if self.d_args.borrow()[i].getName() == name {
+                return i as i32;
+            }
+        }
+        -1
+    }
+
+    /// involves external type
+    ///
+    /// Get whether this constructor has a subfield
+    /// in any constructor that is not a datatype type.
+    pub fn involvesExternalType(&self) -> bool {
+        for i in 0..self.getNumArgs() {
+            if !self.getArgType(i).isDatatype() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// involves uninterpreted type
+    ///
+    /// Get whether this constructor has a subfield
+    /// in any constructor that is an uninterpreted type.
+    ///
+    /// eikon: as in cvc5, this is true if an argument type is *not* an
+    /// uninterpreted sort, the opposite of what the description says.
+    pub fn involvesUninterpretedType(&self) -> bool {
+        for i in 0..self.getNumArgs() {
+            if !self.getArgType(i).isUninterpretedSort() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// compute whether this datatype is well-founded
+    pub(crate) fn computeWellFounded(&self, processing: &mut Vec<TypeNode>) -> bool {
+        for i in 0..self.getNumArgs() {
+            let t = self.getArgType(i);
+            // must look at all types that occur as subterms of t, as we could have
+            // nested recursion.
+            let mut ctypes: HashSet<TypeNode> = HashSet::default();
+            expr::getComponentTypes(&t, &mut ctypes);
+            for ct in &ctypes {
+                if ct.isDatatype() {
+                    let dt = ct.getDType();
+                    if !dt.computeWellFounded(processing) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// resolve
+    ///
+    /// This resolves (initializes) the constructor. For details
+    /// on how datatypes and their constructors are resolved, see
+    /// documentation for DType::resolve.
+    // eikon: cvc5's seven parameters.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn resolve(
+        &self,
+        self_: &TypeNode,
+        resolutions: &std::collections::BTreeMap<std::string::String, TypeNode>,
+        placeholders: &[TypeNode],
+        replacements: &[TypeNode],
+        paramTypes: &[TypeNode],
+        paramReplacements: &[TypeNode],
+        cindex: usize,
+    ) -> bool {
+        if self.isResolved() {
+            // already resolved, fail
+            return false;
+        }
+
+        let nm = self_.getNodeManager();
+        let mut index: usize = 0;
+        let mut argTypes: Vec<TypeNode> = Vec::new();
+        let d_args: Vec<Rc<DTypeSelector>> = self.d_args.borrow().clone();
+        for arg in d_args {
+            let mut argName = arg.d_name.borrow().clone();
+            let mut range: TypeNode;
+            let isNullSelector = arg.d_selector.borrow().isNull();
+            if isNullSelector {
+                // the unresolved type wasn't created here; do name resolution
+                let nul = argName.find('\0');
+                let typeName = match nul {
+                    Some(p) => argName[p + 1..].to_string(),
+                    None => argName.clone(),
+                };
+                // eikon: a selector without a selector term has a NUL in its
+                // name (addArgSelf).
+                if let Some(p) = nul {
+                    argName.truncate(p);
+                }
+                if typeName.is_empty() {
+                    range = self_.clone();
+                } else {
+                    match resolutions.get(&typeName) {
+                        None => {
+                            // failed to resolve selector
+                            return false;
+                        }
+                        Some(j) => {
+                            range = j.clone();
+                        }
+                    }
+                }
+            } else {
+                // the type for the selector already exists; may need
+                // complex-type substitution
+                let d_selector = arg.d_selector.borrow().clone();
+                range = d_selector.getType(None);
+                drop(d_selector);
+                if !placeholders.is_empty() {
+                    range = range.substitute_iter(placeholders, replacements, None);
+                }
+                if !paramTypes.is_empty() {
+                    range = self.doParametricSubstitution(&range, paramTypes, paramReplacements);
+                }
+            }
+            // Internally, selectors (and updaters) are fresh internal skolems which
+            // we constructor via mkDummySkolem.
+            let selector = NodeManager::mkDummySkolem(
+                &argName,
+                &nm.mkSelectorType(self_, &range),
+                Some(SkolemFlags::SKOLEM_EXACT_NAME),
+            );
+            let old = arg.d_selector.replace(selector);
+            drop(old);
+            let updateName = format!("update_{}", argName);
+            let updater = NodeManager::mkDummySkolem(
+                &updateName,
+                &nm.mkDatatypeUpdateType(self_, &range),
+                Some(SkolemFlags::SKOLEM_EXACT_NAME),
+            );
+            let old = arg.d_updater.replace(updater);
+            drop(old);
+            // must set indices to ensure datatypes::utils::indexOf works
+            let selector = arg.d_selector.borrow().clone();
+            let updater = arg.d_updater.borrow().clone();
+            selector.setAttribute(DTypeConsIndexAttr, cindex);
+            selector.setAttribute(DTypeIndexAttr, index);
+            updater.setAttribute(DTypeConsIndexAttr, cindex);
+            updater.setAttribute(DTypeIndexAttr, index);
+            index += 1;
+            arg.d_resolved.set(true);
+            argTypes.push(range);
+            // We use \0 as a distinguished marker for unresolved selectors for doing
+            // name resolutions. We now can remove \0 from name if necessary.
+            let nul = arg.d_name.borrow().find('\0');
+            if let Some(nul) = nul {
+                arg.d_name.borrow_mut().truncate(nul);
+            }
+        }
+
+        Assert!(index == self.getNumArgs());
+
+        // Set constructor/tester last, since DTypeConstructor::isResolved()
+        // returns true when d_tester is not the null Node.  If something
+        // fails above, we want Constuctor::isResolved() to remain "false".
+        // Further, mkConstructorType() iterates over the selectors, so
+        // should get the results of any resolutions we did above.
+        // The name of the tester variable does not matter, it is only used
+        // internally.
+        let testerName = format!("is_{}", self.d_name);
+        let tester = NodeManager::mkDummySkolem(
+            &testerName,
+            &nm.mkTesterType(self_),
+            Some(SkolemFlags::SKOLEM_EXACT_NAME),
+        );
+        let old = self.d_tester.replace(tester);
+        drop(old);
+        let constructor = NodeManager::mkDummySkolem(
+            self.getName(),
+            &nm.mkConstructorType(&argTypes, self_),
+            Some(SkolemFlags::SKOLEM_EXACT_NAME),
+        );
+        let old = self.d_constructor.replace(constructor);
+        drop(old);
+        let d_constructor = self.d_constructor.borrow().clone();
+        Assert!(d_constructor.getType(None).isDatatypeConstructor());
+        // associate constructor with all selectors
+        let d_args: Vec<Rc<DTypeSelector>> = self.d_args.borrow().clone();
+        for sel in d_args {
+            let old = sel.d_constructor.replace(d_constructor.clone());
+            drop(old);
+        }
+        Assert!(self.isResolved());
+        true
+    }
+
+    /// Helper function for resolving parametric datatypes.
+    ///
+    /// This replaces instances of the TypeNode produced for unresolved
+    /// parametric datatypes, with the corresponding resolved TypeNode.  For
+    /// example, take the parametric definition of a list,
+    ///    list[T] = cons(car : T, cdr : list[T]) | null.
+    /// If "range" is the unresolved parametric datatype:
+    ///   DATATYPE list =
+    ///    cons(car: SORT_TAG_1,
+    ///         cdr: SORT_TAG_2(SORT_TAG_1)) | null END;,
+    /// this function will return the resolved type:
+    ///   DATATYPE list =
+    ///    cons(car: SORT_TAG_1,
+    ///         cdr: (list PARAMETERIC_DATATYPE SORT_TAG_1)) | null END;
+    fn doParametricSubstitution(
+        &self,
+        range: &TypeNode,
+        paramTypes: &[TypeNode],
+        paramReplacements: &[TypeNode],
+    ) -> TypeNode {
+        if range.getNumChildren() == 0 {
+            return range.clone();
+        }
+        let mut origChildren: Vec<TypeNode> = Vec::new();
+        let mut children: Vec<TypeNode> = Vec::new();
+        for i in range {
+            origChildren.push(i.clone());
+            children.push(self.doParametricSubstitution(&i, paramTypes, paramReplacements));
+        }
+        if range.getKind() == Kind::INSTANTIATED_SORT_TYPE {
+            // paramTypes contains a list of uninterpreted sort constructors.
+            // paramReplacements contains a list of instantiated parametric datatypes.
+            // If range is (INSTANTIATED_SORT_TYPE c T1 ... Tn), and
+            //    paramTypes[i] is c
+            //    paramReplacements[i] is (PARAMETRIC_DATATYPE d S1 ... Sn)
+            // then we return (PARAMETRIC_DATATYPE d T'1 ... T'n) where T'1 ...T'n
+            // is the result of recursively processing T1 ... Tn.
+            for i in 0..paramTypes.len() {
+                if paramTypes[i] == origChildren[0] {
+                    let params: Vec<TypeNode> = children[1..].to_vec();
+                    let tret = paramReplacements[i].instantiate(&params);
+                    return tret;
+                }
+            }
+        }
+        let mut nb = NodeBuilder::new(&range.getNodeManager(), Some(range.getKind()));
+        for child in &children {
+            nb <<= child;
+        }
+        nb.constructTypeNode()
+    }
+
+    /// prints this datatype constructor to stream
+    pub fn toStream(&self, out: &mut dyn fmt::Write) {
+        let _ = write!(out, "{}", self.getName());
+
+        let nargs = self.getNumArgs();
+        if nargs == 0 {
+            return;
+        }
+        let _ = write!(out, "(");
+        for i in 0..nargs {
+            let _ = write!(out, "{}", self.d_args.borrow()[i]);
+            if i + 1 < nargs {
+                let _ = write!(out, ", ");
+            }
+        }
+        let _ = write!(out, ")");
+    }
+}
+
+impl fmt::Display for DTypeConstructor {
+    /// `std::ostream& operator<<(std::ostream& os, const DTypeConstructor& ctor)`
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.toStream(f);
+        Ok(())
+    }
+}
