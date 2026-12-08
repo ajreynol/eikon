@@ -132,7 +132,7 @@ fn main() {
                 .collect();
             let mut dts: Vec<DType> = Vec::new();
             for (k, (name, ctors)) in specs.iter().enumerate() {
-                let dt = DType::new(*name, None);
+                let dt = DType::new(*name);
                 for (cname, args) in ctors {
                     let c = Rc::new(DTypeConstructor::new(*cname, None));
                     for (sname, sort) in args {

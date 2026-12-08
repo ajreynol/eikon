@@ -43,7 +43,7 @@ developer finds everything else where cvc5 has it. In detail:
 - **Deleted:** the theories safe mode disables (floating point, finite
   fields, bags, separation logic); the extensions it rejects in any input
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
-  codatatypes, relations, `set.map` and the other set operators that take a
+  relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
   logic); oracles, whose option `--oracles` is expert; the extended set
   operators `set.universe`, `set.complement` and `set.comprehension`, which
@@ -52,6 +52,8 @@ developer finds everything else where cvc5 has it. In detail:
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
   `eqrange`, likewise (`--arrays-exp` is expert;
   [cvc5-changes.md](cvc5-changes.md#eqrange-gets-past-safe-mode));
+  codatatypes, likewise (`--datatypes-exp` is expert;
+  [cvc5-changes.md](cvc5-changes.md#codatatypes-get-past-safe-mode));
   and code that only the libraries the safe build lacks reach (libpoly:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
   normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds

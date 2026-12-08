@@ -170,6 +170,79 @@ no safe-mode check, for any kind: `(simplify (sin x))` prints `(sin x)`.)
 `IllegalChecker` beside `STORE_ALL`, and make the error in `ppRewrite` a
 `SafeLogicException`, or let `IllegalChecker` reject the input first.
 
+## Codatatypes get past safe mode
+
+Safe mode turns off codatatypes: `setDefaultsPre` sets `--datatypes-exp` to
+false
+([set_defaults.cpp:146](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L146)),
+and `--datatypes-exp`, which "enables reasoning about codatatypes and
+extended datatype terms", is an expert option
+([datatypes_options.toml:168-174](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/datatypes_options.toml#L168-L174)).
+With it off, `IllegalChecker` rejects `match` and nullables but nothing that
+is a codatatype
+([illegal_checker.cpp:86-92](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L86-L92)).
+The only check is in `TheoryDatatypes::preRegisterTerm`
+([theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes.cpp#L374-L383)),
+so `declare-codatatypes` is accepted, and an input with a codatatype is
+refused only if a term of one reaches the datatypes solver:
+
+```smt2
+(set-logic ALL)
+(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))
+(declare-const x S)
+(assert (= x (cons 0 x)))
+(check-sat)
+```
+
+```
+(error "Logic restricted in safe mode. Codatatypes not available in this configuration, try --datatypes-exp.")
+```
+
+But a constant of a codatatype that no assertion uses gets a model value,
+which `--check-models` accepts, and which is made with a codatatype bound
+variable:
+
+```smt2
+(set-logic ALL)
+(set-option :produce-models true)
+(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))
+(declare-const x S)
+(check-sat)
+(get-value (x))
+```
+
+```
+sat
+((x (cons 0 cbv_S_0)))
+```
+
+And an assertion whose codatatype terms the rewriter removes is answered,
+also with `--check-proofs`:
+
+```smt2
+(set-logic ALL)
+(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))
+(declare-const x S)
+(assert (not (= (hd (cons 0 x)) 0)))
+(check-sat)
+```
+
+```
+unsat
+```
+
+The refusal also suggests `--datatypes-exp`, which safe mode refuses (see
+the next entry). Inside cvc5, every `DType` is made with `isCo` false
+(tuples, records, nullables, sygus grammars): only the parser's
+`declare-codatatypes`
+([smt2_term_parser.cpp:1159-1166](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/parser/smt2/smt2_term_parser.cpp#L1159-L1166))
+and the API's `mkDatatypeDecl` make a codatatype.
+
+**Suggested change:** when `--datatypes-exp` is off, refuse to declare a
+codatatype, in `Solver::mkDatatypeSorts` and the other API calls that make
+datatype sorts, with a `SafeLogicException`, so that safe mode rejects every
+input with a codatatype in the same place.
+
 ## Safe-mode errors suggest options that safe mode refuses
 
 In safe and stable builds, the hints in `IllegalChecker` and
@@ -309,3 +382,50 @@ eikon matches it as far as safe Rust allows: it panics there.
 
 **Suggested change:** wrap the write in `if (errOut)`, as the other rules
 do.
+
+## The tester's type rule does not check its operator
+
+The type rules of `APPLY_CONSTRUCTOR` and `APPLY_SELECTOR` first check that
+their operator is a constructor or a selector ("expected constructor to
+apply", "expected selector to apply";
+[theory_datatypes_type_rules.cpp:53-61](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes_type_rules.cpp#L53-L61),
+[158-165](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes_type_rules.cpp#L158-L165)).
+The rule of `APPLY_TESTER` does not: when it checks, it takes the first
+child of its operator's type as the datatype tested
+(`TypeNode t = testType[0];`,
+[theory_datatypes_type_rules.cpp:239-289](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes_type_rules.cpp#L239-L289)).
+The API's `mkTerm` checks only the number of children before it checks the
+term's type, so an API user can apply anything as a tester:
+
+```c++
+TermManager tm;
+DatatypeDecl decl = tm.mkDatatypeDecl("D");
+DatatypeConstructorDecl c = tm.mkDatatypeConstructorDecl("c");
+c.addSelector("s", tm.getIntegerSort());
+decl.addConstructor(c);
+Sort d = tm.mkDatatypeSort(decl);
+Term x = tm.mkConst(d, "x");
+Term f = tm.mkConst(tm.mkFunctionSort({d}, tm.getBooleanSort()), "f");
+Term t1 = tm.mkTerm(Kind::APPLY_TESTER, {f, x});
+std::cout << t1 << std::endl;
+Term t2 = tm.mkTerm(Kind::APPLY_TESTER, {tm.mkInteger(1), x});
+```
+
+With the safe build's library, `t1` is accepted as a Boolean term, since the
+first child of `f`'s type is `D`, and printing it aborts in
+`DType::datatypeOf`
+([dtype.cpp:100-112](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/expr/dtype.cpp#L100-L112)):
+
+```
+Fatal failure within static const DType &cvc5::internal::DType::datatypeOf(Node) at src/expr/dtype.cpp:111
+Unhandled case encountered arg must be a datatype constructor, selector, or tester
+```
+
+`t2` reads past the end of the children of `Int`, a type with none, and the
+program ends with a segmentation fault. The parser makes `APPLY_TESTER` only
+with a tester (`(_ is c)`), so no SMT-LIB input reaches this. eikon matches
+it as far as safe Rust allows: it panics where cvc5 reads past the end.
+
+**Suggested change:** begin the rule as the other two do: if the operator's
+type is not a tester type (`isDatatypeTester()`), write "expected tester to
+apply" and return the null type, whether or not it checks.

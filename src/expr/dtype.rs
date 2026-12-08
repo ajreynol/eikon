@@ -22,12 +22,14 @@
 //! when the loop started. Each recursive call ends with the same loop over
 //! everything it added, and only adds, so the set reached is the same.
 //!
-//! Not ported, because safe mode excludes nullables (docs/porting.md, "Safe
-//! mode decides the scope"): `setNullable`, `isNullable` and
-//! `d_isNullable`. Codatatypes are kept: safe mode accepts their declaration
-//! (`declare-codatatypes`) and rejects them only when a term of one is
-//! registered (TheoryDatatypes::preRegisterTerm), so `isCodatatype` is
-//! reached.
+//! Not ported, because safe mode excludes nullables and codatatypes
+//! (docs/porting.md, "Safe mode decides the scope"): `setNullable`,
+//! `isNullable` and `d_isNullable`; `isCodatatype`, `d_isCo` and the
+//! constructors' parameter `isCo`, so that a datatype here is never a
+//! codatatype, and `computeWellFounded` finds a datatype it is processing
+//! not well founded. cvc5 makes a codatatype only for `declare-codatatypes`
+//! and the API, and safe mode lets some inputs with one through
+//! (docs/cvc5-changes.md, "Codatatypes get past safe mode").
 //!
 //! Not yet ported:
 //! - what needs the cardinalities, cardinality classes or ground terms of
@@ -149,8 +151,6 @@ pub struct DType {
     d_name: std::string::String,
     /// the type parameters of this datatype (if this is a parametric datatype)
     d_params: Vec<TypeNode>,
-    /// whether the datatype is a codatatype.
-    d_isCo: bool,
     /// whether the datatype is a tuple
     d_isTuple: Cell<bool>,
     /// whether the datatype is a record
@@ -187,21 +187,16 @@ pub struct DType {
 
 impl DType {
     /// Create a new DType of the given name.
-    pub fn new(name: impl Into<std::string::String>, isCo: Option<bool>) -> DType {
-        DType::new_params(name, &[], isCo)
+    pub fn new(name: impl Into<std::string::String>) -> DType {
+        DType::new_params(name, &[])
     }
 
     /// Create a new DType of the given name, with the given
     /// parameterization.
-    pub fn new_params(
-        name: impl Into<std::string::String>,
-        params: &[TypeNode],
-        isCo: Option<bool>,
-    ) -> DType {
+    pub fn new_params(name: impl Into<std::string::String>, params: &[TypeNode]) -> DType {
         DType {
             d_name: name.into(),
             d_params: params.to_vec(),
-            d_isCo: isCo.unwrap_or(false),
             d_isTuple: Cell::new(false),
             d_isRecord: Cell::new(false),
             d_constructors: RefCell::new(Vec::new()),
@@ -250,11 +245,6 @@ impl DType {
     pub fn getParameters(&self) -> Vec<TypeNode> {
         Assert!(self.isParametric());
         self.d_params.clone()
-    }
-
-    /// is this a co-datatype?
-    pub fn isCodatatype(&self) -> bool {
-        self.d_isCo
     }
 
     /// is this a sygus datatype?
@@ -625,7 +615,8 @@ impl DType {
         Assert!(self.isResolved());
         let d_self = self.d_self.borrow().clone();
         if processing.contains(&d_self) {
-            return self.d_isCo;
+            // eikon: cvc5 returns d_isCo, which is false (no codatatypes)
+            return false;
         }
         processing.push(d_self);
         let d_constructors: Vec<Rc<DTypeConstructor>> = self.d_constructors.borrow().clone();

@@ -239,7 +239,7 @@ impl TupleTypeCache {
                 for t in types {
                     let _ = write!(sst, "_{}", t);
                 }
-                let dt = DType::new(sst.clone(), None);
+                let dt = DType::new(sst.clone());
                 dt.setTuple();
                 let ssc = format!("{}_ctor", sst);
                 let c = Rc::new(DTypeConstructor::new(ssc, None));
@@ -292,7 +292,7 @@ impl RecTypeCache {
                 for i in rec {
                     let _ = write!(sst, "_{}_{}", i.0, i.1);
                 }
-                let dt = DType::new(sst.clone(), None);
+                let dt = DType::new(sst.clone());
                 dt.setRecord();
                 let ssc = format!("{}_ctor", sst);
                 let c = Rc::new(DTypeConstructor::new(ssc, None));

@@ -17,7 +17,8 @@
 //! "Safe mode decides the scope"): `isRoundingMode`, `isFiniteField`,
 //! `getFfSize`, `isBag`, `getBagElementType`, `isNullable`,
 //! `getNullableElementType`, `isFloatingPoint` and the floating-point sizes,
-//! and the nullable case of `isDatatype`.
+//! the nullable case of `isDatatype`, and `isCodatatype` (no datatype is a
+//! codatatype; src/expr/dtype.rs).
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -557,14 +558,6 @@ impl TypeNode {
     /// Is this a parametric datatype type?
     pub fn isParametricDatatype(&self) -> bool {
         self.getKind() == Kind::PARAMETRIC_DATATYPE
-    }
-
-    /// Is this a codatatype type
-    pub fn isCodatatype(&self) -> bool {
-        if self.isDatatype() {
-            return self.getDType().isCodatatype();
-        }
-        false
     }
 
     /// Is this a fully instantiated datatype type

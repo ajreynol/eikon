@@ -219,6 +219,10 @@ impl DatatypeTesterTypeRule {
             }
             let testType = n.getOperator().getTypeOrNull(None);
             let childType = n[0].getTypeOrNull(None);
+            // eikon: if the operator is not a tester, cvc5 reads past the end
+            // of its type's children where its type has none, and this
+            // panics (docs/cvc5-changes.md, "The tester's type rule does not
+            // check its operator").
             let t = testType.index(0);
             Assert!(t.isDatatype());
             if t.isParametricDatatype() {
