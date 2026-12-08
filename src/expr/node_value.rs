@@ -26,6 +26,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, Ref, RefCell};
+use std::collections::HashSet;
 use std::fmt;
 use std::rc::{Rc, Weak};
 
@@ -408,19 +409,44 @@ impl Drop for NodeValue {
 
 /// eikon: a short form for debugging, since printing goes through
 /// printer/printer.
+///
+/// A node is written as its kind and id, followed by its children in
+/// parentheses the first time it occurs; where it occurs again, only its
+/// kind and id are written. The output so grows with the number of distinct
+/// subterms, not with the size of the term as a tree, which is exponential
+/// in its depth when subterms are shared. The traversal keeps its own stack,
+/// so that a deep term does not overflow the call stack.
 impl fmt::Debug for NodeValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}#{}", self.getKind().toString(), self.d_id)?;
-        if !self.d_children.is_empty() {
-            f.write_str("(")?;
-            for (i, c) in self.d_children.iter().enumerate() {
-                if i > 0 {
+        let mut seen: HashSet<u64> = HashSet::new();
+        // the nodes whose children are being written, each with the index
+        // of the next child to write
+        let mut stack: Vec<(&NodeValue, usize)> = Vec::new();
+        let mut next: &NodeValue = self;
+        loop {
+            write!(f, "{}#{}", next.getKind().toString(), next.d_id)?;
+            if !next.d_children.is_empty() && seen.insert(next.d_id) {
+                f.write_str("(")?;
+                stack.push((next, 0));
+            }
+            // find the next child to write, closing the nodes that are done
+            loop {
+                let Some((nv, i)) = stack.last_mut() else {
+                    return Ok(());
+                };
+                let nv: &NodeValue = nv;
+                if *i == nv.d_children.len() {
+                    f.write_str(")")?;
+                    stack.pop();
+                    continue;
+                }
+                if *i > 0 {
                     f.write_str(" ")?;
                 }
-                write!(f, "{:?}", c.d_nv)?;
+                next = &nv.d_children[*i].d_nv;
+                *i += 1;
+                break;
             }
-            f.write_str(")")?;
         }
-        Ok(())
     }
 }
