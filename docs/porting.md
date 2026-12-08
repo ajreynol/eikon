@@ -437,6 +437,11 @@ but not yet agreed with the maintainer:
 - Printing (`operator<<` of a `Kind`, `Node` or `TypeNode`) goes through
   printer/printer, which is not yet ported. Until it is, `Display` writes a
   kind's name and a node's short `Debug` form; only error messages use it.
+- An `if` whose body is only another `if` without `else`
+  (`if (check) { if (!c) { ... } }`) is one `if` on both conditions
+  (`if check && !c { ... }`), as Clippy's `collapsible_if` requires; the
+  order of evaluation is the same. Where a comment stands between the two,
+  Clippy accepts them nested, and they stay as cvc5 writes them.
 
 **Not yet decided**, and code that depends on one waits:
 
