@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# fetch-cvc5 -- restore deps/cvc5 at the commit in scripts/deps.lock, and build
+# the reference binary, deps/cvc5/build/bin/cvc5, as scripts/deps.json says.
+#
+#   scripts/fetch-cvc5            fetch if needed, then build
+#   scripts/fetch-cvc5 --source   fetch only (the source to port from)
+#
+# JOBS sets the build's parallelism. Never edit deps/cvc5: it is the reference.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+field() {
+  python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["cvc5"][sys.argv[2]])' \
+    "$ROOT/scripts/$1" "$2"
+}
+REPO=$(field deps.json repo)
+CONFIGURE=$(field deps.json configure)
+COMMIT=$(field deps.lock commit)
+DIR="$ROOT/$(field deps.json checkout)"
+
+if [ ! -d "$DIR/.git" ]; then
+  mkdir -p "$DIR"
+  git -C "$DIR" init -q
+  git -C "$DIR" remote add origin "$REPO"
+fi
+if [ "$(git -C "$DIR" rev-parse -q --verify HEAD || true)" != "$COMMIT" ]; then
+  git -C "$DIR" fetch -q --depth 1 origin "$COMMIT"
+  git -C "$DIR" checkout -q --detach FETCH_HEAD
+fi
+if [ "$(git -C "$DIR" rev-parse HEAD)" != "$COMMIT" ]; then
+  echo "fetch-cvc5: $DIR is not at $COMMIT" >&2
+  exit 1
+fi
+if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+  echo "fetch-cvc5: $DIR has local changes; it must be the pinned source" >&2
+  exit 1
+fi
+echo "fetch-cvc5: source at $COMMIT in $DIR"
+[ "${1:-}" = --source ] && exit 0
+
+cd "$DIR"
+# shellcheck disable=SC2086 # CONFIGURE is a list of configure.sh arguments
+[ -f build/Makefile ] || ./configure.sh $CONFIGURE
+JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
+make -C build -j"$JOBS"
+echo "fetch-cvc5: $("$DIR/build/bin/cvc5" --version | head -1)"

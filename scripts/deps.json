@@ -1,0 +1,15 @@
+{
+  "_comment": [
+    "What eikon fetches into deps/, and why. scripts/fetch-cvc5 restores it at",
+    "the commit in deps.lock and builds it. deps/ is never committed. Changing",
+    "this file or deps.lock changes what eikon is held to, so neither changes",
+    "without the maintainer: see docs/porting.md, \"The reference\"."
+  ],
+  "cvc5": {
+    "repo": "https://github.com/cvc5/cvc5",
+    "ref": "main",
+    "checkout": "deps/cvc5",
+    "why": "the ground truth: eikon ports this source, and is compared with the binary of its safe build (configure.sh safe), which defines CVC5_SAFE_MODE and so runs with --safe-mode=safe by default",
+    "configure": "safe --auto-download"
+  }
+}
