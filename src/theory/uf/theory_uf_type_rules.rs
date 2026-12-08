@@ -1,165 +1,376 @@
-//! Port of src/theory/uf/theory_uf_type_rules.{h,cpp}: not yet ported.
+//! Port of src/theory/uf/theory_uf_type_rules.{h,cpp}.
 //!
-//! eikon: the type rules the kinds file names are declared, so that the
-//! generated type checker compiles, and stop with `Unimplemented!` until
-//! this file is ported.
+//! Typing and cardinality rules for the theory of UF.
+//!
+//! eikon: `CVC5_EQUAL(lhs, rhs)` forces C++ to evaluate `lhs` before `rhs`;
+//! Rust's `==` evaluates its operands left to right, so it is `lhs == rhs`.
+//!
+//! Not yet ported: `FunctionProperties`, which only the type properties
+//! (expr/type_properties) use, and which needs `TypeNode::getCardinality`,
+//! `TypeNode::isWellFounded` and `NodeManager::mkGroundTerm`.
 
 use std::fmt;
 
-use crate::Unimplemented;
+use crate::Assert;
+use crate::expr::cardinality_constraint::{CardinalityConstraint, CombinedCardinalityConstraint};
+use crate::expr::function_array_const::FunctionArrayConst;
+use crate::expr::kind::Kind;
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
+use crate::util::bitvector::IntToBitVector;
 
-pub struct BitVectorConversionTypeRule;
-
-impl BitVectorConversionTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("BitVectorConversionTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("BitVectorConversionTypeRule is not yet ported")
-    }
-}
-
-pub struct CardinalityConstraintOpTypeRule;
-
-impl CardinalityConstraintOpTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("CardinalityConstraintOpTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("CardinalityConstraintOpTypeRule is not yet ported")
-    }
-}
-
-pub struct CombinedCardinalityConstraintOpTypeRule;
-
-impl CombinedCardinalityConstraintOpTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("CombinedCardinalityConstraintOpTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("CombinedCardinalityConstraintOpTypeRule is not yet ported")
-    }
-}
-
-pub struct DistinctTypeRule;
-
-impl DistinctTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("DistinctTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("DistinctTypeRule is not yet ported")
-    }
-}
-
-pub struct FunctionArrayConstTypeRule;
-
-impl FunctionArrayConstTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("FunctionArrayConstTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("FunctionArrayConstTypeRule is not yet ported")
-    }
-}
-
-pub struct HoApplyTypeRule;
-
-impl HoApplyTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("HoApplyTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("HoApplyTypeRule is not yet ported")
-    }
-}
-
-pub struct IntToBitVectorOpTypeRule;
-
-impl IntToBitVectorOpTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("IntToBitVectorOpTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("IntToBitVectorOpTypeRule is not yet ported")
-    }
-}
-
-pub struct LambdaTypeRule;
-
-impl LambdaTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("LambdaTypeRule is not yet ported")
-    }
-
-    pub fn computeType(
-        _nodeManager: &NodeManager,
-        _n: &TNode,
-        _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
-    ) -> TypeNode {
-        Unimplemented!("LambdaTypeRule is not yet ported")
-    }
-}
-
+/// Type rule for applications of uninterpreted functions, which are associated
+/// to types (-> T1 ... Tn T). This ensures the arguments of n have type
+/// T1 ... Tn and returns T.
 pub struct UfTypeRule;
 
 impl UfTypeRule {
     pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        Unimplemented!("UfTypeRule is not yet ported")
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        Assert!(n.getKind() == Kind::APPLY_UF);
+        let f = n.getOperator();
+        let fType = f.getTypeOrNull(None);
+        if !fType.isFunction() {
+            // if it is not even maybe a function type
+            if !fType.isMaybeKind(Kind::FUNCTION_TYPE) {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "operator does not have function type");
+                }
+                return TypeNode::null();
+            }
+            // otherwise, application of abstract function is always abstract
+            return nodeManager.mkAbstractType(Kind::ABSTRACT_TYPE);
+        }
+        if fType.getNumChildren() <= n.getNumChildren() {
+            if let Some(errOut) = errOut {
+                let _ = write!(errOut, "too many arguments to operator");
+            }
+            return TypeNode::null();
+        }
+        if check {
+            let argument_it = n.begin();
+            let argument_type_it = fType.begin();
+            for (argument, argument_type) in argument_it.zip(argument_type_it) {
+                let currentArgument = argument.getTypeOrNull(None);
+                let currentArgumentType = argument_type.clone();
+                if !currentArgument.isComparableTo(&currentArgumentType) {
+                    if let Some(errOut) = errOut {
+                        let _ = write!(
+                            errOut,
+                            "argument type is not the type of the function's argument type:\nargument:  {}\nhas type:  {}\nnot type: {}\nin term : {}",
+                            argument,
+                            argument.getTypeOrNull(None),
+                            argument_type,
+                            n
+                        );
+                    }
+                    return TypeNode::null();
+                }
+            }
+        }
+        let mut ret = fType.getRangeType();
+        // If partially applied, we return the function type. Note we generally
+        // never construct APPLY_UF like this; moreover all such APPLY_UF terms are
+        // rewritten to HO_APPLY chains.
+        if n.getNumChildren() != fType.getNumChildren() - 1 {
+            let argTypes: Vec<TypeNode> = fType
+                .begin()
+                .skip(n.getNumChildren())
+                .take(fType.getNumChildren() - 1 - n.getNumChildren())
+                .collect();
+            ret = nodeManager.mkFunctionType_args(&argTypes, &ret);
+        }
+        ret
+    }
+}
+
+/// The type rule for cardinality constraint operators, which is indexed by a
+/// type and an integer. Ensures that type is an uninterpreted sort and the
+/// integer is positive, and returns the builtin type.
+pub struct CardinalityConstraintOpTypeRule;
+
+impl CardinalityConstraintOpTypeRule {
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        if check {
+            let cc = n.getConst::<CardinalityConstraint>();
+            if !cc.getType().isUninterpretedSort() {
+                if let Some(errOut) = errOut {
+                    let _ = write!(
+                        errOut,
+                        "cardinality constraint must apply to uninterpreted sort"
+                    );
+                }
+                return TypeNode::null();
+            }
+            if cc.getUpperBound().sgn() != 1 {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "cardinality constraint must be positive");
+                }
+                return TypeNode::null();
+            }
+        }
+        nodeManager.builtinOperatorType()
+    }
+}
+
+/// The type rule for combined cardinality constraint operators, which is indexed
+/// by an integer. Ensures that the integer is positive, and returns the builtin
+/// type.
+pub struct CombinedCardinalityConstraintOpTypeRule;
+
+impl CombinedCardinalityConstraintOpTypeRule {
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        if check {
+            let cc = n.getConst::<CombinedCardinalityConstraint>();
+            if cc.getUpperBound().sgn() != 1 {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "combined cardinality constraint must be positive");
+                }
+                return TypeNode::null();
+            }
+        }
+        nodeManager.builtinOperatorType()
+    }
+}
+
+/// Type rule for HO_APPLY terms. Ensures the first argument is a function type
+/// (-> T1 ... Tn T), the second argument is T1, and returns (-> T2 ... Tn T) if
+/// n > 1 or T otherwise.
+pub struct HoApplyTypeRule;
+
+impl HoApplyTypeRule {
+    // the typing rule for HO_APPLY terms
+
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        Assert!(n.getKind() == Kind::HO_APPLY);
+        let fType = n[0].getTypeOrNull(None);
+        if !fType.isFunction() {
+            // if it is not even maybe a function type
+            if !fType.isMaybeKind(Kind::FUNCTION_TYPE) {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "first argument does not have function type");
+                }
+                return TypeNode::null();
+            }
+            // otherwise, application of abstract function is always abstract
+            return nodeManager.mkAbstractType(Kind::ABSTRACT_TYPE);
+        }
+        Assert!(fType.getNumChildren() >= 2);
+        if check {
+            let aType = n[1].getTypeOrNull(None);
+            if !aType.isComparableTo(&fType.index(0)) {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "argument does not match function type");
+                }
+                return TypeNode::null();
+            }
+        }
+        if fType.getNumChildren() == 2 {
+            fType.getRangeType()
+        } else {
+            let mut children: Vec<TypeNode> = Vec::new();
+            let mut argument_type_it = fType.begin();
+            argument_type_it.next();
+            for argument_type in argument_type_it {
+                children.push(argument_type);
+            }
+            nodeManager.mkFunctionType_sorts(&children)
+        }
+    }
+}
+
+/// Type rule for lambdas. Ensures the first argument is a bound varible list
+/// (x1 ... xn). Returns the function type (-> T1 ... Tn T) where T1...Tn are
+/// the types of x1..xn and T is the type of the second argument.
+pub struct LambdaTypeRule;
+
+impl LambdaTypeRule {
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        _check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        if n[0].getTypeOrNull(None) != nodeManager.boundVarListType() {
+            if let Some(errOut) = errOut {
+                let _ = write!(
+                    errOut,
+                    "expected a bound var list for LAMBDA expression, got `{}'",
+                    n[0].getTypeOrNull(None)
+                );
+            }
+            return TypeNode::null();
+        }
+        let mut argTypes: Vec<TypeNode> = Vec::new();
+        for i in n[0].begin() {
+            argTypes.push(i.getTypeOrNull(None));
+        }
+        let rangeType = n[1].getTypeOrNull(None);
+        nodeManager.mkFunctionType_args(&argTypes, &rangeType)
+    }
+}
+
+/// Type rule for function array constants. Returns the function type stored
+/// in the FUNCTION_ARRAY_CONST payload of the node.
+pub struct FunctionArrayConstTypeRule;
+
+impl FunctionArrayConstTypeRule {
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
     }
 
     pub fn computeType(
         _nodeManager: &NodeManager,
-        _n: &TNode,
+        n: &TNode,
         _check: bool,
         _errOut: Option<&mut dyn fmt::Write>,
     ) -> TypeNode {
-        Unimplemented!("UfTypeRule is not yet ported")
+        Assert!(n.getKind() == Kind::FUNCTION_ARRAY_CONST);
+        let fc = n.getConst::<FunctionArrayConst>();
+        fc.getType().clone()
+    }
+}
+
+/// Returns builtin type
+pub struct IntToBitVectorOpTypeRule;
+
+impl IntToBitVectorOpTypeRule {
+    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
+        TypeNode::null()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        _check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        Assert!(n.getKind() == Kind::INT_TO_BITVECTOR_OP);
+        let bvSize = u32::from(*n.getConst::<IntToBitVector>()) as usize;
+        if bvSize == 0 {
+            if let Some(errOut) = errOut {
+                let _ = write!(errOut, "expecting bit-width > 0");
+            }
+            return TypeNode::null();
+        }
+        nodeManager.builtinOperatorType()
+    }
+}
+
+/// If n's kind is BITVECTOR_UBV_TO_INT, expects bit-vector argument, returns
+/// integer type.
+/// If n's kind is INT_TO_BITVECTOR, expects integer argument, returns
+/// bit-vector of specified width.
+pub struct BitVectorConversionTypeRule;
+
+impl BitVectorConversionTypeRule {
+    pub fn preComputeType(nm: &NodeManager, n: &TNode) -> TypeNode {
+        if n.getKind() == Kind::INT_TO_BITVECTOR {
+            let bvSize = u32::from(*n.getOperator().getConst::<IntToBitVector>()) as usize;
+            return nm.mkBitVectorType(bvSize as u32);
+        }
+        nm.integerType()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        if n.getKind() == Kind::INT_TO_BITVECTOR {
+            let bvSize = u32::from(*n.getOperator().getConst::<IntToBitVector>()) as usize;
+            let tn = n[0].getTypeOrNull(None);
+            if check && !tn.isInteger() && !tn.isFullyAbstract() {
+                if let Some(errOut) = errOut {
+                    let _ = write!(errOut, "expecting integer term");
+                }
+                return TypeNode::null();
+            }
+            return nodeManager.mkBitVectorType(bvSize as u32);
+        }
+        Assert!(
+            n.getKind() == Kind::BITVECTOR_UBV_TO_INT || n.getKind() == Kind::BITVECTOR_SBV_TO_INT
+        );
+        if check && !n[0].getTypeOrNull(None).isMaybeKind(Kind::BITVECTOR_TYPE) {
+            if let Some(errOut) = errOut {
+                let _ = write!(errOut, "expecting bit-vector term");
+            }
+            return TypeNode::null();
+        }
+        nodeManager.integerType()
+    }
+}
+
+/// Checks that all children of n have the same type and returns the Boolean
+/// type.
+pub struct DistinctTypeRule;
+
+impl DistinctTypeRule {
+    pub fn preComputeType(nm: &NodeManager, _n: &TNode) -> TypeNode {
+        nm.booleanType()
+    }
+
+    pub fn computeType(
+        nodeManager: &NodeManager,
+        n: &TNode,
+        check: bool,
+        errOut: Option<&mut dyn fmt::Write>,
+    ) -> TypeNode {
+        if check {
+            let mut child_it = n.begin();
+            let mut joinType = child_it.next().unwrap().getTypeOrNull(None);
+            for child in child_it {
+                let currentType = child.getType(None);
+                joinType = joinType.leastUpperBound(&currentType);
+                if joinType.isNull() {
+                    if let Some(errOut) = errOut {
+                        let _ = write!(errOut, "Not all arguments are of the same type");
+                    }
+                    return TypeNode::null();
+                }
+            }
+        }
+        nodeManager.booleanType()
     }
 }
