@@ -9,6 +9,10 @@
 //   Z <int>               mkConstInt(Rational(int)); push it
 //   Q <num> <den>         mkConstReal(Rational(num, den)); push it
 //   N <KIND> <i>...       mkNode(KIND, {live[i], ...}); push it
+//   G <i> <0|1>           live[i].getType(check): the type's id, or E if it
+//                         throws a TypeCheckingExceptionPrivate
+//   Y <i> <0|1>           live[i].getTypeOrNull(check): the type's id, or
+//                         null
 //   D <i>                 drop live[i] (live[i] = live.back(); pop_back())
 //   T F <s> <t>           mkFunctionType(s, t), dropped at once
 //   T P <s> <t>           mkPredicateType({s, t}), dropped at once
@@ -18,7 +22,8 @@
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
 // (mkBitVectorType(w)) or U (a fresh mkSort()). Each pushing operation prints
-// the id of its node, T the id of its type; D prints "-".
+// the id of its node, T the id of its type; D prints "-". The script's N may
+// name children of any sort, so that the type checker sees ill-typed terms.
 
 #include <iostream>
 #include <map>
@@ -87,6 +92,35 @@ int main()
       live[i] = live.back();
       live.pop_back();
       std::cout << "-\n";
+      continue;
+    }
+    if (op == "G" || op == "Y")
+    {
+      size_t i;
+      int check;
+      in >> i >> check;
+      if (op == "Y")
+      {
+        TypeNode tn = live[i].getTypeOrNull(check != 0);
+        if (tn.isNull())
+        {
+          std::cout << "null\n";
+        }
+        else
+        {
+          std::cout << tn.getId() << "\n";
+        }
+        continue;
+      }
+      try
+      {
+        TypeNode tn = live[i].getType(check != 0);
+        std::cout << tn.getId() << "\n";
+      }
+      catch (TypeCheckingExceptionPrivate& e)
+      {
+        std::cout << "E\n";
+      }
       continue;
     }
     if (op == "T")

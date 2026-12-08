@@ -4,6 +4,8 @@
 
 use std::io::{BufRead, Write};
 
+use eikon::base::exception::catch;
+use eikon::expr::node::TypeCheckingExceptionPrivate;
 use eikon::{Kind, Node, NodeManager, Rational, TypeNode};
 
 fn sortOf(nm: &NodeManager, s: &str) -> TypeNode {
@@ -55,6 +57,27 @@ fn main() {
                 live[i] = back;
             }
             writeln!(out, "-").unwrap();
+            continue;
+        }
+        if f[0] == "G" || f[0] == "Y" {
+            let n = &live[f[1].parse::<usize>().unwrap()];
+            let check = Some(f[2] != "0");
+            if f[0] == "Y" {
+                let tn = n.getTypeOrNull(check);
+                if tn.isNull() {
+                    writeln!(out, "null").unwrap();
+                } else {
+                    writeln!(out, "{}", tn.getId()).unwrap();
+                }
+                continue;
+            }
+            match catch(|| n.getType(check)) {
+                Ok(tn) => writeln!(out, "{}", tn.getId()).unwrap(),
+                Err(e) => {
+                    assert!(e.is::<TypeCheckingExceptionPrivate>(), "{}", e.what());
+                    writeln!(out, "E").unwrap();
+                }
+            }
             continue;
         }
         if f[0] == "T" {
