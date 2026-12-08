@@ -95,6 +95,8 @@ compare. Meanwhile:
   does this for `Integer` and `Rational` ([scripts/compare-arith.cpp](../scripts/compare-arith.cpp)
   against [examples/compare_arith.rs](../examples/compare_arith.rs)): every
   method, hashes, parse errors and printing.
+  It does the same for `String`, `FfSize`, `FiniteFieldValue`, `RoundingMode`
+  and `FloatingPointSize`, and for `Integer::isProbablePrime`.
 
 ## Where a cvc5 file is in eikon
 
