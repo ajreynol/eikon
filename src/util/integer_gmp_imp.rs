@@ -165,7 +165,8 @@ impl Integer {
         // check that the size is accurate
         Assert!(*self < Integer::new(1).multiplyByPow2(size));
         let mut res = self.d_value.clone();
-        for i in size..size + amount {
+        // `size + amount` is a sum of unsigned ints, which wraps.
+        for i in size..size.wrapping_add(amount) {
             res.set_bit(i as u64);
         }
         Integer::from(res)
