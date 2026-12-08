@@ -4,6 +4,10 @@
 // reads cases from standard input and prints one line of results for each;
 // examples/compare_arith.rs prints the same for eikon.
 //
+// It is also compiled with cvc5's src/util/{bitvector,cardinality,divisible,
+// regexp}.cpp (and src/base/{check,exception}.cpp, which they need), and
+// compares BitVector, Cardinality and the structs of the constant kinds.
+//
 // It does the same for cvc5's String, FfSize, FiniteFieldValue, RoundingMode
 // and FloatingPointSize, compiled from src/util/{string,finite_field_value,
 // roundingmode,floatingpoint_size}.cpp, and from src/util/floatingpoint.cpp
@@ -19,11 +23,18 @@
 #include <string>
 #include <vector>
 
+#include "util/bitvector.h"
+#include "util/bool.h"
+#include "util/cardinality.h"
+#include "util/divisible.h"
 #include "util/finite_field_value.h"
 #include "util/floatingpoint.h"
 #include "util/floatingpoint_size.h"
+#include "util/iand.h"
+#include "util/indexed_root_predicate.h"
 #include "util/integer.h"
 #include "util/rational.h"
+#include "util/regexp.h"
 #include "util/roundingmode.h"
 #include "util/string.h"
 
@@ -232,6 +243,261 @@ void doubles(const std::vector<std::string>& f, std::ostream& out)
   std::memcpy(&d, &bits, sizeof(d));
   std::optional<Rational> q = Rational::fromDouble(d);
   out << (q ? q->toString() : std::string("none")) << "\n";
+}
+
+template <class T>
+std::string str(const T& x)
+{
+  std::ostringstream o;
+  o << x;
+  return o.str();
+}
+
+// A bit-vector result: its size and its value in base 16.
+std::string bv(const BitVector& v)
+{
+  return std::to_string(v.getSize()) + ":" + v.getValue().toString(16);
+}
+
+std::string cmp6(const BitVector& x, const BitVector& y)
+{
+  return b(x == y) + b(x != y) + b(x < y) + b(x <= y) + b(x > y) + b(x >= y);
+}
+
+// B w a b w2 c i j n s sw z32 z64: bit-vectors x = (w, a), y = (w, b),
+// o = (w2, c) and s = (sw, s); indices i, j; an extension amount n; and
+// machine integers for the other constructors.
+void bitvectors(const std::vector<std::string>& f, std::ostream& out)
+{
+  uint32_t w = std::stoul(f[1]);
+  Integer a(f[2]), c(f[3]);
+  uint32_t w2 = std::stoul(f[4]);
+  Integer e(f[5]);
+  uint32_t i = std::stoul(f[6]), j = std::stoul(f[7]), n = std::stoul(f[8]);
+  Integer sv(f[9]);
+  uint32_t sw = std::stoul(f[10]);
+  uint32_t z32 = std::stoul(f[11]);
+  uint64_t z64 = std::stoull(f[12]);
+  BitVector x(w, a), y(w, c), o(w2, e), s(sw, sv);
+  std::vector<std::string> r;
+  r.push_back(bv(x) + "," + bv(y) + "," + bv(o) + "," + bv(s));
+  r.push_back(x.toString());
+  r.push_back(x.toString(10));
+  r.push_back(x.toString(16));
+  r.push_back(str(x) + "," + str(o));
+  r.push_back(std::to_string(x.getSize()) + "," + x.getValue().toString() + ","
+              + x.toInteger().toString());
+  r.push_back(x.toSignedInteger().toString() + ","
+              + y.toSignedInteger().toString() + ","
+              + o.toSignedInteger().toString());
+  r.push_back(std::to_string(x.hash()) + "," + std::to_string(o.hash()) + ","
+              + std::to_string(BitVectorHashFunction()(y)));
+  r.push_back(std::to_string(x.isPow2()) + "," + b(x.is_one()));
+  if (w > 0)
+  {
+    uint32_t i1 = i % w, j1 = j % w;
+    r.push_back(b(x.isBitSet(i1)) + b(x.isBitSet(j1)));
+    BitVector x1 = x;
+    r.push_back(bv(x1.setBit(i1, true).setBit(j1, false)));
+    BitVector x2 = x;
+    r.push_back(bv(x2.setBit(i1, false)));
+    r.push_back(bv(x.extract(std::max(i1, j1), std::min(i1, j1))));
+  }
+  r.push_back(bv(x.concat(o)) + "," + bv(o.concat(x)));
+  r.push_back(cmp6(x, y) + "," + cmp6(x, o) + "," + cmp6(o, x));
+  r.push_back(b(x.unsignedLessThan(y)) + b(x.unsignedLessThanEq(y))
+              + b(x.signedLessThan(y)) + b(x.signedLessThanEq(y)));
+  r.push_back(bv(x ^ y) + "," + bv(x | y) + "," + bv(x & y) + "," + bv(~x));
+  r.push_back(bv(x + y) + "," + bv(x - y) + "," + bv(-x) + "," + bv(x * y));
+  r.push_back(bv(x.unsignedDivTotal(y)) + "," + bv(x.unsignedRemTotal(y)));
+  {
+    BitVector zero(w);
+    r.push_back(bv(x.unsignedDivTotal(zero)) + ","
+                + bv(x.unsignedRemTotal(zero)));
+  }
+  r.push_back(bv(x.zeroExtend(n)) + "," + bv(x.signExtend(n)));
+  r.push_back(bv(x.leftShift(s)) + "," + bv(x.logicalRightShift(s)) + ","
+              + bv(x.arithRightShift(s)));
+  {
+    BitVector t(w, i % (w + 2));
+    r.push_back(bv(x.leftShift(t)) + "," + bv(x.logicalRightShift(t)) + ","
+                + bv(x.arithRightShift(t)));
+  }
+  if (w > 0)
+  {
+    r.push_back(bv(BitVector::mkZero(w)) + "," + bv(BitVector::mkOne(w)) + ","
+                + bv(BitVector::mkOnes(w)) + ","
+                + bv(BitVector::mkMinSigned(w)) + ","
+                + bv(BitVector::mkMaxSigned(w)));
+  }
+  r.push_back(bv(BitVector(w, z32)) + "," + bv(BitVector(w, z64)) + ","
+              + bv(BitVector(w, o)) + "," + bv(BitVector(w2, x)));
+  r.push_back(bv(BitVector()) + "," + bv(BitVector(w)));
+  for (size_t k = 0; k < r.size(); ++k)
+  {
+    out << (k == 0 ? "" : " ") << r[k];
+  }
+  out << "\n";
+}
+
+// S base hex: the bit-vector a string denotes.
+void bitvectorStrings(const std::vector<std::string>& f, std::ostream& out)
+{
+  uint32_t base = std::stoul(f[1]);
+  std::string s = unhex(f[2]);
+  try
+  {
+    BitVector v(s, base);
+    out << bv(v) << " " << v << " " << v.hash() << "\n";
+  }
+  catch (const std::invalid_argument& e)
+  {
+    out << "invalid_argument:" << e.what() << "\n";
+  }
+}
+
+// X a b k: the structs, given two 32-bit unsigned integers a and b and a
+// positive integer k.
+void structs(const std::vector<std::string>& f, std::ostream& out)
+{
+  uint32_t a = std::stoul(f[1]), bb = std::stoul(f[2]);
+  Integer k(f[3]), k2(f[4]);
+  std::vector<std::string> r;
+  {
+    BitVectorExtract x(a, bb), y(bb, a), z(a, bb);
+    r.push_back(std::to_string(BitVectorExtractHashFunction()(x)) + ","
+                + std::to_string(BitVectorExtractHashFunction()(y)) + ","
+                + str(x) + "," + b(x == y) + b(x == z));
+  }
+  {
+    BitVectorBit x(a), y(bb), z(a);
+    r.push_back(std::to_string(BitVectorBitHashFunction()(x)) + "," + str(x)
+                + "," + b(x == y) + b(x == z));
+  }
+#define UNSIGNED_STRUCT(T)                                                   \
+  {                                                                          \
+    T x(a), y(bb), z(a);                                                     \
+    r.push_back(std::to_string(UnsignedHashFunction<T>()(x)) + "," + str(x) \
+                + "," + b(x == y) + b(x == z));                              \
+  }
+  UNSIGNED_STRUCT(BitVectorSize)
+  UNSIGNED_STRUCT(BitVectorRepeat)
+  UNSIGNED_STRUCT(BitVectorZeroExtend)
+  UNSIGNED_STRUCT(BitVectorSignExtend)
+  UNSIGNED_STRUCT(BitVectorRotateLeft)
+  UNSIGNED_STRUCT(BitVectorRotateRight)
+  UNSIGNED_STRUCT(IntToBitVector)
+  UNSIGNED_STRUCT(IntAnd)
+#undef UNSIGNED_STRUCT
+  {
+    IndexedRootPredicate x(a), y(bb), z(a);
+    r.push_back(std::to_string(IndexedRootPredicateHashFunction()(x)) + ","
+                + str(x) + "," + b(x == y) + b(x == z));
+  }
+  {
+    RegExpRepeat x(a), y(bb), z(a);
+    r.push_back(std::to_string(RegExpRepeatHashFunction()(x)) + "," + str(x)
+                + "," + b(x == y) + b(x == z));
+  }
+  {
+    RegExpLoop x(a, bb), y(bb, a), z(a, bb);
+    r.push_back(std::to_string(RegExpLoopHashFunction()(x)) + ","
+                + std::to_string(RegExpLoopHashFunction()(y)) + "," + str(x)
+                + "," + b(x == y) + b(x == z));
+  }
+  {
+    Divisible x(k), y(k2), z(k);
+    r.push_back(std::to_string(DivisibleHashFunction()(x)) + "," + str(x) + ","
+                + b(x == y) + b(x != y) + b(x == z));
+  }
+  r.push_back(std::to_string(BoolHashFunction()(a % 2 == 0)) + ","
+              + std::to_string(BoolHashFunction()(a % 2 != 0)));
+  for (size_t m = 0; m < r.size(); ++m)
+  {
+    out << (m == 0 ? "" : " ") << r[m];
+  }
+  out << "\n";
+}
+
+// A cardinality from its description: F:n is Cardinality(Integer(n)), L:n is
+// Cardinality(long(n)), B:k is the Beth number k, and U is unknown.
+Cardinality card(const std::string& d)
+{
+  if (d[0] == 'F') return Cardinality(Integer(d.substr(2)));
+  if (d[0] == 'L') return Cardinality(std::stol(d.substr(2)));
+  if (d[0] == 'B') return Cardinality(CardinalityBeth(Integer(d.substr(2))));
+  return Cardinality(CardinalityUnknown());
+}
+
+std::string preds(const Cardinality& c)
+{
+  return b(c.isUnknown()) + b(c.isFinite()) + b(c.isOne())
+         + b(c.isLargeFinite()) + b(c.isInfinite()) + b(c.isCountable());
+}
+
+std::string queries(const Cardinality& c)
+{
+  std::string s = preds(c) + "," + c.toString() + "," + str(c);
+  if (c.isFinite() && !c.isLargeFinite())
+  {
+    s += "," + c.getFiniteCardinality().toString();
+  }
+  if (c.isInfinite())
+  {
+    s += "," + c.getBethNumber().toString() + ","
+         + str(CardinalityBeth(c.getBethNumber()));
+  }
+  return s;
+}
+
+std::string compares(const Cardinality& x, const Cardinality& y)
+{
+  return std::to_string(x.compare(y)) + b(x.knownLessThanOrEqual(y));
+}
+
+// C x y z: three cardinalities.
+void cardinalities(const std::vector<std::string>& f, std::ostream& out)
+{
+  Cardinality x = card(f[1]), y = card(f[2]), z = card(f[3]);
+  std::vector<std::string> r;
+  r.push_back(queries(x));
+  r.push_back(queries(y));
+  r.push_back(compares(x, y) + "," + compares(y, x) + "," + compares(x, x)
+              + "," + compares(x, Cardinality::INTEGERS) + ","
+              + compares(x, Cardinality::REALS) + ","
+              + compares(x, Cardinality::UNKNOWN_CARD) + ","
+              + compares(Cardinality::INTEGERS, x));
+  Cardinality results[] = {x + y,
+                           x * y,
+                           x ^ y,
+                           y ^ x,
+                           x ^ x,
+                           (x + y) ^ z,
+                           (x * y) ^ z,
+                           (x ^ y) ^ z,
+                           x ^ (y ^ z),
+                           (x ^ z) * (y ^ z),
+                           (x ^ y) + (y ^ z)};
+  for (const Cardinality& c : results)
+  {
+    r.push_back(queries(c) + "," + compares(c, x));
+  }
+  {
+    Cardinality a = x;
+    a += y;
+    r.push_back(a.toString());
+    a *= z;
+    r.push_back(a.toString());
+    a ^= y;
+    r.push_back(a.toString());
+    a ^= z;
+    r.push_back(queries(a));
+  }
+  for (size_t m = 0; m < r.size(); ++m)
+  {
+    out << (m == 0 ? "" : " ") << r[m];
+  }
+  out << "\n";
 }
 
 // A list of code points, written "-" if empty and otherwise as hexadecimal
@@ -548,8 +814,12 @@ int main()
     else if (f[0] == "Q") rationals(f, std::cout);
     else if (f[0] == "P") parse(f, std::cout);
     else if (f[0] == "D") doubles(f, std::cout);
+    else if (f[0] == "B") bitvectors(f, std::cout);
+    else if (f[0] == "S") bitvectorStrings(f, std::cout);
+    else if (f[0] == "X") structs(f, std::cout);
+    else if (f[0] == "C") cardinalities(f, std::cout);
     else if (f[0] == "E") escapes(f, std::cout);
-    else if (f[0] == "S") stringMethods(f, std::cout);
+    else if (f[0] == "T") stringMethods(f, std::cout);
     else if (f[0] == "F") finiteFields(f, std::cout);
     else if (f[0] == "R") roundingModes(f, std::cout);
     else if (f[0] == "W") floatingPointSizes(f, std::cout);
