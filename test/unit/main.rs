@@ -17,6 +17,10 @@ mod node {
     mod node_type_rules;
 }
 
+mod theory {
+    mod theory_sets_type_rules_white;
+}
+
 mod util {
     mod assert_white;
     mod bitvector_black;
