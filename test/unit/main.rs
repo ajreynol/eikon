@@ -6,6 +6,8 @@ mod test;
 
 mod util {
     mod assert_white;
+    mod bitvector_black;
+    mod cardinality_black;
     mod check_white;
     mod exception_black;
     mod integer_black;

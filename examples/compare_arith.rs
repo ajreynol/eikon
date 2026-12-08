@@ -1,6 +1,9 @@
 //! eikon only: the eikon side of scripts/compare-arith, which prints for each
 //! case what scripts/compare-arith.cpp prints with cvc5's Integer and
 //! Rational.
+//!
+//! It does the same for BitVector, Cardinality and the structs of the
+//! constant kinds.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -9,6 +12,16 @@ use std::io::{BufRead, Write};
 
 use eikon::base::exception::catch;
 use eikon::{Integer, Rational};
+
+use eikon::{
+    BitVector, BitVectorBit, BitVectorBitHashFunction, BitVectorExtract,
+    BitVectorExtractHashFunction, BitVectorHashFunction, BitVectorRepeat, BitVectorRotateLeft,
+    BitVectorRotateRight, BitVectorSignExtend, BitVectorSize, BitVectorZeroExtend,
+    BoolHashFunction, Cardinality, CardinalityBeth, CardinalityUnknown, Divisible,
+    DivisibleHashFunction, IndexedRootPredicate, IndexedRootPredicateHashFunction, IntAnd,
+    IntToBitVector, RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
+    UnsignedHashFunction,
+};
 
 fn unhex(h: &str) -> String {
     (0..h.len() / 2)
@@ -180,6 +193,368 @@ fn doubles(f: &[&str]) -> String {
     }
 }
 
+/// A bit-vector result: its size and its value in base 16.
+fn bv(v: &BitVector) -> String {
+    format!("{}:{}", v.getSize(), v.getValue().toString(Some(16)))
+}
+
+fn cmp6(x: &BitVector, y: &BitVector) -> String {
+    [
+        b(x == y),
+        b(x != y),
+        b(x < y),
+        b(x <= y),
+        b(x > y),
+        b(x >= y),
+    ]
+    .concat()
+}
+
+fn bitvectors(f: &[&str]) -> String {
+    let w: u32 = f[1].parse().unwrap();
+    let a = int(f[2]);
+    let c = int(f[3]);
+    let w2: u32 = f[4].parse().unwrap();
+    let e = int(f[5]);
+    let i: u32 = f[6].parse().unwrap();
+    let j: u32 = f[7].parse().unwrap();
+    let n: u32 = f[8].parse().unwrap();
+    let sv = int(f[9]);
+    let sw: u32 = f[10].parse().unwrap();
+    let z32: u32 = f[11].parse().unwrap();
+    let z64: u64 = f[12].parse().unwrap();
+    let x = BitVector::new(w, a);
+    let y = BitVector::new(w, c);
+    let o = BitVector::new(w2, e);
+    let s = BitVector::new(sw, sv);
+    let mut r: Vec<String> = Vec::new();
+    r.push(format!("{},{},{},{}", bv(&x), bv(&y), bv(&o), bv(&s)));
+    r.push(x.toString(None));
+    r.push(x.toString(Some(10)));
+    r.push(x.toString(Some(16)));
+    r.push(format!("{x},{o}"));
+    r.push(format!(
+        "{},{},{}",
+        x.getSize(),
+        x.getValue(),
+        x.toInteger()
+    ));
+    r.push(format!(
+        "{},{},{}",
+        x.toSignedInteger(),
+        y.toSignedInteger(),
+        o.toSignedInteger()
+    ));
+    r.push(format!(
+        "{},{},{}",
+        x.hash(),
+        o.hash(),
+        BitVectorHashFunction::hash(&y)
+    ));
+    r.push(format!("{},{}", x.isPow2(), b(x.is_one())));
+    if w > 0 {
+        let i1 = i % w;
+        let j1 = j % w;
+        r.push([b(x.isBitSet(i1)), b(x.isBitSet(j1))].concat());
+        let mut x1 = x.clone();
+        r.push(bv(x1.setBit(i1, true).setBit(j1, false)));
+        let mut x2 = x.clone();
+        r.push(bv(x2.setBit(i1, false)));
+        r.push(bv(&x.extract(i1.max(j1), i1.min(j1))));
+    }
+    r.push(format!("{},{}", bv(&x.concat(&o)), bv(&o.concat(&x))));
+    r.push(format!(
+        "{},{},{}",
+        cmp6(&x, &y),
+        cmp6(&x, &o),
+        cmp6(&o, &x)
+    ));
+    r.push(
+        [
+            b(x.unsignedLessThan(&y)),
+            b(x.unsignedLessThanEq(&y)),
+            b(x.signedLessThan(&y)),
+            b(x.signedLessThanEq(&y)),
+        ]
+        .concat(),
+    );
+    r.push(format!(
+        "{},{},{},{}",
+        bv(&(&x ^ &y)),
+        bv(&(&x | &y)),
+        bv(&(&x & &y)),
+        bv(&!&x)
+    ));
+    r.push(format!(
+        "{},{},{},{}",
+        bv(&(&x + &y)),
+        bv(&(&x - &y)),
+        bv(&-&x),
+        bv(&(&x * &y))
+    ));
+    r.push(format!(
+        "{},{}",
+        bv(&x.unsignedDivTotal(&y)),
+        bv(&x.unsignedRemTotal(&y))
+    ));
+    {
+        let zero = BitVector::new_size(w);
+        r.push(format!(
+            "{},{}",
+            bv(&x.unsignedDivTotal(&zero)),
+            bv(&x.unsignedRemTotal(&zero))
+        ));
+    }
+    r.push(format!("{},{}", bv(&x.zeroExtend(n)), bv(&x.signExtend(n))));
+    r.push(format!(
+        "{},{},{}",
+        bv(&x.leftShift(&s)),
+        bv(&x.logicalRightShift(&s)),
+        bv(&x.arithRightShift(&s))
+    ));
+    {
+        let t = BitVector::new(w, i % (w + 2));
+        r.push(format!(
+            "{},{},{}",
+            bv(&x.leftShift(&t)),
+            bv(&x.logicalRightShift(&t)),
+            bv(&x.arithRightShift(&t))
+        ));
+    }
+    if w > 0 {
+        r.push(format!(
+            "{},{},{},{},{}",
+            bv(&BitVector::mkZero(w)),
+            bv(&BitVector::mkOne(w)),
+            bv(&BitVector::mkOnes(w)),
+            bv(&BitVector::mkMinSigned(w)),
+            bv(&BitVector::mkMaxSigned(w))
+        ));
+    }
+    r.push(format!(
+        "{},{},{},{}",
+        bv(&BitVector::new(w, z32)),
+        bv(&BitVector::new(w, z64)),
+        bv(&BitVector::new_bv(w, &o)),
+        bv(&BitVector::new_bv(w2, &x))
+    ));
+    r.push(format!(
+        "{},{}",
+        bv(&BitVector::default()),
+        bv(&BitVector::new_size(w))
+    ));
+    r.join(" ")
+}
+
+fn bitvector_strings(f: &[&str]) -> String {
+    let base: u32 = f[1].parse().unwrap();
+    let s = unhex(f[2]);
+    match catch(|| BitVector::new_str(&s, Some(base))) {
+        Ok(v) => format!("{} {} {}", bv(&v), v, v.hash()),
+        Err(t) => format!("invalid_argument:{}", t.what()),
+    }
+}
+
+fn structs(f: &[&str]) -> String {
+    let a: u32 = f[1].parse().unwrap();
+    let bb: u32 = f[2].parse().unwrap();
+    let k = int(f[3]);
+    let k2 = int(f[4]);
+    let mut r: Vec<String> = Vec::new();
+    {
+        let x = BitVectorExtract::new(a, bb);
+        let y = BitVectorExtract::new(bb, a);
+        let z = BitVectorExtract::new(a, bb);
+        r.push(format!(
+            "{},{},{},{}{}",
+            BitVectorExtractHashFunction::hash(&x),
+            BitVectorExtractHashFunction::hash(&y),
+            x,
+            b(x == y),
+            b(x == z)
+        ));
+    }
+    {
+        let x = BitVectorBit::new(a);
+        let y = BitVectorBit::new(bb);
+        let z = BitVectorBit::new(a);
+        r.push(format!(
+            "{},{},{}{}",
+            BitVectorBitHashFunction::hash(&x),
+            x,
+            b(x == y),
+            b(x == z)
+        ));
+    }
+    macro_rules! unsigned_struct {
+        ($t:ident) => {{
+            let x = $t::new(a);
+            let y = $t::new(bb);
+            let z = $t::new(a);
+            r.push(format!(
+                "{},{},{}{}",
+                UnsignedHashFunction::<$t>::hash(&x),
+                x,
+                b(x == y),
+                b(x == z)
+            ));
+        }};
+    }
+    unsigned_struct!(BitVectorSize);
+    unsigned_struct!(BitVectorRepeat);
+    unsigned_struct!(BitVectorZeroExtend);
+    unsigned_struct!(BitVectorSignExtend);
+    unsigned_struct!(BitVectorRotateLeft);
+    unsigned_struct!(BitVectorRotateRight);
+    unsigned_struct!(IntToBitVector);
+    unsigned_struct!(IntAnd);
+    {
+        let x = IndexedRootPredicate::new(a);
+        let y = IndexedRootPredicate::new(bb);
+        let z = IndexedRootPredicate::new(a);
+        r.push(format!(
+            "{},{},{}{}",
+            IndexedRootPredicateHashFunction::hash(&x),
+            x,
+            b(x == y),
+            b(x == z)
+        ));
+    }
+    {
+        let x = RegExpRepeat::new(a);
+        let y = RegExpRepeat::new(bb);
+        let z = RegExpRepeat::new(a);
+        r.push(format!(
+            "{},{},{}{}",
+            RegExpRepeatHashFunction::hash(&x),
+            x,
+            b(x == y),
+            b(x == z)
+        ));
+    }
+    {
+        let x = RegExpLoop::new(a, bb);
+        let y = RegExpLoop::new(bb, a);
+        let z = RegExpLoop::new(a, bb);
+        r.push(format!(
+            "{},{},{},{}{}",
+            RegExpLoopHashFunction::hash(&x),
+            RegExpLoopHashFunction::hash(&y),
+            x,
+            b(x == y),
+            b(x == z)
+        ));
+    }
+    {
+        let x = Divisible::new(&k);
+        let y = Divisible::new(&k2);
+        let z = Divisible::new(&k);
+        r.push(format!(
+            "{},{},{}{}{}",
+            DivisibleHashFunction::hash(&x),
+            x,
+            b(x == y),
+            b(x != y),
+            b(x == z)
+        ));
+    }
+    r.push(format!(
+        "{},{}",
+        BoolHashFunction::hash(&a.is_multiple_of(2)),
+        BoolHashFunction::hash(&!a.is_multiple_of(2))
+    ));
+    r.join(" ")
+}
+
+/// A cardinality from its description, as the C++ driver reads it.
+fn card(d: &str) -> Cardinality {
+    match &d[..1] {
+        "F" => Cardinality::new(int(&d[2..])),
+        "L" => Cardinality::new(d[2..].parse::<i64>().unwrap()),
+        "B" => Cardinality::new(CardinalityBeth::new(&int(&d[2..]))),
+        _ => Cardinality::new(CardinalityUnknown),
+    }
+}
+
+fn preds(c: &Cardinality) -> String {
+    [
+        b(c.isUnknown()),
+        b(c.isFinite()),
+        b(c.isOne()),
+        b(c.isLargeFinite()),
+        b(c.isInfinite()),
+        b(c.isCountable()),
+    ]
+    .concat()
+}
+
+fn queries(c: &Cardinality) -> String {
+    let mut s = format!("{},{},{}", preds(c), c.toString(), c);
+    if c.isFinite() && !c.isLargeFinite() {
+        s += &format!(",{}", c.getFiniteCardinality());
+    }
+    if c.isInfinite() {
+        s += &format!(
+            ",{},{}",
+            c.getBethNumber(),
+            CardinalityBeth::new(&c.getBethNumber())
+        );
+    }
+    s
+}
+
+fn compares(x: &Cardinality, y: &Cardinality) -> String {
+    format!("{}{}", x.compare(y) as i32, b(x.knownLessThanOrEqual(y)))
+}
+
+fn cardinalities(f: &[&str]) -> String {
+    let x = card(f[1]);
+    let y = card(f[2]);
+    let z = card(f[3]);
+    let mut r: Vec<String> = Vec::new();
+    r.push(queries(&x));
+    r.push(queries(&y));
+    r.push(format!(
+        "{},{},{},{},{},{},{}",
+        compares(&x, &y),
+        compares(&y, &x),
+        compares(&x, &x),
+        compares(&x, &Cardinality::INTEGERS),
+        compares(&x, &Cardinality::REALS),
+        compares(&x, &Cardinality::UNKNOWN_CARD),
+        compares(&Cardinality::INTEGERS, &x)
+    ));
+    let results = [
+        &x + &y,
+        &x * &y,
+        &x ^ &y,
+        &y ^ &x,
+        // x ^ x, with x built again
+        &x ^ &card(f[1]),
+        (&x + &y) ^ &z,
+        (&x * &y) ^ &z,
+        (&x ^ &y) ^ &z,
+        &x ^ (&y ^ &z),
+        (&x ^ &z) * (&y ^ &z),
+        (&x ^ &y) + (&y ^ &z),
+    ];
+    for c in &results {
+        r.push(format!("{},{}", queries(c), compares(c, &x)));
+    }
+    {
+        let mut a = x.clone();
+        a += &y;
+        r.push(a.toString());
+        a *= &z;
+        r.push(a.toString());
+        a ^= &y;
+        r.push(a.toString());
+        a ^= &z;
+        r.push(queries(&a));
+    }
+    r.join(" ")
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -191,6 +566,10 @@ fn main() {
             "Q" => rationals(&f),
             "P" => parse(&f),
             "D" => doubles(&f),
+            "B" => bitvectors(&f),
+            "S" => bitvector_strings(&f),
+            "X" => structs(&f),
+            "C" => cardinalities(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

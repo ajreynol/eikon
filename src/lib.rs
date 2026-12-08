@@ -12,5 +12,23 @@ pub mod theory;
 pub mod util;
 
 pub use crate::expr::kind::{Kind, TypeConstant};
+pub use crate::util::bitvector::{
+    BitVector, BitVectorBit, BitVectorBitHashFunction, BitVectorExtract,
+    BitVectorExtractHashFunction, BitVectorHashFunction, BitVectorRepeat, BitVectorRotateLeft,
+    BitVectorRotateRight, BitVectorSignExtend, BitVectorSize, BitVectorZeroExtend, IntToBitVector,
+    UnsignedHashFunction,
+};
+pub use crate::util::bool::BoolHashFunction;
+pub use crate::util::cardinality::{
+    Cardinality, CardinalityBeth, CardinalityComparison, CardinalityUnknown,
+};
+pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
+pub use crate::util::iand::IntAnd;
+pub use crate::util::indexed_root_predicate::{
+    IndexedRootPredicate, IndexedRootPredicateHashFunction,
+};
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
+pub use crate::util::regexp::{
+    RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
+};
