@@ -4,6 +4,8 @@
 //!
 //! It does the same for BitVector, Cardinality and the structs of the
 //! constant kinds.
+//!
+//! And for RealAlgebraicNumber, as cvc5's safe build has it, without libpoly.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -22,6 +24,8 @@ use eikon::{
     IntToBitVector, RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
     UnsignedHashFunction,
 };
+
+use eikon::{RealAlgebraicNumber, RealAlgebraicNumberHashFunction};
 
 fn unhex(h: &str) -> String {
     (0..h.len() / 2)
@@ -555,6 +559,87 @@ fn cardinalities(f: &[&str]) -> String {
     r.join(" ")
 }
 
+/// A real algebraic number: Z (the default constructor), I:n (from an
+/// Integer) or Q:n:d (from a Rational).
+fn ran(s: &str) -> RealAlgebraicNumber {
+    if s == "Z" {
+        return RealAlgebraicNumber::default();
+    }
+    if s.starts_with('I') {
+        return RealAlgebraicNumber::new(int(&s[2..]));
+    }
+    let (n, d) = s[2..].split_once(':').unwrap();
+    RealAlgebraicNumber::new(Rational::new_frac(int(n), int(d)))
+}
+
+fn ran_queries(x: &RealAlgebraicNumber) -> String {
+    format!(
+        "{},{},{},{},{},{}{},{},{}",
+        b(x.isRational()),
+        x.toRational(),
+        x.toString(),
+        x,
+        x.sgn(),
+        b(x.isZero()),
+        b(x.isOne()),
+        x.hash(),
+        RealAlgebraicNumberHashFunction::hash(x)
+    )
+}
+
+fn ran_compares(x: &RealAlgebraicNumber, y: &RealAlgebraicNumber) -> String {
+    [
+        b(x == y),
+        b(x != y),
+        b(x < y),
+        b(x <= y),
+        b(x > y),
+        b(x >= y),
+    ]
+    .concat()
+}
+
+/// A x y: two real algebraic numbers.
+fn algebraic_numbers(f: &[&str]) -> String {
+    let x = ran(f[1]);
+    let y = ran(f[2]);
+    let mut r: Vec<String> = Vec::new();
+    r.push(ran_queries(&x));
+    r.push(ran_queries(&y));
+    r.push(format!(
+        "{},{},{},{}",
+        ran_compares(&x, &y),
+        ran_compares(&y, &x),
+        ran_compares(&x, &x),
+        ran_compares(&x, &RealAlgebraicNumber::default())
+    ));
+    r.push(ran_queries(&(&x + &y)));
+    r.push(ran_queries(&(&x - &y)));
+    r.push(ran_queries(&-&x));
+    r.push(ran_queries(&(&x * &y)));
+    r.push(if y.isZero() {
+        "-".to_string()
+    } else {
+        ran_queries(&(&x / &y))
+    });
+    r.push(if x.isZero() {
+        "-".to_string()
+    } else {
+        ran_queries(&x.inverse())
+    });
+    {
+        let mut a = RealAlgebraicNumber::new(x.clone());
+        r.push(format!("{},{}", ran_queries(&a), ran_compares(&a, &x)));
+        a += &y;
+        r.push(a.toString());
+        a *= &y;
+        r.push(a.toString());
+        a -= &x;
+        r.push(ran_queries(&a));
+    }
+    r.join(" ")
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -570,6 +655,7 @@ fn main() {
             "S" => bitvector_strings(&f),
             "X" => structs(&f),
             "C" => cardinalities(&f),
+            "A" => algebraic_numbers(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

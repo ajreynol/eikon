@@ -13,6 +13,11 @@ bool}.h): every public method, the hash functions and printing. For them the
 driver is compiled with cvc5's src/util/{bitvector,cardinality,divisible,
 regexp}.cpp and src/base/{check,exception}.cpp as well.
 
+It also compares RealAlgebraicNumber as cvc5's safe build has it, without
+libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
+undefined): the constructors from Integer and Rational, the queries, the
+comparisons, the arithmetic, printing and the hash functions.
+
 Usage: scripts/compare-arith [--seed N] [--count N]
 Needs deps/cvc5 configured (scripts/fetch-cvc5) and a C++ compiler.
 Exit status: 0 same, 1 different, 2 could not run.
@@ -37,6 +42,7 @@ SOURCES = [
     "src/util/cardinality.cpp",
     "src/util/divisible.cpp",
     "src/util/regexp.cpp",
+    "src/util/real_algebraic_number_poly_imp.cpp",
     "src/base/check.cpp",
     "src/base/exception.cpp",
 ]
@@ -250,12 +256,44 @@ def cardinality_case(rng):
     return "C\t" + "\t".join(random_cardinality(rng) for _ in range(3))
 
 
+def ran_integer(rng, fixed):
+    return rng.randint(-3, 3) if rng.random() < 0.3 else random_integer(rng, fixed)
+
+
+def random_ran(rng, fixed):
+    """A RealAlgebraicNumber: Z (the default constructor), I:n (from an
+    Integer) or Q:n:d (from a Rational)."""
+    r = rng.random()
+    if r < 0.1:
+        return "Z"
+    if r < 0.4:
+        return f"I:{ran_integer(rng, fixed)}"
+    return f"Q:{ran_integer(rng, fixed)}:{ran_integer(rng, fixed) or 1}"
+
+
+def ran_case(rng, fixed):
+    a = random_ran(rng, fixed)
+    r = rng.random()
+    if r < 0.15:
+        b = a
+    elif r < 0.3 and a.startswith("I:"):
+        # the same value, from a Rational
+        k = rng.choice([1, -1, 2, -3, ran_integer(rng, fixed) or 1])
+        b = f"Q:{int(a[2:]) * k}:{k}"
+    else:
+        b = random_ran(rng, fixed)
+    return f"A\t{a}\t{b}"
+
+
 def cases(seed, count):
     rng = random.Random(seed)
     fixed = interesting_integers(rng)
     out = []
     for _ in range(count):
         kind = rng.random()
+        if kind >= 0.92:
+            out.append(ran_case(rng, fixed))
+            continue
         if kind >= 0.6:
             kind = rng.random()
             if kind < 0.5:
@@ -333,6 +371,7 @@ def main():
     summary += ", " + ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
                                 [("B", "bit-vector"), ("S", "bit-vector string"),
                                  ("X", "struct"), ("C", "cardinality")])
+    summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")
         return 1
