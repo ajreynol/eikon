@@ -37,5 +37,21 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# cvc5's build options that change what is compiled. The safe build, which
+# eikon follows, turns all three off.
+[features]
+default = []
+# CVC5_ASSERTIONS: Assert! and AssertArgument! check their conditions.
+assertions = []
+# CVC5_TRACING: Trace! prints.
+tracing = []
+# CVC5_DEBUG: debug-only bookkeeping.
+debug = []
+
+# cvc5's unit tests (test/unit), in one test executable.
+[[test]]
+name = "unit"
+path = "test/unit/main.rs"
+
 [lints]
 workspace = true

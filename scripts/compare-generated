@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""compare-generated -- compare eikon's generated sources with cvc5's.
+
+eikon ports cvc5's generators (mkkind.py and its siblings) to write Rust from
+the same inputs. This compares what they wrote, under $OUT_DIR/src, with what
+cvc5's own generators wrote under deps/cvc5/build/src, item by item: the
+names, their order and the tables built from them.
+
+  scripts/compare-generated [OUT_DIR]
+
+With no argument it compares the most recent eikon build. It needs the
+reference build (scripts/fetch-cvc5). It exits 0 when everything compared is
+the same, 1 when something differs, and 2 when there is nothing to compare.
+"""
+import glob
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CVC5_GEN = os.path.join(ROOT, "deps", "cvc5", "build", "src")
+
+
+def newest_out_dir():
+    found = glob.glob(os.path.join(ROOT, "target", "*", "build", "eikon", "*", "out"))
+    found = [d for d in found if os.path.exists(os.path.join(d, "src", "expr", "kind.rs"))]
+    return max(found, key=lambda d: os.path.getmtime(os.path.join(d, "src", "expr", "kind.rs")),
+               default=None)
+
+
+def read(path):
+    if not os.path.exists(path):
+        print(f"compare-generated: {path} is missing")
+        sys.exit(2)
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def block(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i)]
+
+
+def cxx_enum(text, start):
+    return re.findall(r"^\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*-?\d+)?\s*(?:,|/\*|$)", block(text, start, "}"), re.M)
+
+
+def rust_enum(text, start):
+    return re.findall(r"^\s*([A-Z][A-Z0-9_]*)\s*(?:=\s*-?\d+)?\s*(?:,|$)", block(text, start, "\n}"), re.M)
+
+
+def compare(what, ours, theirs):
+    if ours == theirs:
+        print(f"same  {what} ({len(ours)})")
+        return True
+    print(f"DIFF  {what}: eikon has {len(ours)}, cvc5 has {len(theirs)}")
+    if isinstance(ours, list):
+        for i, (a, b) in enumerate(zip(ours, theirs)):
+            if a != b:
+                print(f"      first difference at {i}: eikon {a!r}, cvc5 {b!r}")
+                break
+    else:
+        for k in sorted(set(ours) | set(theirs)):
+            if ours.get(k) != theirs.get(k):
+                print(f"      {k}: eikon {ours.get(k)!r}, cvc5 {theirs.get(k)!r}")
+                break
+    return False
+
+
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else newest_out_dir()
+    if out is None:
+        print("compare-generated: no eikon build found; run cargo build first")
+        return 2
+    ok = True
+
+    rs = read(os.path.join(out, "src", "expr", "kind.rs"))
+    h = read(os.path.join(CVC5_GEN, "expr", "kind.h"))
+    cpp = read(os.path.join(CVC5_GEN, "expr", "kind.cpp"))
+
+    ok &= compare("Kind, in order", rust_enum(rs, "pub enum Kind_t"), cxx_enum(h, "enum class Kind_t"))
+    ok &= compare("TypeConstant, in order", rust_enum(rs, "pub enum TypeConstant"),
+                  cxx_enum(h, "enum TypeConstant"))
+    ok &= compare("kind names (toString)",
+                  dict(re.findall(r'Kind::(\w+) => "([^"]*)"', rs)),
+                  dict(re.findall(r'case Kind::(\w+):\s*return "([^"]*)";', cpp)))
+    ok &= compare("kindToTheoryId",
+                  dict(re.findall(r"Kind::(\w+) => return (THEORY_\w+)", rs)),
+                  dict(re.findall(r"case Kind::(\w+): return (THEORY_\w+);", cpp)))
+    ok &= compare("typeConstantToTheoryId",
+                  dict(re.findall(r"^\s*([A-Z_]+_TYPE\w*) => return (THEORY_\w+)", rs, re.M)),
+                  dict(re.findall(r"case ([A-Z_]+_TYPE\w*): return (THEORY_\w+);", cpp)))
+    ok &= compare("TypeConstant descriptions",
+                  dict(re.findall(r'^\s*([A-Z_]+_TYPE\w*) => "([^"]*)"', rs, re.M)),
+                  dict(re.findall(r'case ([A-Z_]+_TYPE\w*): return "([^"]*)";', cpp)))
+    print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

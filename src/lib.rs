@@ -3,4 +3,11 @@
 //!
 //! This file has no cvc5 counterpart; every Rust crate needs a root. Each
 //! directory of cvc5's `src/`, once ported, is declared here as a module of
-//! the same name.
+//! the same name. Items of cvc5's namespace `cvc5::internal` are re-exported
+//! here, so that `crate::Kind` names what `cvc5::internal::Kind` does.
+
+pub mod base;
+pub mod expr;
+pub mod theory;
+
+pub use crate::expr::kind::{Kind, TypeConstant};
