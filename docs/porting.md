@@ -6,18 +6,27 @@ and are decided once, here, before the code depends on them.
 
 ## The reference
 
-**cvc5 at `CVC5_REV` in [pins.env](../pins.env), run with
-`--safe-mode=safe`, is the ground truth.** eikon ports that revision's
-source and is compared with that revision's binary. When eikon and cvc5
-differ, eikon is wrong. That includes behaviour that looks like a bug in
-cvc5: it is matched, and recorded.
+**cvc5 at the commit in [scripts/deps.lock](../scripts/deps.lock), built as
+its `safe` build, is the ground truth.** eikon ports that revision's source
+and is compared with that build's binary. When eikon and cvc5 differ, eikon
+is wrong. That includes behaviour that looks like a bug in cvc5: it is
+matched, and recorded. [scripts/fetch-cvc5](../scripts/fetch-cvc5) restores
+the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`, as
+[scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 
-**Safe mode decides the scope.** cvc5's `--safe-mode=safe` turns off the
-theories and extensions without full proof and model support, and allows
-at most one regular option besides the defaults. The list at the pin is in
+**Safe mode decides the scope.** cvc5's `safe` build (`configure.sh safe`)
+defines `CVC5_SAFE_MODE`: its `--safe-mode` option defaults to `safe`, it is
+built without libpoly and CoCoA, and some error messages differ. Safe mode
+turns off the theories and extensions without full proof and model support,
+and allows at most one regular option besides the defaults; the list at the
+pin is in
 [`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197).
 Code that safe mode cannot reach is not ported. An input or option cvc5
-rejects in safe mode, eikon rejects too.
+rejects in safe mode, eikon rejects too, at the same point: the safe build
+parses and type-checks terms of a disabled theory (floating point, bags,
+finite fields, separation logic) and rejects them when they reach the
+rewriter or an assertion. So eikon keeps every theory's kinds and type rules,
+but not the solvers of the disabled ones.
 
 **ava6 is a map, not a reference.** [ava6](https://github.com/ajreynol/ava6)
 strips cvc5 down to a fixed core close to safe mode, so it is a quick way to
@@ -26,10 +35,10 @@ September 2026 and has since been restructured (one central equality
 engine, CaDiCaL only, removed options), so its behaviour is not cvc5's. Use
 it to find code, never to decide what eikon does.
 
-**Re-pinning is deliberate.** Moving `CVC5_REV` is a change of its own: it
-ports upstream's changes between the old pin and the new one, and nothing
-else. The proposal's warning stands: the port fails if porting does not
-outrun upstream change.
+**Re-pinning is deliberate.** Moving the commit in `scripts/deps.lock` is a
+change of its own: it ports upstream's changes between the old pin and the
+new one, and nothing else. The proposal's warning stands: the port fails if
+porting does not outrun upstream change.
 
 Open: how often to re-pin, and on what trigger.
 
@@ -45,7 +54,13 @@ pathos), statistics, timing, and trace and debug output.
 
 Same models means the same search, so the SAT solver has to make the same
 decisions. CaDiCaL is ported as well (the version cvc5 pins), not replaced.
-GMP can be replaced by any Rust library that computes the same values.
+
+**Terms are created in cvc5's order.** A term's id is the number of terms
+created before it, cvc5 orders terms by id, and that order decides, for
+example, which side of an equality comes first after rewriting:
+`(simplify (= y x))` prints `(= x y)` when `x` was declared first. So eikon
+creates terms when cvc5 does, frees them when cvc5 does (below), and a
+difference in ids is a bug.
 
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
@@ -53,7 +68,26 @@ same model" is not defined there. Such places are recorded as found, and
 matched once upstream fixes them (the pinned commit is one such fix).
 
 Open: whether error messages and the output of other commands (`get-info`,
-`get-unsat-core`, …) must match word for word.
+`get-unsat-core`, …) must match word for word. Whether eikon must reproduce
+the iteration order of C++'s `std::unordered_map` where cvc5's behaviour
+depends on it (it differs between the C++ standard libraries of Linux and
+macOS).
+
+## How it is checked
+
+Until eikon can run an SMT-LIB script end to end, there are no verdicts to
+compare. Meanwhile:
+
+- **cvc5's unit tests, ported.** `test/unit/X/y.cpp` becomes
+  `test/unit/X/y.rs`, all built into one test executable
+  ([test/unit/main.rs](../test/unit/main.rs)). googletest's `ASSERT_THROW`
+  and `ASSERT_DEATH` are macros in [test/unit/test.rs](../test/unit/test.rs);
+  a death test runs again in a child process. A test that cannot be ported
+  yet waits, and its file says why.
+- **Generated code against cvc5's.** [scripts/compare-generated](../scripts/compare-generated)
+  compares what eikon's generators wrote with what cvc5's wrote in its
+  build: the names, their order and the tables made from them. It needs
+  the reference build.
 
 ## Where a cvc5 file is in eikon
 
@@ -80,47 +114,118 @@ values keep cvc5's spelling: `ArithRewriter::postRewrite`, `d_nm`,
 `Kind::APPLY_UF`. A cvc5 developer searches for the name they know and finds
 it. The workspace allows the lints that would object (`non_snake_case`,
 `non_camel_case_types`, `non_upper_case_globals`, and Clippy's
-`module_inception` and `upper_case_acronyms`). Namespaces become module
-paths: `cvc5::internal::theory::arith` is `crate::theory::arith`.
+`module_inception` and `upper_case_acronyms`).
+
+**Namespaces become module paths.** `cvc5::internal::theory::arith` is
+`crate::theory::arith`. Where a C++ namespace spans files, the module of its
+directory re-exports their items, so that `crate::theory::THEORY_BOOL` names
+what `theory::THEORY_BOOL` does; [src/lib.rs](../src/lib.rs) does the same
+for `cvc5::internal`.
 
 **Each ported file says what it ports.** Its first line is a doc comment
 naming the cvc5 files at the pin, for example
 `//! Port of src/theory/arith/arith_rewriter.{h,cpp}.` Within a file, the
-order of definitions follows cvc5's.
+order of definitions follows cvc5's. What the file does not port yet, it
+says.
+
+**Build options are Cargo features.** cvc5's `CVC5_ASSERTIONS`,
+`CVC5_TRACING` and `CVC5_DEBUG` are the features `assertions`, `tracing` and
+`debug`. The safe build defines none of them, and neither does eikon by
+default.
 
 **Not ported:** `src/lib/` (C replacements for platform functions),
 `src/include/` (export macros), the C, Java and Python bindings in
 `src/api/{c,java,python}`, and code that only safe mode's excluded features
 reach.
 
-Open: generated code. cvc5 generates C++ at build time: kinds from the
-theories' `kinds` files, options from `src/options/*.toml`, rewrites from
-the RARE files, and the `*_template` files. eikon generates Rust from the
-same inputs. Whether that is a `build.rs` or a checked-in generator is not
-decided.
+## Generated code
+
+cvc5 generates C++ at build time with Python scripts: kinds and type
+properties from the theories' `kinds.toml` (`src/expr/mkkind.py`,
+`mkmetakind.py`, `mkexpr.py`), theory traits and rewriter tables
+(`src/theory/mkrewriter.py`, `mktheorytraits.py`), options from
+`src/options/*.toml` (`mkoptions.py`) and rewrites from the RARE files
+(`src/rewriter/mkrewrites.py`).
+
+**eikon ports the generators, at the same paths, to write Rust**, and
+[build.rs](../build.rs) runs them as cvc5's CMake does, writing under
+`$OUT_DIR/src` what cvc5 writes under `build/src`. A ported generator differs
+from cvc5's only in what it writes, and its file says so. The inputs are
+cvc5's files, copied unchanged: every theory's `kinds.toml`, including those
+of theories safe mode disables, since together they fix the numbering of
+`Kind`. A C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes
+one Rust template (`kind_template.rs`). The kinds files carry C++
+expressions, which [src/expr/rust_expr.py](../src/expr/rust_expr.py)
+translates by the conventions below.
+
+The build runs Python 3.11 or later, or an older Python with the `tomli`
+package, as cvc5's does; set `PYTHON` to choose it.
 
 ## Where Rust forces a difference
 
 cvc5 relies on things that safe Rust does not allow as written. Each case is
 decided once, recorded here with its reason, and applied the same way
-everywhere. Not one of them is decided yet:
+everywhere.
 
-- **Shared terms.** `Node`, `TNode` and `TypeNode` are reference-counted
-  handles into the `NodeManager`, compared and hashed by identity; `TNode`
-  is a handle that does not count.
+**Shared terms** (decided, not yet ported). A `NodeValue` lives behind an
+`Rc` and is immutable once built. The `NodeManager`'s pool holds one strong
+reference to each, and a `Node` or `TypeNode` holds another. When a drop
+leaves only the pool's reference, the value becomes a zombie, as in cvc5:
+it stays in the pool, keeps its id if built again, and is freed with the
+other zombies once there are more than 5000. The saturation of cvc5's
+reference count at 2^20 - 1 is reproduced. A `TNode` does not count: it is a
+`Weak` handle, so a `TNode` used after its node is freed panics where cvc5's
+behaviour is undefined. The reason is the term order above: ids depend on
+when cvc5 frees terms, so eikon frees them at the same points.
+
+**Exceptions** (decided). `throw e` is `throw!(e)`, a panic whose payload is
+a `Thrown`; `try`/`catch` is `catch(|| ...)`, which returns what the panic
+carried and lets other panics continue. Signatures stay as cvc5's. An
+exception class holds its base class as its first field, and
+`exception_class!` gives it the dynamic type tests of a C++ `catch` of a
+base class ([src/base/exception.rs](../src/base/exception.rs)). The panic
+hook stays silent for exceptions. Builds must keep `panic = "unwind"`.
+
+**Arbitrary-precision numbers** (decided, not yet ported). malachite replaces
+GMP in `util/integer` and `util/rational`. It is LGPL-3.0-only, which is the
+situation cvc5 is in with GMP; its `unsafe` code (AVX2 multiplication, Python
+bindings) is compiled only with options eikon does not set.
+
+**Fatal errors.** `Assert`, `AlwaysAssert`, `Unreachable`, `Unhandled` and
+their relatives are macros (`Assert!(cond, "msg {}", x)` for
+`Assert(cond) << "msg " << x`). A fatal failure prints where it happened and
+aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs)).
+
+**Conventions** (decided):
+
+- An overload that differs only by trailing parameters, and a default
+  argument, become one function whose trailing parameters are `Option`s.
+  Other overloads keep the cvc5 name and are told apart by a generic
+  parameter where one fits, otherwise by a suffix.
+- A free function overloaded on the type of its first parameter becomes a
+  method of that type: `kind::toString(k)` is `k.toString()`.
+- A constructor call `T(args)` is `T::new(args)`; a constructor overloaded on
+  the type of one argument takes `impl Into<…>`. A default constructor is
+  `Default`.
+- `operator<<` to a stream is `Display`. Arithmetic, comparison and index
+  operators are the `std::ops` and `std::cmp` traits. `operator++` and
+  `operator--` are the methods `inc` and `dec`; unary `operator*` is `star`.
+- An `enum class` is a Rust `enum`. A plain C++ `enum` that cvc5 also uses as
+  an integer is a newtype over that integer with its values as module-level
+  constants ([src/theory/theory_id.rs](../src/theory/theory_id.rs)).
+- `__PRETTY_FUNCTION__` is `function_name!()`, the Rust path of the enclosing
+  function.
+
+**Not yet decided**, and code that depends on one waits:
+
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
   `CDHashMap`) saves and restores objects through raw pointers when the
   context pops.
 - **Mutual references.** The theory engine, the theories, their inference
   managers and the equality engine hold pointers or references to one
   another.
-- **Inheritance and virtual methods** become traits; **templates** become
-  generics; **macros** (`Assert`, `Trace`, `Unreachable`) become Rust
-  macros; **exceptions** become `Result` or panics.
-
-Code that depends on one of these waits until it is decided. The first
-slice in the proposal (terms, a parser, one theory's rewriter) meets the
-first two.
+- **Inheritance and virtual methods** in general (exceptions have their own
+  scheme), and **templates**.
 
 ## The rule for `unsat`
 
@@ -139,7 +244,9 @@ Open, each to be settled before eikon first answers `unsat`:
 - how "no other path" is checked. One cheap way is a result type whose
   `unsat` can be built only from pathos's `correct`, which keeps the
   argument inside one module;
-- the pathos pin, and whether the CPC that `CVC5_REV` writes is the CPC that
-  pathos checks ([pins.env](../pins.env)).
+- the pathos pin, and whether the CPC that the pinned cvc5 writes is the CPC
+  that pathos checks. At pathos `b0c45276` (2026-12-07) pathos checks CPC as
+  logos `c88e4c2d` defines it; that has not been compared with what cvc5
+  `3c7bf3e8` writes.
 
 `sat` and `unknown` carry no guarantee from pathos.

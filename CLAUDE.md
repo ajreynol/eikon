@@ -1,11 +1,11 @@
 # eikon
 
-eikon is a port of cvc5 to Rust: cvc5's safe mode (`--safe-mode=safe`) at the
-revision pinned in `pins.env`, file for file, with cvc5's layout and names, so
-that a cvc5 developer can navigate it. It is held to cvc5 by differential
-testing (same verdicts, same models), it is memory safe, and it answers
-`unsat` only when pathos's verified checker accepts its CPC proof. Nothing is
-ported yet.
+eikon is a port of cvc5 to Rust: cvc5's safe build (`configure.sh safe`) at
+the commit pinned in `scripts/deps.lock`, file for file, with cvc5's layout
+and names, so that a cvc5 developer can navigate it. It is held to cvc5 by
+differential testing (same verdicts, same models), it is memory safe, and it
+answers `unsat` only when pathos's verified checker accepts its CPC proof. The
+port has begun with the term layer.
 
 Read first: `README.md`, then `docs/porting.md` (the rules: the reference, what
 must match, where a cvc5 file goes, and what is still undecided).
@@ -13,19 +13,28 @@ must match, where a cvc5 file goes, and what is still undecided).
 ## Commands
 
 - `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo fmt`. Keep all four clean.
+  `cargo fmt`. Keep all four clean, and the tests and Clippy also with
+  `--features assertions`.
+- The build runs cvc5's generators, ported (`src/expr/mk*.py`), with
+  `$PYTHON` (default `python3`), which needs Python 3.11+ or `tomli`. The
+  reference build's interpreter has it: `PYTHON=deps/cvc5/build/venv-*/bin/python3`.
+- `scripts/fetch-cvc5` restores `deps/cvc5` at the pin and builds the
+  reference binary `deps/cvc5/build/bin/cvc5`; `--source` only fetches.
+- `scripts/compare-generated` compares eikon's generated code with cvc5's;
+  run it after changing a generator, a template or a kinds file.
 
 ## Rules
 
-- **cvc5 at the pin is the ground truth.** Port from its source at `CVC5_REV`,
-  not from memory of cvc5 or from another revision. Match the binary's
-  behaviour, not your reading of the code: when unsure, run cvc5 with
-  `--safe-mode=safe` on a small input. Behaviour you think is a bug in cvc5
-  still gets matched, and recorded.
+- **cvc5 at the pin is the ground truth.** Port from its source in
+  `deps/cvc5`, not from memory of cvc5 or from another revision. Match the
+  binary's behaviour, not your reading of the code: when unsure, run
+  `deps/cvc5/build/bin/cvc5` (a safe build) on a small input. Behaviour you
+  think is a bug in cvc5 still gets matched, and recorded. Never edit
+  `deps/cvc5`.
 - **ava6 is not the reference.** It can show which code safe mode reaches;
   it is out of date and restructured, so never port from it.
-- **Never change `pins.env` without the user.** It defines what "faithful"
-  means.
+- **Never change `scripts/deps.json` or `scripts/deps.lock` without the
+  user.** They define what "faithful" means.
 - **A cvc5 developer must find the code where they would look for it.**
   Same path (`src/X/y.{h,cpp}` is `src/X/y.rs`), same identifiers, the same
   order of definitions, and a first line naming the cvc5 files ported. Diverge

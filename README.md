@@ -1,13 +1,16 @@
 # eikon
 
-**eikon is a port of cvc5 to Rust, and nothing is ported yet.** Its aim is
-the same solver, file for file, made memory safe, with every `unsat` it
-gives checked by a verified checker. It ports what cvc5 runs in its safe
-mode (`--safe-mode=safe`) at one pinned revision. It keeps cvc5's
-architecture, file layout and names, so that a cvc5 developer can find
-their way around it, and it is held to cvc5 by differential testing. The
-repository holds this charter, the rules of the port
-([docs/porting.md](docs/porting.md)) and an empty crate.
+**eikon is a port of cvc5 to Rust, and it does not solve anything yet.**
+Its aim is the same solver, file for file, made memory safe, with every
+`unsat` it gives checked by a verified checker. It ports cvc5's safe build
+(`configure.sh safe`, which runs with `--safe-mode=safe`) at one pinned
+revision. It keeps cvc5's architecture, file layout and names, so that a
+cvc5 developer can find their way around it, and it is held to cvc5 by
+differential testing. What exists is the start of the term layer: cvc5's
+`Kind`, generated from cvc5's own kinds files by its generator ported to
+write Rust, and identical to the one cvc5 generates; and the parts of
+`src/base` and `src/theory` it rests on. The rules of the port are in
+[docs/porting.md](docs/porting.md).
 
 ## What it is for
 
@@ -16,9 +19,9 @@ memory-safe language with its refutations checked by a verified checker,
 without being redesigned.
 
 - **Faithful** means the same verdicts (`sat`, `unsat`, `unknown`) and the
-  same models as cvc5 on the same input and options. cvc5 at the pin in
-  [pins.env](pins.env) is the ground truth, and a difference from it is a
-  bug in eikon. Proofs need not be identical to cvc5's.
+  same models as cvc5 on the same input and options. cvc5 at the commit in
+  [scripts/deps.lock](scripts/deps.lock) is the ground truth, and a
+  difference from it is a bug in eikon. Proofs need not be identical to cvc5's.
 - **Safe mode only.** cvc5's safe mode admits no expert options or theories,
   and no feature without full proof and model support. Separation logic,
   bags, finite fields, floating point and the theories' expert extensions
@@ -51,8 +54,13 @@ without being redesigned.
 
 ## Running it
 
-Nothing runs yet. `cargo build` builds an empty library; it needs Rust 1.100
-or later.
+Nothing runs yet. `cargo build` builds the library and `cargo test` runs
+the unit tests ported from cvc5. The build needs Rust 1.100 or later, and
+runs cvc5's code generators, ported, with Python 3.11 or later (or an older
+Python with the `tomli` package); set `PYTHON` to choose the interpreter.
+`scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`, and
+`scripts/compare-generated` then compares eikon's generated code with
+cvc5's.
 
 ## The name
 
