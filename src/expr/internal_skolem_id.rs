@@ -1,6 +1,9 @@
 //! Port of src/expr/internal_skolem_id.{h,cpp}.
 //!
 //! Internal skolem function identifier, and the flags of skolem creation.
+//!
+//! eikon: not `HO_TYPE_MATCH_PRED`, since safe mode excludes higher-order
+//! logic; the identifiers after it are one less than in cvc5.
 
 use std::fmt;
 use std::ops::{BitAnd, BitOr};
@@ -25,8 +28,6 @@ pub enum InternalSkolemId {
     /// Quantifiers synth fun embedding, for function-to-synthesize, this the
     /// first order datatype variable for f.
     QUANTIFIERS_SYNTH_FUN_EMBED,
-    /// Higher-order type match predicate, see HoTermDb
-    HO_TYPE_MATCH_PRED,
     /// Input variables for MBQI
     MBQI_INPUT,
     /// Choice functions for mbqi-enum
@@ -52,7 +53,6 @@ impl InternalSkolemId {
             InternalSkolemId::IEVAL_SOME => "IEVAL_SOME",
             InternalSkolemId::SYGUS_ANY_CONSTANT => "SYGUS_ANY_CONSTANT",
             InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED => "QUANTIFIERS_SYNTH_FUN_EMBED",
-            InternalSkolemId::HO_TYPE_MATCH_PRED => "HO_TYPE_MATCH_PRED",
             InternalSkolemId::MBQI_INPUT => "MBQI_INPUT",
             InternalSkolemId::MBQI_CHOICE_FUN => "MBQI_CHOICE_FUN",
             InternalSkolemId::ABSTRACT_VALUE => "ABSTRACT_VALUE",

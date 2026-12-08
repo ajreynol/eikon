@@ -102,39 +102,6 @@ children = 1
 comment  = "set cardinality operator"
 typerule = "::cvc5::internal::theory::sets::CardTypeRule"
 
-[[kinds]]
-type     = "operator"
-name     = "SET_COMPLEMENT"
-children = 1
-comment  = "set complement (with respect to finite universe)"
-typerule = "::cvc5::internal::theory::sets::ComplementTypeRule"
-
-[[kinds]]
-type     = "nullaryoperator"
-name     = "SET_UNIVERSE" 
-comment  = "(finite) universe set, all set variables must be interpreted as subsets of it."
-typerule = "::cvc5::internal::theory::sets::UniverseSetTypeRule"
-
-# A set comprehension is specified by:
-# (1) a bound variable list x1 ... xn,
-# (2) a predicate P[x1...xn], and
-# (3) a term t[x1...xn].
-# A comprehension C with the above form has members given by the following
-# semantics:
-# forall y. ( exists x1...xn. P[x1...xn] ^ t[x1...xn] = y ) <=> (member y C)
-# where y ranges over the element type of the (set) type of the comprehension.
-# Notice that since all sets must be interpreted as finite, this means that
-# cvc5 will not be able to construct a model for any set comprehension such
-# that there are infinitely many y that satisfy the left hand side of the
-# equivalence above. The same limitation occurs more generally when combining
-# finite sets with quantified formulas.
-[[kinds]]
-type     = "operator"
-name     = "SET_COMPREHENSION"
-children = 3
-comment  = "set comprehension specified by a bound variable list, a predicate, and a term."
-typerule = "::cvc5::internal::theory::sets::ComprehensionTypeRule"
-
 # The operator choose returns an element from a given set.
 # If set A = {x}, then the term (choose A) is equivalent to the term x.
 # If the set is empty, then (choose A) is an arbitrary value.

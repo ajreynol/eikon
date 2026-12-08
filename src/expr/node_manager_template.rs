@@ -33,14 +33,15 @@
 // Not ported, because safe mode excludes what they make
 // (docs/porting.md, "Safe mode decides the scope"): `roundingModeType`,
 // `mkFloatingPointType`, `mkFiniteFieldType`, `mkBagType`,
-// `mkNullableType`, and the floating-point, finite-field and bag cases of
-// `isSortKindAbstractable` and `mkAbstractType`.
+// `mkNullableType`, oracles (`mkOracle`, `getOracleFor`, `d_oracles`), and
+// the floating-point, finite-field and bag cases of `isSortKindAbstractable`
+// and `mkAbstractType`.
 //
 // Not yet ported: the bound variable manager, datatypes
 // (`getDTypeFor*`, `mkDatatypeType`, `mkMutualDatatypeTypes*`,
-// `mkTupleType`, `mkRecordType` and their caches), oracles
-// (`mkOracle`, `getOracleFor`), `getType` and `getKindForFunction` (they
-// need the type checker), `mkGroundTerm`, `mkGroundValue`.
+// `mkTupleType`, `mkRecordType` and their caches), `getType` and
+// `getKindForFunction` (they need the type checker), `mkGroundTerm`,
+// `mkGroundValue`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
@@ -1241,7 +1242,7 @@ impl Drop for NodeManager {
 
         self.d_unique_vars.borrow_mut().clear();
 
-        // clear the datatypes, oracles and declared sorts
+        // clear the datatypes and declared sorts
         self.d_nfreshSorts.borrow_mut().clear();
         self.d_nfreshVars.borrow_mut().clear();
 

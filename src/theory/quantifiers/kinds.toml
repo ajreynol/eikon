@@ -35,11 +35,6 @@ name    = "INST_CONSTANT"
 comment = "instantiation constant"
 
 [[kinds]]
-type    = "variable"
-name    = "ORACLE"
-comment = "oracle"
-
-[[kinds]]
 type         = "sort"
 name         = "BOUND_VAR_LIST_TYPE"
 cardinality  = "Cardinality::INTEGERS"
@@ -105,13 +100,6 @@ children = 2
 comment  = "skolemization add to pool"
 # oracle formula generator is a pair (assumption generator, constraint generator)
 typerule = "::cvc5::internal::theory::quantifiers::QuantifierAnnotationTypeRule"
-
-[[kinds]]
-type     = "operator"
-name     = "ORACLE_FORMULA_GEN"
-children = 2
-comment  = "oracle interface"
-typerule = "::cvc5::internal::theory::quantifiers::QuantifierOracleFormulaGenTypeRule"
 
 [[kinds]]
 type         = "sort"

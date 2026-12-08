@@ -2,7 +2,8 @@
 //!
 //! Attributes the NodeManager uses.
 //!
-//! eikon: not `NullableDatatypeAttr`, since safe mode excludes nullable types.
+//! eikon: not `NullableDatatypeAttr` or `OracleIndexAttr`, since safe mode
+//! excludes nullable types and oracles.
 
 use crate::attribute;
 use crate::expr::node::Node;
@@ -25,8 +26,6 @@ pub mod attr {
     pub struct TupleDatatypeTag;
     /// The tag of the attribute for the index of a datatype.
     pub struct DatatypeIndexTag;
-    /// The tag of the attribute for the index of an oracle.
-    pub struct OracleIndexTag;
 }
 
 attribute!(pub VarNameAttr = Attribute<attr::VarNameTag, std::string::String>);
@@ -55,11 +54,6 @@ attribute!(
 attribute!(
     /// Attribute for the index of a datatype.
     pub DatatypeIndexAttr = Attribute<attr::DatatypeIndexTag, u64>
-);
-
-attribute!(
-    /// Attribute for the index of an oracle.
-    pub OracleIndexAttr = Attribute<attr::OracleIndexTag, u64>
 );
 
 #[allow(unused_imports)]

@@ -115,6 +115,20 @@ comment  = "arithmetic power of 2"
 typerule = "SimpleTypeRule<RInteger, AInteger>" 
 
 [[kinds]]
+type     = "operator"
+name     = "INTS_ISPOW2"
+children = 1
+comment  = "test if an integer is a power of 2"
+typerule = "SimpleTypeRule<RBool, AInteger>" 
+
+[[kinds]]
+type     = "operator"
+name     = "INTS_LOG2"
+children = 1
+comment  = "integer logarithm base 2 (round down to power of 2)"
+typerule = "SimpleTypeRule<RInteger, AInteger>"
+
+[[kinds]]
 type      = "constant"
 name      = "DIVISIBLE_OP" 
 class_key = "struct"
