@@ -13,6 +13,9 @@
 // roundingmode,floatingpoint_size}.cpp, and from src/util/floatingpoint.cpp
 // for the printing of FloatingPointSize. The fields of those lines are
 // separated by tabs, which none of them contains.
+//
+// It is also compiled with cvc5's src/util/real_algebraic_number_poly_imp.cpp,
+// without libpoly as in cvc5's safe build, and compares RealAlgebraicNumber.
 
 #include <algorithm>
 #include <cstdint>
@@ -34,6 +37,7 @@
 #include "util/indexed_root_predicate.h"
 #include "util/integer.h"
 #include "util/rational.h"
+#include "util/real_algebraic_number.h"
 #include "util/regexp.h"
 #include "util/roundingmode.h"
 #include "util/string.h"
@@ -802,6 +806,65 @@ void floatingPointSizes(const std::vector<std::string>& f, std::ostream& out)
   line(r, out);
 }
 
+// A real algebraic number: Z (the default constructor), I:n (from an
+// Integer) or Q:n:d (from a Rational).
+RealAlgebraicNumber ran(const std::string& s)
+{
+  if (s == "Z") return RealAlgebraicNumber();
+  if (s[0] == 'I') return RealAlgebraicNumber(Integer(s.substr(2)));
+  size_t c = s.find(':', 2);
+  return RealAlgebraicNumber(
+      Rational(Integer(s.substr(2, c - 2)), Integer(s.substr(c + 1))));
+}
+
+std::string ranQueries(const RealAlgebraicNumber& x)
+{
+  std::ostringstream os;
+  os << x;
+  return b(x.isRational()) + "," + x.toRational().toString() + ","
+         + x.toString() + "," + os.str() + "," + std::to_string(x.sgn()) + ","
+         + b(x.isZero()) + b(x.isOne()) + "," + std::to_string(x.hash()) + ","
+         + std::to_string(RealAlgebraicNumberHashFunction()(x));
+}
+
+std::string ranCompares(const RealAlgebraicNumber& x,
+                        const RealAlgebraicNumber& y)
+{
+  return b(x == y) + b(x != y) + b(x < y) + b(x <= y) + b(x > y) + b(x >= y);
+}
+
+// A x y: two real algebraic numbers.
+void algebraicNumbers(const std::vector<std::string>& f, std::ostream& out)
+{
+  RealAlgebraicNumber x = ran(f[1]), y = ran(f[2]);
+  std::vector<std::string> r;
+  r.push_back(ranQueries(x));
+  r.push_back(ranQueries(y));
+  r.push_back(ranCompares(x, y) + "," + ranCompares(y, x) + ","
+              + ranCompares(x, x) + "," + ranCompares(x, RealAlgebraicNumber()));
+  r.push_back(ranQueries(x + y));
+  r.push_back(ranQueries(x - y));
+  r.push_back(ranQueries(-x));
+  r.push_back(ranQueries(x * y));
+  r.push_back(y.isZero() ? "-" : ranQueries(x / y));
+  r.push_back(x.isZero() ? "-" : ranQueries(x.inverse()));
+  {
+    RealAlgebraicNumber a(x);
+    r.push_back(ranQueries(a) + "," + ranCompares(a, x));
+    a += y;
+    r.push_back(a.toString());
+    a *= y;
+    r.push_back(a.toString());
+    a -= x;
+    r.push_back(ranQueries(a));
+  }
+  for (size_t m = 0; m < r.size(); ++m)
+  {
+    out << (m == 0 ? "" : " ") << r[m];
+  }
+  out << "\n";
+}
+
 }  // namespace
 
 int main()
@@ -824,6 +887,7 @@ int main()
     else if (f[0] == "F") finiteFields(f, std::cout);
     else if (f[0] == "R") roundingModes(f, std::cout);
     else if (f[0] == "W") floatingPointSizes(f, std::cout);
+    else if (f[0] == "A") algebraicNumbers(f, std::cout);
   }
   return 0;
 }
