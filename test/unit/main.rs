@@ -4,6 +4,7 @@
 
 mod test;
 mod test_node;
+mod test_smt;
 
 mod node {
     mod attribute_black;
@@ -15,6 +16,7 @@ mod node {
     mod node_manager_white;
     mod node_traversal_black;
     mod node_type_rules;
+    mod type_cardinality_black;
 }
 
 mod theory {
@@ -26,6 +28,7 @@ mod util {
     mod bitvector_black;
     mod cardinality_black;
     mod check_white;
+    mod datatype_black;
     mod exception_black;
     mod integer_black;
     mod integer_white;

@@ -196,7 +196,14 @@ compare. Meanwhile:
   beside eikon's ([examples/compare_nodes.rs](../examples/compare_nodes.rs))
   on random scripts that make skolems, bound variables, constants, terms and
   types, declare datatypes and apply their constructors, selectors and
-  testers, ask for types and whether terms are constants, and drop nodes. The id of every node made must be the same, up to
+  testers, ask for types and whether terms are constants (stores and
+  constructor applications are often built from constants, so that
+  `computeIsConst` is reached), ask for the properties of types
+  (cardinality, cardinality class, well-foundedness, closed enumerability,
+  `isCardinalityLessThan`), make ground terms (`NodeManager::mkGroundTerm`,
+  except where one of an uninterpreted sort would be needed, which waits for
+  `SkolemManager::mkSkolemFunction`), and drop nodes. The answers must be
+  the same, and the id of every node made must be the same, up to
   the constant by which eikon's ids are smaller (above), which shows that
   nodes are found in the pool, freed as zombies, collected and renumbered as
   in cvc5.
@@ -478,6 +485,20 @@ but not yet agreed with the maintainer:
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
+- A free function overloaded on its first parameter's type becomes a method
+  of that type only where the type has no method of that name. The
+  `TypeConstant` overloads of `kind::getCardinality`, `isWellFounded` and
+  `mkGroundTerm` are methods of `TypeConstant` (`tc.getCardinality()`); the
+  `TypeNode` overloads stay free functions of `kind`
+  (`kind::getCardinality(&tn)`), which `TypeNode::getCardinality` and
+  `TypeNode::isWellFounded` call as in cvc5
+  ([src/expr/type_properties_template.rs](../src/expr/type_properties_template.rs)).
+- A method overloaded with one that has the same parameters but a leading
+  `TypeNode t`, for which it uses the object's own type, takes the suffix
+  `_self`: `DType::getCardinality(t)` and `getCardinality_self()`,
+  `isFinite(t, fmfEnabled)` and `isFinite_self(fmfEnabled)`. cvc5 declares
+  the overload with `t` first, so this is the rule for suffixes above, with
+  a suffix that says what the overload without `t` uses.
 
 **Not yet decided**, and code that depends on one waits:
 
@@ -488,7 +509,22 @@ but not yet agreed with the maintainer:
   managers and the equality engine hold pointers or references to one
   another.
 - **Inheritance and virtual methods** in general (exceptions have their own
-  scheme), and **templates**.
+  scheme), and **templates**. Until this is decided,
+  [src/theory/type_enumerator.rs](../src/theory/type_enumerator.rs) is a
+  placeholder whose constructor stops with `Unimplemented!`, so
+  `NodeManager::mkGroundValue` stops; cvc5's enumerators derive from
+  `TypeEnumeratorInterface` and `TypeEnumeratorBase<T>`, and
+  `TypeEnumerator` holds one behind a pointer. The theories' rewriters
+  (`TheoryRewriter`) wait too:
+  [src/theory/arrays/theory_arrays_rewriter.rs](../src/theory/arrays/theory_arrays_rewriter.rs)
+  has only the attributes that the arrays' type rules use.
+- **Where cvc5's API headers go.** `include/cvc5/` declares enumerations
+  that the internals use as well: `SkolemId` (cvc5_skolem_id.h), and the
+  proof rules, the unknown explanations and others (cvc5_proof_rule.h,
+  cvc5_types.h). They belong to no directory of `src/`, so the layout above
+  does not place them. `SkolemManager::mkSkolemFunction`, and with it the
+  ground terms of uninterpreted sorts (`SortProperties::mkGroundTerm`),
+  waits.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields
