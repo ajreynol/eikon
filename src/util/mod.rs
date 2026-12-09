@@ -19,6 +19,7 @@ pub mod rational_gmp_imp;
 pub mod real_algebraic_number;
 pub mod real_algebraic_number_poly_imp;
 pub mod regexp;
+pub mod result;
 pub mod smt2_quote_string;
 pub mod string;
 pub mod uninterpreted_sort_value;
