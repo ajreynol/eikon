@@ -28,7 +28,8 @@ must match, where a cvc5 file goes, and what is still undecided).
   touch: changed cvc5 files with the eikon files that port them, and the
   `docs/cvc5-changes.md` entries to look at again. It changes nothing.
 - `scripts/compare-generated` compares eikon's generated code with cvc5's;
-  run it after changing a generator, a template or a kinds file.
+  run it after changing a generator, a template, a kinds file or an options
+  file.
 - `scripts/compare-arith` runs cvc5's own `Integer`, `Rational` and other
   `src/util` classes, compiled from `deps/cvc5`, beside eikon's on random
   cases; run it after changing `src/util/`.

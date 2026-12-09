@@ -14,6 +14,7 @@ pub mod base;
 pub mod expr;
 #[path = "../include/mod.rs"]
 pub mod include;
+pub mod options;
 pub mod printer;
 pub mod theory;
 pub mod util;
@@ -37,6 +38,10 @@ pub use crate::expr::skolem_manager::SkolemManager;
 pub use crate::expr::sort_to_term::{SortToTerm, SortToTermHashFunction};
 pub use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
 pub use crate::include::cvc5::cvc5_skolem_id::{SkolemId, SkolemIdHashFunction};
+pub use crate::options::language::{Language, language};
+pub use crate::options::managed_streams::{ManagedErr, ManagedIn, ManagedOut, ManagedStream};
+pub use crate::options::option_exception::{FatalOptionException, OptionException};
+pub use crate::options::options::Options;
 pub use crate::theory::builtin::abstract_type::{AbstractType, AbstractTypeHashFunction};
 pub use crate::theory::builtin::generic_op::{GenericOp, GenericOpHashFunction};
 pub use crate::theory::datatypes::project_op::{ProjectOp, ProjectOpHashFunction};

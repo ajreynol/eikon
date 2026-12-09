@@ -19,6 +19,10 @@ mod node {
     mod type_cardinality_black;
 }
 
+mod options {
+    mod generated_options;
+}
+
 mod theory {
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;

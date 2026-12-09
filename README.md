@@ -9,8 +9,9 @@ architecture, file layout and names, so that a cvc5 developer can find their
 way around it, and it is held to cvc5 by differential testing. What exists
 is the start of the term layer: `Node`, `TypeNode`, `NodeManager` and their
 attributes, with cvc5's `Kind` generated from cvc5's own kinds files by its
-generator ported to write Rust; the payloads of constants in `src/util`; and
-the parts of `src/base` and `src/theory` they rest on. The rules of the port
+generator ported to write Rust; the payloads of constants in `src/util`;
+the parts of `src/base` and `src/theory` they rest on; and cvc5's options,
+generated from its options files the same way. The rules of the port
 are in [docs/porting.md](docs/porting.md).
 
 ## What it is for

@@ -50,7 +50,10 @@ payload classes, type constructors, options, rewrites or tests. A cvc5
 developer finds everything else where cvc5 has it. In detail:
 
 - **Deleted:** the theories safe mode disables (floating point, finite
-  fields, bags, separation logic); the extensions it rejects in any input
+  fields, bags, separation logic), with their options modules, all of whose
+  options are expert (process_assertions.cpp reads two of the finite
+  fields' to run their preprocessing passes, `ff-disjunctive-bit` by
+  default, which change nothing without finite-field terms); the extensions it rejects in any input
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
@@ -70,7 +73,12 @@ developer finds everything else where cvc5 has it. In detail:
 - **Simplified:** code that can run only under option values safe mode
   never has. An option that safe mode fixes (an expert option, an option
   that does not support proofs, one that `setDefaultsPre` sets) has its one
-  value, and the branches for the others are deleted.
+  value, and the branches for the others are deleted. The option itself is
+  kept, as `get-option` reads it (`safe-mode` is `safe`); it goes only when
+  nothing reads it. So the managed streams of `--out`, `--err` and `--in`,
+  expert options, are always the standard streams, and what opens a file
+  for them is not ported
+  ([src/options/managed_streams.rs](../src/options/managed_streams.rs)).
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
   `set.card` (bounded integers under finite model finding), `int.pow2`,
@@ -200,6 +208,13 @@ how the comparisons treat them:
   with a message of its own ("A pool annotation's type error names another
   attribute"). On these cvc5 crashes, accepts an ill-typed term, or throws
   where it should return the null type; compare-nodes builds none of them.
+- The output language `ast` prints as `LANG_AST`, where cvc5 prints
+  `undefined_language` ("`get-option` prints the AST output language as
+  `undefined_language`"), and there is no output language `smt2-tptp`,
+  which cvc5 accepts and then aborts at its first output, nor the two
+  options of TPTP models, which nothing reads ("The output language
+  `smt2-tptp` aborts at its first output"). compare-generated leaves the two
+  options out of cvc5's tables; no regression uses them or `smt2-tptp`.
 
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
@@ -343,8 +358,13 @@ theory safe mode disables is not copied, and from the others whole entries
 are removed (with the comments above them), never edited, so that what
 remains is cvc5's text. [scripts/compare-generated](../scripts/compare-generated)
 leaves the missing kinds out of cvc5's tables and checks that the rest agree,
-in cvc5's order. A C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes
-one Rust template (`kind_template.rs`). The kinds files carry C++
+in cvc5's order. The options files of the modules safe mode keeps are copied
+whole, with a first line naming the file (main_options.toml without the two
+options of TPTP models, above); compare-generated compares each module's
+long names, modes and holder, and the holders of `Options`, with cvc5's. A
+C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes one Rust
+template (`kind_template.rs`), and mkoptions.py's pair of module templates
+one file for each module (`arith_options.rs`). The kinds files carry C++
 expressions, which [src/expr/rust_expr.py](../src/expr/rust_expr.py)
 translates by the conventions below.
 
@@ -620,7 +640,38 @@ but not yet agreed with the maintainer:
   `_PARAMETERS` in [src/expr/rust_expr.py](../src/expr/rust_expr.py), which
   gives the function's number of parameters.
 
+- A reference member that a class binds to an object it owns (`const
+  options::HolderARITH& arith;`, bound to `*d_arith`) is an accessor of the
+  same name, `arith()`, since a struct cannot hold a reference to its own
+  field; the owner keeps cvc5's member (`d_arith`). Code reads
+  `options().arith().nlCov` where cvc5 reads `options().arith.nlCov`
+  ([src/options/options_template.rs](../src/options/options_template.rs)).
+- `std::bitset<N>` is `[bool; N]`: `b.set(i)` is `b[i] = true` and
+  `b.test(i)` is `b[i]` (`outputTagHolder`).
+- An identifier that is a Rust keyword is a raw identifier: the option `in`
+  is `r#in`.
+- A struct whose members have default initializers (an options holder) is
+  `Default`, written out with the initializers in the members' order.
+
 **Not yet decided**, and code that depends on one waits:
+
+- **Streams.** cvc5 keeps the printer's settings in the stream:
+  `options::ioutils` stores the output language, `--dag-thresh`,
+  `--expr-depth` and five more in each `std::ostream`'s `iword`, and
+  `out << n` prints with `out`'s, while a fresh `std::stringstream` has none
+  and prints with the defaults that the printer options set. Some code sets
+  them on a stream before printing to it (TypeNode's `toStream` sets a DAG
+  threshold of 0; the proof printers set several). `&mut dyn fmt::Write`
+  (above) carries no settings, so io_utils, the managed streams' `operator*`
+  and the printer wait. Proposed: a trait `ostream: fmt::Write` with the
+  words that `iword` gives, in src/base beside stdexcept.rs, implemented by
+  an eikon `stringstream` (a `String` with its words), by the standard
+  streams, and by a `fmt::Formatter`, which has none (a fresh stream);
+  `std::ostream&` becomes `&mut dyn ostream` everywhere, the type rules'
+  `errOut` included. Since `Display` cannot see a stream's words, a node or a
+  type written to a stream is written with `toStream(out)`, or with a macro
+  for chains (`out << "(" << n << ")"`), and `Display` is kept for what cvc5
+  writes to a fresh stream (`toString()`). All of it is safe Rust.
 
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
   `CDHashMap`) saves and restores objects through raw pointers when the

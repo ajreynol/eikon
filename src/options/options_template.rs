@@ -1,0 +1,51 @@
+// Port of src/options/options_template.{h,cpp}: the template that
+// mkoptions.py fills to make options.rs. It is not compiled as it stands;
+// build.rs writes the filled template to $OUT_DIR/src/options/options.rs,
+// which src/options/mod.rs includes.
+//
+// Global (command-line, set-option, ...) parameters for SMT.
+//
+// eikon: each reference member that cvc5 binds to a holder
+// (`const options::HolderARITH& arith;`) is an accessor (`arith()`), since a
+// Rust struct cannot hold a reference to its own field (docs/porting.md). The
+// holders need no forward declarations. Not yet ported: `d_handler` and
+// `handler()`, as the OptionsHandler keeps a pointer back to its Options
+// (docs/porting.md, "Mutual references").
+
+use crate::options;
+
+pub struct Options {
+${holder_mem_decls}$
+}
+
+impl Default for Options {
+  /// `Options()`
+  fn default() -> Self {
+    let mut this = Options {
+${holder_mem_inits}$
+    };
+    // CVC5_SAFE_MODE: eikon is a safe build (`#elif CVC5_STABLE_MODE` is
+    // left out).
+    this.d_base.safeMode = options::SafeMode::SAFE;
+    this
+  }
+}
+
+impl Options {
+  // Options cannot be copied or assigned (`Options(const Options&)` and
+  // `operator=` are deleted), as they are given an explicit list of
+  // Listeners to respond to: Options is not `Clone`.
+
+${holder_ref_decls}$
+
+${write_functions}$
+
+  /// Copies the value of the options stored in OptionsHolder into the current
+  /// Options object.
+  ///
+  /// eikon: cvc5 copies only `if (this != &options)`; Rust's borrows make
+  /// `self` and `options` different objects.
+  pub fn copyValues(&mut self, options: &Options) {
+${holder_mem_copy}$
+  }
+}

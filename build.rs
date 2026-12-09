@@ -28,6 +28,33 @@ const KINDS_TOML_FILES: &[&str] = &[
     "src/theory/quantifiers/kinds.toml",
 ];
 
+/// `options_toml_files` in src/CMakeLists.txt, in its order; without the
+/// modules of the theories safe mode disables (bags, ff, fp, sep), all of
+/// whose options are expert and which set_defaults.cpp turns off in safe mode.
+const OPTIONS_TOML_FILES: &[&str] = &[
+    "src/options/arith_options.toml",
+    "src/options/arrays_options.toml",
+    "src/options/base_options.toml",
+    "src/options/booleans_options.toml",
+    "src/options/builtin_options.toml",
+    "src/options/bv_options.toml",
+    "src/options/datatypes_options.toml",
+    "src/options/decision_options.toml",
+    "src/options/expr_options.toml",
+    "src/options/main_options.toml",
+    "src/options/parallel_options.toml",
+    "src/options/parser_options.toml",
+    "src/options/printer_options.toml",
+    "src/options/proof_options.toml",
+    "src/options/prop_options.toml",
+    "src/options/quantifiers_options.toml",
+    "src/options/sets_options.toml",
+    "src/options/smt_options.toml",
+    "src/options/strings_options.toml",
+    "src/options/theory_options.toml",
+    "src/options/uf_options.toml",
+];
+
 fn python() -> String {
     println!("cargo:rerun-if-env-changed=PYTHON");
     env::var("PYTHON").unwrap_or_else(|_| "python3".to_string())
@@ -68,6 +95,35 @@ fn generate(python: &str, root: &Path, out: &Path, script: &str, template: &str,
     let status = cmd.status().expect("could not run the generator");
     assert!(status.success(), "{script} failed for {template}");
     for input in [script, template] {
+        println!("cargo:rerun-if-changed={input}");
+    }
+}
+
+/// The `add_custom_command` of src/CMakeLists.txt that runs mkoptions.py:
+/// `mkoptions.py <src> <build> <dst> <toml>+`, with OUT_DIR as the build
+/// directory (it has no docs directory, so no documentation is written).
+fn generate_options(python: &str, root: &Path, out: &Path) {
+    let dst = out.join("src");
+    std::fs::create_dir_all(dst.join("options")).unwrap();
+    let script = "src/options/mkoptions.py";
+    let status = Command::new(python)
+        .current_dir(root)
+        .arg(script)
+        .arg("src")
+        .arg(out)
+        .arg(&dst)
+        .args(OPTIONS_TOML_FILES)
+        .status()
+        .expect("could not run the generator");
+    assert!(status.success(), "{script} failed");
+    for input in [
+        script,
+        "src/options/module_template.rs",
+        "src/options/options_template.rs",
+    ]
+    .iter()
+    .chain(OPTIONS_TOML_FILES)
+    {
         println!("cargo:rerun-if-changed={input}");
     }
 }
@@ -126,6 +182,9 @@ fn main() {
         "src/expr/type_checker_template.rs",
         "src/expr/type_checker.rs",
     );
+
+    // src/CMakeLists.txt
+    generate_options(&python, &root, &out);
 
     // src/theory/CMakeLists.txt
     generate(

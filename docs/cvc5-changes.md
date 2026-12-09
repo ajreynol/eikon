@@ -617,6 +617,72 @@ side, where `operator*` is called anyway); and give the one in `operator*`
 the guard `CVC5_ASSERTIONS` alone, so that every compiler checks the same
 way.
 
+## `get-option` prints the AST output language as `undefined_language`
+
+`operator<<` of `Language` has a case for each language but `LANG_AST`,
+which its `default` prints as `undefined_language`
+([language.cpp:19-30](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/language.cpp#L19-L30)).
+`get-option` prints the output language with it, so
+
+```smt2
+(set-option :output-language ast)
+(get-option :output-language)
+```
+
+prints
+
+```
+undefined_language
+```
+
+which `toLanguage` does not read back
+([language.cpp:34-61](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/language.cpp#L34-L61)); every
+other language prints as a name it reads (`LANG_AUTO`, `LANG_SMTLIB_V2_6`,
+`LANG_SYGUS_V2`). eikon makes the suggested change.
+
+**Suggested change:** add `case Language::LANG_AST: out << "LANG_AST";
+break;`, which `toLanguage` reads.
+
+## The output language `smt2-tptp` aborts at its first output
+
+`toLanguage` reads `smt2-tptp` as `LANG_SMTLIB_V2_6_TPTP`
+([language.cpp:42-45](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/language.cpp#L42-L45)), and
+`--lang help` lists it as an output language
+([options_handler.cpp:130](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/options_handler.cpp#L130)),
+but `Printer::makePrinter` has no printer for it
+([printer.cpp:36-51](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/printer/printer.cpp#L36-L51)). So with
+
+```smt2
+(set-option :output-language smt2-tptp)
+(set-logic ALL)
+(declare-const x Int)
+(simplify (+ x 1))
+```
+
+(or `--output-lang=smt2-tptp` and any input) the safe build aborts (exit
+code 134) at the first thing it prints:
+
+```
+Fatal failure within static unique_ptr<Printer> cvc5::internal::Printer::makePrinter(Language) at src/printer/printer.cpp:51
+Unhandled case encountered LANG_SMTLIB_V2_6_TPTP
+```
+
+The language is what is left of the TPTP support that cvc5 has removed: there
+is no TPTP parser in `src/parser`, `setInputLanguage` refuses it as an input
+language ([options_handler.cpp:152](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/options_handler.cpp#L152)),
+and the two options of TPTP models, `--tptp-models` and
+`--tptp-model-verification`
+([main_options.toml:132-146](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/options/main_options.toml#L132-L146)),
+are read nowhere in `src/` (both are expert, so safe mode refuses them).
+No regression uses `smt2-tptp` or these options. eikon makes the suggested
+change: `smt2-tptp` is an unknown language, and the two options are not
+there.
+
+**Suggested change:** remove `LANG_SMTLIB_V2_6_TPTP` (from `Language`,
+`operator<<`, `toLanguage`, `isLangSmt2` and `setInputLanguage`), its line in
+the help of `--lang`, and the options `tptpModels` and
+`tptpModelVerification`.
+
 ## Code that nothing reaches
 
 - `DatatypesEnumerator::hasCycles`
