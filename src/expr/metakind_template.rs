@@ -23,7 +23,8 @@
 use crate::expr::kind::Kind;
 use crate::expr::node_value::NodeValue;
 use crate::*;
-use crate::{Assert, Unhandled};
+use crate::base::ostream::ostream;
+use crate::{Assert, Unhandled, stream};
 
 // eikon: cvc5 includes here the headers of the payload classes; Rust names
 // them by path (`use crate::*` above).
@@ -134,9 +135,16 @@ ${metakind_compares}
     }
   }
 
-  // nodeValueConstantToStream: not yet ported. It prints the payloads, some
-  // of which print Nodes, through printer/printer; mkmetakind.py still
-  // computes its cases (metakind_constPrinters).
+  pub fn nodeValueConstantToStream(out: &mut dyn ostream, nv: &NodeValue) {
+    Assert!(nv.getMetaKind() == CONSTANT);
+
+    match nv.getKind() {
+      // clang-format off
+${metakind_constPrinters}
+      // clang-format on
+      k => Unhandled!("{}", crate::expr::kind::kindToString(k)),
+    }
+  }
 
   /// eikon: `std::destroy_at(reinterpret_cast<T*>(nv->d_children))`.
   fn destroy_at<T: 'static>(nv: &NodeValue) {

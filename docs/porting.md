@@ -229,6 +229,19 @@ how the comparisons treat them:
 - `DidYouMean::getMatch` with no words returns no match, where cvc5 reads
   an empty vector ("`DidYouMean::getMatch` reads an empty vector"). No
   caller in cvc5 has no words; compare-arith gives it at least one.
+- The AST printer prints `EmptyCommand(`, `EchoCommand(` and
+  `DatatypeDeclarationCommand([`, where cvc5 prints `Emptycvc5::Command(`
+  and the like ("The AST printer prints `cvc5::Command` in command names").
+  Only `--output-language ast` with `-o raw-benchmark` shows them; no
+  regression uses that, and compare-nodes prints no commands.
+- A selection from a tuple through a shared selector prints the index of
+  its component, where cvc5 prints 0 ("A shared selector of a tuple prints
+  as that of its first component"). Only SyGuS makes shared selectors, and
+  we know of no output that prints one of a tuple; compare-nodes prints no
+  node that has one.
+- `mkPurifySkolem` purifies an `SEXPR` as it does any term, where cvc5
+  purifies its children ("`mkPurifySkolem` splits a symbolic expression").
+  No input purifies an `SEXPR`; compare-nodes purifies none.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -310,7 +323,9 @@ compare. Meanwhile:
   values of types with the type enumerators (`TypeEnumerator`, up to its
   end), make skolem functions, purification skolems and
   internal skolem functions and print their names, take original forms,
-  ask the skolem manager what it knows of nodes, and drop nodes. They also
+  ask the skolem manager what it knows of nodes, print nodes and their types
+  (with the SMT-LIB, SyGuS or AST printer, and a random DAG threshold,
+  depth and the four flags of `options::ioutils`), and drop nodes. They also
   push and pop a context, and keep nodes in the context-dependent objects of
   src/context (`CDO`, `CDList`, `CDQueue`, `CDHashMap`, `CDHashSet`,
   `CDInsertHashMap`), made and destroyed at any level. The answers must be
@@ -478,9 +493,11 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
 
 **Inheritance and virtual methods** (decided; first applied to the type
 enumerators, [src/theory/type_enumerator.rs](../src/theory/type_enumerator.rs)).
-A class that declares virtual methods is a trait of its name. Its virtual
-methods are the trait's required methods, and its other methods are
-provided methods, which no implementation overrides. Its data members are in
+A class that declares virtual methods is a trait of its name. Its pure
+virtual methods are the trait's required methods, and its other methods are
+provided methods: a virtual method it defines is one that an implementation
+overrides where cvc5's does (among the conventions decided by Claude), and
+the rest are overridden by none. Its data members are in
 a struct `<Class>_data` (`TypeEnumeratorInterface_data`), whose `new` is the
 class's constructor; each derived class holds it as its first field, `base`,
 as an exception class holds its base, and lends it to the provided methods
@@ -512,7 +529,9 @@ threshold of 0; the proof printers set several). So `std::ostream` is a
 trait `ostream: fmt::Write` with `iword(index) -> &mut i64`, and
 `std::ios_base::xalloc` is a global counter. Three streams implement it:
 
-- `stringstream`, a `String` with its words;
+- `stringstream`, a `String` with its words; `ss.str()` is `str()`, and
+  `ss.str(s)`, which replaces the text and keeps the words, is
+  `str_string(s)` (an overload, so a suffix: below);
 - the standard streams `cout()` and `cerr()`, thread-local
   `Rc<RefCell<stdstream>>`s, which the managed streams' `operator*` returns;
 - `formatter_stream`, a `fmt::Formatter` with words of its own, through
@@ -734,9 +753,37 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   exception is dropped, as cvc5's `new Node(node)` does until its destructor
   ([src/expr/node.rs](../src/expr/node.rs)).
 - Printing (`operator<<` of a `Kind`, `Node` or `TypeNode`) goes through
-  printer/printer, which is not yet ported. Until it is, a kind writes its
-  name and a node's `toStream` writes the node's short `Debug` form. Only
-  error messages use it.
+  printer/printer, as in cvc5: `NodeValue::toStream` asks the stream's
+  printer, and so does a `Kind`'s `StreamOut`, so a kind has no `Display`.
+  An error message that cvc5 writes with `<< k` into an error stream does
+  the same (`stream!(errOut, ..., n.getKind())`); one that eikon formats
+  for a fatal error (`Unhandled!`, `InternalError!`) writes the kind's name,
+  `k.toString()`. `NodeValue::toStream` and `toString` take the `Rc` that
+  holds the node value (`self: &Rc<Self>`), since printing makes a `TNode`
+  of it. `Debug` of a node or a type stays a short form for test failures.
+- A virtual method that the class defines, rather than declares pure, is a
+  provided method of its trait, which an implementation overrides where
+  cvc5's class does (`Printer::toStreamCmdSuccess`, overridden by
+  `Smt2Printer` and `AstPrinter`; [src/printer/printer.rs](../src/printer/printer.rs)).
+  An override that calls the version it overrides is still open (below).
+- Overloads of a virtual method, and of a method of an implementing class,
+  are told apart by a suffix that says what the overload takes, the first
+  declared keeping the bare name: `toStream(out, n)`, `toStream_lbind(out,
+  n, lbind, lbindTop)`, `toStream_kind(out, k)`; `toStreamCmdDeclareType(out,
+  id, arity)` and `toStreamCmdDeclareType_type(out, type)`;
+  `toStreamCmdDeclareFunction_var` and `toStreamCmdDefineFunction_lambda`;
+  `Smt2Printer::toStream_depth_dag` and `toStream_lbind_depth`.
+- A static member function of a class that is a trait is a function of the
+  trait object: `Printer::getPrinter(out)` is `<dyn Printer>::getPrinter(out)`,
+  in an `impl dyn Printer`. Its static members are thread-locals.
+- `std::endl` is the unit struct `endl`, whose `StreamOut` writes a newline
+  and flushes the stream (`stream!(out, "success", endl)`).
+- A `std::map` member is a `BTreeMap`, which drops its entries in key order
+  where libc++ frees a tree's nodes in post-order. Where this could free
+  nodes in another order, the map dies with its NodeManager (the
+  `BoundVarManager`'s cache), when ids no longer matter, or holds nodes that
+  others keep (a `LetBinding`'s, which holds subterms of the term printed);
+  elsewhere the order is to be written out as "Order of destruction" says.
 - An `if` whose body is only another `if` without `else`
   (`if (check) { if (!c) { ... } }`) is one `if` on both conditions
   (`if check && !c { ... }`), and `if (a && errOut)` (or an `if (errOut)`
@@ -801,8 +848,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   choices (`<random>`'s engine and distributions, `std::shuffle`) keep
   their C++ names in [src/base/std_random.rs](../src/base/std_random.rs)
   and compute what libc++ computes, as stdexcept.rs keeps the exceptions.
-- A nested class sits beside its outer class, under its own name
-  (`Context::ScopedPush` is `context::ScopedPush`).
+- A nested class or enumeration sits beside its outer class, under its own
+  name (`Context::ScopedPush` is `context::ScopedPush`, `Result::Status` is
+  `result::Status`).
 - A destructor that must run while others still hold the object (`~Scope`,
   which the scope's objects outlive) is a method `delete`, called where cvc5
   deletes the object.
@@ -831,7 +879,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   implementation overrides a provided method, the provided body cannot be
   called. (An override that calls the version of a concrete class it
   derives from is decided: it holds that class's struct and calls its
-  implementation, among the conventions decided by Claude.)
+  implementation, among the conventions decided by Claude.) The printers'
+  `toStream` of a `smt::Model`, which calls `Printer::toStream(out, m)`,
+  waits for it.
 - **Templates** in general. One kind is decided (above): a template whose
   code calls static members of its type arguments.
 - **White tests' access to private members.** cvc5 compiles its white tests

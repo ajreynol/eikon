@@ -1,9 +1,8 @@
 //! Port of src/expr/emptyset.{h,cpp}.
-//!
-//! Not yet ported: `operator<<`, which prints a TypeNode through
-//! printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
+use crate::stream;
 
 /// `operator==` compares the types.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -22,6 +21,13 @@ impl EmptySet {
 
     pub fn getType(&self) -> &TypeNode {
         &self.d_type
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const EmptySet& asa)`
+impl StreamOut for EmptySet {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(out, "emptyset(", self.getType(), ')');
     }
 }
 

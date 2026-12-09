@@ -18,11 +18,11 @@
 
 use std::marker::PhantomData;
 
-use crate::Assert;
 use crate::base::ostream::ostream;
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
+use crate::{Assert, stream};
 
 /// eikon: the static interface of the `R` parameter of `SimpleTypeRule` and
 /// `SimpleTypeRuleVar`.
@@ -176,33 +176,39 @@ impl<R: ReturnType, A0: ArgType, A1: ArgType, A2: ArgType> SimpleTypeRule<R, A0,
         if check {
             if !A0::checkArg(n, 0) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    stream!(
                         errOut,
-                        "Expecting a {} term as the first argument in '{}'",
+                        "Expecting a ",
                         A0::typeName,
-                        n.getKind()
+                        " term as the first argument in '",
+                        n.getKind(),
+                        "'"
                     );
                 }
                 return TypeNode::null();
             }
             if !A1::checkArg(n, 1) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    stream!(
                         errOut,
-                        "Expecting a {} term as the second argument in '{}'",
+                        "Expecting a ",
                         A1::typeName,
-                        n.getKind()
+                        " term as the second argument in '",
+                        n.getKind(),
+                        "'"
                     );
                 }
                 return TypeNode::null();
             }
             if !A2::checkArg(n, 2) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    stream!(
                         errOut,
-                        "Expecting a {} term as the third argument in '{}'",
+                        "Expecting a ",
                         A2::typeName,
-                        n.getKind()
+                        " term as the third argument in '",
+                        n.getKind(),
+                        "'"
                     );
                 }
                 return TypeNode::null();
@@ -232,12 +238,15 @@ impl<R: ReturnType, A: ArgType> SimpleTypeRuleVar<R, A> {
             for i in 0..n.getNumChildren() {
                 if !A::checkArg(n, i) {
                     if let Some(errOut) = errOut {
-                        let _ = write!(
+                        stream!(
                             errOut,
-                            "Expecting a {} term as argument {} in '{}'",
+                            "Expecting a ",
                             A::typeName,
+                            " term as argument ",
                             i,
-                            n.getKind()
+                            " in '",
+                            n.getKind(),
+                            "'"
                         );
                     }
                     return TypeNode::null();

@@ -14,7 +14,6 @@
 //! `RelationGroupTypeRule`, `RelationAggregateTypeRule` and
 //! `RelationProjectTypeRule`, with `isMaybeRelation`, which only they call.
 
-use crate::Assert;
 use crate::base::ostream::ostream;
 use crate::expr::emptyset::EmptySet;
 use crate::expr::kind::Kind;
@@ -23,6 +22,7 @@ use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::theory::sets::normal_form::NormalForm;
 use crate::util::cardinality::Cardinality;
+use crate::{Assert, stream};
 
 /// Type rule for binary operators (set.union, set.inter_min, set.minus) to
 /// check if the two arguments are sets of the same sort.
@@ -293,10 +293,10 @@ impl IsSetTypeRule {
         let setType = n[0].getTypeOrNull(None);
         if check && !setType.isMaybeKind(Kind::SET_TYPE) {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                stream!(
                     errOut,
-                    "{} operator expects a set, a non-set is found",
-                    n.getKind()
+                    n.getKind(),
+                    " operator expects a set, a non-set is found"
                 );
             }
             return TypeNode::null();

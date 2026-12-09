@@ -11,8 +11,9 @@ is the start of the term layer: `Node`, `TypeNode`, `NodeManager` and their
 attributes, with cvc5's `Kind` generated from cvc5's own kinds files by its
 generator ported to write Rust; the payloads of constants in `src/util`;
 the parts of `src/base` and `src/theory` they rest on; cvc5's options,
-generated from its options files the same way; and the context-dependent
-objects of `src/context`. The rules of the port
+generated from its options files the same way; the context-dependent
+objects of `src/context`; and the printers of `src/printer` (SMT-LIB and
+AST), through which nodes, types and kinds print. The rules of the port
 are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
@@ -98,7 +99,7 @@ Python with the `tomli` package); set `PYTHON` to choose the interpreter.
 `scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`;
 `scripts/compare-generated`, `scripts/compare-arith` and
 `scripts/compare-nodes` then compare eikon's generated code, numbers, term
-layer and context-dependent objects with cvc5's.
+layer, context-dependent objects and printing with cvc5's.
 
 ## The name
 

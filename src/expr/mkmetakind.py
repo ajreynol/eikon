@@ -157,9 +157,15 @@ impl MkConstKind for {class_name} {{}}
       }}
         """
 
+        # eikon: `out << b` writes a bool as 1 or 0, as a C++ stream does
+        # without std::boolalpha; Rust's Display writes true or false.
+        if class_name == "bool":
+            printed = f"i32::from(*nv.getConst::<{class_name}>())"
+        else:
+            printed = f"&*nv.getConst::<{class_name}>()"
         self.metakind_constPrinters += f"""
       Kind::{name} => {{
-        write!(out, "{{}}", &*nv.getConst::<{class_name}>())?;
+        stream!(out, {printed});
       }}
 """
 

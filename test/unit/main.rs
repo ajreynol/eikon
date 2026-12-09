@@ -37,6 +37,10 @@ mod options {
     mod io_utils;
 }
 
+mod printer {
+    mod smt2_printer_black;
+}
+
 mod theory {
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;

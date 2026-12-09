@@ -3,8 +3,7 @@
 //! Generic operator.
 //!
 //! Not yet ported: `getIndicesForOperator`, `getOperatorForIndices` and
-//! `getConcreteApp`, which need expr/dtype and theory/evaluator, and
-//! `operator<<`, which prints a Kind through printer/printer.
+//! `getConcreteApp`, which need expr/dtype and theory/evaluator.
 //! `getConcreteApp` is declared, since a type rule calls it, and stops with
 //! `Unimplemented!` until it is ported.
 //!
@@ -12,9 +11,10 @@
 //! (not `IAND`, the floating-point conversions, the relation operators or
 //! the bag tables; docs/porting.md, "Safe mode decides the scope").
 
-use crate::Unimplemented;
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::kind::{Kind, KindHashFunction};
 use crate::expr::node::Node;
+use crate::{Unimplemented, stream};
 
 /// The payload for abstract types, which carries a kind specifying the kind
 /// of type this abstract type abstracts.
@@ -62,6 +62,13 @@ impl GenericOp {
     /// eikon: not yet ported (above).
     pub fn getConcreteApp(_app: &Node) -> Node {
         Unimplemented!("GenericOp::getConcreteApp is not yet ported")
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const GenericOp& op)`
+impl StreamOut for GenericOp {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(out, "(GenericOp ", self.getKind(), ')');
     }
 }
 

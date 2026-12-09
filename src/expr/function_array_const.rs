@@ -1,10 +1,9 @@
 //! Port of src/expr/function_array_const.{h,cpp}.
 //!
 //! Function array constant, which is an almost constant function.
-//!
-//! Not yet ported: `operator<<`, which prints a TypeNode and a Node through
-//! printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream};
+use crate::stream;
 use std::cmp::Ordering;
 
 use crate::expr::node::{Node, NodeHashFunction};
@@ -80,6 +79,20 @@ impl PartialOrd for FunctionArrayConst {
                 .cmp(fc.getType())
                 .then_with(|| self.getArrayValue().cmp(fc.getArrayValue())),
         )
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const FunctionArrayConst& fc)`
+impl StreamOut for FunctionArrayConst {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(
+            out,
+            "__function_constant(",
+            self.getType(),
+            ", ",
+            self.getArrayValue(),
+            ')'
+        );
     }
 }
 

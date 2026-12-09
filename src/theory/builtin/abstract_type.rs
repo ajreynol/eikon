@@ -1,11 +1,10 @@
 //! Port of src/theory/builtin/abstract_type.{h,cpp}.
 //!
 //! Payload class for abstract types.
-//!
-//! Not yet ported: `operator<<`, which prints a Kind through
-//! printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::kind::{Kind, KindHashFunction};
+use crate::stream;
 
 /// The payload for abstract types, which carries a kind specifying the kind
 /// of type this abstract type abstracts.
@@ -25,6 +24,13 @@ impl AbstractType {
     /// Return the kind of sort that this abstract type abstracts
     pub fn getKind(&self) -> Kind {
         self.d_kind
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const AbstractType& op)`
+impl StreamOut for AbstractType {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(out, "(AbstractType ", self.getKind(), ')');
     }
 }
 

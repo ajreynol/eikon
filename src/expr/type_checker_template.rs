@@ -103,7 +103,7 @@ ${typerules}
             // clang-format on
 
             _ => {
-                Unhandled!(" {}", n.getKind());
+                Unhandled!(" {}", n.getKind().toString());
             }
         }
 

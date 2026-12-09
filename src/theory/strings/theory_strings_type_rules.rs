@@ -2,7 +2,6 @@
 //!
 //! Typing rules for the theory of strings and regexps.
 
-use crate::Assert;
 use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
@@ -10,6 +9,7 @@ use crate::expr::node_manager::NodeManager;
 use crate::expr::sequence::Sequence;
 use crate::expr::type_node::TypeNode;
 use crate::util::cardinality::Cardinality;
+use crate::{Assert, stream};
 
 fn isMaybeStringLike(tn: &TypeNode) -> bool {
     if tn.isString() {
@@ -282,9 +282,9 @@ impl StringStrToBoolTypeRule {
                 let t = nc.getType(Some(check));
                 if !isMaybeStringLike(&t) {
                     if let Some(errOut) = errOut {
-                        let _ = write!(
+                        stream!(
                             errOut,
-                            "expecting a string-like term in argument of {}",
+                            "expecting a string-like term in argument of ",
                             n.getKind()
                         );
                     }
@@ -294,9 +294,9 @@ impl StringStrToBoolTypeRule {
                     firstType = t;
                 } else if !t.isComparableTo(&firstType) {
                     if let Some(errOut) = errOut {
-                        let _ = write!(
+                        stream!(
                             errOut,
-                            "expecting string terms of the same type in {}",
+                            "expecting string terms of the same type in ",
                             n.getKind()
                         );
                     }
@@ -325,9 +325,9 @@ impl StringStrToIntTypeRule {
             let t = n[0].getTypeOrNull(None);
             if !isMaybeStringLike(&t) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    stream!(
                         errOut,
-                        "expecting a string-like term in argument of {}",
+                        "expecting a string-like term in argument of ",
                         n.getKind()
                     );
                 }
@@ -354,9 +354,9 @@ impl StringStrToStrTypeRule {
         let t = n[0].getTypeOrNull(None);
         if check && !isMaybeStringLike(&t) {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                stream!(
                     errOut,
-                    "expecting a string term in argument of {}",
+                    "expecting a string term in argument of ",
                     n.getKind()
                 );
             }

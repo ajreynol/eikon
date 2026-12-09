@@ -132,6 +132,11 @@ impl SkolemManager {
         let nm = t.getNodeManager();
         let skm = nm.getSkolemManager();
         // We do not recursively compute the original form of t here
+        //
+        // eikon: t is the one cache value. cvc5's `{t}` calls the overload
+        // with one cache value, which splits an SEXPR into its children
+        // (docs/cvc5-changes.md, "`mkPurifySkolem` splits a symbolic
+        // expression").
         skm.mkSkolemFunction_cacheVals(SkolemId::PURIFY, std::slice::from_ref(t))
     }
 

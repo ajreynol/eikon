@@ -3,9 +3,9 @@
 //! The sequence data type.
 //!
 //! `std::string::npos` is `usize::MAX`.
-//!
-//! Not yet ported: `operator<<`, which prints Nodes through printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream, stringstream};
+use crate::stream;
 use std::cmp::Ordering;
 
 use crate::Assert;
@@ -408,6 +408,26 @@ impl Eq for Sequence {}
 impl PartialOrd for Sequence {
     fn partial_cmp(&self, y: &Sequence) -> Option<Ordering> {
         Some(self.cmp(y).cmp(&0))
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& os, const Sequence& s)`: the
+/// elements are printed with a fresh stream's settings, as cvc5 prints them
+/// to a `std::stringstream`.
+impl StreamOut for Sequence {
+    fn stream_out(&self, os: &mut dyn ostream) {
+        let vec = self.getVec();
+        let mut ss = stringstream::new();
+        if vec.is_empty() {
+            stream!(&mut ss, "(as seq.empty ", self.getType(), ")");
+        } else {
+            stream!(&mut ss, "(seq.++");
+            for n in vec {
+                stream!(&mut ss, " ", n);
+            }
+            stream!(&mut ss, ")");
+        }
+        stream!(os, ss.str());
     }
 }
 

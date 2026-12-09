@@ -8,6 +8,7 @@ use std::io::{BufRead, Write};
 use std::rc::Rc;
 
 use eikon::base::exception::catch;
+use eikon::base::ostream::stringstream;
 use eikon::context::cdhashmap::CDHashMap;
 use eikon::context::cdhashset::CDHashSet;
 use eikon::context::cdinsert_hashmap::CDInsertHashMap;
@@ -19,10 +20,12 @@ use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
+use eikon::options::io_utils;
+use eikon::options::language::Language;
 use eikon::theory::TypeEnumerator;
 use eikon::util::hash::HashMap;
 use eikon::{
-    InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode,
+    InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode, stream,
 };
 
 /// `datatypes`: the datatypes declared so far (D<m>).
@@ -577,6 +580,26 @@ fn main() {
             let k = &live[f[3].parse::<usize>().unwrap()];
             let i = dt.index(f[2].parse().unwrap()).getSelectorIndexInternal(k);
             writeln!(out, "idx={}", i).unwrap();
+            continue;
+        }
+        if f[0] == "R" {
+            let n = &live[f[1].parse::<usize>().unwrap()];
+            let mut ss = stringstream::new();
+            let lang = match f[2] {
+                "ast" => Language::LANG_AST,
+                "sygus" => Language::LANG_SYGUS_V2,
+                _ => Language::LANG_SMTLIB_V2_6,
+            };
+            io_utils::applyOutputLanguage(&mut ss, lang);
+            io_utils::applyDagThresh(&mut ss, f[3].parse().unwrap());
+            io_utils::applyNodeDepth(&mut ss, f[4].parse().unwrap());
+            let fl = f[5].as_bytes();
+            io_utils::applyPrintArithLitToken(&mut ss, fl[0] == b'1');
+            io_utils::applyPrintSkolemDefinitions(&mut ss, fl[1] == b'1');
+            io_utils::applyBvPrintConstsAsIndexedSymbols(&mut ss, fl[2] == b'1');
+            io_utils::applyFlattenHOChains(&mut ss, fl[3] == b'1');
+            stream!(&mut ss, n, " :: ", n.getType(None));
+            writeln!(out, "p= {}", ss.str().replace('\n', "\\n")).unwrap();
             continue;
         }
         if f[0] == "K" {

@@ -1,11 +1,10 @@
 //! Port of src/expr/ascription_type.{h,cpp}.
 //!
 //! A class representing a type ascription.
-//!
-//! Not yet ported: `operator<<`, which prints a TypeNode through
-//! printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
+use crate::stream;
 
 /// A class used to parameterize a type ascription.  For example,
 /// "nil :: list<nat>" is an expression of kind APPLY_TYPE_ASCRIPTION.
@@ -25,6 +24,13 @@ impl AscriptionType {
 
     pub fn getType(&self) -> TypeNode {
         self.d_type.clone()
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, AscriptionType at)`
+impl StreamOut for AscriptionType {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(out, self.getType());
     }
 }
 

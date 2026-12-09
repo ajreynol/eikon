@@ -1,15 +1,13 @@
 //! Port of src/util/uninterpreted_sort_value.{h,cpp}.
 //!
 //! Representation of constants of uninterpreted sorts.
-//!
-//! Not yet ported: `operator<<` and `getSymbol`, which print a TypeNode
-//! through printer/printer.
 
 use std::cmp::Ordering;
 
-use crate::Assert;
+use crate::base::ostream::{StreamOut, ostream, stringstream};
 use crate::expr::type_node::TypeNode;
 use crate::util::integer::Integer;
+use crate::{Assert, stream};
 
 /// `operator==` compares the type and the index. The other comparisons are
 /// cvc5's: `<` compares the type, then the index; `<=` holds when the type
@@ -37,6 +35,15 @@ impl UninterpretedSortValue {
             d_type: r#type.clone(),
             d_index: index.clone(),
         }
+    }
+
+    /// Get the symbol for this uninterpreted sort value, which is the
+    /// string `@<type>_<index>`, with the type printed with a fresh
+    /// stream's settings.
+    pub fn getSymbol(&self) -> std::string::String {
+        let mut ss = stringstream::new();
+        stream!(&mut ss, self);
+        ss.str()
     }
 
     pub fn getIndex(&self) -> &Integer {
@@ -76,6 +83,14 @@ impl PartialOrd for UninterpretedSortValue {
 
     fn ge(&self, val: &UninterpretedSortValue) -> bool {
         !self.lt(val)
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const UninterpretedSortValue&
+/// val)`
+impl StreamOut for UninterpretedSortValue {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(out, "@", self.getType(), "_", self.getIndex());
     }
 }
 

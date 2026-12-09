@@ -1,12 +1,10 @@
 // Port of src/expr/kind_template.{h,cpp}: the template that mkkind.py fills
 // to make kind.rs. It is not compiled as it stands; build.rs writes the filled
 // template to $OUT_DIR/src/expr/kind.rs, which src/expr/mod.rs includes.
-//
-// `std::ostream& operator<<(std::ostream&, Kind)` prints through
-// printer/printer, which is not yet ported. Until it is, `Display` writes the
-// kind's name (`toString`), which only error messages use.
 
 use crate::base::exception::IllegalArgumentException;
+use crate::base::ostream::{StreamOut, ostream};
+use crate::printer::printer::Printer;
 #[allow(unused_imports)]
 use crate::theory::theory_id::*;
 use crate::{function_name, throw};
@@ -67,12 +65,11 @@ pub fn kindToString(k: Kind) -> String {
   k.toString().to_string()
 }
 
-impl std::fmt::Display for Kind {
-  /// `std::ostream& operator<<(std::ostream& out, Kind k)`
-  ///
-  /// eikon: until printer/printer is ported, the kind's name (above).
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    f.write_str(self.toString())
+/// `std::ostream& operator<<(std::ostream& out, Kind k)`: printed by the
+/// stream's printer, so a kind has no `Display` (docs/porting.md, "Streams").
+impl StreamOut for Kind {
+  fn stream_out(&self, out: &mut dyn ostream) {
+    <dyn Printer>::getPrinter(out).toStream_kind(out, *self);
   }
 }
 

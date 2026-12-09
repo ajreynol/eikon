@@ -1,13 +1,13 @@
 //! Port of src/expr/cardinality_constraint.{h,cpp}.
 //!
 //! The cardinality constraint operator.
-//!
-//! Not yet ported: the `operator<<`s, which print a TypeNode through
-//! printer/printer.
 
-use crate::AlwaysAssert;
+use std::fmt;
+
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
 use crate::util::integer::Integer;
+use crate::{AlwaysAssert, stream};
 
 /// A cardinality constraint, handled in the cardinality extension of the UF
 /// solver, used for finite model finding.
@@ -48,6 +48,21 @@ impl CardinalityConstraint {
     }
 }
 
+/// `std::ostream& operator<<(std::ostream& out, const CardinalityConstraint&
+/// cc)`
+impl StreamOut for CardinalityConstraint {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(
+            out,
+            "(_ fmf.card ",
+            self.getType(),
+            " ",
+            self.getUpperBound(),
+            ')'
+        );
+    }
+}
+
 pub struct CardinalityConstraintHashFunction;
 
 impl CardinalityConstraintHashFunction {
@@ -79,6 +94,14 @@ impl CombinedCardinalityConstraint {
     /// Get the upper bound value of the cardinality constraint
     pub fn getUpperBound(&self) -> &Integer {
         &self.d_ubound
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const
+/// CombinedCardinalityConstraint& cc)`
+impl fmt::Display for CombinedCardinalityConstraint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "fmf.card({})", self.getUpperBound())
     }
 }
 

@@ -659,8 +659,14 @@ impl TNode {
         self.d_nv.toStream(out);
     }
 
-    // constToStream: not yet ported (metakind::nodeValueConstantToStream,
-    // which prints through printer/printer).
+    /// Converts this node into a string representation and sends it to the
+    /// given stream
+    ///
+    /// @param out the stream to serialize this node to
+    pub fn constToStream(&self, out: &mut dyn ostream) {
+        self.assertTNodeNotExpired();
+        metakind::nodeValueConstantToStream(out, &self.d_nv);
+    }
 
     /// Construct a boolean equality node.
     pub fn eqNode(&self, right: &TNode) -> Node {

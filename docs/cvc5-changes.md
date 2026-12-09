@@ -661,6 +661,151 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
 **Suggested change:** `if (cindex >= conds.size())`. eikon has not ported
 `sygus_unif.cpp` yet; when it does, it makes this change.
 
+## `mkPurifySkolem` splits a symbolic expression
+
+`mkPurifySkolem(t)` makes its skolem with `mkSkolemFunction(SkolemId::PURIFY,
+{t})`
+([skolem_manager.cpp:42-49](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L42-L49)), which means
+the overload with a vector of cache values. But the braces pick the overload
+with one cache value, `mkSkolemFunction(SkolemId id, Node cacheVal)`
+([skolem_manager.h:128-135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.h#L128-L135)): initializing a
+`Node` from `{t}` is an exact match, and a `std::vector<Node>` needs a
+conversion. That overload splits an `SEXPR` into its children
+([skolem_manager.cpp:51-66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L51-L66)), so a
+purification skolem of an `SEXPR` is made from the children, and
+`getTypeFor` gives it the type of the first child
+([skolem_manager.cpp:364-374](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L364-L374)). cvc5's
+own `NodeManager` and `SkolemManager`, linked from the safe build (the driver
+of eikon's `scripts/compare-nodes`), show it, with a dummy skolem `x` of sort
+`Int` and `y` of sort `Bool`:
+
+```
+mkPurifySkolem(x)                 @purify_3
+mkPurifySkolem((SEXPR x))         @purify_3, the same skolem
+mkPurifySkolem((SEXPR y x))       @purify_4, of type Bool
+```
+
+The purification of `(SEXPR x)` is that of `x`, and that of `(SEXPR y x)` is
+not of the type of the term it purifies, which the assertion of
+`mkSkolemFunctionTyped` requires (`Assert(cacheVal.getType() == tn)`,
+[skolem_manager.cpp:128-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L128-L136)): a build with
+assertions stops there. The purification of an empty `SEXPR` reads the first
+of no cache values. No input we know of purifies an `SEXPR`, so the solver's
+answers do not show this.
+
+**Suggested change:** `skm->mkSkolemFunction(SkolemId::PURIFY,
+std::vector<Node>{t})`. eikon makes it: its `mkPurifySkolem` passes the term
+as the one cache value, so the three skolems above are distinct, and the
+last is of the type of a symbolic expression.
+
+## A shared selector of a tuple prints as that of its first component
+
+The SMT-LIB printer writes a selection from a tuple as `(_ tuple.select i)`,
+with `i` = `DType::indexOf(op)`
+([smt2_printer.cpp:961-976](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L961-L976)),
+the index that the selector's `DTypeIndexAttr` records. A shared selector,
+which `DTypeConstructor::getSharedSelector` makes
+([dtype_cons.cpp:274-282](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L274-L282)), has no such
+attribute: it is a skolem, shared by the arguments of the same type, and
+numbered among them. So `indexOf` fails its assertion
+([dtype.cpp:124-132](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype.cpp#L124-L132)) in a build with
+assertions, and returns the attribute's default, 0, in the safe build. With
+cvc5's own `NodeManager`, linked from the safe build (the driver of eikon's
+`scripts/compare-nodes`), and `t` of sort `(Tuple Int Bool)`, the
+selections of the second component through its shared selector, of the
+first through its own, and of the second through its own print as:
+
+```
+((_ tuple.select 0) t)        of type Bool
+((_ tuple.select 0) t)        of type Int
+((_ tuple.select 1) t)        of type Bool
+```
+
+The first is the second component, but reads back as the first. Shared
+selectors are an expert option (`--dt-share-sel`), which SyGuS turns on
+([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L918-L924)); we have
+not found an input whose output prints one of a tuple.
+
+**Suggested change:** print the index that the tuple's constructor gives the
+selector, `dt[0].getSelectorIndexInternal(op)`
+([dtype_cons.cpp:284-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L284-L307)), which knows
+shared selectors as well. eikon makes it.
+
+## `declare-heap` gets past safe mode
+
+Safe mode turns separation logic off: the option `sep`, which is expert, is
+false, so `TheorySep` registers no rewriter
+([theory_sep.cpp:95-100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sep/theory_sep.cpp#L95-L100)) and the
+`IllegalChecker` refuses assertions with separation-logic terms
+([illegal_checker.cpp:146-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L146-L149)). But
+`declare-heap` checks only that the logic has the theory of separation logic,
+which `ALL` has
+([cvc5.cpp:7918-7933](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7918-L7933),
+[solver_engine.cpp:1669-1682](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1669-L1682)), not
+the option. So the safe build accepts it:
+
+```
+(set-logic ALL)
+(declare-heap (Int Int))
+(declare-const x Int)
+(assert (> x 0))
+(check-sat)
+```
+
+prints `sat`. With `(set-option :produce-models true)` first, the same input
+prints
+
+```
+(error "Logic restricted in safe mode. The theory THEORY_SEP is disabled in this configuration, but got a constraint in that theory.")
+```
+
+at `check-sat`: the heap declared makes a constraint of the theory, which
+the rewriter that stands in for the disabled theory refuses
+([theory_rewriter.cpp:136-141](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_rewriter.cpp#L136-L141)).
+Whether the command is an error thus depends on another option, and the
+error comes at `check-sat`, not at the command.
+
+**Suggested change:** in `Solver::declareSepHeap`, or in
+`SolverEngine::declareSepHeap`, refuse the command when `options().sep.sep`
+is false, with the safe-mode message the `IllegalChecker` gives for
+separation-logic terms. eikon has no separation logic and rejects
+`declare-heap` (its parser is not yet ported; its printer has no
+`toStreamCmdDeclareHeap`).
+
+## The AST printer prints `cvc5::Command` in command names
+
+The AST printer writes `Emptycvc5::Command(`, `Echocvc5::Command(` and
+`DatatypeDeclarationcvc5::Command([`
+([ast_printer.cpp:195-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/ast/ast_printer.cpp#L195-L205),
+[375-383](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/ast/ast_printer.cpp#L375-L383)), where every other
+command prints as its name (`Assert(`, `CheckSat()`, `DeclareType(`): the
+text looks like the result of a search and replace of `Command` by
+`cvc5::Command`. With `-o raw-benchmark`,
+
+```
+(set-option :output-language ast)
+(set-logic ALL)
+(declare-datatype L ((nil) (cons (hd Int) (tl L))))
+(echo "hi")
+```
+
+prints
+
+```
+(set-option :output-language ast)
+SetBenchmarkLogic(ALL)
+
+DatatypeDeclarationcvc5::Command([var_370;
+])
+
+Echocvc5::Command(hi)
+
+"hi"
+```
+
+**Suggested change:** `EmptyCommand(`, `EchoCommand(` and
+`DatatypeDeclarationCommand([`. eikon prints these.
+
 ## Code that nothing reaches
 
 - `DatatypesEnumerator::hasCycles`
@@ -716,13 +861,19 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
   [127](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L127)):
   nothing makes a variable with them. `toString` has no case for `NONE`,
   which it prints as `?`.
+- `Smt2Printer::toStreamWithLetify`
+  ([smt2_printer.h:376-384](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.h#L376-L384)):
+  declared, never defined or called; the SMT-LIB printer letifies in
+  `toStream(out, n, toDepth, dag)`. The AST printer's method of that name is
+  its own.
 
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
 eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
-`pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, and the
-three bound variable identifiers; the others are in files it has not ported
+`pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
+three bound variable identifiers and `Smt2Printer::toStreamWithLetify`; the
+others are in files it has not ported
 yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

@@ -74,6 +74,12 @@ impl stringstream {
     pub fn as_str(&self) -> &str {
         &self.d_str
     }
+
+    /// `str(s)`: replaces what was written with `s`, and keeps the stream's
+    /// settings (its iwords), as C++'s does.
+    pub fn str_string(&mut self, s: &str) {
+        self.d_str = s.to_string();
+    }
 }
 
 impl fmt::Write for stringstream {
@@ -184,6 +190,18 @@ pub trait StreamOut {
 impl<T: fmt::Display + ?Sized> StreamOut for T {
     fn stream_out(&self, out: &mut dyn ostream) {
         let _ = write!(out, "{self}");
+    }
+}
+
+/// `std::endl`: writes a newline and flushes the stream
+/// (`stream!(out, "success", endl)`).
+#[allow(non_camel_case_types)]
+pub struct endl;
+
+impl StreamOut for endl {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        let _ = out.write_str("\n");
+        out.flush();
     }
 }
 

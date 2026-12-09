@@ -37,6 +37,7 @@ use crate::expr::metakind::metakind::{self, NodeValueCompare};
 use crate::expr::metakind::{MetaKind, metaKindOf};
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
+use crate::printer::printer::Printer;
 
 thread_local! {
   /// `static NodeValue* s_null` of `NodeValue::null()`.
@@ -214,22 +215,23 @@ impl NodeValue {
         d
     }
 
-    pub fn toString(&self) -> String {
+    /// eikon: of the `Rc` that holds the node value, since printing makes a
+    /// TNode of it.
+    pub fn toString(self: &Rc<Self>) -> String {
         let mut ss = stringstream::new();
         self.toStream(&mut ss);
         ss.str()
     }
 
-    /// eikon: printing goes through printer/printer, which is not yet
-    /// ported. Until it is, this writes the short form of `Debug`, which only
-    /// error messages use.
-    pub fn toStream(&self, out: &mut dyn ostream) {
+    /// eikon: of the `Rc` that holds the node value, since printing makes a
+    /// TNode of it.
+    pub fn toStream(self: &Rc<Self>, out: &mut dyn ostream) {
         // Ensure that this node value is live for the length of this call.
         // It really breaks things badly if we don't have a nonzero ref
         // count, even just for printing.
         let _guard = RefCountGuard::new(self);
 
-        let _ = write!(out, "{self:?}");
+        <dyn Printer>::getPrinter(out).toStream(out, &TNode::new_nv(self));
     }
 
     /// `begin<T>()`: the children, the operator of a parameterized kind

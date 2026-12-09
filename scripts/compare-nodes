@@ -37,6 +37,15 @@ application in it; and a tester's is always a tester, since cvc5's rule takes
 it to be one (docs/cvc5-changes.md, "The tester's type rule does not check
 its operator"), which eikon checks.
 
+It prints well-sorted nodes and their types, to a stream whose settings it
+draws at random: the output language (SMT-LIB, SyGuS or the AST), the DAG
+threshold (0 for no let), the depth, and the four flags of
+options::ioutils. The printed text is compared as it is, but for the ids
+that unnamed variables and skolems print (var_<id>, SKOLEM_<id>), which are
+relative. It prints no node with a shared selector of a tuple in it, which
+cvc5 prints as the selector of the first component, and purifies no SEXPR,
+whose children cvc5 purifies (docs/cvc5-changes.md has both).
+
 It asks for the properties of types (cardinality, cardinality class,
 well-foundedness, closed enumerability, isCardinalityLessThan) and makes
 their ground terms and ground values, which it then uses as nodes: ground
@@ -81,6 +90,7 @@ Exit status: 0 same, 1 different, 2 could not run.
 import argparse
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -221,10 +231,17 @@ def script(seed, count):
     # whether an ill-sorted SELECT or STORE is part of each live node
     badarray = []
     compound = []  # whether each live node is an application (made by N)
+    # whether a shared selector of a tuple is part of each live node, which
+    # cvc5 prints as that of the first component (docs/cvc5-changes.md, "A
+    # shared selector of a tuple prints as that of its first component")
+    shtuple = []
     # whether each live node is a constant, or a STORE or constructor
     # application of constants (which may be a constant)
     constant = []
     lines_of = []  # the operation that made each live node
+    # the size of each live node as a tree, with the cache values of
+    # skolems (capped), which is what printing it without lets writes
+    tree = []
     # the datatypes declared (D<m>): for each, the sorts of the arguments of
     # each of its constructors
     dts = []
@@ -242,6 +259,10 @@ def script(seed, count):
     def push(line, sort, kind=None, children=()):
         lines.append(line)
         lines_of.append(line)
+        refs = [int(t) for t in line.split()[1:] if t.isdigit()] if line[0] in "NFLPIW" else []
+        tree.append(min(10**6, 1 + sum(tree[c] for c in refs)))
+        # refs: the nodes the line names, children and cache values
+        shtuple.append(line.startswith("O H P") or any(shtuple[c] for c in refs))
         live.append(sort)
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
@@ -331,8 +352,12 @@ def script(seed, count):
                                 "STRINGS_ITOS_RESULT"])
                 push(f"L {k} {rng.randrange(len(live))}", SKOLEM_IDS[k][1], "L")
         elif x < 0.6:
-            if typed:
-                i = rng.choice(typed)
+            # Not of an SEXPR (sort X): cvc5 purifies its children
+            # (docs/cvc5-changes.md, "`mkPurifySkolem` splits a symbolic
+            # expression"), which eikon does not.
+            terms = [i for i in typed if live[i] != "X"]
+            if terms:
+                i = rng.choice(terms)
                 push(f"P {i}", live[i] if live[i] != "op" else "-", "P")
         elif x < 0.7:
             sort = rng.choice(["B", "I", "R", "V8", "U"] + ARRAYS + datatype_sorts())
@@ -447,7 +472,7 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            for v in (live, badarray, compound, constant, lines_of):
+            for v in (live, badarray, compound, constant, lines_of, tree, shtuple):
                 v[i] = v[-1]
                 v.pop()
             continue
@@ -515,6 +540,26 @@ def script(seed, count):
                 i = rng.choice(cands)
                 check = 1 if badarray[i] else rng.randint(0, 1)
                 lines.append(f"{rng.choice('GY')} {i} {check}")
+            continue
+        if r < 0.095:
+            # Print a well-sorted node and its type, mostly an application,
+            # with random settings of the stream.
+            cands = [i for i, x in enumerate(live)
+                     if x != "?" and not badarray[i] and not shtuple[i]]
+            apps = [i for i in cands if compound[i]]
+            if apps and rng.random() < 0.8:
+                cands = apps
+            if cands:
+                lang = rng.choice(["smt2", "smt2", "smt2", "sygus", "ast"])
+                i = rng.choice(cands)
+                dag = rng.choice([0, 1, 1, 2, 3])
+                depth = rng.choice([-1, -1, -1, 0, 1, 2, 4])
+                if tree[i] > 2000 and dag != 1 and depth < 0:
+                    # Without lets, or with lets for terms that occur more
+                    # than twice, a shared term is written as a tree.
+                    dag = 1
+                fl = "".join(rng.choice("01") for _ in range(4))
+                lines.append(f"R {i} {lang} {dag} {depth} {fl}")
             continue
         if r < 0.125 and live:
             # A node whose children are of any sort, likely ill-typed.
@@ -683,10 +728,13 @@ def main():
     contexts = sum(1 for line in lines if line[0] in "ck")
     freed = sum(x.count("#") for line, x in zip(lines, r) if line[0] in "ck")
     pops = sum(1 for line in lines if line == "cQ")
+    printed = sum(1 for line in lines if line[0] == "R")
 
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
+        if x.startswith("p= "):
+            return []
         return [int(t) for t in x.split() if t.isdigit()]
 
     enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line[0] == "E")
@@ -694,6 +742,12 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
+        if x.startswith("p= "):
+            # printed text: its numerals are not ids, but the ids that
+            # unnamed variables and skolems print (var_<id>, SKOLEM_<id>)
+            # are
+            return re.sub(r"(?<![@\w])(var|[A-Z][A-Z_]*)_(\d+)\b",
+                          lambda m: f"{m.group(1)}_{int(m.group(2)) - base}", x)
         return " ".join(str(int(t) - base) if t.isdigit() else t for t in x.split())
 
     for i, (a, b) in enumerate(zip(r, o)):
@@ -710,7 +764,7 @@ def main():
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
           f"{properties} types' properties asked for, {grounds} ground terms and values made, "
           f"{enumerated} values enumerated, {indices} selector indices asked for, "
-          f"{skolems} skolem functions made, "
+          f"{skolems} skolem functions made, {printed} nodes printed, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

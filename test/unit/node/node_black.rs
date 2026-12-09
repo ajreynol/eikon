@@ -1,8 +1,12 @@
 //! Port of test/unit/node/node_black.cpp.
 //!
 //! - The fixture's SolverEngine, which cvc5 makes only to set the output
-//!   language, is not ported (smt/solver_engine); none of the tests ported
-//!   here prints. Its helpers are functions that take the fixture.
+//!   language, is not ported (smt/solver_engine). The tests that print set
+//!   the default output language to the AST themselves
+//!   (`OutputLanguageAst`), as `setOption("output-language", "ast")` does
+//!   through the options' setter, and restore it when they end, since the
+//!   default is the thread's. The fixture's helpers are functions that take
+//!   it.
 //! - The death tests expect `Assert` to fire, so they run only with the
 //!   `assertions` feature (cvc5 builds its unit tests only with assertions
 //!   on). The text they look for is that of the condition as eikon writes
@@ -16,17 +20,19 @@
 //! - `getNumChildren` draws its sizes from a fixed linear congruential
 //!   generator rather than C's `rand()` after `srand(0)`; any size from 2 to
 //!   1001 tests the same thing.
-//! - Not yet ported: `toString`, `toStream` and `dagifier`, which print
-//!   through printer/printer, and the assertions of `isConst` on `STORE`
+//! - Not yet ported: the assertions of `isConst` on `STORE`
 //!   nodes, which wait for `ArrayStoreTypeRule::computeIsConst` (it needs
 //!   the cardinalities of types, expr/type_properties).
 
 use std::rc::Rc;
 
+use eikon::base::ostream::stringstream;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
+use eikon::options::io_utils;
 use eikon::{
-    ArrayStoreAll, BitVector, Kind, Node, NodeBuilder, NodeManager, Rational, TNode, TypeNode,
+    ArrayStoreAll, BitVector, Kind, Language, Node, NodeBuilder, NodeManager, Rational,
+    SkolemFlags, TNode, TypeNode, stream,
 };
 
 #[cfg(feature = "assertions")]
@@ -612,6 +618,163 @@ fn kinded_iterator() {
         assert_eq!(*i.next().unwrap(), x);
         assert!(i.next().is_none());
     }
+}
+
+/// eikon: the default output language of the fixture's SolverEngine, the
+/// AST, set while the value lives (above).
+struct OutputLanguageAst(Language);
+
+impl OutputLanguageAst {
+    fn new() -> OutputLanguageAst {
+        let previous = io_utils::getOutputLanguage(&mut stringstream::new());
+        io_utils::setDefaultOutputLanguage(Language::LANG_AST);
+        OutputLanguageAst(previous)
+    }
+}
+
+impl Drop for OutputLanguageAst {
+    fn drop(&mut self) {
+        io_utils::setDefaultOutputLanguage(self.0);
+    }
+}
+
+#[test]
+fn toString() {
+    let t = TestNode::SetUp();
+    let _ast = OutputLanguageAst::new();
+    let booleanType = t.d_nodeManager.booleanType();
+
+    let exact = Some(SkolemFlags::SKOLEM_EXACT_NAME);
+    let w = t.d_skolemManager().mkDummySkolem("w", &booleanType, exact);
+    let x = t.d_skolemManager().mkDummySkolem("x", &booleanType, exact);
+    let y = t.d_skolemManager().mkDummySkolem("y", &booleanType, exact);
+    let z = t.d_skolemManager().mkDummySkolem("z", &booleanType, exact);
+    let mut b = NodeBuilder::new(&t.d_nodeManager, None);
+    let m = (&mut b << &w << &x << Kind::OR).constructNode();
+    let mut b = NodeBuilder::new(&t.d_nodeManager, None);
+    let n = (&mut b << &m << &y << &z << Kind::AND).constructNode();
+
+    assert_eq!(n.toString(), "(AND (OR w x) y z)");
+}
+
+#[test]
+fn toStream() {
+    let t = TestNode::SetUp();
+    let _ast = OutputLanguageAst::new();
+    let booleanType = t.d_nodeManager.booleanType();
+
+    let exact = Some(SkolemFlags::SKOLEM_EXACT_NAME);
+    let w = t.d_skolemManager().mkDummySkolem("w", &booleanType, exact);
+    let x = t.d_skolemManager().mkDummySkolem("x", &booleanType, exact);
+    let y = t.d_skolemManager().mkDummySkolem("y", &booleanType, exact);
+    let z = t.d_skolemManager().mkDummySkolem("z", &booleanType, exact);
+    let mut b = NodeBuilder::new(&t.d_nodeManager, None);
+    let m = (&mut b << &x << &y << Kind::OR).constructNode();
+    let mut b = NodeBuilder::new(&t.d_nodeManager, None);
+    let n = (&mut b << &w << &m << &z << Kind::AND).constructNode();
+    let mut b = NodeBuilder::new(&t.d_nodeManager, None);
+    let o = (&mut b << &n << &n << Kind::XOR).constructNode();
+
+    let mut sstr = stringstream::new();
+    io_utils::applyDagThresh(&mut sstr, 0);
+    n.toStream(&mut sstr);
+    assert_eq!(sstr.str(), "(AND w (OR x y) z)");
+
+    sstr.str_string("");
+    o.toStream(&mut sstr);
+    assert_eq!(sstr.str(), "(XOR (AND w (OR x y) z) (AND w (OR x y) z))");
+
+    sstr.str_string("");
+    stream!(&mut sstr, n);
+    assert_eq!(sstr.str(), "(AND w (OR x y) z)");
+
+    sstr.str_string("");
+    stream!(&mut sstr, o);
+    assert_eq!(sstr.str(), "(XOR (AND w (OR x y) z) (AND w (OR x y) z))");
+
+    sstr.str_string("");
+    io_utils::applyNodeDepth(&mut sstr, -1);
+    stream!(&mut sstr, n);
+    assert_eq!(sstr.str(), "(AND w (OR x y) z)");
+
+    sstr.str_string("");
+    stream!(&mut sstr, o);
+    assert_eq!(sstr.str(), "(XOR (AND w (OR x y) z) (AND w (OR x y) z))");
+
+    sstr.str_string("");
+    io_utils::applyNodeDepth(&mut sstr, 1);
+    stream!(&mut sstr, n);
+    assert_eq!(sstr.str(), "(AND w (OR (...) (...)) z)");
+
+    sstr.str_string("");
+    stream!(&mut sstr, o);
+    assert_eq!(
+        sstr.str(),
+        "(XOR (AND (...) (...) (...)) (AND (...) (...) (...)))"
+    );
+
+    sstr.str_string("");
+    io_utils::applyNodeDepth(&mut sstr, 2);
+    stream!(&mut sstr, n);
+    assert_eq!(sstr.str(), "(AND w (OR x y) z)");
+
+    sstr.str_string("");
+    stream!(&mut sstr, o);
+    assert_eq!(
+        sstr.str(),
+        "(XOR (AND w (OR (...) (...)) z) (AND w (OR (...) (...)) z))"
+    );
+
+    sstr.str_string("");
+    io_utils::applyNodeDepth(&mut sstr, 3);
+    stream!(&mut sstr, n);
+    assert_eq!(sstr.str(), "(AND w (OR x y) z)");
+
+    sstr.str_string("");
+    stream!(&mut sstr, o);
+    assert_eq!(sstr.str(), "(XOR (AND w (OR x y) z) (AND w (OR x y) z))");
+}
+
+#[test]
+fn dagifier() {
+    let t = TestNode::SetUp();
+    let _ast = OutputLanguageAst::new();
+    let nm = &t.d_nodeManager;
+    let intType = nm.integerType();
+    let fnType = nm.mkFunctionType(&intType, &intType);
+
+    let exact = Some(SkolemFlags::SKOLEM_EXACT_NAME);
+    let x = t.d_skolemManager().mkDummySkolem("x", &intType, exact);
+    let y = t.d_skolemManager().mkDummySkolem("y", &intType, exact);
+    let f = t.d_skolemManager().mkDummySkolem("f", &fnType, exact);
+    let g = t.d_skolemManager().mkDummySkolem("g", &fnType, exact);
+    let fx = nm.mkNode(Kind::APPLY_UF, (&f, &x));
+    let _fy = nm.mkNode(Kind::APPLY_UF, (&f, &y));
+    let gx = nm.mkNode(Kind::APPLY_UF, (&g, &x));
+    let gy = nm.mkNode(Kind::APPLY_UF, (&g, &y));
+    let fgx = nm.mkNode(Kind::APPLY_UF, (&f, &gx));
+    let ffx = nm.mkNode(Kind::APPLY_UF, (&f, &fx));
+    let fffx = nm.mkNode(Kind::APPLY_UF, (&f, &ffx));
+    let fffx_eq_x = nm.mkNode(Kind::EQUAL, (&fffx, &x));
+    let fffx_eq_y = nm.mkNode(Kind::EQUAL, (&fffx, &y));
+    let fx_eq_gx = nm.mkNode(Kind::EQUAL, (&fx, &gx));
+    let x_eq_y = nm.mkNode(Kind::EQUAL, (&x, &y));
+    let fgx_eq_gy = nm.mkNode(Kind::EQUAL, (&fgx, &gy));
+
+    let n = nm.mkNode(
+        Kind::OR,
+        &[fffx_eq_x, fffx_eq_y, fx_eq_gx, x_eq_y, fgx_eq_gy][..],
+    );
+
+    let mut sstr = stringstream::new();
+    io_utils::applyDagThresh(&mut sstr, 0);
+    io_utils::applyOutputLanguage(&mut sstr, Language::LANG_SMTLIB_V2_6);
+    stream!(&mut sstr, n); // never dagify
+    assert_eq!(
+        sstr.str(),
+        "(or (= (f (f (f x))) x) (= (f (f (f x))) y) (= (f x) (g x)) (= x \
+         y) (= (f (g x)) (g y)))"
+    );
 }
 
 #[test]

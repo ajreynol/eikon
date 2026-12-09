@@ -35,9 +35,9 @@ must match, where a cvc5 file goes, and what is still undecided).
   cases; run it after changing `src/util/`.
 - `scripts/compare-nodes` runs cvc5's own `NodeManager` and context-dependent
   objects, linked from the reference build, beside eikon's on random scripts,
-  and compares node ids and the order in which the objects free what they
-  hold; run it after changing `src/expr/node*`, `src/expr/skolem_manager.rs`
-  or `src/context/`.
+  and compares node ids, printed nodes and the order in which the objects
+  free what they hold; run it after changing `src/expr/node*`,
+  `src/expr/skolem_manager.rs`, `src/context/` or `src/printer/`.
 
 ## Rules
 

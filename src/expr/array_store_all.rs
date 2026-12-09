@@ -2,10 +2,9 @@
 //!
 //! Representation of a constant array (an array in which the element is the
 //! same for all indices).
-//!
-//! Not yet ported: `operator<<`, which prints a TypeNode and a Node through
-//! printer/printer.
 
+use crate::base::ostream::{StreamOut, ostream};
+use crate::stream;
 use std::cmp::Ordering;
 
 use crate::Assert;
@@ -61,6 +60,20 @@ impl PartialOrd for ArrayStoreAll {
                 .cmp(asa.getType())
                 .then_with(|| self.getValue().cmp(asa.getValue())),
         )
+    }
+}
+
+/// `std::ostream& operator<<(std::ostream& out, const ArrayStoreAll& asa)`
+impl StreamOut for ArrayStoreAll {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        stream!(
+            out,
+            "__array_store_all__(",
+            self.getType(),
+            ", ",
+            self.getValue(),
+            ')'
+        );
     }
 }
 

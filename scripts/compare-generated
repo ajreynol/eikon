@@ -311,6 +311,9 @@ def main():
                   dict(re.findall(r"Kind::(\w+) => \{\s*return NodeValueConstCompare::<(\w+), pool>", rs)),
                   dict(re.findall(r"case Kind::(\w+):\s*return NodeValueConstCompare<Kind::\w+, (\w+), pool>",
                                   cpp)))
+    ok &= compare("nodeValueConstantToStream: payload of each constant kind",
+                  dict(re.findall(r"Kind::(\w+) => \{\s*stream!\(out, (?:i32::from\()?\*?&?\*nv\.getConst::<(\w+)>", rs)),
+                  dict(re.findall(r"case Kind::(\w+):\s*out << nv->getConst< (\w+) >\(\);", cpp)))
     ok &= compare("deleteNodeValueConstant: payload of each constant kind",
                   dict(re.findall(r"Kind::(\w+) => \{\s*destroy_at::<(\w+)>", rs)),
                   dict(re.findall(r"case Kind::(\w+):\s*std::destroy_at\(reinterpret_cast< (\w+)\* >", cpp)))

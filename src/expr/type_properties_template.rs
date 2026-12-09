@@ -64,7 +64,7 @@ ${type_cardinalities}
     _ => InternalError!(
       "A theory kinds file did not provide a cardinality or cardinality computer for type:\n{}\nof kind {}",
       typeNode.toString(),
-      k
+      k.toString()
     ),
   }
 } /* getCardinality(TypeNode) */
@@ -94,7 +94,7 @@ ${type_wellfoundednesses}
     _ => InternalError!(
       "A theory kinds file did not provide a well-foundedness or well-foundedness computer for type:\n{}\nof kind {}",
       typeNode.toString(),
-      k
+      k.toString()
     ),
   }
 } /* isWellFounded(TypeNode) */
@@ -124,7 +124,7 @@ ${type_groundterms}
     _ => InternalError!(
       "A theory kinds file did not provide a ground term or ground term computer for type:\n{}\nof kind {}",
       typeNode.toString(),
-      k
+      k.toString()
     ),
   }
 }

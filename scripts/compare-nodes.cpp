@@ -20,6 +20,16 @@
 //   T S|Q <s>             mkSetType or mkSequenceType(s), dropped at once
 //   T N <name>            mkSort(name), dropped at once
 //   K <i>                 live[i].isConst(): t or f
+//   R <i> <lang> <dag> <depth> <abcd>
+//                         live[i] and its type (getType()), printed to a
+//                         std::stringstream whose output language is lang
+//                         (smt2, sygus or ast), whose --dag-thresh and
+//                         --expr-depth are dag and depth, and whose four
+//                         flags are a (print-arith-lit-token), b
+//                         (print-skolem-definitions), c
+//                         (bv-print-consts-as-indexed-symbols) and d
+//                         (flatten-ho-chains), each 0 or 1: "p= <node> ::
+//                         <type>", a newline written as \n
 //   DT <n> <datatype>...  mkMutualDatatypeTypes of n datatypes, each
 //                         <name> <c> <constructor>..., each constructor
 //                         <name> <a> <selector>..., each selector
@@ -127,6 +137,8 @@
 #include "expr/node_manager_attributes.h"
 #include "expr/skolem_manager.h"
 #include "expr/type_node.h"
+#include "options/io_utils.h"
+#include "options/language.h"
 #include "theory/type_enumerator.h"
 #include "util/cardinality.h"
 #include "util/cardinality_class.h"
@@ -720,6 +732,34 @@ int main()
       std::cout << "idx="
                 << sortOf(nm, sort).getDType()[i].getSelectorIndexInternal(live[k])
                 << "\n";
+      continue;
+    }
+    if (op == "R")
+    {
+      size_t i;
+      std::string lang, fl;
+      int64_t dag, depth;
+      in >> i >> lang >> dag >> depth >> fl;
+      std::stringstream ss;
+      options::ioutils::applyOutputLanguage(
+          ss,
+          lang == "ast"     ? Language::LANG_AST
+          : lang == "sygus" ? Language::LANG_SYGUS_V2
+                            : Language::LANG_SMTLIB_V2_6);
+      options::ioutils::applyDagThresh(ss, dag);
+      options::ioutils::applyNodeDepth(ss, depth);
+      options::ioutils::applyPrintArithLitToken(ss, fl[0] == '1');
+      options::ioutils::applyPrintSkolemDefinitions(ss, fl[1] == '1');
+      options::ioutils::applyBvPrintConstsAsIndexedSymbols(ss, fl[2] == '1');
+      options::ioutils::applyFlattenHOChains(ss, fl[3] == '1');
+      ss << live[i] << " :: " << live[i].getType();
+      std::string text = ss.str();
+      std::string esc;
+      for (char c : text)
+      {
+        esc += (c == '\n' ? std::string("\\n") : std::string(1, c));
+      }
+      std::cout << "p= " << esc << "\n";
       continue;
     }
     if (op == "K")
