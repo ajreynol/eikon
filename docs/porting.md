@@ -476,11 +476,35 @@ links ([src/util/gmp_util.rs](../src/util/gmp_util.rs)): the syntax
 the cofactors of `mpz_gcdext`, and the value of `mpq_cmp`, which is a
 signed limb count where sizes decide and which `Rational::cmp` and `absCmp`
 return. malachite is LGPL-3.0-only, which is the situation cvc5 is in with
-GMP. Its own `unsafe` code (AVX2 multiplication, Python bindings) is compiled
-only with options eikon does not set, but it brings dependencies that contain
-`unsafe` code: `wide` and `bytemuck` (SIMD, in its baseline FFT
+GMP.
+
+malachite contains `unsafe` code, and so do the nine crates it brings, none
+of them optional: `wide`, `safe_arch` and `bytemuck` (SIMD, in its FFT
 multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
-`either`. To be confirmed with the maintainer.
+`either`. None binds C or C++. Accepted by the maintainer for now
+(2026-12-09), on the terms pathos accepted it, which uses malachite in the
+same way: eikon requires exactly the version pathos requires (`=0.14.0` of
+the three crates, as pathos at `b0c45276`), and its `Cargo.lock` holds the
+same twelve crates as pathos's, at the same versions and checksums. So a
+binary that links pathos has one malachite, and pathos's account of its
+`unsafe` code,
+[docs/dependencies.md](https://github.com/daniel-larraz/pathos/blob/b0c45276fd7c916f06e7b67978bc57ea99dbd846/docs/dependencies.md),
+holds for eikon's too. That account (pathos's `scripts/unsafe-reach`,
+2026-11-14): only the FFT multiplication, which malachite uses for numbers
+of about 25,000 bits and more, reaches `unsafe` lines, 17 of them on x86-64
+Linux; all are arithmetic on vectors of doubles, behind a run-time check of
+the CPU's features, and none indexes with a value the input chooses, so
+what could go wrong is a wrong product, not a memory error. The other
+crates' `unsafe` code is not in the binaries.
+
+There is no setting that removes it all. Without its default features
+malachite leaves out its AVX2 kernels (8 of the 17 lines), but it then
+multiplies large numbers about 45 times more slowly (pathos measured it),
+and `wide` and `safe_arch` stay. Replacing malachite in eikon alone, which
+`util/integer` and `util/rational` would allow, gains nothing if eikon links
+pathos, whose numbers are malachite's (how pathos is called is still open:
+"The rule for `unsat`", below). A change of the version of any of the twelve
+crates is made with the maintainer, and with pathos's.
 
 Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
 present), so the GMP whose behaviour eikon matches is pinned by nothing in

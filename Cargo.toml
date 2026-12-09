@@ -65,6 +65,9 @@ path = "test/unit/main.rs"
 workspace = true
 
 [dependencies]
-malachite-base = "0.15.0"
-malachite-nz = "0.15.0"
-malachite-q = "0.15.0"
+# Exactly the version pathos requires, so that one malachite is linked and
+# pathos's account of its unsafe code holds (docs/porting.md,
+# "Arbitrary-precision numbers"). Changed only with the maintainer.
+malachite-base = "=0.14.0"
+malachite-nz = "=0.14.0"
+malachite-q = "=0.14.0"
