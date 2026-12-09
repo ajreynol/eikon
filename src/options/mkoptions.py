@@ -17,10 +17,12 @@
 # forward declarations and the headers are not included.
 #
 # io_utils_template.{h,cpp} is io_utils_template.rs, which needs no
-# declarations (`generate_iodecls`). Not yet ported:
-# options_public_template.cpp (`generate_public_*`,
-# `generate_option_enum_and_table`, `generate_get*`, `generate_set_impl`,
-# `generate_getinfo_impl`), which waits for options_handler. Left out:
+# declarations (`generate_iodecls`), and options_public.h with
+# options_public_template.cpp is options_public_template.rs, which imports
+# the option modules whole (`generate_public_includes` and
+# `generate_module_headers` are left out). In `set`, an option whose handler
+# or predicate is not ported, as safe mode reaches it only through expert
+# options (`UNPORTED_SETTERS`), is `Unreachable!`. Left out:
 # main/options_template.cpp (the command line, `generate_parsing`,
 # `generate_cli_help`), as eikon has no src/main, and the Sphinx
 # documentation (`generate_sphinx_*`), which cvc5 writes only when its build
@@ -45,6 +47,7 @@
       - <src>/options/module_template.rs
       - <src>/options/options_template.rs
       - <src>/options/io_utils_template.rs
+      - <src>/options/options_public_template.rs
 
     <toml>+ must be the list of all *.toml option configuration files.
 
@@ -53,6 +56,7 @@
       - <dst>/options/<module>.rs (for every toml file)
       - <dst>/options/options.rs
       - <dst>/options/io_utils.rs
+      - <dst>/options/options_public.rs
 """
 
 import os
@@ -180,6 +184,16 @@ def rust_default(option):
         die("default '{}' of '{}' has no Rust counterpart".format(
             value, option.name))
     return value
+
+
+def rust_bound(value, ctype):
+    """eikon: a minimum or maximum, `static_cast<ctype>(value)` in C++, as a
+    Rust literal of the option's type."""
+    if value == 'UINT64_MAX':
+        return 'u64::MAX'
+    if not re.match(r'^-?\d+(\.\d+)?$', value):
+        die("bound '{}' has no Rust counterpart".format(value))
+    return '{}_{}'.format(value, rust_type(ctype))
 
 
 def rust_raw_str(s):
@@ -350,6 +364,237 @@ def generate_write_functions(modules):
 def generate_holder_mem_copy(modules):
     """Render copy operation of holder members of the Option class"""
     return concat_format('        *self.d_{id} = (*options.d_{id}).clone();', modules)
+
+
+################################################################################
+# for options/options_public.cpp
+
+
+def generate_option_enum_and_table(modules):
+    """
+    Generate an enum class OptionEnum with one variant for each option.
+    Also, generate a map NAME_TO_ENUM from string names to enum variants.
+
+    This enum is used to branch (in C++) on an option string name.
+    First, you lookup the enum in the map.
+    Then, you switch-case on the enum, which generates a jump table.
+
+    When we measured, this was about 5x faster than a huge if-else chain.
+    It would probably be even faster with a better hash function.
+    """
+    res = []
+    res.append('#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]')
+    res.append('enum OptionEnum {')
+    for module, option in all_options(modules, True):
+        if not option.long:
+            continue
+        res.append('  {n},'.format(n=option.enum_name()))
+    res.append('}')
+    res.append('static NAME_TO_ENUM: LazyLock<HashMap<&str, OptionEnum>> = LazyLock::new(|| {')
+    res.append('  HashMap::from([')
+    for module, option in all_options(modules, True):
+        if not option.long:
+            continue
+        for name in sorted(option.names):
+            res.append('    (\"{}\", OptionEnum::{}),'
+                       .format(name, option.enum_name()))
+    res.append('  ])')
+    res.append('});')
+    return '\n'.join(res)
+
+
+def generate_getnames_impl(modules):
+    """Generates the implementation for options::getNames()."""
+    names = set()
+    for _, option in all_options(modules):
+        names.update(option.names)
+    res = ', '.join(map(lambda s: '"' + s + '"', sorted(names)))
+    return wrap_line(res, 4, break_on_hyphens=False)
+
+
+# eikon: what `set` reaches that is not ported, as safe mode reaches it only
+# through expert options, which it refuses to set and which nothing sets
+# internally: the handlers and predicates left out of options_handler.rs,
+# and the types whose `handleOption` options_public_template.rs leaves out.
+UNPORTED_SETTERS = {
+    'setErrStream', 'enableTraceTag', 'setResourceWeight', 'showTraceTags',
+    'double', 'ManagedIn', 'ManagedErr', 'ManagedOut'
+}
+
+
+def _set_unported(option):
+    """eikon: what `option`'s case of `set` calls that is not ported, if
+    anything. Checks that the option is expert."""
+    calls = list(option.predicates)
+    if option.handler:
+        calls.append(option.handler)
+    elif not option.mode:
+        calls.append(option.type)
+    unported = [c for c in calls if c in UNPORTED_SETTERS]
+    if unported and option.category != 'expert':
+        die("option '{}' needs {}, which is not ported, but is {}".format(
+            option, ', '.join(unported), option.category))
+    return unported
+
+
+def _option_lookup():
+    """eikon: `auto it = NAME_TO_ENUM.find(name);` with its check."""
+    return [
+        'let it = match NAME_TO_ENUM.get(name) {',
+        '  Some(it) => *it,',
+        '  None => throw!(OptionException::new(format!("Unrecognized option key or setting: {name}"))),',
+        '};',
+    ]
+
+
+def _rust_field(module, option, holder='options'):
+    """eikon: `holder.module.name`: the holder is an accessor."""
+    return '{}.{}().{}'.format(holder, module.id, rust_ident(option.name))
+
+
+def generate_get_impl(modules):
+    """Generates the implementation for options::get()."""
+    res = _option_lookup()
+    res.append('match it {')
+    for module, option in all_options(modules, True):
+        if not option.name or not option.long:
+            continue
+        field = _rust_field(module, option)
+        ret = None
+        if option.type == 'bool':
+            ret = 'if {} {{ "true" }} else {{ "false" }}.to_string(),'.format(field)
+        elif option.type == 'std::string':
+            ret = '{}.clone(),'.format(field)
+        elif is_numeric_cpp_type(option.type):
+            ret = 'std_string::to_string({}),'.format(field)
+        else:
+            ret = '{{ let mut s = stringstream::new(); stream!(&mut s, &{}); s.str() }}'.format(field)
+        res.append('  OptionEnum::{} => {}'.format(option.enum_name(), ret))
+    res.append('  _ => {')
+    res.append('    throw!(OptionException::new(format!("Ungettable option key or setting: {name}")));')
+    res.append('  }')
+    res.append('}')
+    return '\n  '.join(res)
+
+
+def _set_handlers(option):
+    """Render handler call for options::set()."""
+    if option.handler:
+        return 'opts.handler().{}(name, optionarg)'.format(option.handler)
+    elif option.mode:
+        return 'stringTo{}(optionarg)'.format(option.type)
+    return 'handlers::handleOption::<{}>(name, optionarg)'.format(
+        rust_type(option.type))
+
+
+def _set_predicates(module, option):
+    """Render predicate calls for options::set()."""
+    res = []
+    if option.minimum:
+        res.append(
+            'OptionsHandler::checkMinimum(name, value, {});'
+            .format(rust_bound(option.minimum, option.type)))
+    if option.maximum:
+        res.append(
+            'OptionsHandler::checkMaximum(name, value, {});'
+            .format(rust_bound(option.maximum, option.type)))
+    res += [
+        'opts.handler().{}(name, value);'.format(x) for x in option.predicates
+    ]
+    if module.id == 'printer':
+        res.append('io_utils::setDefault{}(value);'.format(option.name_capitalized))
+
+    return res
+
+
+def generate_set_impl(modules):
+    """Generates the implementation for options::set()."""
+    res = _option_lookup()
+    res.append('match it {')
+    for module, option in all_options(modules, True):
+        if not option.long:
+            continue
+        res.append('  OptionEnum::{} => {{'.format(option.enum_name()))
+        unported = _set_unported(option)
+        if unported:
+            res.append('    // eikon: not ported ({}).'.format(', '.join(unported)))
+            res.append('    Unreachable!("set {}: safe mode refuses to set this expert option");'
+                       .format(option.long_name))
+        else:
+            res.append('    let value = {};'.format(_set_handlers(option)))
+            for pred in _set_predicates(module, option):
+                res.append('    {}'.format(pred))
+            if option.name:
+                res.append('    opts.write_{module}().{name} = value;'.format(
+                    module=module.id, name=rust_ident(option.name)))
+                res.append('    opts.write_{module}().{name}WasSetByUser = true;'.format(
+                    module=module.id, name=option.name))
+        res.append('  }')
+    res.append('}')
+    return '\n  '.join(res)
+
+
+def rust_category(category):
+    """`cpp_category`: the `Category` of an option."""
+    assert category
+    return f'Category::{category.upper()}'
+
+
+def _rust_strings(strings):
+    """eikon: a `Vec<String>` of `strings`."""
+    return 'vec![{}]'.format(', '.join(
+        '"{}".to_string()'.format(s) for s in strings))
+
+
+def generate_getinfo_impl(modules):
+    """Generates the implementation for options::getInfo()."""
+    res = _option_lookup()
+    res.append('match it {')
+    for module, option in all_options(modules, True):
+        if not option.long:
+            continue
+        constr = None
+        fmt = {
+            'name': option.long_name,
+            'alias': _rust_strings(option.alias or []),
+            'type': option.type,
+            'no_support': _rust_strings(option.no_support or []),
+            'category': rust_category(option.category)
+        }
+        if option.name:
+            fmt['value'] = _rust_field(module, option, 'opts')
+            fmt['setbyuser'] = 'opts.{}().{}WasSetByUser'.format(
+                module.id, option.name)
+        if not option.name:
+            fmt['setbyuser'] = 'false'
+            constr = 'ValueInfoVariant::VoidInfo(VoidInfo {{}})'
+        elif option.type in ['bool', 'std::string']:
+            fmt['default'] = rust_default(option)
+            fmt['variant'] = 'ValueInfo_' + rust_type(option.type)
+            if option.type == 'std::string':
+                fmt['value'] += '.clone()'
+            constr = 'ValueInfoVariant::{variant}(ValueInfo {{ defaultValue: {default}, currentValue: {value} }})'
+        elif option.type == 'double' or is_numeric_cpp_type(option.type):
+            fmt['default'] = rust_default(option)
+            fmt['variant'] = 'NumberInfo_' + rust_type(option.type)
+            fmt['minimum'] = 'Some({})'.format(
+                rust_bound(option.minimum, option.type)) if option.minimum else 'None'
+            fmt['maximum'] = 'Some({})'.format(
+                rust_bound(option.maximum, option.type)) if option.maximum else 'None'
+            constr = 'ValueInfoVariant::{variant}(NumberInfo {{ defaultValue: {default}, currentValue: {value}, minimum: {minimum}, maximum: {maximum} }})'
+        elif option.mode:
+            modes = { key: value[0]['name'] for key,value in option.mode.items() }
+            fmt['modes'] = ', '.join(['"{}"'.format(s) for s in sorted(modes.values())])
+            fmt['default'] = modes[option.default]
+            constr = 'ValueInfoVariant::ModeInfo(ModeInfo::new("{default}", {value}, &[{modes}]))'
+        else:
+            constr = 'ValueInfoVariant::VoidInfo(VoidInfo {{}})'
+        res.append("  OptionEnum::{} => OptionInfo {{".format(option.enum_name()))
+        line = '    name: "{name}".to_string(), aliases: {alias}, noSupports: {no_support}, setByUser: {setbyuser}, category: {category}, valueInfo: ' + constr + ','
+        res.append(line.format(**fmt))
+        res.append('  },')
+    res.append("}")
+    return '\n  '.join(res)
 
 
 ################################################################################
@@ -674,6 +919,12 @@ def codegen_all_modules(modules, src_dir, build_dir, dst_dir, tpls):
         'holder_mem_inits': generate_holder_mem_inits(modules),
         'write_functions': generate_write_functions(modules),
         'holder_mem_copy': generate_holder_mem_copy(modules),
+        # options/options_public.cpp
+        'getnames_impl': generate_getnames_impl(modules),
+        'option_enum_and_table': generate_option_enum_and_table(modules),
+        'get_impl': generate_get_impl(modules),
+        'set_impl': generate_set_impl(modules),
+        'getinfo_impl': generate_getinfo_impl(modules),
     }
     for tpl in tpls:
         write_file(dst_dir, tpl['output'], tpl['content'].format(**data))
@@ -829,6 +1080,7 @@ def mkoptions_main():
     global_tpls = [
         {'input': 'options/io_utils_template.rs'},
         {'input': 'options/options_template.rs'},
+        {'input': 'options/options_public_template.rs'},
     ]
 
     # Load all template files

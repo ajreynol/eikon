@@ -86,6 +86,19 @@ developer finds everything else where cvc5 has it. In detail:
   expert options, are always the standard streams, and what opens a file
   for them is not ported
   ([src/options/managed_streams.rs](../src/options/managed_streams.rs)).
+  Likewise for setting options: safe mode refuses every expert option from
+  the user (`SolverEngine::setOption`), and cvc5 itself sets only six
+  options, by name (`produce-models`, `produce-unsat-cores`, `sygus`,
+  `miniscope-quant`, `dt-share-sel` and `output-language`), so a handler
+  that only other expert options reach is not ported: `handleOption<double>`
+  (every double option is expert), the opening of a managed stream, and
+  the predicates of `--err`, `--trace`, `--rweight` and `--show-trace-tags`.
+  The generated `options::set` keeps a case for every option, and those
+  cases are `Unreachable!`; mkoptions.py checks that each is an expert
+  option ([src/options/options_public_template.rs](../src/options/options_public_template.rs)).
+  A branch for an option value that safe mode never has when the handler
+  runs goes too (`checkBvSatSolver`'s check of a bit-vector solver other
+  than `bitblast`, as `--bv-solver` does not support proofs).
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
   `set.card` (bounded integers under finite model finding), `int.pow2`,
@@ -252,6 +265,11 @@ how the comparisons treat them:
   [printer_differences.rs](../test/unit/printer/printer_differences.rs)
   tests eikon's.
 
+- A verbosity from 2^31 to 2^32 - 1 leaves warnings on, where cvc5 turns
+  them off ("A verbosity of 2^31 turns warnings off"). No regression sets
+  such a verbosity; [options_public.rs](../test/unit/options/options_public.rs)
+  tests eikon's.
+
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
 fixes, through distributions whose algorithms it leaves to the library.
@@ -272,6 +290,20 @@ matched once upstream fixes them (the pinned commit is one such fix).
 input in scope, eikon reports one, but its message, and for an input out of
 scope its point, may differ. The same holds for other minor details of
 output, which are decided as they come up and recorded here.
+
+**eikon reports itself, not cvc5** (decided by Claude with the maintainer's
+leave, 2026-12-09). `--version`, `--copyright` and `--show-config` describe
+eikon's build ([src/base/configuration.rs](../src/base/configuration.rs)):
+the name `eikon`, its package's version, the release and commit of cvc5 it
+ports (read from `scripts/deps.lock` by build.rs), the Rust compiler, its
+licence and libraries (malachite, under the LGPLv3), and no optional
+library of cvc5's, GMP and MPFR included. It is a safe build with
+statistics, without tracing or the portfolio, which belongs to the driver.
+Messages that name cvc5 as a build ("requires a Kissat build of cvc5") keep
+cvc5's words. `std::to_string` of a `double` (`get-option` of a double
+option) rounds a tie of the seventh decimal as Rust's formatting does, which
+may differ from `printf`'s; only the defaults of those options, all expert,
+can be read in safe mode, and none is such a tie.
 
 **Hash tables iterate in their own order** (decided by the maintainer,
 2026-12-09: low-level details need not match). eikon's `HashMap` and
@@ -305,8 +337,9 @@ compare. Meanwhile:
   yet waits, and its file says why.
 - **Generated code against cvc5's.** [scripts/compare-generated](../scripts/compare-generated)
   compares what eikon's generators wrote with what cvc5's wrote in its
-  build: the names, their order and the tables made from them. It needs
-  the reference build.
+  build: the names, their order and the tables made from them, and for the
+  options what each option's case of `get`, `set` and `getInfo` reads,
+  calls and writes. It needs the reference build.
 - **Classes against cvc5's own code.** Where a cvc5 class can be compiled on
   its own, a driver compiles it from `deps/cvc5` and runs it beside eikon's
   port on the same random cases. [scripts/compare-arith](../scripts/compare-arith)
@@ -404,10 +437,10 @@ naming the cvc5 files at the pin, for example
 order of definitions follows cvc5's. What the file does not port yet, it
 says.
 
-**Build options are Cargo features.** cvc5's `CVC5_ASSERTIONS`,
-`CVC5_TRACING` and `CVC5_DEBUG` are the features `assertions`, `tracing` and
-`debug`. The safe build defines none of them, and neither does eikon by
-default.
+**Build options are Cargo features.** cvc5's `CVC5_ASSERTIONS` and
+`CVC5_DEBUG` are the features `assertions` and `debug`. The safe build
+defines neither, and neither does eikon by default. `CVC5_TRACING` has no
+feature, as tracing is not ported (above).
 
 **Not ported:** `src/lib/` (C replacements for platform functions),
 `src/include/` (export macros), the C, Java and Python bindings in
@@ -572,7 +605,15 @@ trait `ostream: fmt::Write` with `iword(index) -> &mut i64`, and
 - the standard streams `cout()` and `cerr()`, thread-local
   `Rc<RefCell<stdstream>>`s, which the managed streams' `operator*` returns;
 - `formatter_stream`, a `fmt::Formatter` with words of its own, through
-  which a `Display` implementation writes as to a fresh stream.
+  which a `Display` implementation writes as to a fresh stream;
+- `null_os()`, the stream that discards what it is given
+  ([src/base/output.rs](../src/base/output.rs)).
+
+A pointer to a stream that may be changed (the warning channel's `d_os`)
+is an `Rc<RefCell<dyn ostream>>`, and two are the same stream when they
+point to the same object. A global object of cvc5's that holds one
+(`WarningChannel`) is thread-local, as `cout()` is, behind a function of its
+name; `Warning() << a << b` is `Warning!(a, b)`.
 
 `std::ostream&` is `&mut dyn ostream` everywhere, the type rules' `errOut`
 included. `out << a << b` is `stream!(out, a, b)`, which calls
@@ -904,12 +945,35 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   and `find` returns an `Option` where cvc5 returns `end()`.
 - A container's `Allocator` template parameter is dropped, and its
   `HashFcn` is the key's `Hash`.
+- A helper object that cvc5 gives a pointer back to the object that owns it,
+  where the owner needs it only to call it (`Options::d_handler`, an
+  `OptionsHandler` holding `Options*`), is not kept: the owner's accessor
+  makes one that borrows the owner mutably while it is used
+  (`opts.handler().setVerbosity(name, value)`), and its methods take
+  `&mut self`, `const` ones included, as they write through the borrow
+  ([src/options/options_handler.rs](../src/options/options_handler.rs)).
+  (Decided with the options setter, 2026-12-09.)
+- A function template that cvc5 specializes for each type it handles
+  (`handlers::handleOption<T>`, whose primary template fails to compile) is
+  a generic function over a trait, named for its role (`HandleOption`), with
+  an `impl` for each specialization; a type without one does not compile,
+  as in cvc5. What a template reads of `std::numeric_limits<T>` is a trait
+  of the same name with associated constants.
+- A `std::variant` is an enum whose variants are named for the alternatives'
+  types, with a suffix for a template argument (`NumberInfo<int64_t>` is
+  `NumberInfo_i64`); the enum is named for what it holds when cvc5 gives it
+  no name (`OptionInfo::valueInfo` is a `ValueInfoVariant`).
+- `std::stoll`, `std::stoull` and `std::to_string`, whose results decide
+  which option values cvc5 accepts, keep their C++ names in
+  [src/base/std_string.rs](../src/base/std_string.rs), as `strtoll` and
+  `printf`'s `%f` compute them, and throw what libc++ throws.
 
 **Not yet decided**, and code that depends on one waits:
 
 - **Mutual references.** The theory engine, the theories, their inference
   managers and the equality engine hold pointers or references to one
-  another.
+  another. (A helper that points back to its owner only to be called by it,
+  `OptionsHandler`, is decided, above.)
 - **Two cases of inheritance** that the rule above does not cover: a
   `dynamic_cast` to a derived class, and an override that calls the version
   of the class that declares the method (`Base::f()`): once an

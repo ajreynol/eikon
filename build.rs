@@ -121,12 +121,104 @@ fn generate_options(python: &str, root: &Path, out: &Path) {
         "src/options/module_template.rs",
         "src/options/options_template.rs",
         "src/options/io_utils_template.rs",
+        "src/options/options_public_template.rs",
     ]
     .iter()
     .chain(OPTIONS_TOML_FILES)
     {
         println!("cargo:rerun-if-changed={input}");
     }
+}
+
+/// The facts that cvc5's CMake writes into `cvc5config.h` and
+/// `git_versioninfo.cpp` for `Configuration` (src/base/configuration.rs), as
+/// environment variables of the crate's compilation: the release and commit
+/// of cvc5 that eikon ports (scripts/deps.lock), the Rust compiler, and the
+/// time of this build (`__DATE__ " " __TIME__`), in UTC, or at
+/// `SOURCE_DATE_EPOCH` if it is set.
+fn configuration(root: &Path) {
+    let lock_file = "scripts/deps.lock";
+    println!("cargo:rerun-if-changed={lock_file}");
+    let lock = std::fs::read_to_string(root.join(lock_file)).expect("could not read the pin");
+    for (key, var) in [
+        ("release", "EIKON_CVC5_RELEASE"),
+        ("commit", "EIKON_CVC5_COMMIT"),
+    ] {
+        let field = format!("\"{key}\":");
+        let rest = &lock[lock.find(&field).expect("the pin has no such field") + field.len()..];
+        let value = rest
+            .split('"')
+            .nth(1)
+            .expect("the pin's field is not a string");
+        // The release is a tag of cvc5's, `cvc5-1.5.0`.
+        let value = value.strip_prefix("cvc5-").unwrap_or(value);
+        println!("cargo:rustc-env={var}={value}");
+    }
+
+    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let version = Command::new(&rustc)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let version = version
+        .strip_prefix("rustc ")
+        .unwrap_or(&version)
+        .to_string();
+    println!(
+        "cargo:rustc-env=EIKON_RUSTC_VERSION={}",
+        if version.is_empty() {
+            "unknown"
+        } else {
+            &version
+        }
+    );
+
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let secs = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        });
+    println!(
+        "cargo:rustc-env=EIKON_COMPILED_DATE_TIME={}",
+        date_time(secs)
+    );
+}
+
+/// `secs` since the epoch as `__DATE__ " " __TIME__` writes it:
+/// `Dec  9 2026 17:02:11`.
+fn date_time(secs: u64) -> String {
+    // The civil date of a count of days since 1970-01-01 (Howard Hinnant's
+    // `civil_from_days`).
+    let z = (secs / 86400) as i64 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let t = secs % 86400;
+    format!(
+        "{} {:>2} {} {:02}:{:02}:{:02}",
+        MONTHS[(month - 1) as usize],
+        day,
+        year,
+        t / 3600,
+        t / 60 % 60,
+        t % 60
+    )
 }
 
 fn main() {
@@ -186,6 +278,7 @@ fn main() {
 
     // src/CMakeLists.txt
     generate_options(&python, &root, &out);
+    configuration(&root);
 
     // src/theory/CMakeLists.txt
     generate(

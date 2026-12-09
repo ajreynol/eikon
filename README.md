@@ -11,7 +11,8 @@ is the start of the term layer: `Node`, `TypeNode`, `NodeManager` and their
 attributes, with cvc5's `Kind` generated from cvc5's own kinds files by its
 generator ported to write Rust; the payloads of constants in `src/util`;
 the parts of `src/base` and `src/theory` they rest on; cvc5's options,
-generated from its options files the same way; the context-dependent
+generated from its options files the same way, with the handlers that set
+them by name; the context-dependent
 objects of `src/context`; and the printers of `src/printer` (SMT-LIB and
 AST), through which nodes, types and kinds print. The rules of the port
 are in [docs/porting.md](docs/porting.md).

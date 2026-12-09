@@ -46,13 +46,11 @@ license.workspace = true
 repository.workspace = true
 
 # cvc5's build options that change what is compiled. The safe build, which
-# eikon follows, turns all three off.
+# eikon follows, turns both off; tracing, the third, is not ported.
 [features]
 default = []
 # CVC5_ASSERTIONS: Assert! and AssertArgument! check their conditions.
 assertions = []
-# CVC5_TRACING: Trace! prints.
-tracing = []
 # CVC5_DEBUG: debug-only bookkeeping.
 debug = []
 

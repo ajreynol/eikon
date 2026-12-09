@@ -35,6 +35,7 @@ mod node {
 mod options {
     mod generated_options;
     mod io_utils;
+    mod options_public;
 }
 
 mod printer {

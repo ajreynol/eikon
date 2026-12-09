@@ -857,6 +857,83 @@ Echocvc5::Command(hi)
 **Suggested change:** `EmptyCommand(`, `EchoCommand(` and
 `DatatypeDeclarationCommand([`. eikon prints these.
 
+## A verbosity of 2^31 turns warnings off
+
+`--verbosity` is an `int64_t`
+([base_options.toml:47-54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/base_options.toml#L47-L54)), but
+its predicate `setVerbosity` takes an `int`
+([options_handler.h:81](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.h#L81),
+[options_handler.cpp:163-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L163-L182)),
+so the value is narrowed before `value < 0` decides whether warnings go to
+`std::cerr` or to `null_os`. A verbosity from 2^31 to 2^32 - 1 is negative
+as an `int`, and turns the warnings off while it raises the verbosity. On
+an input without `set-logic`:
+
+```smt2
+(declare-fun x () Int)
+(assert (> x 0))
+(check-sat)
+```
+
+`--verbosity=2147483647` prints the warning "No set-logic command was given
+before this point." with the verbose output, `--verbosity=2147483648` and
+`--verbosity=4294967295` print the verbose output without it, and
+`--verbosity=4294967296` prints it again.
+
+**Suggested change:** declare `setVerbosity`'s `value` as `int64_t`, the
+option's type. eikon makes this change
+([src/options/options_handler.rs](../src/options/options_handler.rs)).
+
+## A large `--tlimit` terminates cvc5 on macOS
+
+The driver installs the time limit with `setitimer`
+([time_limit.cpp:76-110](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/time_limit.cpp#L76-L110)), and throws an
+`internal::Exception` when `setitimer` fails. macOS refuses a timer longer
+than 10^8 seconds (`EINVAL`), so a `--tlimit` above 10^11 milliseconds makes
+it throw. `install_time_limit` is called from `runCvc5`
+([driver_unified.cpp:94](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L94)), and `main`
+catches only the API's exceptions and `OptionException`
+([main.cpp:31-88](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/main.cpp#L31-L88)), so the exception
+reaches `std::terminate`. On macOS, `cvc5 --tlimit=1000000000000` on any
+input prints
+
+```
+cvc5 was terminated by the C++ runtime.
+Perhaps an exception was thrown during stack unwinding.
+```
+
+while `--tlimit=100000000000` runs normally.
+
+**Suggested change:** treat a limit longer than the timer accepts as no
+limit (or cap it), and catch `internal::Exception` in `main` with the
+others. eikon has not ported the driver yet; when it does, it makes this
+change.
+
+## A bit-blasting error suggests a SAT solver that cvc5 does not have
+
+`checkBvSatSolver` refuses lazy bit-blasting with a SAT solver that does not
+support it, and suggests another:
+
+```c++
+ss << m << " does not support lazy bit-blasting." << std::endl
+   << "Try --bv-sat-solver=minisat";
+```
+
+([options_handler.cpp:303-319](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L303-L319)).
+`minisat` is not a mode of `--bv-sat-solver`, whose modes are
+`cryptominisat`, `cadical` and `kissat`
+([bv_options.toml:4-18](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/bv_options.toml#L4-L18)):
+`cvc5 --bv-sat-solver=minisat` answers "unknown option for
+--bv-sat-solver: `minisat'". Its condition also lists all three modes, so
+it holds for every mode. The safe build cannot reach the message: the check
+applies to bit-vector solvers other than `bitblast`, and safe mode refuses
+`--bv-solver` ("cannot set option bv-solver in safe mode, as this option
+does not support proofs").
+
+**Suggested change:** drop the suggestion, or name a mode that supports
+lazy bit-blasting if there is one, and drop the condition on the mode.
+eikon leaves the check out, as safe mode never reaches it.
+
 ## Code that nothing reaches
 
 - `DatatypesEnumerator::hasCycles`
@@ -917,14 +994,22 @@ Echocvc5::Command(hi)
   declared, never defined or called; the SMT-LIB printer letifies in
   `toStream(out, n, toDepth, dag)`. The AST printer's method of that name is
   its own.
+- `OptionsListener`
+  ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
+  nothing derives from it or holds one. Only its forward declaration in
+  options_template.h
+  ([:33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_template.h#L33)) and
+  two `#include`s (options_template.cpp and options_public_template.cpp)
+  remain, and the comments of `Options`'s deleted copy constructor and
+  assignment still give "an explicit list of Listeners to respond to" as
+  their reason.
 
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
 eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
-three bound variable identifiers and `Smt2Printer::toStreamWithLetify`; the
-others are in files it has not ported
-yet. It
+three bound variable identifiers, `Smt2Printer::toStreamWithLetify` and
+options_listener.h; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

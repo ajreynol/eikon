@@ -8,11 +8,13 @@
 // eikon: each reference member that cvc5 binds to a holder
 // (`const options::HolderARITH& arith;`) is an accessor (`arith()`), since a
 // Rust struct cannot hold a reference to its own field (docs/porting.md). The
-// holders need no forward declarations. Not yet ported: `d_handler` and
-// `handler()`, as the OptionsHandler keeps a pointer back to its Options
+// holders need no forward declarations. There is no `d_handler`:
+// `handler()` makes an OptionsHandler that borrows the options while it is
+// used, where cvc5's Options owns one that points back to it
 // (docs/porting.md, "Mutual references").
 
 use crate::options;
+use crate::options::options_handler::OptionsHandler;
 
 pub struct Options {
 ${holder_mem_decls}$
@@ -37,6 +39,12 @@ impl Options {
   // Listeners to respond to: Options is not `Clone`.
 
 ${holder_ref_decls}$
+
+  /// `options::OptionsHandler& handler() const`: a handler of these options,
+  /// which borrows them while it is used.
+  pub fn handler(&mut self) -> OptionsHandler<'_> {
+    OptionsHandler::new(self)
+  }
 
 ${write_functions}$
 
