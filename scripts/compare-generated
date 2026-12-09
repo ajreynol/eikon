@@ -20,6 +20,7 @@ the same, 1 when something differs, and 2 when there is nothing to compare.
 import glob
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -120,6 +121,9 @@ def compare(what, ours, theirs, also=frozenset()):
 
 
 def main():
+    # The reference must be cvc5 at the pin, and its build that commit's.
+    if subprocess.run([os.path.join(ROOT, "scripts", "check-pin"), "--reference"]).returncode:
+        return 2
     out = sys.argv[1] if len(sys.argv) > 1 else newest_out_dir()
     if out is None:
         print("compare-generated: no eikon build found; run cargo build first")

@@ -66,6 +66,27 @@ without being redesigned.
   to.
 - **Anything outside safe mode.**
 
+## The cvc5 it follows
+
+eikon follows cvc5's `main` branch at commit
+[3c7bf3e8](https://github.com/cvc5/cvc5/tree/3c7bf3e8de9492898539f0a8a3b1eea481de1f34)
+of 2026-12-07 ("Order E-matching's triggers by their nodes, not their
+addresses", #13293), which its safe build calls version 1.4.3.dev, the
+development version after 1.4.2. It has followed that commit since its first
+port, so every ported file is that commit's file.
+[scripts/deps.lock](scripts/deps.lock) pins it, every link into cvc5 in this
+repository is to it, and each eikon file says on its first lines which cvc5
+files it ports.
+
+`scripts/check-pin` checks that the reference in `deps/cvc5`, its build, the
+links and those first lines agree with the pin; the comparison scripts check
+the reference and its build before they compare. The pin moves only
+deliberately ([docs/porting.md](docs/porting.md), "Re-pinning is
+deliberate"): `scripts/pin-diff <commit>` lists what moving it would touch,
+the cvc5 files changed since the pin with the eikon files that port them,
+and the entries of [docs/cvc5-changes.md](docs/cvc5-changes.md) to look at
+again.
+
 ## Running it
 
 Nothing runs yet. `cargo build` builds the library and `cargo test` runs

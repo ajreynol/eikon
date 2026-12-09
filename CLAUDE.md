@@ -20,6 +20,13 @@ must match, where a cvc5 file goes, and what is still undecided).
   reference build's interpreter has it: `PYTHON=deps/cvc5/build/venv-*/bin/python3`.
 - `scripts/fetch-cvc5` restores `deps/cvc5` at the pin and builds the
   reference binary `deps/cvc5/build/bin/cvc5`; `--source` only fetches.
+- `scripts/check-pin` checks that `deps/cvc5`, its build, every link into
+  cvc5 and every file's "Port of" line agree with the pin in
+  `scripts/deps.lock`. The compare scripts run its `--reference` part
+  first; run the whole of it after adding links or ported files.
+- `scripts/pin-diff <commit>` lists what moving the pin to `<commit>` would
+  touch: changed cvc5 files with the eikon files that port them, and the
+  `docs/cvc5-changes.md` entries to look at again. It changes nothing.
 - `scripts/compare-generated` compares eikon's generated code with cvc5's;
   run it after changing a generator, a template or a kinds file.
 - `scripts/compare-arith` runs cvc5's own `Integer`, `Rational` and other

@@ -134,6 +134,25 @@ change of its own: it ports upstream's changes between the old pin and the
 new one, and nothing else. The proposal's warning stands: the port fails if
 porting does not outrun upstream change.
 
+eikon follows one commit at a time: every ported file is the pinned commit's
+file, the links into cvc5 name that commit, and
+[scripts/check-pin](../scripts/check-pin) checks both, with the reference in
+`deps/cvc5` and its build. Moving the pin, once the maintainer has chosen
+the new commit:
+
+1. `scripts/pin-diff <commit>` lists the changed cvc5 files that eikon
+   ports, with the eikon files that port them, the generators and kinds
+   files among them, and the entries of [cvc5-changes.md](cvc5-changes.md)
+   that link into changed files.
+2. Port those changes, file by file; leave out what safe mode excludes, as
+   everywhere.
+3. Look at each listed entry again. Where cvc5 has fixed the bug, eikon
+   follows cvc5's fix and the entry goes; otherwise re-check it on the new
+   binary and move its links to the new commit.
+4. Move the commit and date in `scripts/deps.lock`, and the commit, date and
+   version in README.md, "The cvc5 it follows"; run `scripts/fetch-cvc5`,
+   `scripts/check-pin`, then every comparison and the tests.
+
 Open: how often to re-pin, and on what trigger.
 
 ## What must match
@@ -648,7 +667,7 @@ Open, each to be settled before eikon first answers `unsat`:
   argument inside one module;
 - the pathos pin, and whether the CPC that the pinned cvc5 writes is the CPC
   that pathos checks. At pathos `b0c45276` (2026-12-07) pathos checks CPC as
-  logos `c88e4c2d` defines it; that has not been compared with what cvc5
-  `3c7bf3e8` writes.
+  logos `c88e4c2d` defines it; that has not been compared with what cvc5 at
+  the pin writes.
 
 `sat` and `unknown` carry no guarantee from pathos.

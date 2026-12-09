@@ -44,3 +44,4 @@ cd "$DIR"
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
 make -C build -j"$JOBS"
 echo "fetch-cvc5: $("$DIR/build/bin/cvc5" --version | head -1)"
+"$ROOT/scripts/check-pin" --reference

@@ -535,6 +535,9 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
+    # The reference must be cvc5 at the pin, and its build that commit's.
+    if subprocess.run([os.path.join(ROOT, "scripts", "check-pin"), "--reference"]).returncode:
+        return 2
     if not os.path.exists(os.path.join(BUILD, "src", "CMakeFiles", "cvc5.dir", "link.txt")):
         print("compare-nodes: no reference build; run scripts/fetch-cvc5")
         return 2

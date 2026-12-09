@@ -455,6 +455,9 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=20000)
     args = ap.parse_args()
+    # The reference must be cvc5 at the pin, and its build that commit's.
+    if subprocess.run([os.path.join(ROOT, "scripts", "check-pin"), "--reference"]).returncode:
+        return 2
     if not os.path.exists(os.path.join(CVC5, "build", "CMakeCache.txt")):
         print("compare-arith: deps/cvc5 is not configured; run scripts/fetch-cvc5")
         return 2
