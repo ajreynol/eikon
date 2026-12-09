@@ -31,7 +31,7 @@ without being redesigned.
 - **Safe mode only, and nothing outside it.** cvc5's safe mode admits no
   expert options or theories, and no feature without full proof and model
   support
-  ([`set_defaults.cpp`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197)).
+  ([`set_defaults.cpp`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L197)).
   What it excludes is not ported, and is deleted where it was: separation
   logic, bags, finite fields, floating point, the theories' expert
   extensions, and code that only libraries absent from the safe build
@@ -69,12 +69,12 @@ without being redesigned.
 
 ## The cvc5 it follows
 
-eikon follows cvc5's `main` branch at commit
-[3c7bf3e8](https://github.com/cvc5/cvc5/tree/3c7bf3e8de9492898539f0a8a3b1eea481de1f34)
-of 2026-12-07 ("Order E-matching's triggers by their nodes, not their
-addresses", #13293), which its safe build calls version 1.4.3.dev, the
-development version after 1.4.2. It has followed that commit since its first
-port, so every ported file is that commit's file.
+eikon follows cvc5 1.5.0, the release tagged on 2026-12-09 at commit
+[2a078f06](https://github.com/cvc5/cvc5/tree/2a078f06930b52bdfaa46e31d8443504b2a98c63)
+("Bump version to 1.5.0") on cvc5's `main` branch, so every ported file is
+that commit's file. Its first port followed 3c7bf3e8 of 2026-12-07, a
+development version after 1.4.2; the 17 commits to 1.5.0 changed nothing
+eikon ports but what it had already deleted (`eqrange`, which cvc5 removed).
 [scripts/deps.lock](scripts/deps.lock) pins it, every link into cvc5 in this
 repository is to it, and each eikon file says on its first lines which cvc5
 files it ports.

@@ -2,7 +2,8 @@
   "_comment": "The commits eikon is held to. Moved only deliberately, by the maintainer: see docs/porting.md, \"The reference\".",
   "cvc5": {
     "ref": "main",
-    "commit": "3c7bf3e8de9492898539f0a8a3b1eea481de1f34",
-    "date": "2026-12-07"
+    "release": "cvc5-1.5.0",
+    "commit": "2a078f06930b52bdfaa46e31d8443504b2a98c63",
+    "date": "2026-12-09"
   }
 }

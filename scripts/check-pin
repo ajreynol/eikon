@@ -76,7 +76,7 @@ def check_build(commit):
         return ["deps/cvc5/build/bin/cvc5 is missing; run scripts/fetch-cvc5"]
     r = subprocess.run([BINARY, "--version"], capture_output=True, text=True)
     lines = r.stdout.splitlines()
-    # "cvc5 1.4.3.dev+HEAD@3c7bf3e [git 3c7bf3e on branch HEAD]"
+    # "cvc5 1.5.0 [git 2a078f0 on branch HEAD]"
     # "compiled as a safe build with ..."
     if not lines or f"[git {commit[:7]}" not in lines[0]:
         return [f"deps/cvc5/build/bin/cvc5 was not built from the pin {commit[:7]} "

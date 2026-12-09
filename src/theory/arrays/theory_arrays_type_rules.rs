@@ -3,11 +3,9 @@
 //! Typing and cardinality rules for the theory of arrays.
 //!
 //! Not ported: `ArrayLambdaTypeRule`, the type rule of `ARRAY_LAMBDA`, which
-//! nothing in cvc5 builds; and `ArrayEqRangeTypeRule`, the type rule of
-//! `EQ_RANGE` (`eqrange`), which safe mode means to exclude (`--arrays-exp` is
-//! expert) although cvc5 lets some inputs with it through
-//! (docs/cvc5-changes.md, "`eqrange` gets past safe mode"). Both kinds are
-//! deleted (docs/porting.md, "Safe mode decides the scope").
+//! nothing in cvc5 builds (docs/cvc5-changes.md, "Kinds that nothing
+//! builds"); the kind is deleted (docs/porting.md, "Safe mode decides the
+//! scope").
 
 use std::fmt;
 

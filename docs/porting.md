@@ -39,9 +39,9 @@ goes.
 CoCoA, and some error messages differ. Safe mode turns off the theories and
 extensions without full proof and model support, and allows at most one
 regular option besides the defaults; the list at the pin is in
-[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/set_defaults.cpp#L134-L197),
+[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L197),
 and the kinds it rejects in input are in
-[`IllegalChecker`](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/smt/illegal_checker.cpp#L39-L167).
+[`IllegalChecker`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L39-L167).
 
 eikon is faithful to cvc5 within safe mode, and takes liberties in what it
 deletes and simplifies because of safe mode, as ava6 does. What safe mode
@@ -62,8 +62,6 @@ developer finds everything else where cvc5 has it. In detail:
   safe mode means to exclude (`--sets-exp` is expert) although cvc5 lets
   some inputs with them through
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
-  `eqrange`, likewise (`--arrays-exp` is expert;
-  [cvc5-changes.md](cvc5-changes.md#eqrange-gets-past-safe-mode));
   codatatypes, likewise (`--datatypes-exp` is expert;
   [cvc5-changes.md](cvc5-changes.md#codatatypes-get-past-safe-mode));
   and code that only the libraries the safe build lacks reach (libpoly:
@@ -110,7 +108,7 @@ at which eikon is to be compared with cvc5: the answer on each of cvc5's
 regressions that safe mode admits, with its options, as telos compares them,
 and the models and values they print. The `NodeManager` makes one node per
 operator kind first, so every later node id is smaller than cvc5's by the
-same number (127 at the pin), and the order of terms is unchanged; ids are
+same number (126 at the pin), and the order of terms is unchanged; ids are
 printed only for unnamed variables (`var_<id>`), which have not been seen in
 a model or a value. cvc5 also turns some of these numbers into terms:
 internal skolems carry their `InternalSkolemId`
@@ -160,6 +158,10 @@ the new commit:
 4. Move the commit and date in `scripts/deps.lock`, and the commit, date and
    version in README.md, "The cvc5 it follows"; run `scripts/fetch-cvc5`,
    `scripts/check-pin`, then every comparison and the tests.
+
+The pin has moved once: on 2026-12-09, from 3c7bf3e8 (2026-12-07) to the
+release 1.5.0, whose 17 commits changed only what eikon had already deleted
+(upstream removed `eqrange`).
 
 Open: how often to re-pin, and on what trigger.
 
