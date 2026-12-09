@@ -50,7 +50,6 @@
 // `getOracleFor`, `d_oracles`), and the floating-point, finite-field and bag
 // cases of `isSortKindAbstractable` and `mkAbstractType`.
 //
-// Not yet ported: the bound variable manager, `getKindForFunction`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
@@ -466,6 +465,34 @@ impl NodeManager {
     /// Get a Kind from an operator expression
     pub fn operatorToKind(n: &TNode) -> Kind {
         crate::expr::metakind::operatorToKind(&n.d_nv)
+    }
+
+    /// Get corresponding application kind for function
+    ///
+    /// Different functional nodes are applied differently, according to their
+    /// type. For example, uninterpreted functions (of FUNCTION_TYPE) are applied
+    /// via APPLY_UF, while constructors (of CONSTRUCTOR_TYPE) via
+    /// APPLY_CONSTRUCTOR. This method provides the correct application according
+    /// to which functional type fun has.
+    ///
+    /// @param fun The functional node
+    /// @return the correct application kind for fun. If fun's type is not function
+    /// like (see TypeNode::isFunctionLike), then UNDEFINED_KIND is returned.
+    pub fn getKindForFunction(fun: &TNode) -> Kind {
+        let tn = fun.getType(None);
+        if tn.isFunction() {
+            Kind::APPLY_UF
+        } else if tn.isDatatypeConstructor() {
+            Kind::APPLY_CONSTRUCTOR
+        } else if tn.isDatatypeSelector() {
+            Kind::APPLY_SELECTOR
+        } else if tn.isDatatypeTester() {
+            Kind::APPLY_TESTER
+        } else if tn.isDatatypeUpdater() {
+            Kind::APPLY_UPDATER
+        } else {
+            Kind::UNDEFINED_KIND
+        }
     }
 
     /// Determine whether Nodes of a particular Kind have operators.

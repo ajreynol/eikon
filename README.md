@@ -14,8 +14,9 @@ the parts of `src/base` and `src/theory` they rest on; cvc5's options,
 generated from its options files the same way, with the handlers that set
 them by name; the context-dependent
 objects of `src/context`; and the printers of `src/printer` (SMT-LIB and
-AST), through which nodes, types, kinds, models (`src/smt/model`) and
-unsat cores (`src/proof/unsat_core`) print. The rules of the port
+AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
+cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
+print. The rules of the port
 are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
@@ -101,8 +102,8 @@ Python with the `tomli` package); set `PYTHON` to choose the interpreter.
 `scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`;
 `scripts/compare-generated`, `scripts/compare-arith` and
 `scripts/compare-nodes` then compare eikon's generated code, numbers, term
-layer, context-dependent objects and printing (of terms, models and unsat
-cores) with cvc5's.
+layer, context-dependent objects and printing (of terms, models, unsat
+cores and grammars) with cvc5's.
 
 ## The name
 

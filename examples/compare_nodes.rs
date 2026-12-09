@@ -21,11 +21,13 @@ use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
+use eikon::expr::sygus_grammar::SygusGrammar;
 use eikon::options::io_utils;
 use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::TypeEnumerator;
+use eikon::theory::datatypes::utils;
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
@@ -702,6 +704,61 @@ fn main() {
             writeln!(out, "p= {}", ss.str().replace('\n', "\\n")).unwrap();
             continue;
         }
+        if f[0] == "GR" {
+            let mut w = f[1..].iter();
+            let mut word = || *w.next().unwrap();
+            let nv: usize = word().parse().unwrap();
+            let vars: Vec<Node> = (0..nv)
+                .map(|_| live[word().parse::<usize>().unwrap()].clone())
+                .collect();
+            let nn: usize = word().parse().unwrap();
+            let nts: Vec<Node> = (0..nn)
+                .map(|_| live[word().parse::<usize>().unwrap()].clone())
+                .collect();
+            let rec = word() != "0";
+            let ns: usize = word().parse().unwrap();
+            let mut g = SygusGrammar::new(&vars, &nts);
+            for _ in 0..ns {
+                let nt = &nts[word().parse::<usize>().unwrap()];
+                match word() {
+                    "r" => g.addRule(nt, &live[word().parse::<usize>().unwrap()]),
+                    "c" => g.addAnyConstant(nt, &nt.getType(None)),
+                    _ => g.addAnyVariable(nt),
+                }
+            }
+            let text = g.toString();
+            let tn = g.resolve(None);
+            let mut order: Vec<TypeNode> = vec![tn.clone()];
+            let mut k = 0;
+            while k < order.len() {
+                let dt = order[k].getDType();
+                for c in 0..dt.getNumConstructors() {
+                    for a in 0..dt.index(c).getNumArgs() {
+                        let at = dt.index(c).getArgType(a);
+                        if at.isSygusDatatype() && !order.contains(&at) {
+                            order.push(at);
+                        }
+                    }
+                }
+                k += 1;
+            }
+            for t in &order {
+                write!(out, "{} ", t.getId()).unwrap();
+                datatypes.push(t.clone());
+            }
+            let recText = if rec {
+                SygusGrammar::new_sdt(&vars, &tn).toString()
+            } else {
+                "-".to_string()
+            };
+            writeln!(out, "g= {text} | {recText}").unwrap();
+            continue;
+        }
+        if f[0] == "SZ" {
+            let n = &live[f[1].parse::<usize>().unwrap()];
+            writeln!(out, "sz={}", utils::getSygusTermSize(n)).unwrap();
+            continue;
+        }
         if f[0] == "RM" {
             let mut ss = stringstream::new();
             applySettings(&f[1..], &mut ss);
@@ -909,6 +966,7 @@ fn main() {
             "W" => SkolemManager::getOriginalForm(&live[f[1].parse::<usize>().unwrap()]),
             "M" => NodeManager::mkGroundTerm(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
             "V" => NodeManager::mkGroundValue(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
+            "SB" => utils::sygusToBuiltin(&live[f[1].parse::<usize>().unwrap()], Some(f[2] != "0")),
             "UV" => nm.mkConst(&UninterpretedSortValue::new(
                 &sortOf(&nm, &datatypes, f[1]),
                 &Integer::from(f[2].parse::<i64>().unwrap()),

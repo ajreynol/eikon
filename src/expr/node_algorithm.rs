@@ -1,5 +1,7 @@
 //! Port of src/expr/node_algorithm.{h,cpp}: the functions that datatypes
-//! (expr/dtype, expr/dtype_cons) use.
+//! (expr/dtype, expr/dtype_cons) and the sygus datatype utilities
+//! (theory/datatypes/sygus_datatype_utils) use. The overloads with a cache
+//! of visited nodes are `getVariables_visited` and `getSymbols_visited`.
 //!
 //! Common algorithms on nodes.
 //!
@@ -9,8 +11,7 @@
 //! Not yet ported: the other functions (`hasSubterm`, `hasSubtermMulti`,
 //! `hasSubtermKind(s)`, `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
 //! `hasFreeVar`, `hasFreeOrShadowedVar`, `hasClosure`,
-//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getVariables`,
-//! `getSymbols`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
+//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
 //! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
 //! `hasAbstractSubterm`).
 //!
@@ -169,6 +170,75 @@ fn getVariablesInternal(
 pub fn getFreeVariables(n: &TNode, fvs: &mut HashSet<Node>) -> bool {
     let mut scope: HashSet<TNode> = HashSet::default();
     getVariablesInternal(n, fvs, &mut scope, None)
+}
+
+/// Get all variables in n.
+/// @param n The node under investigation
+/// @param vs The set which free variables are added to
+/// @return true iff this node contains a free variable.
+pub fn getVariables(n: &TNode, vs: &mut HashSet<Node>) -> bool {
+    let mut visited: HashSet<TNode> = HashSet::default();
+    getVariables_visited(n, vs, &mut visited)
+}
+
+/// Get all variables in n.
+/// @param n The node under investigation
+/// @param vs The set which free variables are added to
+/// @param visited A cache of nodes we have already visited
+/// @return true iff this node contains a free variable.
+pub fn getVariables_visited(
+    n: &TNode,
+    vs: &mut HashSet<Node>,
+    visited: &mut HashSet<TNode>,
+) -> bool {
+    let mut visit: Vec<TNode> = Vec::new();
+    visit.push(n.clone());
+    while let Some(cur) = visit.pop() {
+        if !visited.contains(&cur) {
+            if cur.isVar() {
+                vs.insert(Node::from(&cur));
+            } else {
+                if cur.hasOperator() {
+                    visit.push(TNode::from(&cur.getOperator()));
+                }
+                visit.extend(cur.begin().cloned());
+            }
+            visited.insert(cur);
+        }
+    }
+
+    !vs.is_empty()
+}
+
+/// For term n, this function collects the symbols that occur as a subterms
+/// of n. A symbol is a variable that does not have kind BOUND_VARIABLE.
+/// @param n The node under investigation
+/// @param syms The set which the symbols of n are added to
+pub fn getSymbols(n: &TNode, syms: &mut HashSet<Node>) {
+    let mut visited: HashSet<TNode> = HashSet::default();
+    getSymbols_visited(n, syms, &mut visited);
+}
+
+/// For term n, this function collects the symbols that occur as a subterms
+/// of n. A symbol is a variable that does not have kind BOUND_VARIABLE.
+/// @param n The node under investigation
+/// @param syms The set which the symbols of n are added to
+/// @param visited A cache to be used for visited nodes.
+pub fn getSymbols_visited(n: &TNode, syms: &mut HashSet<Node>, visited: &mut HashSet<TNode>) {
+    let mut visit: Vec<TNode> = Vec::new();
+    visit.push(n.clone());
+    while let Some(cur) = visit.pop() {
+        if !visited.contains(&cur) {
+            visited.insert(cur.clone());
+            if cur.isVar() && cur.getKind() != Kind::BOUND_VARIABLE {
+                syms.insert(Node::from(&cur));
+            }
+            if cur.hasOperator() {
+                visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
 }
 
 /// Get component types in type t. This adds all types that are subterms of t

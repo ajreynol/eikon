@@ -2,9 +2,23 @@
 //! `cvc5::internal::theory::datatypes`.
 
 pub mod project_op;
+pub mod sygus_datatype_utils;
 pub mod theory_datatypes_type_rules;
+pub mod theory_datatypes_utils;
 pub mod tuple_utils;
 pub mod type_enumerator;
+
+/// The namespace `theory::datatypes::utils`, whose items are in
+/// theory_datatypes_utils.rs and sygus_datatype_utils.rs.
+pub mod utils {
+    pub use super::sygus_datatype_utils::{
+        applySygusArgs, builtinVarToSygus, generalizeSygusType, getExpandedDefinitionForm,
+        getFreeSymbolsSygusType, getFreeVariablesSygusType, getOperatorKindForSygusBuiltin,
+        getSygusTermSize, mkSygusTerm, mkSygusTerm_op, substituteAndGeneralizeSygusType,
+        sygusToBuiltin,
+    };
+    pub use super::theory_datatypes_utils::*;
+}
 
 pub use self::theory_datatypes_type_rules::*;
 pub use self::tuple_utils::TupleUtils;

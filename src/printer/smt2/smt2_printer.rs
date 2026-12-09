@@ -19,10 +19,8 @@
 //! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`, and the
 //! printing of a model's heap. Nor `toStreamWithLetify`, which cvc5 declares
 //! but does not define (docs/cvc5-changes.md, "Code that nothing reaches").
-//! Not yet ported: `sygusGrammarString`, which waits for
-//! `theory::datatypes::utils::sygusToBuiltin`: the commands that print a
-//! grammar stop with `Unimplemented` when they are given one.
 
+use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use crate::base::ostream::{endl, ostream, stringstream};
@@ -62,7 +60,7 @@ use crate::util::regexp::{RegExpLoop, RegExpRepeat};
 use crate::util::smt2_quote_string::{quoteString, quoteSymbol};
 use crate::util::string::String;
 use crate::util::uninterpreted_sort_value::UninterpretedSortValue;
-use crate::{Assert, DebugUnhandled, Unimplemented, stream};
+use crate::{Assert, DebugUnhandled, stream};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -457,14 +455,91 @@ impl Smt2Printer {
 
     /// Get the string for the sygus grammar of type t, or the empty string
     /// if t is not a sygus datatype.
-    ///
-    /// eikon: not yet ported, as it waits for
-    /// `theory::datatypes::utils::sygusToBuiltin`; it stops on a sygus
-    /// datatype.
     pub fn sygusGrammarString(t: &TypeNode) -> std::string::String {
-        let out = stringstream::new();
+        let mut out = stringstream::new();
         if !t.isNull() && t.isDatatype() && t.getDType().isSygus() {
-            Unimplemented!("printing a sygus grammar (sygusToBuiltin is not yet ported)");
+            let mut types_predecl = stringstream::new();
+            let mut types_list = stringstream::new();
+            let mut grammarTypes: BTreeSet<TypeNode> = BTreeSet::new();
+            let mut typesToPrint: VecDeque<TypeNode> = VecDeque::new();
+            grammarTypes.insert(t.clone());
+            typesToPrint.push_back(t.clone());
+            let nm = t.getNodeManager();
+            // for each datatype in grammar
+            //   name
+            //   sygus type
+            //   constructors in order
+            while let Some(curr) = typesToPrint.pop_front() {
+                // skip builtin fields, which can originate from any-constant constructors
+                if !curr.isDatatype() || !curr.getDType().isSygus() {
+                    continue;
+                }
+                let dt = curr.getDType();
+                stream!(
+                    &mut types_list,
+                    '(',
+                    dt.getName(),
+                    ' ',
+                    dt.getSygusType(),
+                    " ("
+                );
+                stream!(
+                    &mut types_predecl,
+                    '(',
+                    dt.getName(),
+                    ' ',
+                    dt.getSygusType(),
+                    ") "
+                );
+                for i in 0..dt.getNumConstructors() {
+                    if i > 0 {
+                        stream!(&mut types_list, ' ');
+                    }
+                    let cons = dt.index(i);
+                    if cons.isSygusAnyConstant() {
+                        stream!(
+                            &mut types_list,
+                            "(Constant ",
+                            cons.index(0).getRangeType(),
+                            ")"
+                        );
+                    } else {
+                        // make a sygus term
+                        let mut cchildren: Vec<Node> = Vec::new();
+                        cchildren.push(cons.getConstructor());
+                        for j in 0..cons.getNumArgs() {
+                            let argType = cons.index(j).getRangeType();
+                            let mut ss = stringstream::new();
+                            stream!(&mut ss, argType);
+                            let bv = NodeManager::mkBoundVar(&ss.str(), &argType);
+                            cchildren.push(bv);
+                            // if fresh type, store it for later processing
+                            if grammarTypes.insert(argType.clone()) {
+                                typesToPrint.push_back(argType);
+                            }
+                        }
+                        let consToPrint = nm.mkNode(Kind::APPLY_CONSTRUCTOR, &cchildren);
+                        // now, print it using the conversion to builtin with external
+                        stream!(
+                            &mut types_list,
+                            crate::theory::datatypes::utils::sygusToBuiltin(
+                                &consToPrint,
+                                Some(true)
+                            )
+                        );
+                    }
+                }
+                stream!(&mut types_list, "))");
+            }
+
+            stream!(
+                &mut out,
+                "(",
+                types_predecl.str(),
+                ")(",
+                types_list.str(),
+                ')'
+            );
         }
         out.str()
     }

@@ -74,6 +74,19 @@ mostly constants and lambdas, under each --model-u-print. An unsat core is
 one of nodes, mostly Booleans, or of names, some of which SMT-LIB quotes.
 A model prints its nodes without lets, so none is large as a tree.
 
+It builds SyGuS grammars (SygusGrammar) as the parser does: bound
+variables for the non-terminals and sygus variables, and rules of
+constants, variables, non-terminals and applications of non-terminals
+(the first of each non-terminal without one, so that the datatypes are
+well founded), any constants and any variables. It prints each grammar
+(toString), resolves it, and, when it has at most two non-terminals, prints
+the grammar that SygusGrammar reconstructs from the datatype (with more,
+cvc5 orders them by a hash set's iteration). The datatypes join those that
+the other operations take (constructors, selectors, testers, ground terms,
+enumerators, properties); terms made of their constructors, and variables of
+them, are converted to builtin terms (sygusToBuiltin), and their sizes
+asked for (getSygusTermSize).
+
 It makes skolem functions with both overloads of mkSkolemFunction (the one
 with one cache value splits an SEXPR into its children), purification
 skolems and internal skolem functions, takes the original form of nodes,
@@ -324,6 +337,7 @@ def script(seed, count):
     # whether an ill-sorted SELECT or STORE is part of each live node
     badarray = []
     compound = []  # whether each live node is an application (made by N)
+    convertible = []  # whether sygusToBuiltin takes each live node (sygus_op)
     # whether a shared selector of a tuple is part of each live node, which
     # cvc5 prints as that of the first component (docs/cvc5-changes.md, "A
     # shared selector of a tuple prints as that of its first component")
@@ -387,6 +401,9 @@ def script(seed, count):
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
         compound.append(line[0] == "N")
+        # a variable, or (set by sygus_term) a term of a sygus datatype made
+        # of its constructors: what sygusToBuiltin takes
+        convertible.append(line.split()[0] in ("S", "B"))
         constant.append(line[0] in "CZQMAU" or (
             sort != "?" and kind in ("STORE", "APPLY_CONSTRUCTOR")
             and all(constant[c] for c in children[kind == "APPLY_CONSTRUCTOR":])))
@@ -479,6 +496,177 @@ def script(seed, count):
                          for args in ctors])
         dts.extend(decl)
         lines.append("DT " + " ".join(words))
+
+    # the datatypes (D<m>) that grammars resolved to, and the sort each
+    # encodes
+    sygus = {}
+
+    def grammar():
+        """The non-terminals (bound variables), sygus variables, constants
+        and applications of a grammar, and the GR operation that resolves
+        and prints it."""
+        nonlocal names
+        base = len(dts)
+        nn = rng.randint(1, 3)
+        ntsort = [rng.choice(["I", "I", "B", "V8"])]
+        # often a Boolean non-terminal, which an ite of another sort reaches
+        ntsort += [rng.choice(["B", "B", "I", "V8"]) for _ in range(nn - 1)]
+        nts = []
+        for k in range(nn):
+            names += 1
+            push(f"B nt{names} {ntsort[k]}", ntsort[k], "B")
+            nts.append(len(live) - 1)
+        svars = []
+        for _ in range(rng.randint(0, 2)):
+            names += 1
+            sort = rng.choice(["I", "B", "V8"])
+            push(f"B x{names} {sort}", sort, "B")
+            svars.append(len(live) - 1)
+
+        def const(sort):
+            if sort == "I":
+                push(f"Z {rng.randint(-3, 3)}", "I", "Z")
+            elif sort == "B":
+                push(f"C {rng.randint(0, 1)}", "B", "C")
+            else:
+                push(f"U CONST_BITVECTOR 8 {rng.randrange(256)}", "V8", "U")
+            return len(live) - 1
+
+        def leaf(sort):
+            """A child of a rule: a non-terminal, sygus variable or constant
+            of the sort, with the non-terminal it is (or None)."""
+            ks = [k for k in range(nn) if ntsort[k] == sort]
+            vs = [v for v in svars if live[v] == sort]
+            x = rng.random()
+            if ks and x < 0.7:
+                k = rng.choice(ks)
+                return nts[k], k
+            if vs and x < 0.8:
+                return rng.choice(vs), None
+            return const(sort), None
+
+        # the rules of each non-terminal, as the line that made each (which
+        # tells the same node), and the arguments of each one's constructor:
+        # non-terminals (k) or, for any constant, its sort (a string)
+        keys = [[] for _ in range(nn)]
+        cargs = [[] for _ in range(nn)]
+        specs = []
+
+        def canon(i):
+            """The node live[i] as a string: two of them are the same node
+            when their strings are the same."""
+            f = lines_of[i].split()
+            if f[0] != "N":
+                return lines_of[i]
+            return "(" + " ".join([f[1]] + [canon(int(c)) for c in f[2:]]) + ")"
+
+        def add(k, i, args):
+            key = canon(i) if i is not None else "c"
+            if key not in keys[k]:
+                keys[k].append(key)
+                cargs[k].append(args)
+
+        for k in range(nn):
+            sort = ntsort[k]
+            for r in range(rng.randint(1, 5)):
+                x = rng.random()
+                if r == 0 or x < 0.25:
+                    # the first rule makes no non-terminal, so that the
+                    # datatypes are well founded
+                    y = rng.random()
+                    vs = [v for v in svars if live[v] == sort]
+                    if y < 0.3 and r > 0:
+                        specs.append(f"{k} c")
+                        add(k, None, [sort])
+                    elif y < 0.5 and vs:
+                        specs.append(f"{k} v")
+                        for v in svars:
+                            if live[v] == sort:
+                                add(k, v, [])
+                    else:
+                        i = rng.choice(vs) if vs and y < 0.7 else const(sort)
+                        specs.append(f"{k} r {i}")
+                        add(k, i, [])
+                    continue
+                if x < 0.35:
+                    # a non-terminal of the sort, maybe itself
+                    j = rng.choice([j for j in range(nn) if ntsort[j] == sort])
+                    specs.append(f"{k} r {nts[j]}")
+                    add(k, nts[j], [j])
+                    continue
+                kind, csorts = rng.choice({
+                    "I": [("ADD", "II"), ("SUB", "II"), ("MULT", "II"), ("NEG", "I"),
+                          ("ITE", "BII")],
+                    "B": [("NOT", "B"), ("AND", "BB"), ("OR", "BBB"), ("LEQ", "II"),
+                          ("EQUAL", "II"), ("ITE", "BBB")],
+                    "V8": [("BITVECTOR_ADD", ["V8", "V8"]), ("BITVECTOR_NOT", ["V8"]),
+                           ("ITE", ["B", "V8", "V8"])],
+                }[sort])
+                children = [leaf(c) for c in csorts]
+                push(f"N {kind} " + " ".join(str(c) for c, _ in children), sort, kind,
+                     [c for c, _ in children])
+                specs.append(f"{k} r {len(live) - 1}")
+                add(k, len(live) - 1, [j for _, j in children if j is not None])
+        # the datatypes the start symbol reaches, in the order in which the
+        # constructors' arguments first name them
+        order = [0]
+        for k in order:
+            for args in cargs[k]:
+                for a in args:
+                    if not isinstance(a, str) and a not in order:
+                        order.append(a)
+        for k in order:
+            sygus[f"D{base + order.index(k)}"] = ntsort[k]
+            dts.append([[a if isinstance(a, str) else f"D{base + order.index(a)}" for a in args]
+                        for args in cargs[k]])
+        lines.append(f"GR {len(svars)} " + " ".join(map(str, svars)) + f" {nn} "
+                     + " ".join(map(str, nts)) + f" {len(order) <= 2:d} {len(specs)} "
+                     + " ".join(specs))
+
+    def sygus_term(sort, depth):
+        """A term of the sygus datatype sort, made of its constructors to the
+        depth, then of the first (which takes no non-terminal), with
+        constants for the arguments of any-constant constructors."""
+        ctors = dts[int(sort[1:])]
+        c = rng.randrange(len(ctors)) if depth > 0 else 0
+        push(f"O C {sort} {c}", "op", "O")
+        children = [len(live) - 1]
+        for a in ctors[c]:
+            if a[0] == "D":
+                children.append(sygus_term(a, depth - 1))
+            elif a == "I":
+                push(f"Z {rng.randint(-5, 5)}", "I", "Z")
+                children.append(len(live) - 1)
+            elif a == "B":
+                push(f"C {rng.randint(0, 1)}", "B", "C")
+                children.append(len(live) - 1)
+            else:
+                push(f"U CONST_BITVECTOR 8 {rng.randrange(256)}", "V8", "U")
+                children.append(len(live) - 1)
+        push("N APPLY_CONSTRUCTOR " + " ".join(map(str, children)), sort,
+             "APPLY_CONSTRUCTOR", children)
+        convertible[-1] = True
+        return len(live) - 1
+
+    def sygus_op():
+        """sygusToBuiltin (SB) or getSygusTermSize (SZ) of a well-sorted node
+        of a sygus datatype, often a term made of its constructors."""
+        cands = [i for i, x in enumerate(live) if x in sygus and not badarray[i]]
+        if cands and rng.random() < 0.3:
+            lines.append(f"SZ {rng.choice(cands)}")
+            return
+        # sygusToBuiltin asserts that the terms of sygus datatypes in the
+        # node are constructor applications or variables
+        cands = [i for i in cands if convertible[i]]
+        if sygus and (not cands or rng.random() < 0.6):
+            cands = [sygus_term(rng.choice(sorted(sygus)), rng.randint(0, 3))]
+        if not cands:
+            return
+        i = rng.choice(cands)
+        push(f"SB {i} {rng.randint(0, 1)}", sygus[live[i]], "SB")
+        # the builtin term has what the sygus term has
+        for v in (tree, bmask, shtuple, badarray):
+            v[-1] = v[i]
 
     def skolem():
         """An F, L, P, I, W or H operation."""
@@ -720,7 +908,8 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            for v in (live, badarray, compound, constant, lines_of, tree, shtuple, bmask):
+            for v in (live, badarray, compound, constant, lines_of, tree, shtuple, bmask,
+                      convertible):
                 v[i] = v[-1]
                 v.pop()
             continue
@@ -870,8 +1059,14 @@ def script(seed, count):
         if r < 0.004 and len(dts) < 60:
             declare()
             continue
+        if r < 0.009 and len(dts) < 60:
+            grammar()
+            continue
         if r < 0.02:
             model_op()
+            continue
+        if r < 0.026:
+            sygus_op()
             continue
         if r < 0.03:
             sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
@@ -1070,7 +1265,9 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIWAU")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith("SZ"))
+    grammars = sum(1 for line in lines if line.startswith("GR "))
+    builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
@@ -1090,16 +1287,20 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("p= ", "m= ", "u= ")):
+        if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
-        return [int(t) for t in x.split() if t.isdigit()]
+        # a GR prints the ids of its datatypes before its grammar
+        return [int(t) for t in x.split(" g= ")[0].split() if t.isdigit()]
 
     enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line[0] == "E")
     base_r = next((ids(x)[0] for x in r if ids(x)), 0)
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("p= ", "m= ", "u= ")):
+        if " g= " in x:
+            head, text = x.split(" g= ", 1)
+            return rel(head, base) + " " + rel("g= " + text, base)
+        if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             # printed text: its numerals are not ids, but the ids that
             # unnamed variables and skolems print (var_<id>, SKOLEM_<id>)
             # are, also in the values of an unnamed sort (@var_<id>_<i>,
@@ -1129,6 +1330,8 @@ def main():
           f"{enumerated} values enumerated, {indices} selector indices asked for, "
           f"{skolems} skolem functions made, {printed} nodes printed, "
           f"{models} models and {cores} unsat cores printed, "
+          f"{grammars} grammars resolved and printed, "
+          f"{builtins} sygus terms converted or measured, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

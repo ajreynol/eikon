@@ -994,6 +994,9 @@ eikon leaves the check out, as safe mode never reaches it.
   declared, never defined or called; the SMT-LIB printer letifies in
   `toStream(out, n, toDepth, dag)`. The AST printer's method of that name is
   its own.
+- `theory::datatypes::utils::getEliminateKind`
+  ([sygus_datatype_utils.h:82-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.h#L82-L86)):
+  declared, never defined or called.
 - `OptionsListener`
   ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
   nothing derives from it or holds one. Only its forward declaration in
@@ -1009,7 +1012,7 @@ We checked each by searching `src/` and `include/` for its name.
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
 eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
-three bound variable identifiers, `Smt2Printer::toStreamWithLetify` and
-options_listener.h; the others are in files it has not ported yet. It
+three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
+options_listener.h and `getEliminateKind`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

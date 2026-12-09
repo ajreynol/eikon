@@ -51,6 +51,21 @@
 //                         names ("" for the empty name), printed (<<) to a
 //                         std::stringstream with the settings of R:
 //                         "u= <core>"
+//   GR <nv> <v>... <nn> <n>... <rec> <ns> <spec>...
+//                         a SygusGrammar of the sygus variables live[v] and
+//                         the non-terminals live[n], to which each spec adds:
+//                         <k> r <i> addRule(nts[k], live[i]), <k> c
+//                         addAnyConstant(nts[k], its type) or <k> v
+//                         addAnyVariable(nts[k]); then its toString(), and
+//                         resolve(). Prints the ids of the sygus datatypes
+//                         that the start symbol's reaches, in the order in
+//                         which the constructors' arguments first name them,
+//                         which are D<m> from then on, and "g= <toString> |
+//                         <rec>", where <rec> is "-" or, if rec is 1, the
+//                         toString() of the grammar that
+//                         SygusGrammar(vars, datatype) reconstructs
+//   SB <i> <0|1>          sygusToBuiltin(live[i], isExternal); push it
+//   SZ <i>                getSygusTermSize(live[i]), as sz=<n>
 //   UV <s> <k>            mkConst(UninterpretedSortValue(s, Integer(k))) of
 //                         the uninterpreted sort s; push it
 //   DT <n> <datatype>...  mkMutualDatatypeTypes of n datatypes, each
@@ -159,12 +174,14 @@
 #include "expr/node_manager.h"
 #include "expr/node_manager_attributes.h"
 #include "expr/skolem_manager.h"
+#include "expr/sygus_grammar.h"
 #include "expr/type_node.h"
 #include "options/io_utils.h"
 #include "options/language.h"
 #include "options/printer_options.h"
 #include "proof/unsat_core.h"
 #include "smt/model.h"
+#include "theory/datatypes/sygus_datatype_utils.h"
 #include "theory/type_enumerator.h"
 #include "util/cardinality.h"
 #include "util/bitvector.h"
@@ -896,6 +913,87 @@ int main()
       std::cout << "p= " << escaped(ss.str()) << "\n";
       continue;
     }
+    if (op == "GR")
+    {
+      size_t nv, nn, ns;
+      bool rec;
+      in >> nv;
+      std::vector<Node> vars, nts;
+      for (size_t k = 0; k < nv; k++)
+      {
+        size_t i;
+        in >> i;
+        vars.push_back(live[i]);
+      }
+      in >> nn;
+      for (size_t k = 0; k < nn; k++)
+      {
+        size_t i;
+        in >> i;
+        nts.push_back(live[i]);
+      }
+      in >> rec >> ns;
+      SygusGrammar g(vars, nts);
+      for (size_t k = 0; k < ns; k++)
+      {
+        size_t nt;
+        std::string t;
+        in >> nt >> t;
+        if (t == "r")
+        {
+          size_t i;
+          in >> i;
+          g.addRule(nts[nt], live[i]);
+        }
+        else if (t == "c")
+        {
+          g.addAnyConstant(nts[nt], nts[nt].getType());
+        }
+        else
+        {
+          g.addAnyVariable(nts[nt]);
+        }
+      }
+      std::string text = g.toString();
+      TypeNode tn = g.resolve();
+      std::vector<TypeNode> order{tn};
+      for (size_t k = 0; k < order.size(); k++)
+      {
+        const DType& dt = order[k].getDType();
+        for (size_t c = 0; c < dt.getNumConstructors(); c++)
+        {
+          for (size_t a = 0; a < dt[c].getNumArgs(); a++)
+          {
+            TypeNode at = dt[c].getArgType(a);
+            if (at.isSygusDatatype()
+                && std::find(order.begin(), order.end(), at) == order.end())
+            {
+              order.push_back(at);
+            }
+          }
+        }
+      }
+      for (const TypeNode& t : order)
+      {
+        std::cout << t.getId() << " ";
+        datatypes.push_back(t);
+      }
+      std::string recText = "-";
+      if (rec)
+      {
+        recText = SygusGrammar(vars, tn).toString();
+      }
+      std::cout << "g= " << text << " | " << recText << "\n";
+      continue;
+    }
+    if (op == "SZ")
+    {
+      size_t i;
+      in >> i;
+      std::cout << "sz="
+                << theory::datatypes::utils::getSygusTermSize(live[i]) << "\n";
+      continue;
+    }
     if (op == "RM")
     {
       std::stringstream ss;
@@ -1169,6 +1267,13 @@ int main()
       in >> t >> a >> b;
       n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
                     : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
+    }
+    else if (op == "SB")
+    {
+      size_t i;
+      int e;
+      in >> i >> e;
+      n = theory::datatypes::utils::sygusToBuiltin(live[i], e != 0);
     }
     else if (op == "UV")
     {

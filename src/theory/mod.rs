@@ -19,5 +19,11 @@ pub use self::booleans as boolean;
 pub use self::theory_id::*;
 pub use self::type_enumerator::*;
 
+// Declared in theory/datatypes/sygus_datatype_utils.h, in namespace theory.
+pub use self::datatypes::sygus_datatype_utils::{
+    SygusSymBreakOkAttribute, SygusSymBreakOkAttributeId, SygusVarFreeAttribute,
+    SygusVarFreeAttributeId, SygusVarNumAttribute, SygusVarNumAttributeId,
+};
+
 // Declared in expr/kind.h, in namespace theory.
 pub use crate::expr::kind::{kindToTheoryId, typeConstantToTheoryId};

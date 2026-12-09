@@ -374,7 +374,10 @@ compare. Meanwhile:
   depth and the four flags of `options::ioutils`), print models
   (`smt::Model`, with values of uninterpreted sorts, constants and
   `lambda`s, under each `--model-u-print`) and unsat cores (`UnsatCore`, of
-  assertions or of names that need quoting), and drop nodes. They also
+  assertions or of names that need quoting), build SyGuS grammars
+  (`SygusGrammar`), resolve and print them and reconstruct them from their
+  datatypes, convert terms of their datatypes to builtin terms
+  (`sygusToBuiltin`), and drop nodes. They also
   push and pop a context, and keep nodes in the context-dependent objects of
   src/context (`CDO`, `CDList`, `CDQueue`, `CDHashMap`, `CDHashSet`,
   `CDInsertHashMap`), made and destroyed at any level. The answers must be
