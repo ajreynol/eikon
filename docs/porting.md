@@ -513,6 +513,20 @@ Two cases are still open (below).
   among the conventions to confirm), with a suffix that says what the
   overload without `t` uses.
 
+- A reference member that a class binds to an object it owns (`const
+  options::HolderARITH& arith;`, bound to `*d_arith`) is an accessor of the
+  same name, `arith()`, since a struct cannot hold a reference to its own
+  field; the owner keeps cvc5's member (`d_arith`). Code reads
+  `options().arith().nlCov` where cvc5 reads `options().arith.nlCov`
+  ([src/options/options_template.rs](../src/options/options_template.rs)).
+- `std::bitset<N>` is `[bool; N]`: `b.set(i)` is `b[i] = true` and
+  `b.test(i)` is `b[i]` (`outputTagHolder`).
+- An identifier that is a Rust keyword is a raw identifier: the option `in`
+  is `r#in`.
+- A struct whose members have default initializers (an options holder) is
+  `Default`, written out with the initializers in the members' order.
+  (This and the three above were decided with the options, 2026-12-09.)
+
 **Conventions to confirm.** Applied in the term layer and the util payloads,
 but not yet agreed with the maintainer:
 
@@ -639,19 +653,6 @@ but not yet agreed with the maintainer:
   argument filled in as `None` by the generator, from the table
   `_PARAMETERS` in [src/expr/rust_expr.py](../src/expr/rust_expr.py), which
   gives the function's number of parameters.
-
-- A reference member that a class binds to an object it owns (`const
-  options::HolderARITH& arith;`, bound to `*d_arith`) is an accessor of the
-  same name, `arith()`, since a struct cannot hold a reference to its own
-  field; the owner keeps cvc5's member (`d_arith`). Code reads
-  `options().arith().nlCov` where cvc5 reads `options().arith.nlCov`
-  ([src/options/options_template.rs](../src/options/options_template.rs)).
-- `std::bitset<N>` is `[bool; N]`: `b.set(i)` is `b[i] = true` and
-  `b.test(i)` is `b[i]` (`outputTagHolder`).
-- An identifier that is a Rust keyword is a raw identifier: the option `in`
-  is `r#in`.
-- A struct whose members have default initializers (an options holder) is
-  `Default`, written out with the initializers in the members' order.
 
 **Not yet decided**, and code that depends on one waits:
 
