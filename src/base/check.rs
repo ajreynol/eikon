@@ -43,12 +43,16 @@ macro_rules! AlwaysAssert {
     ($cond:expr) => {
         $crate::AlwaysAssert!($cond, "")
     };
-    ($cond:expr, $($arg:tt)*) => {
-        if !($cond) {
+    ($cond:expr, $($arg:tt)*) => {{
+        // Bound first, so that a comparison of floats (`x <= 1.0`) fails as in
+        // C++ when it is false, NaN included, without Clippy's
+        // `neg_cmp_op_on_partial_ord`.
+        let cond: bool = $cond;
+        if !cond {
             $crate::CVC5_FATAL!(
                 "Check failure\n\n {}\n{}", stringify!($cond), format_args!($($arg)*))
         }
-    };
+    }};
 }
 
 /// `Assert(cond) << msg`: `AlwaysAssert` with the `assertions` feature, and
