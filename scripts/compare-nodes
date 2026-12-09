@@ -34,6 +34,13 @@ an ill-sorted application is never a node with an ill-sorted array
 application in it, and a tester's is always a tester (cvc5's rule takes it
 to be one; docs/cvc5-changes.md).
 
+It asks for the properties of types (cardinality, cardinality class,
+well-foundedness, closed enumerability, isCardinalityLessThan) and makes
+their ground terms, which it then uses as nodes: ground terms of arrays are
+array constants, on which a STORE may be a constant too. It makes a ground
+term only where cvc5's NodeManager::mkGroundTerm reaches no bit-vector or
+uninterpreted sort, whose ground terms eikon cannot make yet (ground()).
+
 Each side runs under a limit on its memory and its time (--max-memory, in
 MB, and --timeout, in seconds): a wrong eikon can take all the memory of the
 machine, as one did when it printed a shared term without sharing in a type
@@ -165,16 +172,25 @@ def script(seed, count):
     # whether an ill-sorted SELECT or STORE is part of each live node
     badarray = []
     compound = []  # whether each live node is an application (made by N)
-    # whether a STORE is part of each live node: eikon cannot yet say whether
-    # a STORE is a constant (ArrayStoreTypeRule::computeIsConst)
-    hasstore = []
+    # whether each live node is a constant, or a STORE or constructor
+    # application of constants (which may be a constant)
+    constant = []
     # the datatypes declared (D<m>): for each, the sorts of the arguments of
     # each of its constructors
     dts = []
+    # the datatype sorts whose DType has cached its ground term
+    # (DType::mkGroundTerm): see ground()
+    grounded = set()
     lines = []
 
     def pick(sort):
         return [i for i, s in enumerate(live) if s == sort]
+
+    def pick_constant(sort):
+        """Mostly a constant of the sort, if there is one; else any node."""
+        cands = pick(sort)
+        consts = [i for i in cands if constant[i]]
+        return rng.choice(consts if consts and rng.random() < 0.7 else cands)
 
     def push(line, sort, kind=None, children=()):
         lines.append(line)
@@ -182,7 +198,9 @@ def script(seed, count):
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
         compound.append(line[0] == "N")
-        hasstore.append(kind == "STORE" or any(hasstore[c] for c in children))
+        constant.append(line[0] in "CZQM" or (
+            sort != "?" and kind in ("STORE", "APPLY_CONSTRUCTOR")
+            and all(constant[c] for c in children[kind == "APPLY_CONSTRUCTOR":])))
 
     def datatype_sorts():
         return [f"D{m}" for m in range(len(dts))] + TUPLES
@@ -192,6 +210,62 @@ def script(seed, count):
         if sort[0] == "P":
             return [[sort[1], sort[2]]]
         return dts[int(sort[1:])]
+
+    class Waits(Exception):
+        """eikon would stop with Unimplemented!: the ground term of a
+        bit-vector type needs TypeEnumerator, and that of an uninterpreted
+        sort SkolemManager::mkSkolemFunction."""
+
+    def ground(t, a, b):
+        """Whether eikon can make the ground term of the type that M t a b
+        makes; if so, the datatypes whose ground term that caches are added to
+        grounded. This follows cvc5's NodeManager::mkGroundTerm, and
+        DType::computeGroundTerm in particular: which constructor it takes,
+        and so which argument types it reaches, depends on the ground terms
+        each DType has cached."""
+        cache = set(grounded)
+
+        def term(s):  # NodeManager::mkGroundTerm, for the sorts of sortOf
+            if s[0] in "VU":
+                raise Waits()
+            if s[0] == "A":
+                # an array constant of the element's ground term, which is
+                # a constant for every sort that gets here
+                term(s[2:])
+            elif s[0] in "DP":
+                if s not in cache and dt_term(s, []):
+                    cache.add(s)
+
+        def dt_term(t, processing):  # DType::computeGroundTerm
+            if t in processing:
+                return False
+            processing.append(t)
+            for r in (0, 1):
+                for args in constructors(t):
+                    if (len(args) == 0) != (r == 0):
+                        continue
+                    if all(arg(t, x, processing) for x in args):
+                        processing.pop()
+                        return True
+            processing.pop()
+            return False
+
+        def arg(t, x, processing):  # an argument in DTypeConstructor::computeGroundTerm
+            if x[0] in "DP":
+                # gt is the cache of t's DType, which has only t
+                return (x == t and x in cache) or dt_term(x, processing)
+            term(x)
+            return True
+
+        try:
+            if t == "=":
+                term(a)
+            elif t in "FA":
+                term(b)
+        except Waits:
+            return False
+        grounded.update(cache)
+        return True
 
     def declare():
         """A DT operation: one to three datatypes, which may refer to each
@@ -233,21 +307,43 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            for v in (live, badarray, compound, hasstore):
+            for v in (live, badarray, compound, constant):
                 v[i] = v[-1]
                 v.pop()
             continue
         r = rng.random()
-        if r < 0.015:
-            # Ask whether a node is a constant, mostly an application.
-            cands = [i for i in range(len(live)) if not hasstore[i]]
+        if r < 0.02:
+            # Ask for the properties of a type (X), or make its ground term
+            # (M), where eikon can.
+            sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
+                     + [rng.choice(datatype_sorts())])
+            t = rng.choice("==FPASQ")
+            a, b = rng.choice(sorts), (rng.choice(sorts) if t in "FPA" else "")
+            if r >= 0.01 and t == "=" and rng.random() < 0.4:
+                # an array constant, on which STOREs may be constants
+                a = rng.choice(ARRAYS)
+            if r < 0.01:
+                n = rng.choice([0, 1, 2, 3, 4, 5, 255, 256, 257, 2 ** rng.randint(0, 40),
+                                rng.randint(0, 10**6)])
+                lines.append(f"X {n} {t} {a} {b}".rstrip())
+            elif ground(t, a, b):
+                sort = a if t == "=" else f"A{a}{b}" if t == "A" else "-"
+                push(f"M {t} {a} {b}".rstrip(), sort if sort[0] != "V" and sort[0] != "U" else "-", "M")
+            continue
+        if r < 0.035:
+            # Ask whether a node is a constant, mostly an application, and
+            # often one of constants.
+            cands = range(len(live))
             apps = [i for i in cands if compound[i]]
             if apps and rng.random() < 0.8:
                 cands = apps
+                consts = [i for i in apps if constant[i]]
+                if consts and rng.random() < 0.5:
+                    cands = consts
             if cands:
                 lines.append(f"K {rng.choice(cands)}")
             continue
-        if r < 0.06:
+        if r < 0.075:
             # Ask for the type of a node, with or without checking.
             # Mostly applications, which the type rules are for.
             cands = range(len(live))
@@ -259,7 +355,7 @@ def script(seed, count):
                 check = 1 if badarray[i] else rng.randint(0, 1)
                 lines.append(f"{rng.choice('GY')} {i} {check}")
             continue
-        if r < 0.10 and live:
+        if r < 0.115 and live:
             # A node whose children are of any sort, likely ill-typed.
             k = rng.choice(list(KINDS) + list(OTHER_KINDS))
             n = OTHER_KINDS.get(k) or KINDS.get(k, (None, None))[1] or rng.randint(2, 5)
@@ -334,7 +430,11 @@ def script(seed, count):
                 cands = [pick(a), pick(a[1]), pick(a[2])][: OTHER_KINDS[k]]
                 if not all(cands):
                     continue
-                children = [rng.choice(c) for c in cands]
+                if rng.random() < 0.5:
+                    # of constants, which may make a constant
+                    children = [pick_constant(x) for x in (a, a[1], a[2])[: OTHER_KINDS[k]]]
+                else:
+                    children = [rng.choice(c) for c in cands]
                 push(f"N {k} " + " ".join(map(str, children)),
                      a[2] if k == "SELECT" else a, k, children)
             elif k.startswith("APPLY_"):
@@ -356,7 +456,10 @@ def script(seed, count):
                 if not all(cands):
                     continue
                 push(line, "op", "O")
-                children = [len(live) - 1] + [rng.choice(c) for c in cands]
+                children = [len(live) - 1] + [
+                    pick_constant(a) if k == "APPLY_CONSTRUCTOR" and rng.random() < 0.5
+                    else rng.choice(c) for a, c in zip(ctors[i] if k == "APPLY_CONSTRUCTOR"
+                                                       else [sort], cands)]
                 push(f"N {k} " + " ".join(map(str, children)), result, k, children)
             else:
                 child, n, result = KINDS[k]
@@ -394,7 +497,10 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTO")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTOM")
+    dropped = sum(1 for line in lines if line.startswith("D "))
+    properties = sum(1 for line in lines if line[0] == "X")
+    grounds = sum(1 for line in lines if line[0] == "M")
     typed_ops = sum(1 for line in lines if line[0] in "GY")
     errors = sum(1 for x in r if x in ("E", "null"))
     declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
@@ -423,7 +529,8 @@ def main():
     print(f"compare-nodes: all {len(lines)} operations the same ({made} nodes and types made, "
           f"{declared} datatypes declared, {consts} constants found, "
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
-          f"{len(lines) - made - typed_ops} dropped, last id {last} after the first; "
+          f"{properties} types' properties asked for, {grounds} ground terms made, "
+          f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")
     return 0
 

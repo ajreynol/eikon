@@ -33,6 +33,30 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
     }
 }
 
+/// The type of an X or M operation (and of T but T N): t is one of FPASQ, or
+/// "=" for the sort a.
+fn typeOf(
+    nm: &NodeManager,
+    datatypes: &[TypeNode],
+    t: &str,
+    a: &str,
+    b: Option<&&str>,
+) -> TypeNode {
+    let sortOf = |s| sortOf(nm, datatypes, s);
+    if t == "=" {
+        return sortOf(a);
+    }
+    let sa = sortOf(a);
+    let sb = b.map(|b| sortOf(b)).unwrap_or_default();
+    match t {
+        "F" => nm.mkFunctionType(&sa, &sb),
+        "P" => nm.mkPredicateType(&[sa, sb]),
+        "A" => NodeManager::mkArrayType(&sa, &sb),
+        "S" => nm.mkSetType(&sa),
+        _ => nm.mkSequenceType(&sa),
+    }
+}
+
 fn kindOf(k: &str) -> Kind {
     match k {
         "NOT" => Kind::NOT,
@@ -155,19 +179,42 @@ fn main() {
             continue;
         }
         if f[0] == "T" {
-            let sortOf = |s| sortOf(&nm, &datatypes, s);
             let tn = match f[1] {
-                "F" => nm.mkFunctionType(&sortOf(f[2]), &sortOf(f[3])),
-                "P" => nm.mkPredicateType(&[sortOf(f[2]), sortOf(f[3])]),
-                "A" => NodeManager::mkArrayType(&sortOf(f[2]), &sortOf(f[3])),
-                "S" => nm.mkSetType(&sortOf(f[2])),
-                "Q" => nm.mkSequenceType(&sortOf(f[2])),
-                _ => nm.mkSort_name(f[2], None),
+                "N" => nm.mkSort_name(f[2], None),
+                t => typeOf(&nm, &datatypes, t, f[2], f.get(3)),
             };
             writeln!(out, "{}", tn.getId()).unwrap();
             continue;
         }
+        if f[0] == "X" {
+            let lt: usize = f[1].parse().unwrap();
+            let tn = typeOf(&nm, &datatypes, f[2], f[3], f.get(4));
+            let card = tn.getCardinality();
+            let cc = tn.getCardinalityClass();
+            let wf = tn.isWellFounded();
+            let ce = tn.isClosedEnumerable();
+            let less = tn.isCardinalityLessThan(lt);
+            let tf = |b: bool| if b { "t" } else { "f" };
+            // A large finite cardinality is "large", as in compare-nodes.cpp.
+            let card = if card.isLargeFinite() {
+                "large".to_string()
+            } else {
+                card.to_string()
+            };
+            writeln!(
+                out,
+                "card={} cc={} wf={} ce={} lt={}",
+                card,
+                cc,
+                tf(wf),
+                tf(ce),
+                tf(less)
+            )
+            .unwrap();
+            continue;
+        }
         let n = match f[0] {
+            "M" => NodeManager::mkGroundTerm(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
             "S" => sm.mkDummySkolem(f[1], &sortOf(&nm, &datatypes, f[2]), None),
             "B" => NodeManager::mkBoundVar(f[1], &sortOf(&nm, &datatypes, f[2])),
             "O" => {

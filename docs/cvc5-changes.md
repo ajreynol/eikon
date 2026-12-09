@@ -429,3 +429,45 @@ it as far as safe Rust allows: it panics where cvc5 reads past the end.
 **Suggested change:** begin the rule as the other two do: if the operator's
 type is not a tester type (`isDatatypeTester()`), write "expected tester to
 apply" and return the null type, whether or not it checks.
+
+## Printing a large finite cardinality
+
+A `Cardinality` stores a finite cardinality n as `d_card` = n + 1, and one
+too large to represent (2^64 or more) as `d_card` = `s_largeFiniteCard`,
+2^64 + 1
+([cardinality.cpp:28-29](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/util/cardinality.cpp#L28-L29)),
+of which `isLargeFinite()` is true. Its `operator<<` prints a finite
+cardinality through `getFiniteCardinality()`
+([cardinality.cpp:334-350](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/util/cardinality.cpp#L334-L350)),
+which asserts that it is not large
+([cardinality.cpp:54-60](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/util/cardinality.cpp#L54-L60)).
+The cardinality of `(Array (_ BitVec 64) (_ BitVec 64))`, for example, is
+large:
+
+```c++
+Cardinality c(Integer(2).pow(64));
+c ^= Cardinality(Integer(2).pow(64));
+std::cout << c << std::endl;
+```
+
+Compiled from cvc5's `src/util/cardinality.cpp` without assertions, as the
+safe build is, this prints `18446744073709551616`, `d_card - 1`, which is
+2^64 and not the cardinality, 2^(64 · 2^64). With `CVC5_ASSERTIONS` it
+aborts:
+
+```
+Fatal failure within Integer cvc5::internal::Cardinality::getFiniteCardinality() const at src/util/cardinality.cpp:58
+Check failure
+
+ !isLargeFinite()
+This cardinality is finite, but too large to represent.
+```
+
+No output of the safe build prints a large cardinality that we found (the
+message of the sets' cardinality extension prints only infinite ones), so
+this shows in trace output and in debug builds. eikon matches it: with the
+`assertions` feature it fails the same assertion, and without, it prints the
+same number.
+
+**Suggested change:** print a large finite cardinality as such, for example
+`> 2^64`, in `operator<<`, before it calls `getFiniteCardinality()`.

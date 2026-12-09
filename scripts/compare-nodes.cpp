@@ -31,6 +31,13 @@
 //   O C|T <s> <i>         push the constructor or tester of the i-th
 //                         constructor of the datatype sort s (D<m> or P<s><t>)
 //   O S <s> <i> <j>       push the selector of its j-th argument
+//   X <n> <t> <a> [<b>]   the properties of a type: its cardinality,
+//                         cardinality class, well-foundedness, closed
+//                         enumerability and isCardinalityLessThan(n), as
+//                         card=<c> cc=<class> wf=t|f ce=t|f lt=t|f. The type
+//                         is that of T <t> <a> [<b>] for t in FPASQ, and the
+//                         sort a for t = "=".
+//   M <t> <a> [<b>]       NodeManager::mkGroundTerm of that type; push it
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
 // (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t)), P<s><t>
@@ -53,6 +60,8 @@
 #include "expr/node_manager.h"
 #include "expr/skolem_manager.h"
 #include "expr/type_node.h"
+#include "util/cardinality.h"
+#include "util/cardinality_class.h"
 #include "util/rational.h"
 
 using namespace cvc5::internal;
@@ -83,6 +92,31 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
     }
     case 'D': return datatypes[std::stoul(s.substr(1))];
     default: return nm.mkSort();
+  }
+}
+
+// The type of an X or M operation (and of T but T N): t is one of FPASQ, or
+// "=" for the sort a.
+static TypeNode typeOf(NodeManager& nm,
+                       const std::string& t,
+                       const std::string& a,
+                       const std::string& b)
+{
+  if (t == "=")
+  {
+    return sortOf(nm, a);
+  }
+  // The sorts are made in order (C++ leaves the order of arguments'
+  // evaluation unspecified; Rust's is left to right).
+  TypeNode sa = sortOf(nm, a);
+  TypeNode sb = b.empty() ? TypeNode() : sortOf(nm, b);
+  switch (t[0])
+  {
+    case 'F': return nm.mkFunctionType(sa, sb);
+    case 'P': return nm.mkPredicateType({sa, sb});
+    case 'A': return NodeManager::mkArrayType(sa, sb);
+    case 'S': return nm.mkSetType(sa);
+    default: return nm.mkSequenceType(sa);
   }
 }
 
@@ -248,31 +282,46 @@ int main()
     {
       std::string t, a, b;
       in >> t >> a >> b;
-      TypeNode tn;
-      if (t[0] == 'N')
-      {
-        tn = nm.mkSort(a);
-      }
-      else
-      {
-        // The sorts are made in order (C++ leaves the order of arguments'
-        // evaluation unspecified; Rust's is left to right).
-        TypeNode sa = sortOf(nm, a);
-        TypeNode sb = b.empty() ? TypeNode() : sortOf(nm, b);
-        switch (t[0])
-        {
-          case 'F': tn = nm.mkFunctionType(sa, sb); break;
-          case 'P': tn = nm.mkPredicateType({sa, sb}); break;
-          case 'A': tn = NodeManager::mkArrayType(sa, sb); break;
-          case 'S': tn = nm.mkSetType(sa); break;
-          default: tn = nm.mkSequenceType(sa); break;
-        }
-      }
+      TypeNode tn = t[0] == 'N' ? nm.mkSort(a) : typeOf(nm, t, a, b);
       std::cout << tn.getId() << "\n";
       continue;
     }
+    if (op == "X")
+    {
+      size_t lt;
+      std::string t, a, b;
+      in >> lt >> t >> a >> b;
+      TypeNode tn = typeOf(nm, t, a, b);
+      Cardinality card = tn.getCardinality();
+      CardinalityClass cc = tn.getCardinalityClass();
+      bool wf = tn.isWellFounded();
+      bool ce = tn.isClosedEnumerable();
+      bool less = tn.isCardinalityLessThan(lt);
+      // A large finite cardinality is printed as "large": cvc5 prints it
+      // through getFiniteCardinality, which asserts that it is not large
+      // (docs/cvc5-changes.md), and eikon follows with assertions.
+      std::cout << "card=";
+      if (card.isLargeFinite())
+      {
+        std::cout << "large";
+      }
+      else
+      {
+        std::cout << card;
+      }
+      std::cout << " cc=" << cc << " wf=" << (wf ? "t" : "f")
+                << " ce=" << (ce ? "t" : "f") << " lt=" << (less ? "t" : "f")
+                << "\n";
+      continue;
+    }
     Node n;
-    if (op == "S" || op == "B")
+    if (op == "M")
+    {
+      std::string t, a, b;
+      in >> t >> a >> b;
+      n = NodeManager::mkGroundTerm(typeOf(nm, t, a, b));
+    }
+    else if (op == "S" || op == "B")
     {
       std::string name, sort;
       in >> name >> sort;
