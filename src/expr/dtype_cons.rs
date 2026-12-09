@@ -12,10 +12,6 @@
 //! that takes a selector is `addArg_selector`. Trace output is not ported.
 //!
 //! Not yet ported:
-//! - the shared selectors, which are skolem functions
-//!   (`SkolemManager::mkSkolemFunction`): `getSharedSelector`,
-//!   `getSelectorIndexInternal`, `computeSharedSelectors`, and the caches
-//!   `d_sharedSelectors` and `d_sharedSelectorIndex`;
 //! - `std::hash<DTypeConstructor>`, which hashes the name with the C++
 //!   standard library's `std::hash<std::string>`, and which only the API's
 //!   hash functions use.
@@ -33,7 +29,7 @@ use crate::expr;
 use crate::expr::ascription_type::AscriptionType;
 use crate::expr::dtype::{DType, DTypeConsIndexAttr, DTypeIndexAttr};
 use crate::expr::dtype_selector::DTypeSelector;
-use crate::expr::internal_skolem_id::SkolemFlags;
+use crate::expr::internal_skolem_id::{InternalSkolemId, SkolemFlags};
 use crate::expr::kind::Kind;
 use crate::expr::node::Node;
 use crate::expr::node_builder::NodeBuilder;
@@ -43,7 +39,7 @@ use crate::expr::type_node::TypeNode;
 use crate::util::cardinality::Cardinality;
 use crate::util::cardinality_class::{CardinalityClass, maxCardinalityClass};
 use crate::util::hash::HashSet;
-use crate::{Assert, Unimplemented, attribute};
+use crate::{Assert, attribute};
 
 pub struct SygusAnyConstAttributeId;
 attribute!(
@@ -67,6 +63,24 @@ pub struct DTypeConstructor {
     pub(crate) d_sygusOp: RefCell<Node>,
     /// weight
     pub(crate) d_weight: u32,
+    /// shared selectors for each type
+    ///
+    /// This stores the shared (constructor-agnotic)
+    /// selectors that access the fields of this datatype.
+    /// In the terminology of "DTypes with Shared Selectors",
+    /// this stores:
+    ///   sel_{dtt}^{T1,atos(T1,C,1)}, ...,
+    ///   sel_{dtt}^{Tn,atos(Tn,C,n)}
+    /// where C is this constructor, which has type
+    /// T1 x ... x Tn -> dtt above.
+    /// We store this information for (possibly multiple)
+    /// datatype types dtt, since this constructor may be
+    /// for a parametric datatype, where dtt is an instantiated
+    /// parametric datatype.
+    pub(crate) d_sharedSelectors: RefCell<BTreeMap<TypeNode, Vec<Node>>>,
+    /// for each type, a cache mapping from shared selectors to
+    /// its argument index for this constructor.
+    pub(crate) d_sharedSelectorIndex: RefCell<BTreeMap<TypeNode, BTreeMap<Node, u32>>>,
     /// A cache for computeCardinalityInfo.
     pub(crate) d_cardInfo: RefCell<BTreeMap<TypeNode, (CardinalityClass, bool)>>,
 }
@@ -95,6 +109,8 @@ impl DTypeConstructor {
             d_args: RefCell::new(Vec::new()),
             d_sygusOp: RefCell::new(Node::null()),
             d_weight: weight,
+            d_sharedSelectors: RefCell::new(BTreeMap::new()),
+            d_sharedSelectorIndex: RefCell::new(BTreeMap::new()),
             d_cardInfo: RefCell::new(BTreeMap::new()),
         };
         Assert!(!c.d_name.is_empty());
@@ -194,14 +210,10 @@ impl DTypeConstructor {
         drop(old);
         if op.getKind() == Kind::SKOLEM {
             // check if stands for the "any constant" constructor
-            //
-            // eikon: `op.getInternalSkolemId()` waits for the skolem
-            // functions of SkolemManager, which make the only nodes of kind
-            // SKOLEM. If op is the "any constant" skolem, cvc5 marks it with
-            // SygusAnyConstAttribute, which is a faster lookup.
-            Unimplemented!(
-                "DTypeConstructor::setSygus of a skolem waits for SkolemManager's skolem functions"
-            );
+            if op.getInternalSkolemId() == InternalSkolemId::SYGUS_ANY_CONSTANT {
+                // mark with attribute, which is a faster lookup
+                op.setAttribute(SygusAnyConstAttribute, true);
+            }
         }
     }
 
@@ -396,6 +408,58 @@ impl DTypeConstructor {
         self.d_args.borrow()[index].getSelector()
     }
 
+    /// This returns a shared (constructor-agnotic) selector, which
+    /// in the terminology of "DTypes with Shared Selectors", is:
+    ///   sel_{dtt}^{T,atos(T,C,index)}
+    /// where C is this constructor, and T is the type
+    /// of the index^th field of this constructor.
+    /// The semantics of sel_{dtt}^{T,n}( t ) is the n^th field of
+    /// type T of constructor term t if one exists, or is
+    /// unconstrained otherwise.
+    pub fn getSharedSelector(&self, domainType: &TypeNode, index: usize) -> Node {
+        Assert!(self.isResolved());
+        Assert!(index < self.getNumArgs());
+        self.computeSharedSelectors(domainType);
+        let sharedSelectors = self.d_sharedSelectors.borrow();
+        let selectors = &sharedSelectors[domainType];
+        Assert!(selectors.len() == self.getNumArgs());
+        selectors[index].clone()
+    }
+
+    /// get selector index internal
+    ///
+    /// This gets the argument number of this constructor
+    /// that the selector sel accesses. It returns -1 if the
+    /// selector sel is not a selector for this constructor.
+    ///
+    /// In the terminology of "DTypes with Shared Selectors",
+    /// if sel is sel_{dtt}^{T,index} for some (T, index), where
+    /// dtt is the datatype type whose datatype is the owner
+    /// of this constructor, then this method returns
+    ///   stoa(T,C,index)
+    pub fn getSelectorIndexInternal(&self, sel: &Node) -> i32 {
+        Assert!(self.isResolved());
+        Assert!(sel.getType(None).isDatatypeSelector());
+        // might be a builtin selector
+        if sel.hasAttribute(DTypeIndexAttr) {
+            let sindex = DType::indexOf(sel);
+            if self.getNumArgs() > sindex && self.d_args.borrow()[sindex].getSelector() == *sel {
+                return sindex as i32;
+            }
+        }
+        // otherwise, check shared selector
+        let domainType = sel.getType(None).getDatatypeSelectorDomainType();
+        self.computeSharedSelectors(&domainType);
+        let sharedSelectorIndex = self.d_sharedSelectorIndex.borrow();
+        if let Some(its) = sharedSelectorIndex
+            .get(&domainType)
+            .and_then(|m| m.get(sel))
+        {
+            return *its as i32;
+        }
+        -1
+    }
+
     /// get selector index for name
     ///
     /// Returns the index of selector with the given name, or -1 if it
@@ -577,6 +641,44 @@ impl DTypeConstructor {
             groundTerm
         );
         groundTerm
+    }
+
+    /// compute shared selectors
+    /// This computes the maps d_sharedSelectors and d_sharedSelectorIndex.
+    fn computeSharedSelectors(&self, domainType: &TypeNode) {
+        let computed = self
+            .d_sharedSelectors
+            .borrow_mut()
+            .entry(domainType.clone())
+            .or_default()
+            .len();
+        if computed < self.getNumArgs() {
+            let ctype = if domainType.isParametricDatatype() {
+                self.getInstantiatedConstructorType(domainType)
+            } else {
+                self.d_constructor.borrow().getType(None)
+            };
+            Assert!(ctype.isDatatypeConstructor());
+            Assert!(ctype.getNumChildren() - 1 == self.getNumArgs());
+            // compute the shared selectors
+            let dt = DType::datatypeOf(&self.d_constructor.borrow());
+            let mut counter: BTreeMap<TypeNode, u32> = BTreeMap::new();
+            for j in 0..ctype.getNumChildren() - 1 {
+                let t = ctype.index(j);
+                let n = *counter.entry(t.clone()).or_default();
+                let ss = dt.getSharedSelector(domainType, &t, n as usize);
+                self.d_sharedSelectors
+                    .borrow_mut()
+                    .get_mut(domainType)
+                    .unwrap()
+                    .push(ss.clone());
+                let mut sharedSelectorIndex = self.d_sharedSelectorIndex.borrow_mut();
+                let index = sharedSelectorIndex.entry(domainType.clone()).or_default();
+                Assert!(!index.contains_key(&ss));
+                index.insert(ss, j as u32);
+                *counter.get_mut(&t).unwrap() += 1;
+            }
+        }
     }
 
     /// resolve

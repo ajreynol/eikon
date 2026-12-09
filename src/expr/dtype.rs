@@ -46,10 +46,8 @@
 //!
 //! Not yet ported:
 //! - the case of `setSygus` that adds a ground term as a constant, which
-//!   waits for the skolem functions of `SortProperties::mkGroundTerm`;
-//! - the shared selectors, which are skolem functions
-//!   (`SkolemManager::mkSkolemFunction`): `getSharedSelector` and its cache
-//!   `d_sharedSel`;
+//!   names the constructor it adds by printing the term, and so waits for
+//!   printer/printer;
 //! - `std::hash<DType>`, which hashes the name with the C++ standard
 //!   library's `std::hash<std::string>`, and which only the API's hash
 //!   functions use.
@@ -66,13 +64,16 @@ use crate::expr;
 use crate::expr::dtype_cons::DTypeConstructor;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
+use crate::expr::sort_to_term::SortToTerm;
 use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
+use crate::include::cvc5::cvc5_skolem_id::SkolemId;
 use crate::util::cardinality::Cardinality;
 use crate::util::cardinality_class::{
     CardinalityClass, isCardinalityClassFinite, maxCardinalityClass,
 };
 use crate::util::hash::HashSet;
+use crate::util::rational::Rational;
 use crate::{Assert, Unhandled, Unimplemented, attribute};
 
 // ----------------------- datatype attributes
@@ -195,6 +196,8 @@ pub struct DType {
     d_groundTerm: RefCell<BTreeMap<TypeNode, Node>>,
     /// cache of ground values for this datatype
     d_groundValue: RefCell<BTreeMap<TypeNode, Node>>,
+    /// cache of shared selectors for this datatype
+    d_sharedSel: RefCell<BTreeMap<TypeNode, BTreeMap<TypeNode, BTreeMap<u32, Node>>>>,
     ///  A cache for getCardinalityClass.
     d_cardClass: RefCell<BTreeMap<TypeNode, CardinalityClass>>,
     /// cache for the cardinality of instances of this datatype
@@ -229,6 +232,7 @@ impl DType {
             d_regular: Cell::new(0),
             d_groundTerm: RefCell::new(BTreeMap::new()),
             d_groundValue: RefCell::new(BTreeMap::new()),
+            d_sharedSel: RefCell::new(BTreeMap::new()),
             d_cardClass: RefCell::new(BTreeMap::new()),
             d_card: RefCell::new(BTreeMap::new()),
         }
@@ -1158,6 +1162,48 @@ impl DType {
     pub fn index(&self, index: usize) -> Rc<DTypeConstructor> {
         Assert!(index < self.getNumConstructors());
         Rc::clone(&self.d_constructors.borrow()[index])
+    }
+
+    /// Get the shared selector
+    ///
+    /// This returns the index^th (constructor-agnostic)
+    /// selector for type t. The type dtt is the datatype
+    /// type whose datatype is this class, where this may
+    /// be an instantiated parametric datatype.
+    ///
+    /// In the terminology of "DTypes with Shared Selectors",
+    /// this returns the term sel_{dtt}^{t,index}.
+    pub(crate) fn getSharedSelector(&self, dtt: &TypeNode, t: &TypeNode, index: usize) -> Node {
+        Assert!(self.isResolved());
+        if let Some(s) = self
+            .d_sharedSel
+            .borrow()
+            .get(dtt)
+            .and_then(|its| its.get(t))
+            .and_then(|it| it.get(&(index as u32)))
+        {
+            return s.clone();
+        }
+        // make the shared selector
+        //
+        // eikon: cvc5 also writes the name "sel_<index>" to a stream that it
+        // never reads.
+        let nm = dtt.getNodeManager();
+        let sm = nm.getSkolemManager();
+        let cacheVals = vec![
+            nm.mkConst(&SortToTerm::new(dtt)),
+            nm.mkConst(&SortToTerm::new(t)),
+            nm.mkConstInt(&Rational::from(index as u64)),
+        ];
+        let s = sm.mkSkolemFunction_cacheVals(SkolemId::SHARED_SELECTOR, &cacheVals);
+        self.d_sharedSel
+            .borrow_mut()
+            .entry(dtt.clone())
+            .or_default()
+            .entry(t.clone())
+            .or_default()
+            .insert(index as u32, s.clone());
+        s
     }
 
     /// get sygus type

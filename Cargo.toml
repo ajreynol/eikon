@@ -29,6 +29,11 @@ upper_case_acronyms = "allow"
 # cvc5's method names are kept even where they are those of a standard trait
 # (`Rational::cmp`, `Node::eq`).
 should_implement_trait = "allow"
+# cvc5's members keep their types, nested containers included
+# (`std::map<TypeNode, std::map<TypeNode, std::map<unsigned, Node>>>` is
+# `RefCell<BTreeMap<TypeNode, BTreeMap<TypeNode, BTreeMap<u32, Node>>>>`),
+# where this lint would ask for a type alias that cvc5 does not have.
+type_complexity = "allow"
 
 [package]
 name = "eikon"

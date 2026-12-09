@@ -167,6 +167,13 @@ fn main() {
             }
             continue;
         }
+        if f[0] == "J" {
+            let dt = sortOf(&nm, &datatypes, f[1]).getDType();
+            let k = &live[f[3].parse::<usize>().unwrap()];
+            let i = dt.index(f[2].parse().unwrap()).getSelectorIndexInternal(k);
+            writeln!(out, "idx={}", i).unwrap();
+            continue;
+        }
         if f[0] == "K" {
             let n = &live[f[1].parse::<usize>().unwrap()];
             writeln!(out, "{}", if n.isConst() { "t" } else { "f" }).unwrap();
@@ -321,6 +328,9 @@ fn main() {
                 match f[1] {
                     "C" => c.getConstructor(),
                     "T" => c.getTester(),
+                    "H" => {
+                        c.getSharedSelector(&sortOf(&nm, &datatypes, f[2]), f[4].parse().unwrap())
+                    }
                     _ => c.getSelector(f[4].parse().unwrap()),
                 }
             }

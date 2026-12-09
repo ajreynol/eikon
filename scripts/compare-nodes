@@ -27,12 +27,15 @@ assertions).
 
 It also declares datatypes, a few at a time, which may refer to each other
 (through unresolved sorts) and to those declared before, and applies their
-constructors, selectors and testers, and those of tuples, to well-sorted and
-to ill-sorted arguments; and it asks whether nodes are constants. A type
+constructors, selectors (or shared selectors, which SyGuS uses) and testers,
+and those of tuples, to well-sorted and to ill-sorted arguments; asks a
+constructor which of its arguments a selector accesses
+(getSelectorIndexInternal); and asks whether nodes are constants. A type
 rule computes the type of its operator without checking, so the operator of
 an ill-sorted application is never a node with an ill-sorted array
-application in it, and a tester's is always a tester (cvc5's rule takes it
-to be one; docs/cvc5-changes.md).
+application in it; and a tester's is always a tester, since cvc5's rule takes
+it to be one (docs/cvc5-changes.md, "The tester's type rule does not check
+its operator"), which eikon checks.
 
 It asks for the properties of types (cardinality, cardinality class,
 well-foundedness, closed enumerability, isCardinalityLessThan) and makes
@@ -376,6 +379,16 @@ def script(seed, count):
         if r < 0.03:
             skolem()
             continue
+        if r < 0.034:
+            # Ask a constructor which of its arguments a selector or shared
+            # selector accesses (getSelectorIndexInternal), which makes the
+            # constructor's shared selectors.
+            sels = [i for i, line in enumerate(lines_of) if line.startswith(("O S ", "O H "))]
+            if sels:
+                k = rng.choice(sels)
+                sort = lines_of[k].split()[2]
+                lines.append(f"J {sort} {rng.randrange(len(constructors(sort)))} {k}")
+            continue
         if r < 0.045:
             # Ask whether a node is a constant, mostly an application, and
             # often one of constants.
@@ -501,8 +514,11 @@ def script(seed, count):
                         continue
                     cands = [pick(sort)]
                     if k == "APPLY_SELECTOR":
+                        # the selector, or the shared selector (DTypes with
+                        # shared selectors, which SyGuS turns on)
                         j = rng.randrange(len(ctors[i]))
-                        result, line = ctors[i][j], f"O S {sort} {i} {j}"
+                        op = "H" if rng.random() < 0.3 else "S"
+                        result, line = ctors[i][j], f"O {op} {sort} {i} {j}"
                     else:
                         result, line = "B", f"O T {sort} {i}"
                 if not all(cands):
@@ -561,6 +577,7 @@ def main():
     errors = sum(1 for x in r if x in ("E", "null"))
     declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
     consts = sum(1 for x in r if x == "t")
+    indices = sum(1 for line in lines if line[0] == "J")
 
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
@@ -587,7 +604,7 @@ def main():
           f"{declared} datatypes declared, {consts} constants found, "
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
           f"{properties} types' properties asked for, {grounds} ground terms and values made, "
-          f"{enumerated} values enumerated, "
+          f"{enumerated} values enumerated, {indices} selector indices asked for, "
           f"{skolems} skolem functions made, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")

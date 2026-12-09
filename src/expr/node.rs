@@ -15,7 +15,7 @@
 //! until the exception is dropped, as cvc5's `new Node(node)` does until the
 //! exception's destructor, so the node is freed when cvc5 frees it.
 //!
-//! Not yet ported: the skolem accessors (expr/skolem_manager), and printing:
+//! Not yet ported: printing:
 //! `toString`, `toStream`, `printAst` and `operator<<`, which print through
 //! printer/printer. Until printing is ported, `Display` writes the short form
 //! of `Debug`, which only error messages use.
@@ -31,6 +31,7 @@ use crate::Assert;
 use crate::attribute;
 use crate::base::exception::{Exception, ExceptionClass};
 use crate::expr::attribute_internals::AttrKind;
+use crate::expr::internal_skolem_id::InternalSkolemId;
 use crate::expr::kind::{Kind, isClosureKind};
 use crate::expr::metakind::metakind;
 use crate::expr::metakind::{MetaKind, metaKindOf};
@@ -40,6 +41,7 @@ use crate::expr::node_manager_attributes::VarNameAttr;
 use crate::expr::node_value::{self, NodeValue};
 use crate::expr::type_checker::TypeChecker;
 use crate::expr::type_node::TypeNode;
+use crate::include::cvc5::cvc5_skolem_id::SkolemId;
 use crate::throw;
 use crate::util::hash::HashMap;
 
@@ -538,6 +540,22 @@ impl TNode {
     /// Returns true if this node is a skolem.
     pub fn isSkolem(&self) -> bool {
         self.getKind() == Kind::SKOLEM
+    }
+
+    /// @return the skolem identifier of this node.
+    pub fn getSkolemId(&self) -> SkolemId {
+        self.getNodeManager().getSkolemManager().getId(self)
+    }
+
+    /// @return the skolem indices of this node.
+    pub fn getSkolemIndices(&self) -> Vec<Node> {
+        self.getNodeManager().getSkolemManager().getIndices(self)
+    }
+
+    /// @return the internal skolem function id, for skolems whose id is
+    /// SkolemId::INTERNAL.
+    pub fn getInternalSkolemId(&self) -> InternalSkolemId {
+        self.getNodeManager().getSkolemManager().getInternalId(self)
     }
 
     /// Returns the reference count of this node.

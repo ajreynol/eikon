@@ -245,8 +245,9 @@ compare. Meanwhile:
   with the reference build's object files, and runs cvc5's `NodeManager`
   beside eikon's ([examples/compare_nodes.rs](../examples/compare_nodes.rs))
   on random scripts that make skolems, bound variables, constants, terms and
-  types, declare datatypes and apply their constructors, selectors and
-  testers, ask for types and whether terms are constants (stores and
+  types, declare datatypes and apply their constructors, selectors (or
+  shared selectors) and testers, ask a constructor which of its arguments a
+  selector accesses, ask for types and whether terms are constants (stores and
   constructor applications are often built from constants, so that
   `computeIsConst` is reached), ask for the properties of types
   (cardinality, cardinality class, well-foundedness, closed enumerability,
@@ -594,6 +595,10 @@ but not yet agreed with the maintainer:
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
+- A member keeps its type, however deeply its containers nest (`std::map<
+  TypeNode, std::map<TypeNode, std::map<unsigned, Node>>>` is a `RefCell` of
+  nested `BTreeMap`s, `DType::d_sharedSel`), with no type alias that cvc5
+  does not have; Clippy's `type_complexity` is allowed in the workspace.
 - A `std::vector` that grows copies its elements when their class has no
   move constructor (`TypeEnumerator`); a Rust `Vec` moves them. The copy
   holds the nodes its original holds, and destroying the original frees none

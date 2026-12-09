@@ -31,6 +31,11 @@
 //   O C|T <s> <i>         push the constructor or tester of the i-th
 //                         constructor of the datatype sort s (D<m> or P<s><t>)
 //   O S <s> <i> <j>       push the selector of its j-th argument
+//   O H <s> <i> <j>       push the shared selector of its j-th argument
+//                         (getSharedSelector(s, j))
+//   J <s> <i> <k>         getSelectorIndexInternal(live[k]) of the i-th
+//                         constructor of s, where live[k] is a selector or
+//                         shared selector of s, as idx=<n>
 //   X <n> <t> <a> [<b>]   the properties of a type: its cardinality,
 //                         cardinality class, well-foundedness, closed
 //                         enumerability and isCardinalityLessThan(n), as
@@ -260,6 +265,16 @@ int main()
       }
       continue;
     }
+    if (op == "J")
+    {
+      std::string sort;
+      size_t i, k;
+      in >> sort >> i >> k;
+      std::cout << "idx="
+                << sortOf(nm, sort).getDType()[i].getSelectorIndexInternal(live[k])
+                << "\n";
+      continue;
+    }
     if (op == "K")
     {
       size_t i;
@@ -483,6 +498,11 @@ int main()
       else if (t == "T")
       {
         n = c.getTester();
+      }
+      else if (t == "H")
+      {
+        in >> j;
+        n = c.getSharedSelector(dtt, j);
       }
       else
       {
