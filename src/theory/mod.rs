@@ -10,12 +10,14 @@ pub mod quantifiers;
 pub mod sets;
 pub mod strings;
 pub mod theory_id;
+pub mod type_enumerator;
 pub mod uf;
 
 /// The namespace `theory::boolean`, whose files are in `src/theory/booleans/`.
 pub use self::booleans as boolean;
 
 pub use self::theory_id::*;
+pub use self::type_enumerator::TypeEnumerator;
 
 // Declared in expr/kind.h, in namespace theory.
 pub use crate::expr::kind::{kindToTheoryId, typeConstantToTheoryId};

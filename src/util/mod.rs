@@ -3,6 +3,7 @@
 pub mod bitvector;
 pub mod bool;
 pub mod cardinality;
+pub mod cardinality_class;
 pub mod divisible;
 pub mod gmp_util;
 pub mod hash;

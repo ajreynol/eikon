@@ -97,6 +97,14 @@ fn main() {
         &python,
         &root,
         &out,
+        "src/expr/mkkind.py",
+        "src/expr/type_properties_template.rs",
+        "src/expr/type_properties.rs",
+    );
+    generate(
+        &python,
+        &root,
+        &out,
         "src/expr/mkmetakind.py",
         "src/expr/metakind_template.rs",
         "src/expr/metakind.rs",

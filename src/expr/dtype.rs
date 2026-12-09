@@ -31,18 +31,22 @@
 //! and the API, and safe mode lets some inputs with one through
 //! (docs/cvc5-changes.md, "Codatatypes get past safe mode").
 //!
+//! The overloads that take no type, and use the datatype's own type
+//! (`d_self`), have the suffix `_self`: `getCardinality_self()` is cvc5's
+//! `getCardinality()`, beside `getCardinality(t)`, which the type properties
+//! call. Likewise `getCardinalityClass_self`, `isFinite_self` and
+//! `isRecursiveSingleton_self`.
+//!
+//! Since no datatype is a codatatype (above), no datatype is a recursive
+//! singleton, which cvc5 computes only for codatatypes: `isRecursiveSingleton`
+//! returns false, and what only a recursive singleton reaches is not ported
+//! (`getNumRecursiveSingletonArgTypes`, `getRecursiveSingletonArgType`,
+//! `computeCardinalityRecSingleton` and the caches `d_cardRecSingleton` and
+//! `d_cardUAssume`).
+//!
 //! Not yet ported:
-//! - what needs the cardinalities, cardinality classes or ground terms of
-//!   types (expr/type_properties, through TypeNode::getCardinality,
-//!   getCardinalityClass and NodeManager::mkGroundTerm): `getCardinality`,
-//!   `computeCardinality`, `getCardinalityClass`, `isFinite`,
-//!   `isRecursiveSingleton`, `getNumRecursiveSingletonArgTypes`,
-//!   `getRecursiveSingletonArgType`, `computeCardinalityRecSingleton`,
-//!   `mkGroundTerm`, `mkGroundValue`, `mkGroundTermInternal`,
-//!   `computeGroundTerm`, the function `getSubtermWithType`, the caches
-//!   `d_cardRecSingleton`, `d_cardUAssume`, `d_groundTerm`, `d_groundValue`,
-//!   `d_cardClass` and `d_card`, and the case of `setSygus` that adds a
-//!   ground term as a constant;
+//! - the case of `setSygus` that adds a ground term as a constant, which
+//!   waits for the skolem functions of `SortProperties::mkGroundTerm`;
 //! - the shared selectors, which are skolem functions
 //!   (`SkolemManager::mkSkolemFunction`): `getSharedSelector` and its cache
 //!   `d_sharedSel`;
@@ -64,6 +68,10 @@ use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
+use crate::util::cardinality::Cardinality;
+use crate::util::cardinality_class::{
+    CardinalityClass, isCardinalityClassFinite, maxCardinalityClass,
+};
 use crate::util::hash::HashSet;
 use crate::{Assert, Unhandled, Unimplemented, attribute};
 
@@ -183,6 +191,14 @@ pub struct DType {
     d_nestedRecursion: Cell<i32>,
     /// cache for whether this datatype is regular
     d_regular: Cell<i32>,
+    /// cache of ground term for this datatype
+    d_groundTerm: RefCell<BTreeMap<TypeNode, Node>>,
+    /// cache of ground values for this datatype
+    d_groundValue: RefCell<BTreeMap<TypeNode, Node>>,
+    ///  A cache for getCardinalityClass.
+    d_cardClass: RefCell<BTreeMap<TypeNode, CardinalityClass>>,
+    /// cache for the cardinality of instances of this datatype
+    d_card: RefCell<BTreeMap<TypeNode, Cardinality>>,
 }
 
 impl DType {
@@ -211,6 +227,10 @@ impl DType {
             d_wellFounded: Cell::new(0),
             d_nestedRecursion: Cell::new(0),
             d_regular: Cell::new(0),
+            d_groundTerm: RefCell::new(BTreeMap::new()),
+            d_groundValue: RefCell::new(BTreeMap::new()),
+            d_cardClass: RefCell::new(BTreeMap::new()),
+            d_card: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -589,6 +609,147 @@ impl DType {
         self.d_isRecord.set(true);
     }
 
+    /// Return the cardinality of this datatype.
+    /// The DType must be resolved.
+    /// The version of this method that takes type t is required
+    /// for parametric datatypes, where t is an instantiated
+    /// parametric datatype type whose datatype is this class.
+    pub fn getCardinality(&self, t: &TypeNode) -> Cardinality {
+        Assert!(self.isResolved());
+        Assert!(t.isDatatype() && t.getDType().getTypeNode() == *self.d_self.borrow());
+        let mut processing: Vec<TypeNode> = Vec::new();
+        let mut minRecIndex = usize::MAX;
+        self.computeCardinality(t, &mut processing, &mut minRecIndex)
+    }
+
+    pub fn getCardinality_self(&self) -> Cardinality {
+        Assert!(!self.isParametric());
+        let d_self = self.d_self.borrow().clone();
+        self.getCardinality(&d_self)
+    }
+
+    /// Compute the cardinality of t, which is an instance of this datatype.
+    /// The vector processing contains the types whose cardinality we are
+    /// currently computing, which is used to detect recursion. If a type in
+    /// processing is encountered, minRecIndex is updated to the minimum of
+    /// its index and its current value.
+    pub(crate) fn computeCardinality(
+        &self,
+        t: &TypeNode,
+        processing: &mut Vec<TypeNode>,
+        minRecIndex: &mut usize,
+    ) -> Cardinality {
+        Assert!(self.isResolved());
+        Assert!(t.isDatatype() && t.getDType().getTypeNode() == *self.d_self.borrow());
+        if let Some(itc) = self.d_card.borrow().get(t) {
+            return itc.clone();
+        }
+        // We check for recursion based on the (instantiated) type t, not on this
+        // datatype, since e.g. (Option (Option Bool)) is not recursive.
+        if let Some(index) = processing.iter().position(|p| p == t) {
+            *minRecIndex = (*minRecIndex).min(index);
+            return Cardinality::INTEGERS;
+        }
+        let index = processing.len();
+        processing.push(t.clone());
+        let mut cminRecIndex = usize::MAX;
+        let mut c = Cardinality::new(0);
+        let d_constructors: Vec<Rc<DTypeConstructor>> = self.d_constructors.borrow().clone();
+        for ctor in d_constructors {
+            c += &ctor.computeCardinality(t, processing, &mut cminRecIndex);
+        }
+        processing.pop();
+        if cminRecIndex >= index {
+            // The computation did not depend on a type we are still processing,
+            // other than t itself, hence c is the cardinality of t and can be cached.
+            self.d_card
+                .borrow_mut()
+                .entry(t.clone())
+                .or_insert_with(|| c.clone());
+        } else {
+            // Otherwise, c may be incomplete, e.g. for A = a(B) | d(Array Real Real)
+            // and B = b(A), computing B within A does not consider the second
+            // constructor of A.
+            *minRecIndex = (*minRecIndex).min(cminRecIndex);
+        }
+        c
+    }
+
+    /// is recursive singleton
+    /// Return true iff this datatype is a recursive singleton
+    /// (a recursive singleton is a recursive datatype with only
+    /// one infinite value). For details, see Reynolds et al. CADE 2015.
+    /// The versions of these methods that takes type t is required
+    /// for parametric datatypes, where t is an instantiated
+    /// parametric datatype type whose datatype is this class.
+    pub fn isRecursiveSingleton(&self, t: &TypeNode) -> bool {
+        Assert!(self.isResolved());
+        Assert!(t.isDatatype() && t.getDType().getTypeNode() == *self.d_self.borrow());
+        // eikon: cvc5 computes this only for a codatatype; for any other
+        // datatype it caches -1 in d_cardRecSingleton and returns false
+        // (above).
+        false
+    }
+
+    pub fn isRecursiveSingleton_self(&self) -> bool {
+        Assert!(!self.isParametric());
+        let d_self = self.d_self.borrow().clone();
+        self.isRecursiveSingleton(&d_self)
+    }
+
+    /// Return the cardinality class of the datatype. The
+    /// DType must be resolved or an assertion is violated.
+    /// The version of this method that takes type t is required
+    /// for parametric datatypes, where t is an instantiated
+    /// parametric datatype type whose datatype is this class.
+    pub fn getCardinalityClass(&self, t: &TypeNode) -> CardinalityClass {
+        Assert!(self.isResolved());
+        Assert!(t.isDatatype() && t.getDType().getTypeNode() == *self.d_self.borrow());
+
+        // is this already in the cache ?
+        if let Some(it) = self.d_cardClass.borrow().get(t) {
+            return *it;
+        }
+        // it is the max cardinality class of a constructor, with base case ONE
+        // if we have one constructor and FINITE otherwise.
+        let mut c = if self.d_constructors.borrow().len() == 1 {
+            CardinalityClass::ONE
+        } else {
+            CardinalityClass::FINITE
+        };
+        let d_constructors: Vec<Rc<DTypeConstructor>> = self.d_constructors.borrow().clone();
+        for ctor in d_constructors {
+            let cc = ctor.getCardinalityClass(t);
+            c = maxCardinalityClass(c, cc);
+        }
+        self.d_cardClass.borrow_mut().insert(t.clone(), c);
+        c
+    }
+
+    pub fn getCardinalityClass_self(&self) -> CardinalityClass {
+        Assert!(self.isResolved() && !self.isParametric());
+        let d_self = self.d_self.borrow().clone();
+        self.getCardinalityClass(&d_self)
+    }
+
+    /// Return true iff this DType has finite cardinality. If the
+    /// datatype is not well-founded, this method returns false. The
+    /// DType must be resolved or an assertion is violated.
+    /// The version of this method that takes type t is required
+    /// for parametric datatypes, where t is an instantiated
+    /// parametric datatype type whose datatype is this class.
+    /// @param t The (instantiated) datatype type we are computing finiteness for
+    /// @param fmfEnabled Whether finite model finding is enabled
+    /// @return true if finite model finding is enabled
+    pub fn isFinite(&self, t: &TypeNode, fmfEnabled: Option<bool>) -> bool {
+        isCardinalityClassFinite(self.getCardinalityClass(t), fmfEnabled.unwrap_or(false))
+    }
+
+    pub fn isFinite_self(&self, fmfEnabled: Option<bool>) -> bool {
+        let d_self = self.d_self.borrow().clone();
+        self.isFinite(&d_self, fmfEnabled)
+    }
+
     /// is well-founded
     ///
     /// Return true iff this datatype is well-founded (there exist finite
@@ -628,6 +789,50 @@ impl DType {
         }
         processing.pop();
         false
+    }
+
+    /// Construct and return a ground term of this DType.  The
+    /// DType must be both resolved and well-founded, or else an
+    /// exception is thrown.
+    /// This method takes a type t, which is a datatype type whose
+    /// datatype is this class, which may be an instantiated datatype
+    /// type if this datatype is parametric.
+    pub fn mkGroundTerm(&self, t: &TypeNode) -> Node {
+        Assert!(self.isResolved());
+        self.mkGroundTermInternal(t, false)
+    }
+
+    /// Make ground value
+    /// Same as above, but constructs a constant value instead of a ground term.
+    /// These two notions typically coincide. However, for uninterpreted sorts,
+    /// they do not: mkGroundTerm returns a fresh variable whereas mkValue returns
+    /// an uninterpreted constant. The motivation for mkGroundTerm is that
+    /// unintepreted constants should never appear in lemmas. The motivation for
+    /// mkGroundValue is for things like type enumeration and model construction.
+    pub fn mkGroundValue(&self, t: &TypeNode) -> Node {
+        Assert!(self.isResolved());
+        self.mkGroundTermInternal(t, true)
+    }
+
+    /// Helper for mkGroundTerm and mkGroundValue above.
+    fn mkGroundTermInternal(&self, t: &TypeNode, isValue: bool) -> Node {
+        // is this already in the cache ?
+        let cache = if isValue {
+            &self.d_groundValue
+        } else {
+            &self.d_groundTerm
+        };
+        if let Some(it) = cache.borrow().get(t) {
+            return it.clone();
+        }
+        let mut processing: Vec<TypeNode> = Vec::new();
+        let groundTerm = self.computeGroundTerm(t, &mut processing, isValue);
+        if !groundTerm.isNull() {
+            // we found a ground-term-constructing constructor!
+            cache.borrow_mut().insert(t.clone(), groundTerm.clone());
+        }
+        // if ground term is null, we are not well-founded
+        groundTerm
     }
 
     /// This method is used to get alien subfield types of this datatype.
@@ -860,6 +1065,72 @@ impl DType {
         }
         self.d_nestedRecursion.set(-1);
         false
+    }
+}
+
+fn getSubtermWithType(e: &Node, t: &TypeNode, isTop: bool) -> Node {
+    if !isTop && e.getType(None) == *t {
+        return e.clone();
+    }
+    for ei in e {
+        let ei = Node::from(ei);
+        let se = getSubtermWithType(&ei, t, false);
+        if !se.isNull() {
+            return se;
+        }
+    }
+    Node::null()
+}
+
+impl DType {
+    /// compute ground term
+    ///
+    /// This method checks if there is a term of this datatype whose type is t
+    /// that is finitely constructable. As needed, it traverses its subfield types.
+    ///
+    /// The argument processing is the set of datatype types we are currently
+    /// traversing.
+    ///
+    /// The argument isValue is whether we are constructing a constant value. If
+    /// this flag is false, we are constructing a canonical ground term that is
+    /// not necessarily constant.
+    pub(crate) fn computeGroundTerm(
+        &self,
+        t: &TypeNode,
+        processing: &mut Vec<TypeNode>,
+        isValue: bool,
+    ) -> Node {
+        if processing.contains(t) {
+            return Node::null();
+        }
+        processing.push(t.clone());
+        let gtCache = if isValue {
+            &self.d_groundValue
+        } else {
+            &self.d_groundTerm
+        };
+        for r in 0..2 {
+            let d_constructors: Vec<Rc<DTypeConstructor>> = self.d_constructors.borrow().clone();
+            for ctor in d_constructors {
+                // do nullary constructors first
+                if (ctor.getNumArgs() == 0) != (r == 0) {
+                    continue;
+                }
+                let mut e = ctor.computeGroundTerm(t, processing, gtCache, isValue);
+                if !e.isNull() {
+                    // must check subterms for the same type to avoid infinite loops in
+                    // type enumeration
+                    let se = getSubtermWithType(&e, t, true);
+                    if !se.isNull() {
+                        e = se;
+                    }
+                    processing.pop();
+                    return e;
+                }
+            }
+        }
+        processing.pop();
+        Node::null()
     }
 
     /// Get the TypeNode associated to this DType.  Can only be

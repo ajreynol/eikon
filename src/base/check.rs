@@ -73,11 +73,14 @@ macro_rules! AssertEqual {
     };
 }
 
-/// `DebugUnhandled()`
+/// `DebugUnhandled() << msg`
 #[macro_export]
 macro_rules! DebugUnhandled {
     () => {
         $crate::Assert!(false)
+    };
+    ($($arg:tt)*) => {
+        $crate::Assert!(false, $($arg)*)
     };
 }
 

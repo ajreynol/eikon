@@ -13,14 +13,9 @@
 //! `MatchCaseTypeRule` and `MatchBindCaseTypeRule` (MATCH, MATCH_CASE,
 //! MATCH_BIND_CASE), `CodatatypeBoundVariableTypeRule`
 //! (CODATATYPE_BOUND_VARIABLE) and `NullableLiftTypeRule` (NULLABLE_LIFT).
-//!
-//! Not yet ported: `ConstructorProperties::computeCardinality`, which needs
-//! the cardinalities of types (`TypeNode::getCardinality`,
-//! expr/type_properties).
 
 use std::fmt;
 
-use crate::Assert;
 use crate::expr::ascription_type::AscriptionType;
 use crate::expr::kind::Kind;
 use crate::expr::node::TNode;
@@ -29,7 +24,9 @@ use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
 use crate::theory::datatypes::project_op::ProjectOp;
 use crate::theory::datatypes::tuple_utils::TupleUtils;
+use crate::util::cardinality::Cardinality;
 use crate::util::rational::Rational;
+use crate::{Assert, AssertArgument};
 
 pub struct DatatypeConstructorTypeRule;
 
@@ -336,6 +333,24 @@ impl DatatypeAscriptionTypeRule {
     }
 }
 
+pub struct ConstructorProperties;
+
+impl ConstructorProperties {
+    pub fn computeCardinality(r#type: &TypeNode) -> Cardinality {
+        // Constructors aren't exactly functions, they're like
+        // parameterized ground terms.  So the cardinality is more like
+        // that of a tuple than that of a function.
+        AssertArgument!(r#type.isDatatypeConstructor(), r#type);
+        let mut c = Cardinality::new(1);
+        let i_end = r#type.getNumChildren();
+        for i in 0..i_end - 1 {
+            c *= &r#type.index(i).getCardinality();
+        }
+        c
+    }
+}
+
+/// The datatype size function expects any datatype and returns the integer type.
 pub struct DtSizeTypeRule;
 
 impl DtSizeTypeRule {

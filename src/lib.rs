@@ -42,6 +42,9 @@ pub use crate::util::bool::BoolHashFunction;
 pub use crate::util::cardinality::{
     Cardinality, CardinalityBeth, CardinalityComparison, CardinalityUnknown,
 };
+pub use crate::util::cardinality_class::{
+    CardinalityClass, isCardinalityClassFinite, maxCardinalityClass,
+};
 pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
@@ -57,8 +60,9 @@ pub use crate::util::uninterpreted_sort_value::{
 };
 
 /// cvc5's namespace `cvc5::internal::kind`, whose items are declared in
-/// expr/kind.h and expr/metakind.h.
+/// expr/kind.h, expr/metakind.h and expr/type_properties.h.
 pub mod kind {
     pub use crate::expr::kind::{KindHashFunction, isAssociative, isClosureKind, kindToString};
     pub use crate::expr::metakind::{MetaKind, metaKindOf, metakind, operatorToKind};
+    pub use crate::expr::type_properties::{getCardinality, isWellFounded, mkGroundTerm};
 }

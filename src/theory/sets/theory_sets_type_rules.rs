@@ -2,9 +2,6 @@
 //!
 //! Sets theory type rules.
 //!
-//! Not yet ported: `SetsProperties`, which only the type properties
-//! (expr/type_properties) use.
-//!
 //! Not ported, because safe mode excludes their kinds (docs/porting.md,
 //! "Safe mode decides the scope"): the type rules of the extended set
 //! operators, `ComplementTypeRule`, `UniverseSetTypeRule` and
@@ -22,10 +19,11 @@ use std::fmt;
 use crate::Assert;
 use crate::expr::emptyset::EmptySet;
 use crate::expr::kind::Kind;
-use crate::expr::node::TNode;
+use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::theory::sets::normal_form::NormalForm;
+use crate::util::cardinality::Cardinality;
 
 /// Type rule for binary operators (set.union, set.inter_min, set.minus) to
 /// check if the two arguments are sets of the same sort.
@@ -361,5 +359,25 @@ impl SetEmptyOfTypeTypeRule {
         _errOut: Option<&mut dyn fmt::Write>,
     ) -> TypeNode {
         nm.mkAbstractType(Kind::SET_TYPE)
+    }
+}
+
+pub struct SetsProperties;
+
+impl SetsProperties {
+    pub fn computeCardinality(r#type: &TypeNode) -> Cardinality {
+        Assert!(r#type.getKind() == Kind::SET_TYPE);
+        let mut elementCard = Cardinality::from(2);
+        elementCard ^= &r#type.index(0).getCardinality();
+        elementCard
+    }
+
+    pub fn isWellFounded(r#type: &TypeNode) -> bool {
+        r#type.index(0).isWellFounded()
+    }
+
+    pub fn mkGroundTerm(r#type: &TypeNode) -> Node {
+        Assert!(r#type.isSet());
+        r#type.getNodeManager().mkConst(&EmptySet::new(r#type))
     }
 }

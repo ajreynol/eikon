@@ -209,6 +209,42 @@ def main():
                       [(k, hasher(c)) for k, c in re.findall(rs_re, rs)],
                       [(k, hasher(c)) for k, c in re.findall(cpp_re, cpp)])
 
+    # type_properties: the cases mkkind.py writes, type constant or kind and
+    # what it returns, in order. cvc5's C++ expressions are translated by
+    # eikon's rust_expr.py, as mkkind.py translates the kinds files', so this
+    # checks which computer each case calls, not the translation.
+    sys.path.insert(0, os.path.join(ROOT, "src", "expr"))
+    from rust_expr import rust_expr
+    rs = read(os.path.join(out, "src", "expr", "type_properties.rs"))
+    h = read(os.path.join(CVC5_GEN, "expr", "type_properties.h"))
+    cpp = read(os.path.join(CVC5_GEN, "expr", "type_properties.cpp"))
+
+    def cxx_cases(text):
+        return [(k, "Unhandled" if u else rust_expr(e)) for k, e, u in re.findall(
+            r"^\s*case (?:Kind::)?(\w+): (?:return (.*);|(Unhandled\(\) << \w+;))$", text, re.M)]
+
+    def rust_cases(text):
+        return [(k, "Unhandled" if u else e) for k, e, u in re.findall(
+            r"^\s*(?:Kind::)?(\w+) => (?:return (.*),|(Unhandled!\(\"\{\}\", \w+\),))$", text, re.M)]
+
+    for what, rs_start, rs_end, cxx, cxx_start, cxx_end in (
+            ("getCardinality(TypeConstant)", "pub fn getCardinality(self)",
+             "} /* getCardinality(TypeConstant) */",
+             h, "inline Cardinality getCardinality(TypeConstant tc)", "} /* getCardinality(TypeConstant) */"),
+            ("getCardinality(TypeNode)", "pub fn getCardinality(typeNode", "} /* getCardinality(TypeNode) */",
+             h, "inline Cardinality getCardinality(TypeNode typeNode)", "} /* getCardinality(TypeNode) */"),
+            ("isWellFounded(TypeConstant)", "pub fn isWellFounded(self)", "} /* isWellFounded(TypeConstant) */",
+             h, "inline bool isWellFounded(TypeConstant tc)", "} /* isWellFounded(TypeConstant) */"),
+            ("isWellFounded(TypeNode)", "pub fn isWellFounded(typeNode", "} /* isWellFounded(TypeNode) */",
+             h, "inline bool isWellFounded(TypeNode typeNode)", "} /* isWellFounded(TypeNode) */"),
+            ("mkGroundTerm(TypeConstant)", "pub fn mkGroundTerm(self", "pub fn mkGroundTerm(typeNode",
+             cpp, "Node mkGroundTerm(NodeManager* nm, TypeConstant tc)", "Node mkGroundTerm(TypeNode typeNode)"),
+            ("mkGroundTerm(TypeNode)", "pub fn mkGroundTerm(typeNode", None,
+             cpp, "Node mkGroundTerm(TypeNode typeNode)", "}  // namespace kind")):
+        ours = rs[rs.index(rs_start):] if rs_end is None else block(rs, rs_start, rs_end)
+        ok &= compare(f"type_properties {what}: case and result, in order",
+                      rust_cases(ours), cxx_cases(block(cxx, cxx_start, cxx_end)))
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 

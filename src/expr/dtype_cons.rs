@@ -12,12 +12,6 @@
 //! that takes a selector is `addArg_selector`. Trace output is not ported.
 //!
 //! Not yet ported:
-//! - what needs the cardinalities, cardinality classes and ground terms of
-//!   types (expr/type_properties, through TypeNode::getCardinality,
-//!   getCardinalityClass and NodeManager::mkGroundTerm): `getCardinality`,
-//!   `getCardinalityClass`, `hasFiniteExternalArgType`,
-//!   `computeCardinalityInfo`, `computeCardinality`, `computeGroundTerm`,
-//!   and the cache `d_cardInfo`;
 //! - the shared selectors, which are skolem functions
 //!   (`SkolemManager::mkSkolemFunction`): `getSharedSelector`,
 //!   `getSelectorIndexInternal`, `computeSharedSelectors`, and the caches
@@ -31,6 +25,7 @@
 //! form until printer/printer is ported.
 
 use std::cell::{Ref, RefCell};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -45,6 +40,8 @@ use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
+use crate::util::cardinality::Cardinality;
+use crate::util::cardinality_class::{CardinalityClass, maxCardinalityClass};
 use crate::util::hash::HashSet;
 use crate::{Assert, Unimplemented, attribute};
 
@@ -70,6 +67,8 @@ pub struct DTypeConstructor {
     pub(crate) d_sygusOp: RefCell<Node>,
     /// weight
     pub(crate) d_weight: u32,
+    /// A cache for computeCardinalityInfo.
+    pub(crate) d_cardInfo: RefCell<BTreeMap<TypeNode, (CardinalityClass, bool)>>,
 }
 
 impl DTypeConstructor {
@@ -96,6 +95,7 @@ impl DTypeConstructor {
             d_args: RefCell::new(Vec::new()),
             d_sygusOp: RefCell::new(Node::null()),
             d_weight: weight,
+            d_cardInfo: RefCell::new(BTreeMap::new()),
         };
         Assert!(!c.d_name.is_empty());
         c
@@ -295,6 +295,75 @@ impl DTypeConstructor {
         self.d_args.borrow()
     }
 
+    /// Return the cardinality of this constructor (the product of the
+    /// cardinalities of its arguments).
+    pub fn getCardinality(&self) -> Cardinality {
+        Assert!(self.isResolved());
+
+        let mut c = Cardinality::new(1);
+
+        let nargs = self.d_args.borrow().len();
+        for i in 0..nargs {
+            c *= &self.getArgType(i).getCardinality();
+        }
+
+        c
+    }
+
+    /// Return the cardinality class, which indicates if the type has cardinality
+    /// one, is finite or infinite, possibly dependent on uninterpreted sorts being
+    /// finite.
+    ///
+    /// Note that the cardinality of a constructor is equivalent to asking how
+    /// many applications of this constructor exist.
+    pub fn getCardinalityClass(&self, t: &TypeNode) -> CardinalityClass {
+        let cinfo = self.computeCardinalityInfo(t);
+        cinfo.0
+    }
+
+    /// Has finite external argument type. This returns true if this constructor
+    /// has an argument type that is not a datatype and is interpreted as a
+    /// finite type. This function can only be called for resolved constructors.
+    pub fn hasFiniteExternalArgType(&self, t: &TypeNode) -> bool {
+        let cinfo = self.computeCardinalityInfo(t);
+        cinfo.1
+    }
+
+    /// Compute cardinality info, returns a pair where its first component is
+    /// an identifier indicating the cardinality type of this constructor for
+    /// type t, and a Boolean indicating whether the constructor has any arguments
+    /// that have finite external type.
+    fn computeCardinalityInfo(&self, t: &TypeNode) -> (CardinalityClass, bool) {
+        if let Some(info) = self.d_cardInfo.borrow().get(t) {
+            return *info;
+        }
+        let mut ret: (CardinalityClass, bool) = (CardinalityClass::ONE, false);
+        let mut instTypes: Vec<TypeNode> = Vec::new();
+        let mut paramTypes: Vec<TypeNode> = Vec::new();
+        let isParam = t.isParametricDatatype();
+        if isParam {
+            paramTypes = t.getDType().getParameters();
+            instTypes = t.getInstantiatedParamTypes();
+        }
+        for i in 0..self.getNumArgs() {
+            let mut tc = self.getArgType(i);
+            if isParam {
+                tc = tc.substitute_iter(&paramTypes, &instTypes, None);
+            }
+            // get the current cardinality class
+            let cctc = tc.getCardinalityClass();
+            // update ret.first to the max cardinality class
+            ret.0 = maxCardinalityClass(ret.0, cctc);
+            if cctc != CardinalityClass::INFINITE {
+                // if the argument is (interpreted) finite and external, set the flag
+                // for indicating it has a finite external argument
+                ret.1 = ret.1 || !tc.isDatatype();
+            }
+        }
+        self.d_cardInfo.borrow_mut().insert(t.clone(), ret);
+        ret
+    }
+
     /// Returns true iff this constructor has already been
     /// resolved.
     pub fn isResolved(&self) -> bool {
@@ -369,6 +438,39 @@ impl DTypeConstructor {
         false
     }
 
+    /// Compute the cardinality of this constructor, where t is the type of the
+    /// datatype it belongs to. The arguments processing and minRecIndex are as
+    /// in DType::computeCardinality.
+    pub(crate) fn computeCardinality(
+        &self,
+        t: &TypeNode,
+        processing: &mut Vec<TypeNode>,
+        minRecIndex: &mut usize,
+    ) -> Cardinality {
+        let mut c = Cardinality::new(1);
+        let mut instTypes: Vec<TypeNode> = Vec::new();
+        let mut paramTypes: Vec<TypeNode> = Vec::new();
+        let isParam = t.isParametricDatatype();
+        if isParam {
+            paramTypes = t.getDType().getParameters();
+            instTypes = t.getInstantiatedParamTypes();
+        }
+        let nargs = self.d_args.borrow().len();
+        for i in 0..nargs {
+            let mut tc = self.getArgType(i);
+            if isParam {
+                tc = tc.substitute_iter(&paramTypes, &instTypes, None);
+            }
+            if tc.isDatatype() {
+                let dt = tc.getDType();
+                c *= &dt.computeCardinality(&tc, processing, minRecIndex);
+            } else {
+                c *= &tc.getCardinality();
+            }
+        }
+        c
+    }
+
     /// compute whether this datatype is well-founded
     pub(crate) fn computeWellFounded(&self, processing: &mut Vec<TypeNode>) -> bool {
         for i in 0..self.getNumArgs() {
@@ -387,6 +489,94 @@ impl DTypeConstructor {
             }
         }
         true
+    }
+
+    /// compute ground term
+    ///
+    /// This method is used for constructing a term that is an application
+    /// of this constructor whose type is t.
+    ///
+    /// The argument processing is the set of datatype types we are currently
+    /// traversing. This is used to avoid infinite loops.
+    ///
+    /// The argument gt caches the ground terms we have computed so far.
+    ///
+    /// The argument isValue is whether we are constructing a constant value. If
+    /// this flag is false, we are constructing a canonical ground term that is
+    /// not necessarily constant.
+    pub(crate) fn computeGroundTerm(
+        &self,
+        t: &TypeNode,
+        processing: &mut Vec<TypeNode>,
+        gt: &RefCell<BTreeMap<TypeNode, Node>>,
+        isValue: bool,
+    ) -> Node {
+        let nm = t.getNodeManager();
+        let mut groundTerms: Vec<Node> = Vec::new();
+        groundTerms.push(self.getConstructor());
+
+        // for each selector, get a ground term
+        let mut instTypes: Vec<TypeNode> = Vec::new();
+        let mut paramTypes: Vec<TypeNode> = Vec::new();
+        let isParam = t.isParametricDatatype();
+        if isParam {
+            paramTypes = t.getDType().getParameters();
+            instTypes = t.clone().getInstantiatedParamTypes();
+        }
+        for i in 0..self.getNumArgs() {
+            let mut selType = self.getArgType(i);
+            if isParam {
+                selType = selType.substitute_iter(&paramTypes, &instTypes, None);
+            }
+            let arg: Node;
+            if selType.isDatatype() {
+                let itgt = gt.borrow().get(&selType).cloned();
+                if let Some(itgt) = itgt {
+                    arg = itgt;
+                } else {
+                    let dt = selType.getDType();
+                    arg = dt.computeGroundTerm(&selType, processing, isValue);
+                }
+            } else {
+                // call mkGroundValue or mkGroundTerm based on isValue
+                arg = if isValue {
+                    NodeManager::mkGroundValue(&selType)
+                } else {
+                    NodeManager::mkGroundTerm(&selType)
+                };
+            }
+            if arg.isNull() {
+                return Node::null();
+            } else {
+                Assert!(
+                    !isValue || arg.isConst(),
+                    "Expected non-constant constructor argument : {} of type {}",
+                    arg,
+                    arg.getType(None)
+                );
+                groundTerms.push(arg);
+            }
+        }
+
+        let mut groundTerm = nm.mkNode(Kind::APPLY_CONSTRUCTOR, &groundTerms);
+        if isParam {
+            Assert!(DType::datatypeOf(&self.d_constructor.borrow()).isParametric());
+            // type is parametric, must apply type ascription
+            groundTerms[0] = nm.mkNode(
+                Kind::APPLY_TYPE_ASCRIPTION,
+                (
+                    &nm.mkConst(&AscriptionType::new(self.getInstantiatedConstructorType(t))),
+                    &groundTerms[0],
+                ),
+            );
+            groundTerm = nm.mkNode(Kind::APPLY_CONSTRUCTOR, &groundTerms);
+        }
+        Assert!(
+            !isValue || groundTerm.isConst(),
+            "Non-constant term {} returned for computeGroundTerm",
+            groundTerm
+        );
+        groundTerm
     }
 
     /// resolve

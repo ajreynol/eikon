@@ -5,27 +5,23 @@
 //! returns a `TypeNode` by value in cvc5, is the method `index` rather than
 //! `std::ops::Index` (which can only lend a reference).
 //!
-//! Not yet ported: the methods that need type properties
-//! (expr/type_properties), cardinalities (util/cardinality), type
-//! enumerators or options: `getCardinality`, `getCardinalityClass`,
-//! `isCardinalityLessThan`, `isClosedEnumerable` and `isWellFounded`;
-//! `isBitVector(size)`, which nothing ported calls yet; and printing
-//! (`toString`, `toStream`, `printAst`, `operator<<`), which goes through
-//! printer/printer.
+//! Not yet ported: `isBitVector(size)`, which nothing ported calls yet; and
+//! printing (`toString`, `toStream`, `printAst`, `operator<<`), which goes
+//! through printer/printer.
 //!
 //! Not ported, because safe mode excludes their types (docs/porting.md,
 //! "Safe mode decides the scope"): `isRoundingMode`, `isFiniteField`,
 //! `getFfSize`, `isBag`, `getBagElementType`, `isNullable`,
 //! `getNullableElementType`, `isFloatingPoint` and the floating-point sizes,
 //! the nullable case of `isDatatype`, and `isCodatatype` (no datatype is a
-//! codatatype; src/expr/dtype.rs).
+//! codatatype; src/expr/dtype.rs); with them, their cases in
+//! `getCardinalityClass`, `isCardinalityLessThan` and `isClosedEnumerable`.
 
 use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use crate::Assert;
 use crate::expr::attribute_internals::AttrKind;
 use crate::expr::dtype::DType;
 use crate::expr::kind::{Kind, TypeConstant};
@@ -38,7 +34,10 @@ use crate::expr::node_manager_attributes::{SortArityAttr, UnresolvedDatatypeAttr
 use crate::expr::node_value::NodeValue;
 use crate::theory::builtin::abstract_type::AbstractType;
 use crate::util::bitvector::BitVectorSize;
+use crate::util::cardinality::Cardinality;
+use crate::util::cardinality_class::{CardinalityClass, maxCardinalityClass};
 use crate::util::hash::HashMap;
+use crate::{Assert, DebugUnhandled, attribute, kind};
 
 /// Encapsulation of an NodeValue pointer for Types. The reference count is
 /// maintained in the NodeValue.
@@ -46,6 +45,19 @@ pub struct TypeNode {
     /// The NodeValue this TypeNode is a reference to.
     pub(crate) d_nv: Rc<NodeValue>,
 }
+
+// eikon: type_node.cpp defines these attributes at file scope, before
+// TypeNode::getCardinalityClass and TypeNode::isClosedEnumerable.
+
+/// Attribute true for types that have cardinality one
+struct TypeCardinalityClassTag;
+attribute!(TypeCardinalityClassAttr = Attribute<TypeCardinalityClassTag, u64>);
+
+/// Attribute true for types that are closed enumerable
+struct IsClosedEnumerableTag;
+struct IsClosedEnumerableComputedTag;
+attribute!(IsClosedEnumerableAttr = Attribute<IsClosedEnumerableTag, bool>);
+attribute!(IsClosedEnumerableComputedAttr = Attribute<IsClosedEnumerableComputedTag, bool>);
 
 impl TypeNode {
     /// This constructor is reserved for use by the TypeNode package; one
@@ -232,6 +244,163 @@ impl TypeNode {
         NodeValue::isNullValue(&self.d_nv)
     }
 
+    /// Returns the cardinality of this type.
+    ///
+    /// @return a finite or infinite cardinality
+    pub fn getCardinality(&self) -> Cardinality {
+        kind::getCardinality(self)
+    }
+
+    /// Get the cardinality class of this type node. The cardinality class
+    /// is static for each type node and does not depend on the state of the
+    /// solver. For details on cardinality classes, see util/cardinality_class.h
+    ///
+    /// @return the cardinality class
+    pub fn getCardinalityClass(&self) -> CardinalityClass {
+        // check it is already cached
+        if self.hasAttribute(TypeCardinalityClassAttr) {
+            return CardinalityClass::from_u64(self.getAttribute(TypeCardinalityClassAttr));
+        }
+        let mut ret = CardinalityClass::INFINITE;
+        if self.isUninterpretedSort() {
+            ret = CardinalityClass::INTERPRETED_ONE;
+        } else if self.isBoolean() || self.isBitVector() {
+            // eikon: and floating points, rounding modes and finite fields
+            // in cvc5 (above).
+            ret = CardinalityClass::FINITE;
+        } else if self.isString() || self.isRegExp() || self.isSequence() || self.isRealOrInt() {
+            // eikon: and bags in cvc5 (above).
+            ret = CardinalityClass::INFINITE;
+        } else {
+            // recursive case (this may be a parametric sort), we assume infinite for
+            // the moment here to prevent infinite loops, which may occur when
+            // computing the cardinality of datatype types with foreign types
+            self.setAttribute(TypeCardinalityClassAttr, ret as u64);
+
+            if self.isDatatype() {
+                let tn = self.clone();
+                let dt = self.getDType();
+                ret = dt.getCardinalityClass(&tn);
+            } else if self.isArray() {
+                ret = self.getArrayConstituentType().getCardinalityClass();
+                if ret == CardinalityClass::FINITE || ret == CardinalityClass::INTERPRETED_FINITE {
+                    let cci = self.getArrayIndexType().getCardinalityClass();
+                    // arrays with both finite element types, we take the max with its
+                    // index type.
+                    ret = maxCardinalityClass(ret, cci);
+                }
+                // else, array types whose element type is INFINITE, ONE, or
+                // INTERPRETED_ONE have the same cardinality class as their range.
+            } else if self.isSet() {
+                let cc = self.getSetElementType().getCardinalityClass();
+                if cc == CardinalityClass::ONE {
+                    // 1 -> 2
+                    ret = CardinalityClass::FINITE;
+                } else if ret == CardinalityClass::INTERPRETED_ONE {
+                    // maybe 1 -> maybe finite
+                    ret = CardinalityClass::INTERPRETED_FINITE;
+                } else {
+                    // finite or infinite is unchanged
+                    ret = cc;
+                }
+            } else if self.isFunction() {
+                ret = self.getRangeType().getCardinalityClass();
+                if ret == CardinalityClass::FINITE || ret == CardinalityClass::INTERPRETED_FINITE {
+                    // we may have a larger cardinality class based on the
+                    // arguments of the function
+                    let argTypes = self.getArgTypes();
+                    for argType in &argTypes {
+                        let cca = argType.getCardinalityClass();
+                        ret = maxCardinalityClass(ret, cca);
+                    }
+                }
+                // else, function types whose range type is INFINITE, ONE, or
+                // INTERPRETED_ONE have the same cardinality class as their range.
+            } else if self.isDatatypeConstructor() {
+                // notice that we require computing the cardinality class of the
+                // constructor type, which is equivalent to asking how many
+                // constructor applications of the given constructor exist. This
+                // is used in several places in the decision procedure for datatypes.
+                // The cardinality starts with one.
+                ret = CardinalityClass::ONE;
+                // we may have a larger cardinality class based on the
+                // arguments of the constructor
+                let argTypes = self.getArgTypes();
+                for argType in &argTypes {
+                    let cca = argType.getCardinalityClass();
+                    ret = maxCardinalityClass(ret, cca);
+                }
+            } else {
+                // all types we care about should be handled above
+                DebugUnhandled!("{}", self);
+            }
+        }
+        self.setAttribute(TypeCardinalityClassAttr, ret as u64);
+        ret
+    }
+
+    /// Determine if the cardinality of this type is strictly less than `n`.
+    /// We do not want to compute the precise cardinality for this for performance
+    /// reasons, and will answer false if it is not less than or if we don't know.
+    /// @return if the cardinality of this type is strictly less than `n`.
+    pub fn isCardinalityLessThan(&self, n: usize) -> bool {
+        if self.isBoolean() {
+            return n > 2;
+        }
+        if self.isBitVector() {
+            return (n as f64).log2() > self.getBitVectorSize() as f64;
+        }
+        // eikon: and floating points, rounding modes and finite fields in
+        // cvc5 (above).
+        false
+    }
+
+    /// is closed enumerable type
+    ///
+    /// This returns true if this type has an enumerator that produces constants
+    /// that are fully handled by cvc5's quantifier-free theory solvers. Examples
+    /// of types that are not closed enumerable are:
+    /// (1) uninterpreted sorts,
+    /// (2) arrays,
+    /// (3) codatatypes,
+    /// (4) functions,
+    /// (5) parametric sorts involving any of the above.
+    pub fn isClosedEnumerable(&self) -> bool {
+        // check it is already cached
+        if !self.getAttribute(IsClosedEnumerableComputedAttr) {
+            let mut ret = true;
+            // eikon: and codatatypes in cvc5 (above).
+            if self.isArray() || self.isUninterpretedSort() || self.isFunction() || self.isRegExp()
+            {
+                ret = false;
+            } else if self.isSet() {
+                ret = self.getSetElementType().isClosedEnumerable();
+            } else if self.isSequence() {
+                ret = self.getSequenceElementType().isClosedEnumerable();
+            } else if self.isDatatype() {
+                // avoid infinite loops: initially set to true
+                self.setAttribute(IsClosedEnumerableAttr, ret);
+                self.setAttribute(IsClosedEnumerableComputedAttr, true);
+                let tn = self.clone();
+                let dt = self.getDType();
+                'outer: for i in 0..dt.getNumConstructors() {
+                    let ci = dt.index(i);
+                    for j in 0..ci.getNumArgs() {
+                        let ctn = ci.index(j).getRangeType();
+                        if tn != ctn && !ctn.isClosedEnumerable() {
+                            ret = false;
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+            self.setAttribute(IsClosedEnumerableAttr, ret);
+            self.setAttribute(IsClosedEnumerableComputedAttr, true);
+            return ret;
+        }
+        self.getAttribute(IsClosedEnumerableAttr)
+    }
+
     /// Is this a first-class type?
     /// First-class types are types for which:
     /// (1) we handle equalities between terms of that type, and
@@ -252,6 +421,13 @@ impl TypeNode {
             && k != Kind::ABSTRACT_TYPE
             && (k != Kind::TYPE_CONSTANT
                 || *self.getConst::<TypeConstant>() != TypeConstant::SEXPR_TYPE)
+    }
+
+    /// Returns whether this type is well-founded.
+    ///
+    /// @return true iff the type is well-founded
+    pub fn isWellFounded(&self) -> bool {
+        kind::isWellFounded(self)
     }
 
     /// Is this the Boolean type?

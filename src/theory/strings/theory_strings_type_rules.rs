@@ -1,18 +1,16 @@
 //! Port of src/theory/strings/theory_strings_type_rules.{h,cpp}.
 //!
 //! Typing rules for the theory of strings and regexps.
-//!
-//! Not yet ported: `SequenceProperties`, which only the type properties
-//! (expr/type_properties) use.
 
 use std::fmt;
 
 use crate::Assert;
 use crate::expr::kind::Kind;
-use crate::expr::node::TNode;
+use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::sequence::Sequence;
 use crate::expr::type_node::TypeNode;
+use crate::util::cardinality::Cardinality;
 
 fn isMaybeStringLike(tn: &TypeNode) -> bool {
     if tn.isString() {
@@ -578,3 +576,26 @@ impl SeqEmptyOfTypeTypeRule {
         nm.mkAbstractType(Kind::SEQUENCE_TYPE)
     }
 }
+
+/// Properties of the sequence type
+pub struct SequenceProperties;
+
+impl SequenceProperties {
+    pub fn computeCardinality(r#type: &TypeNode) -> Cardinality {
+        Assert!(r#type.getKind() == Kind::SEQUENCE_TYPE);
+        Cardinality::INTEGERS
+    }
+    /// A sequence is well-founded if its element type is
+    pub fn isWellFounded(r#type: &TypeNode) -> bool {
+        r#type.index(0).isWellFounded()
+    }
+    /// Make ground term for sequence type (return the empty sequence)
+    pub fn mkGroundTerm(r#type: &TypeNode) -> Node {
+        Assert!(r#type.isSequence());
+        // empty sequence
+        let seq: Vec<Node> = Vec::new();
+        r#type
+            .getNodeManager()
+            .mkConst(&Sequence::new(&r#type.getSequenceElementType(), &seq))
+    }
+} /* struct SequenceProperties */

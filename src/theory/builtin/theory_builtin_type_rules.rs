@@ -5,15 +5,17 @@
 //! eikon: `CVC5_EQUAL(lhs, rhs)` forces C++ to evaluate `lhs` before `rhs`;
 //! Rust's `==` evaluates its operands left to right, so it is `lhs == rhs`.
 //!
-//! Not yet ported: `SortProperties`, which only the type properties
-//! (expr/type_properties) use, and which needs
-//! `SkolemManager::mkSkolemFunction`.
+//! Not yet ported: the body of `SortProperties::mkGroundTerm`, which makes a
+//! skolem function (`SkolemManager::mkSkolemFunction`, with
+//! `SkolemId::GROUND_TERM`); until it is, it stops with `Unimplemented!`.
 
 use std::fmt;
 
+use crate::Unimplemented;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
+use crate::expr::sort_to_term::SortToTerm;
 use crate::expr::type_node::TypeNode;
 use crate::theory::builtin::generic_op::GenericOp;
 use crate::util::uninterpreted_sort_value::UninterpretedSortValue;
@@ -182,5 +184,24 @@ impl TypeOfTypeRule {
         _errOut: Option<&mut dyn fmt::Write>,
     ) -> TypeNode {
         nodeManager.builtinOperatorType()
+    }
+}
+
+pub struct SortProperties;
+
+impl SortProperties {
+    pub fn isWellFounded(_type: &TypeNode) -> bool {
+        true
+    }
+
+    pub fn mkGroundTerm(r#type: &TypeNode) -> Node {
+        // we typically use this method for sorts, although there are other types
+        // where it is used as well, e.g. arrays that are not closed enumerable.
+        let nm = r#type.getNodeManager();
+        let cacheVals: Vec<Node> = vec![nm.mkConst(&SortToTerm::new(r#type))];
+        // eikon: `sm->mkSkolemFunction(SkolemId::GROUND_TERM, cacheVals)`
+        // waits for the skolem functions of expr/skolem_manager.
+        let _ = cacheVals;
+        Unimplemented!("SortProperties::mkGroundTerm waits for SkolemManager::mkSkolemFunction")
     }
 }

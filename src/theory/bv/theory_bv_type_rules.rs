@@ -5,9 +5,6 @@
 //! eikon: `BitVectorConstantSymbolicTypeRule` writes to `errOut` without
 //! checking that it is not null, as cvc5 does; see its comment.
 //!
-//! Not yet ported: `CardinalityComputer`, which only the type properties
-//! (expr/type_properties) use.
-//!
 //! Not ported: `BitVectorAckermanizationUdivTypeRule` and
 //! `BitVectorAckermanizationUremTypeRule`, the type rules of
 //! `BITVECTOR_ACKERMANNIZE_UDIV` and `BITVECTOR_ACKERMANNIZE_UREM`, kinds that
@@ -21,9 +18,11 @@ use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::util::bitvector::{
-    BitVector, BitVectorBit, BitVectorExtract, BitVectorRepeat, BitVectorSignExtend,
+    BitVector, BitVectorBit, BitVectorExtract, BitVectorRepeat, BitVectorSignExtend, BitVectorSize,
     BitVectorZeroExtend,
 };
+use crate::util::cardinality::Cardinality;
+use crate::util::integer::Integer;
 use crate::util::rational::Rational;
 
 fn checkBvResultSize(size: u64, errOut: Option<&mut dyn fmt::Write>) -> bool {
@@ -62,6 +61,22 @@ fn ensureBv(nm: &NodeManager, tn: &TypeNode) -> TypeNode {
         return nm.mkAbstractType(Kind::BITVECTOR_TYPE);
     }
     tn.clone()
+}
+
+/* -------------------------------------------------------------------------- */
+
+pub struct CardinalityComputer;
+
+impl CardinalityComputer {
+    pub fn computeCardinality(r#type: &TypeNode) -> Cardinality {
+        Assert!(r#type.getKind() == Kind::BITVECTOR_TYPE);
+
+        let size: u32 = u32::from(*r#type.getConst::<BitVectorSize>());
+        if size == 0 {
+            return Cardinality::from(0);
+        }
+        Cardinality::from(Integer::new(2).pow(size))
+    }
 }
 
 /* -------------------------------------------------------------------------- */

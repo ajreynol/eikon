@@ -50,8 +50,9 @@
 // `getOracleFor`, `d_oracles`), and the floating-point, finite-field and bag
 // cases of `isSortKindAbstractable` and `mkAbstractType`.
 //
-// Not yet ported: the bound variable manager, `getKindForFunction`,
-// `mkGroundTerm`, `mkGroundValue`.
+// Not yet ported: the bound variable manager, `getKindForFunction`.
+// `mkGroundValue` uses theory/type_enumerator, whose enumerators are not yet
+// ported; until they are, it stops with `Unimplemented!`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
@@ -940,6 +941,25 @@ impl NodeManager {
         n.setAttribute(TypeAttr, r#type.clone());
         n.setAttribute(TypeCheckedAttr, true);
         n
+    }
+
+    /// Construct and return a ground term of a given type. If the type is not
+    /// well founded, this function throws an exception.
+    ///
+    /// @param tn The type
+    /// @return a ground term of the type
+    pub fn mkGroundTerm(tn: &TypeNode) -> Node {
+        crate::kind::mkGroundTerm(tn)
+    }
+
+    /// Construct and return a ground value of a given type. If the type is not
+    /// well founded, this function throws an exception.
+    ///
+    /// @param tn The type
+    /// @return a ground value of the type
+    pub fn mkGroundValue(tn: &TypeNode) -> Node {
+        let te = crate::theory::TypeEnumerator::new(tn);
+        te.star()
     }
 
     /// Create a skolem constant with the given name, type, and comment. This

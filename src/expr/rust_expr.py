@@ -12,6 +12,10 @@
 #   T()                      T::default()    (a default constructor)
 #   T(...)                   T::new(...)     (any other constructor)
 #   (*e)                     e.star()        (unary operator*)
+#   x.f(T(...)), x.f(false)  x.f(&T::new(...)), x.f(&false)
+#                            (a temporary passed to a method is borrowed,
+#                            as eikon's methods take `const T&` as `&T`)
+#   x.mkNode(k, a, b)        x.mkNode(k, (a, b))  (children as one argument)
 #
 # rust_path does the same for a type or function-object name in expression
 # position: ::cvc5::internal::F< ::cvc5::internal::T > is crate::F::<crate::T>.
@@ -29,6 +33,61 @@ def rust_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+_TEMPORARY = re.compile(r'true|false|-?\d+|(?:\w+::)*[A-Z]\w*::(?:new|default)\(.*\)', re.S)
+
+
+def _close(e, i):
+    """The index of the parenthesis that closes the one at e[i]."""
+    depth = 0
+    for j in range(i, len(e)):
+        if e[j] == '(':
+            depth += 1
+        elif e[j] == ')':
+            depth -= 1
+            if depth == 0:
+                return j
+    return None
+
+
+def _split(args):
+    """The arguments of a call, split at the commas outside parentheses."""
+    parts, depth, start = [], 0, 0
+    for j, c in enumerate(args):
+        if c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        elif c == ',' and depth == 0:
+            parts.append(args[start:j].strip())
+            start = j + 1
+    last = args[start:].strip()
+    if last or parts:
+        parts.append(last)
+    return parts
+
+
+def _method_args(e):
+    """Borrow the temporaries passed to methods, and pass mkNode's children
+    as one argument."""
+    out, i = [], 0
+    for m in re.finditer(r'\.(\w+)\(', e):
+        if m.start() < i:
+            continue
+        close = _close(e, m.end() - 1)
+        if close is None:
+            return e
+        args = [_method_args(a) for a in _split(e[m.end():close])]
+        if m.group(1) == 'mkNode' and args:
+            kids = args[1:]
+            args = [args[0], kids[0] if len(kids) == 1 else '(' + ', '.join(kids) + ')']
+        else:
+            args = ['&' + a if _TEMPORARY.fullmatch(a) else a for a in args]
+        out.append(e[i:m.end()] + ', '.join(args) + ')')
+        i = close + 1
+    out.append(e[i:])
+    return ''.join(out)
+
+
 def rust_expr(expr):
     """The Rust for one of the C++ expressions a kinds file carries."""
     e = str(expr).strip()
@@ -40,7 +99,7 @@ def rust_expr(expr):
     e = re.sub(r'(\w)<([\w:]+)>\(', r'\1::<\2>(', e)
     e = _CONSTRUCTOR.sub(
         lambda m: f'{m.group(1)}::default()' if m.group(2) else f'{m.group(1)}::new(', e)
-    return e
+    return _method_args(e)
 
 
 def rust_path(cxx):

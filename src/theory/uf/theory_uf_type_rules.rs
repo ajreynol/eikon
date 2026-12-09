@@ -4,10 +4,6 @@
 //!
 //! eikon: `CVC5_EQUAL(lhs, rhs)` forces C++ to evaluate `lhs` before `rhs`;
 //! Rust's `==` evaluates its operands left to right, so it is `lhs == rhs`.
-//!
-//! Not yet ported: `FunctionProperties`, which only the type properties
-//! (expr/type_properties) use, and which needs `TypeNode::getCardinality`,
-//! `TypeNode::isWellFounded` and `NodeManager::mkGroundTerm`.
 
 use std::fmt;
 
@@ -15,10 +11,11 @@ use crate::Assert;
 use crate::expr::cardinality_constraint::{CardinalityConstraint, CombinedCardinalityConstraint};
 use crate::expr::function_array_const::FunctionArrayConst;
 use crate::expr::kind::Kind;
-use crate::expr::node::TNode;
+use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::util::bitvector::IntToBitVector;
+use crate::util::cardinality::Cardinality;
 
 /// Type rule for applications of uninterpreted functions, which are associated
 /// to types (-> T1 ... Tn T). This ensures the arguments of n have type
@@ -270,6 +267,46 @@ impl FunctionArrayConstTypeRule {
         fc.getType().clone()
     }
 }
+
+pub struct FunctionProperties;
+
+impl FunctionProperties {
+    pub fn computeCardinality(r#type: &TypeNode) -> Cardinality {
+        // Don't assert this; allow other theories to use this cardinality
+        // computation.
+        //
+        // Assert(type.getKind() == Kind::FUNCTION_TYPE);
+
+        let mut argsCard = Cardinality::new(1);
+        // get the largest cardinality of function arguments/return type
+        let i_end = r#type.getNumChildren() - 1;
+        for i in 0..i_end {
+            argsCard *= &r#type.index(i).getCardinality();
+        }
+
+        let valueCard: Cardinality = r#type.index(r#type.getNumChildren() - 1).getCardinality();
+
+        valueCard ^ argsCard
+    }
+
+    /// Function type is well-founded if its component sorts are
+    pub fn isWellFounded(r#type: &TypeNode) -> bool {
+        for i in r#type {
+            if !i.isWellFounded() {
+                return false;
+            }
+        }
+        true
+    }
+    /// Ground term for function sorts is (lambda x. t) where x is the
+    /// canonical variable list for its type and t is the canonical ground term of
+    /// its range.
+    pub fn mkGroundTerm(r#type: &TypeNode) -> Node {
+        let bvl: Node = NodeManager::getBoundVarListForFunctionType(r#type);
+        let ret: Node = NodeManager::mkGroundTerm(&r#type.getRangeType());
+        bvl.getNodeManager().mkNode(Kind::LAMBDA, (&bvl, &ret))
+    }
+} /* class FuctionProperties */
 
 /// Returns builtin type
 pub struct IntToBitVectorOpTypeRule;
