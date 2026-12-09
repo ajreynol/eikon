@@ -1,12 +1,11 @@
 //! Port of test/unit/node/node_black.cpp.
 //!
 //! - The fixture's SolverEngine, which cvc5 makes only to set the output
-//!   language, is not ported (smt/solver_engine). The tests that print set
-//!   the default output language to the AST themselves
-//!   (`OutputLanguageAst`), as `setOption("output-language", "ast")` does
-//!   through the options' setter, and restore it when they end, since the
-//!   default is the thread's. The fixture's helpers are functions that take
-//!   it.
+//!   language, is not ported (smt/solver_engine). The tests that print
+//!   call the options' setter, as its `setOption("output-language", "ast")`
+//!   does, on options of their own (`OutputLanguageAst`), and restore the
+//!   default output language that it sets when they end, since the default
+//!   is the thread's. The fixture's helpers are functions that take it.
 //! - The death tests expect `Assert` to fire, so they run only with the
 //!   `assertions` feature (cvc5 builds its unit tests only with assertions
 //!   on). The text they look for is that of the condition as eikon writes
@@ -29,9 +28,9 @@ use std::rc::Rc;
 use eikon::base::ostream::stringstream;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
-use eikon::options::io_utils;
+use eikon::options::{self, io_utils};
 use eikon::{
-    ArrayStoreAll, BitVector, Kind, Language, Node, NodeBuilder, NodeManager, Rational,
+    ArrayStoreAll, BitVector, Kind, Language, Node, NodeBuilder, NodeManager, Options, Rational,
     SkolemFlags, TNode, TypeNode, stream,
 };
 
@@ -627,7 +626,7 @@ struct OutputLanguageAst(Language);
 impl OutputLanguageAst {
     fn new() -> OutputLanguageAst {
         let previous = io_utils::getOutputLanguage(&mut stringstream::new());
-        io_utils::setDefaultOutputLanguage(Language::LANG_AST);
+        options::set(&mut Options::default(), "output-language", "ast");
         OutputLanguageAst(previous)
     }
 }
