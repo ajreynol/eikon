@@ -124,7 +124,10 @@ kept equal to it by differential testing.
 ## Licence
 
 Modified BSD, as cvc5; see [LICENSE](LICENSE). eikon is derived from cvc5,
-whose notice and authors are in [licenses/](licenses/).
+whose notice and authors are in [licenses/](licenses/). It is linked against
+Malachite, under the LGPLv3, and crates under permissive licenses;
+[licenses/THIRD-PARTY.md](licenses/THIRD-PARTY.md) lists them with their
+notices.
 
 ## How this repository is maintained
 

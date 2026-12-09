@@ -12,6 +12,10 @@
 //! The distributions are written for the only generators cvc5 gives them,
 //! `std::mt19937_64` and cvc5's `Random`, whose range is every `u64`; for
 //! these libc++'s `__independent_bits_engine` keeps the low bits of one draw.
+//!
+//! libc++ is part of the LLVM Project, under the Apache License v2.0 with
+//! LLVM Exceptions (licenses/apache-2.0-with-llvm-exceptions.txt); this file
+//! follows its algorithms in Rust (licenses/THIRD-PARTY.md).
 
 /// A uniform random bit generator whose `min()` is 0 and `max()` is
 /// `u64::MAX`; `call` is its `operator()`.

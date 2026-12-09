@@ -6,6 +6,10 @@ eikon is a port of cvc5 to Rust, and derived from it. cvc5 is copyright
 affiliations; its notice and licence are in licenses/cvc5-COPYING, and its
 authors in licenses/cvc5-AUTHORS, as at the revision eikon pins.
 
+eikon is linked against third-party libraries, and follows third-party
+code, under their own licences, which do not change the licence below;
+licenses/THIRD-PARTY.md lists them, with their notices.
+
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
 met:

@@ -9,6 +9,7 @@ mod test_smt;
 
 mod base {
     mod std_random;
+    mod third_party;
 }
 
 mod context {
@@ -54,6 +55,7 @@ mod util {
     mod bitvector_black;
     mod cardinality_black;
     mod check_white;
+    mod configuration_black;
     mod datatype_black;
     mod didyoumean_black;
     mod exception_black;

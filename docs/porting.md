@@ -437,6 +437,16 @@ naming the cvc5 files at the pin, for example
 order of definitions follows cvc5's. What the file does not port yet, it
 says.
 
+**Third-party code keeps its notices.** What eikon is linked against, and
+the code of others that its source follows, is listed with its license in
+[licenses/THIRD-PARTY.md](../licenses/THIRD-PARTY.md), whose texts are in
+[licenses/](../licenses/); `--copyright` names the libraries, as cvc5's
+does. A dependency added or moved to another version is listed there (the
+test `base::third_party` compares the list with Cargo.lock). A cvc5 file
+that is itself third-party code (MiniSat's, in `src/prop/minisat`) keeps
+its notice when ported, and its license is added to the list, as is
+CaDiCaL's when it is ported.
+
 **Build options are Cargo features.** cvc5's `CVC5_ASSERTIONS` and
 `CVC5_DEBUG` are the features `assertions` and `debug`. The safe build
 defines neither, and neither does eikon by default. `CVC5_TRACING` has no

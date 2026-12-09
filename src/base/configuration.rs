@@ -118,8 +118,10 @@ impl Configuration {
         env!("CARGO_PKG_VERSION").to_string()
     }
 
-    /// eikon: the libraries are eikon's (a statically linked malachite, under
-    /// the LGPLv3, and crates under permissive licenses), and eikon's licence
+    /// eikon: the libraries are eikon's, as licenses/THIRD-PARTY.md lists
+    /// them: crates under permissive licenses, and Malachite, under the
+    /// LGPLv3, whose copyright notice this prints with the licenses, as the
+    /// LGPL asks of a program that prints copyright notices. eikon's licence
     /// is in LICENSE.
     pub fn copyright() -> String {
         let mut ss = stringstream::new();
@@ -145,12 +147,34 @@ impl Configuration {
 
         stream!(
             &mut ss,
+            "This version of eikon is linked against the following non-(L)GPL'ed\n",
+            "third party libraries (Rust crates).\n\n"
+        );
+        stream!(
+            &mut ss,
+            "  either, hashbrown, itertools, libm - under the MIT license\n",
+            "  bytemuck, foldhash, wide - under the zlib license\n"
+        );
+        if cfg!(any(target_arch = "x86", target_arch = "x86_64")) {
+            stream!(&mut ss, "  safe_arch - under the zlib license\n");
+        }
+        stream!(
+            &mut ss,
+            "  ryu - under the Boost Software License 1.0\n",
+            "  See licenses/THIRD-PARTY.md for copyright information.\n\n"
+        );
+
+        stream!(
+            &mut ss,
             "This version of eikon is linked against the following third party\n",
-            "libraries covered by the LGPLv3 license.\n\n"
+            "libraries covered by the LGPLv3 license.\n",
+            "See licenses/lgpl-3.0.txt and licenses/gpl-3.0.txt for more information.\n\n"
         );
         stream!(
             &mut ss,
             "  Malachite - Arbitrary-precision arithmetic\n",
+            "  Copyright (c) 2026 Mikhail Hogrefe, and the other authors named\n",
+            "  in its source files\n",
             "  See https://github.com/mhogrefe/malachite for copyright information.\n\n"
         );
         if Self::isStaticBuild() {
@@ -158,16 +182,10 @@ impl Configuration {
                 &mut ss,
                 "eikon is statically linked against these libraries. To recompile\n",
                 "this version of eikon with different versions of these libraries,\n",
-                "build it from its source code with Cargo.\n\n"
+                "build it from its source code with Cargo, as licenses/THIRD-PARTY.md\n",
+                "describes.\n\n"
             );
         }
-
-        stream!(
-            &mut ss,
-            "The other Rust crates that eikon is linked against are covered by\n",
-            "permissive licenses (MIT, Apache-2.0, Zlib, BSL-1.0); Cargo.lock\n",
-            "lists them.\n\n"
-        );
 
         stream!(
             &mut ss,
