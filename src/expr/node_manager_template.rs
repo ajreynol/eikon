@@ -62,6 +62,7 @@ use std::rc::{Rc, Weak};
 
 use crate::base::exception::Exception;
 use crate::expr::attribute::{AttrIdVec, AttributeManager};
+use crate::expr::bound_var_manager::BoundVarManager;
 use crate::expr::dtype::DType;
 use crate::expr::dtype_cons::DTypeConstructor;
 use crate::expr::kind::TypeConstant::*;
@@ -341,6 +342,11 @@ pub struct NodeManager {
     /// resets first.
     d_skManager: Option<SkolemManager>,
 
+    /// The bound variable manager
+    ///
+    /// eikon: an `Option` for cvc5's `std::unique_ptr`, as above.
+    d_bvManager: Option<BoundVarManager>,
+
     d_nodeValuePool: RefCell<NodeValuePool>,
 
     /// The next node identifier
@@ -403,6 +409,7 @@ impl NodeManager {
         let nm = Rc::new_cyclic(|this| NodeManager {
             d_self: this.clone(),
             d_skManager: Some(SkolemManager::new(this.clone())),
+            d_bvManager: Some(BoundVarManager::new()),
             d_nodeValuePool: RefCell::new(NodeValuePool::default()),
             d_nextId: Cell::new(0),
             d_attrManager: AttributeManager::new(),
@@ -492,6 +499,12 @@ impl NodeManager {
     /// Get this node manager's skolem manager
     pub fn getSkolemManager(&self) -> &SkolemManager {
         self.d_skManager
+            .as_ref()
+            .expect("the NodeManager is being destroyed")
+    }
+    /// Get this node manager's bound variable manager
+    pub fn getBoundVarManager(&self) -> &BoundVarManager {
+        self.d_bvManager
             .as_ref()
             .expect("the NodeManager is being destroyed")
     }
@@ -1740,6 +1753,7 @@ impl Drop for NodeManager {
         // Destroy skolem and bound var manager before cleaning up attributes and
         // zombies
         self.d_skManager = None;
+        self.d_bvManager = None;
 
         {
             let _dontGC = ScopedBool::new(&self.d_inReclaimZombies);

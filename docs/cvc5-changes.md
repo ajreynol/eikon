@@ -709,12 +709,20 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
   never called; CDInsertHashMap, the only user of InsertHashMap, pushes and
   pops at the back. The comments of cdhashmap.h and cdinsert_hashmap.h also
   point to a `CDTrailHashMap`, which cvc5 no longer has.
+- The bound variable identifiers `BoundVarId::NONE`,
+  `STRINGS_VALUE_FOR_LENGTH` and `QUANT_DT_EXPAND`
+  ([bound_var_id.h:28](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L28),
+  [106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L106),
+  [127](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L127)):
+  nothing makes a variable with them. `toString` has no case for `NONE`,
+  which it prints as `?`.
 
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
 eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
-`pick`, `makeSaveRestorePoint`, and `push_front` and `pop_front`; the
-others are in files it has not ported yet. It
+`pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, and the
+three bound variable identifiers; the others are in files it has not ported
+yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.
