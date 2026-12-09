@@ -731,6 +731,57 @@ selector, `dt[0].getSelectorIndexInternal(op)`
 ([dtype_cons.cpp:284-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L284-L307)), which knows
 shared selectors as well. eikon makes it.
 
+## A binder at the depth limit is printed in full
+
+`--expr-depth=N` limits how deep the printers go: a term at the limit prints
+its operator and `(...)` for its arguments. The SMT-LIB printer's loop asks
+`toStreamBase` to print each term before it looks at the depth
+([smt2_printer.cpp:1122-1135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L1122-L1135)),
+and `toStreamBase` prints a quantifier, `lambda` or `witness` whole, its body
+at `newDepth = toDepth < 0 ? toDepth : toDepth - 1`
+([smt2_printer.cpp:810-900](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L810-L900)). At
+the limit, `toDepth` is 0 and `newDepth` is -1, which means no limit. So a
+binder at the limit is printed in full, and without lets when `--dag-thresh`
+is 0, as a tree, however large. With `--produce-assertions` and
+
+```
+(set-logic ALL)
+(declare-fun x () Int)
+(assert (not (forall ((y Int)) (> (+ y (+ y (+ y (+ y 1)))) x))))
+(assert (not (> (+ x (+ x (+ x (+ x 1)))) 0)))
+(get-assertions)
+```
+
+the safe build with `--expr-depth=1` prints
+
+```
+(
+(not (forall ((y Int)) (> (+ y (+ y (+ y (+ y 1)))) x)))
+(not (> (...)))
+)
+```
+
+and with `--expr-depth=2`, `(not (forall ((y Int)) (> (...))))`: one more
+level allowed prints less. eikon's `scripts/compare-nodes` found it when
+printing a `witness` at depth 0 took both cvc5's `NodeManager` and eikon's
+more than 2 GB. (`newDepth` is also a `size_t` holding a negative depth, which
+works only because it is converted back to `int`.) The parameterized case of
+the same function guards its decrement with `toDepth != 0`
+([smt2_printer.cpp:1058-1069](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L1058-L1069));
+the others (a constant array's value, a type ascription's argument, the
+variables of a bound variable list, the constructor of a tester and the
+selector of an updater) print a constant or a leaf, which is small.
+
+**Suggested change:** at the start of the binder case, if `toDepth == 0`,
+print `(forall (...))` (with the binder's name) and return, as any other term
+at the limit prints; and declare `newDepth` an `int`. eikon does the first.
+
+The help of the option also says `print exprs to depth N (0 == default, -1 ==
+no limit)`
+([printer_options.toml:17-22](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/printer_options.toml#L17-L22)): the
+default is -1, and 0 elides every argument (`(not (...))` for both assertions
+above).
+
 ## `declare-heap` gets past safe mode
 
 Safe mode turns separation logic off: the option `sep`, which is expert, is

@@ -38,6 +38,7 @@ mod options {
 }
 
 mod printer {
+    mod printer_differences;
     mod smt2_printer_black;
 }
 

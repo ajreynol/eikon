@@ -8,6 +8,13 @@
 //   C <0|1>               mkConst(bool); push it
 //   Z <int>               mkConstInt(Rational(int)); push it
 //   Q <num> <den>         mkConstReal(Rational(num, den)); push it
+//   A <c>,<c>,...|-       mkConst(String) of those code points (- for
+//                         none); push it
+//   U <KIND> <a> [<b>]    mkConst of the operator of a parameterized
+//                         KIND (REGEXP_REPEAT, REGEXP_LOOP,
+//                         BITVECTOR_EXTRACT, ...) with indices a and b, or
+//                         for CONST_BITVECTOR the bit-vector of width a and
+//                         value b; push it
 //   N <KIND> <i>...       mkNode(KIND, {live[i], ...}); push it
 //   G <i> <0|1>           live[i].getType(check): the type's id, or E if it
 //                         throws a TypeCheckingExceptionPrivate
@@ -141,8 +148,11 @@
 #include "options/language.h"
 #include "theory/type_enumerator.h"
 #include "util/cardinality.h"
+#include "util/bitvector.h"
 #include "util/cardinality_class.h"
 #include "util/rational.h"
+#include "util/regexp.h"
+#include "util/string.h"
 
 using namespace cvc5::internal;
 
@@ -171,6 +181,19 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
       return nm.mkTupleType({first, second});
     }
     case 'D': return datatypes[std::stoul(s.substr(1))];
+    case 'G': return nm.stringType();
+    case 'E': return nm.regExpType();
+    case 'F':
+    {
+      // F, then the sorts of the arguments and of the range, a letter each
+      std::vector<TypeNode> args;
+      for (size_t i = 1; i + 1 < s.size(); ++i)
+      {
+        args.push_back(sortOf(nm, s.substr(i, 1)));
+      }
+      TypeNode range = sortOf(nm, s.substr(s.size() - 1));
+      return nm.mkFunctionType(args, range);
+    }
     default: return nm.mkSort();
   }
 }
@@ -226,6 +249,71 @@ static Kind kindOf(const std::string& k)
       {"APPLY_SELECTOR", Kind::APPLY_SELECTOR},
       {"APPLY_TESTER", Kind::APPLY_TESTER},
       {"SEXPR", Kind::SEXPR},
+      {"BITVECTOR_OR", Kind::BITVECTOR_OR},
+      {"BITVECTOR_MULT", Kind::BITVECTOR_MULT},
+      {"BITVECTOR_SUB", Kind::BITVECTOR_SUB},
+      {"BITVECTOR_SHL", Kind::BITVECTOR_SHL},
+      {"BITVECTOR_ULT", Kind::BITVECTOR_ULT},
+      {"BITVECTOR_SLE", Kind::BITVECTOR_SLE},
+      {"BITVECTOR_CONCAT", Kind::BITVECTOR_CONCAT},
+      {"BITVECTOR_REDOR", Kind::BITVECTOR_REDOR},
+      {"BITVECTOR_EXTRACT", Kind::BITVECTOR_EXTRACT},
+      {"BITVECTOR_ZERO_EXTEND", Kind::BITVECTOR_ZERO_EXTEND},
+      {"BITVECTOR_SIGN_EXTEND", Kind::BITVECTOR_SIGN_EXTEND},
+      {"BITVECTOR_REPEAT", Kind::BITVECTOR_REPEAT},
+      {"BITVECTOR_ROTATE_LEFT", Kind::BITVECTOR_ROTATE_LEFT},
+      {"BITVECTOR_ROTATE_RIGHT", Kind::BITVECTOR_ROTATE_RIGHT},
+      {"INT_TO_BITVECTOR", Kind::INT_TO_BITVECTOR},
+      {"STRING_CONCAT", Kind::STRING_CONCAT},
+      {"STRING_LENGTH", Kind::STRING_LENGTH},
+      {"STRING_LT", Kind::STRING_LT},
+      {"STRING_LEQ", Kind::STRING_LEQ},
+      {"STRING_PREFIX", Kind::STRING_PREFIX},
+      {"STRING_SUFFIX", Kind::STRING_SUFFIX},
+      {"STRING_CONTAINS", Kind::STRING_CONTAINS},
+      {"STRING_REPLACE", Kind::STRING_REPLACE},
+      {"STRING_REPLACE_ALL", Kind::STRING_REPLACE_ALL},
+      {"STRING_IS_DIGIT", Kind::STRING_IS_DIGIT},
+      {"STRING_TO_CODE", Kind::STRING_TO_CODE},
+      {"STRING_STOI", Kind::STRING_STOI},
+      {"STRING_FROM_CODE", Kind::STRING_FROM_CODE},
+      {"STRING_ITOS", Kind::STRING_ITOS},
+      {"STRING_TO_LOWER", Kind::STRING_TO_LOWER},
+      {"STRING_TO_UPPER", Kind::STRING_TO_UPPER},
+      {"STRING_REV", Kind::STRING_REV},
+      {"STRING_TO_REGEXP", Kind::STRING_TO_REGEXP},
+      {"STRING_IN_REGEXP", Kind::STRING_IN_REGEXP},
+      {"STRING_SUBSTR", Kind::STRING_SUBSTR},
+      {"STRING_CHARAT", Kind::STRING_CHARAT},
+      {"STRING_UPDATE", Kind::STRING_UPDATE},
+      {"STRING_INDEXOF", Kind::STRING_INDEXOF},
+      {"STRING_INDEXOF_RE", Kind::STRING_INDEXOF_RE},
+      {"STRING_REPLACE_RE", Kind::STRING_REPLACE_RE},
+      {"STRING_REPLACE_RE_ALL", Kind::STRING_REPLACE_RE_ALL},
+      {"REGEXP_CONCAT", Kind::REGEXP_CONCAT},
+      {"REGEXP_UNION", Kind::REGEXP_UNION},
+      {"REGEXP_INTER", Kind::REGEXP_INTER},
+      {"REGEXP_DIFF", Kind::REGEXP_DIFF},
+      {"REGEXP_STAR", Kind::REGEXP_STAR},
+      {"REGEXP_PLUS", Kind::REGEXP_PLUS},
+      {"REGEXP_OPT", Kind::REGEXP_OPT},
+      {"REGEXP_COMPLEMENT", Kind::REGEXP_COMPLEMENT},
+      {"REGEXP_NONE", Kind::REGEXP_NONE},
+      {"REGEXP_ALL", Kind::REGEXP_ALL},
+      {"REGEXP_ALLCHAR", Kind::REGEXP_ALLCHAR},
+      {"REGEXP_RANGE", Kind::REGEXP_RANGE},
+      {"REGEXP_REPEAT", Kind::REGEXP_REPEAT},
+      {"REGEXP_LOOP", Kind::REGEXP_LOOP},
+      {"BOUND_VAR_LIST", Kind::BOUND_VAR_LIST},
+      {"FORALL", Kind::FORALL},
+      {"EXISTS", Kind::EXISTS},
+      {"INST_PATTERN", Kind::INST_PATTERN},
+      {"INST_NO_PATTERN", Kind::INST_NO_PATTERN},
+      {"INST_PATTERN_LIST", Kind::INST_PATTERN_LIST},
+      {"LAMBDA", Kind::LAMBDA},
+      {"WITNESS", Kind::WITNESS},
+      {"APPLY_UF", Kind::APPLY_UF},
+      {"HO_APPLY", Kind::HO_APPLY},
   };
   return kinds.at(k);
 }
@@ -996,6 +1084,39 @@ int main()
         in >> j;
         n = c.getSelector(j);
       }
+    }
+    else if (op == "A")
+    {
+      std::string codes;
+      in >> codes;
+      std::vector<unsigned> cs;
+      if (codes != "-")
+      {
+        std::istringstream cin(codes);
+        std::string c;
+        while (std::getline(cin, c, ','))
+        {
+          cs.push_back(std::stoul(c));
+        }
+      }
+      n = nm.mkConst(String(cs));
+    }
+    else if (op == "U")
+    {
+      std::string k;
+      uint32_t a = 0;
+      uint64_t b = 0;
+      in >> k >> a >> b;
+      if (k == "REGEXP_REPEAT") n = nm.mkConst(RegExpRepeat(a));
+      else if (k == "REGEXP_LOOP") n = nm.mkConst(RegExpLoop(a, b));
+      else if (k == "BITVECTOR_EXTRACT") n = nm.mkConst(BitVectorExtract(a, b));
+      else if (k == "BITVECTOR_ZERO_EXTEND") n = nm.mkConst(BitVectorZeroExtend(a));
+      else if (k == "BITVECTOR_SIGN_EXTEND") n = nm.mkConst(BitVectorSignExtend(a));
+      else if (k == "BITVECTOR_REPEAT") n = nm.mkConst(BitVectorRepeat(a));
+      else if (k == "BITVECTOR_ROTATE_LEFT") n = nm.mkConst(BitVectorRotateLeft(a));
+      else if (k == "BITVECTOR_ROTATE_RIGHT") n = nm.mkConst(BitVectorRotateRight(a));
+      else if (k == "INT_TO_BITVECTOR") n = nm.mkConst(IntToBitVector(a));
+      else n = nm.mkConst(BitVector(a, b));
     }
     else if (op == "C")
     {

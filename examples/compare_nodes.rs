@@ -25,7 +25,9 @@ use eikon::options::language::Language;
 use eikon::theory::TypeEnumerator;
 use eikon::util::hash::HashMap;
 use eikon::{
-    InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode, stream,
+    BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
+    BitVectorSignExtend, BitVectorZeroExtend, IntToBitVector, InternalSkolemId, Kind, Node,
+    NodeManager, Rational, RegExpLoop, RegExpRepeat, SkolemId, SkolemManager, TypeNode, stream,
 };
 
 /// `datatypes`: the datatypes declared so far (D<m>).
@@ -46,6 +48,17 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
             nm.mkTupleType(&[first, second])
         }
         "D" => datatypes[s[1..].parse::<usize>().unwrap()].clone(),
+        "G" => nm.stringType(),
+        "E" => nm.regExpType(),
+        "F" => {
+            // F, then the sorts of the arguments and of the range, a letter
+            // each
+            let args: Vec<TypeNode> = (1..s.len() - 1)
+                .map(|i| sortOf(nm, datatypes, &s[i..i + 1]))
+                .collect();
+            let range = sortOf(nm, datatypes, &s[s.len() - 1..]);
+            nm.mkFunctionType_args(&args, &range)
+        }
         _ => nm.mkSort(),
     }
 }
@@ -99,6 +112,71 @@ fn kindOf(k: &str) -> Kind {
         "APPLY_SELECTOR" => Kind::APPLY_SELECTOR,
         "APPLY_TESTER" => Kind::APPLY_TESTER,
         "SEXPR" => Kind::SEXPR,
+        "BITVECTOR_OR" => Kind::BITVECTOR_OR,
+        "BITVECTOR_MULT" => Kind::BITVECTOR_MULT,
+        "BITVECTOR_SUB" => Kind::BITVECTOR_SUB,
+        "BITVECTOR_SHL" => Kind::BITVECTOR_SHL,
+        "BITVECTOR_ULT" => Kind::BITVECTOR_ULT,
+        "BITVECTOR_SLE" => Kind::BITVECTOR_SLE,
+        "BITVECTOR_CONCAT" => Kind::BITVECTOR_CONCAT,
+        "BITVECTOR_REDOR" => Kind::BITVECTOR_REDOR,
+        "BITVECTOR_EXTRACT" => Kind::BITVECTOR_EXTRACT,
+        "BITVECTOR_ZERO_EXTEND" => Kind::BITVECTOR_ZERO_EXTEND,
+        "BITVECTOR_SIGN_EXTEND" => Kind::BITVECTOR_SIGN_EXTEND,
+        "BITVECTOR_REPEAT" => Kind::BITVECTOR_REPEAT,
+        "BITVECTOR_ROTATE_LEFT" => Kind::BITVECTOR_ROTATE_LEFT,
+        "BITVECTOR_ROTATE_RIGHT" => Kind::BITVECTOR_ROTATE_RIGHT,
+        "INT_TO_BITVECTOR" => Kind::INT_TO_BITVECTOR,
+        "STRING_CONCAT" => Kind::STRING_CONCAT,
+        "STRING_LENGTH" => Kind::STRING_LENGTH,
+        "STRING_LT" => Kind::STRING_LT,
+        "STRING_LEQ" => Kind::STRING_LEQ,
+        "STRING_PREFIX" => Kind::STRING_PREFIX,
+        "STRING_SUFFIX" => Kind::STRING_SUFFIX,
+        "STRING_CONTAINS" => Kind::STRING_CONTAINS,
+        "STRING_REPLACE" => Kind::STRING_REPLACE,
+        "STRING_REPLACE_ALL" => Kind::STRING_REPLACE_ALL,
+        "STRING_IS_DIGIT" => Kind::STRING_IS_DIGIT,
+        "STRING_TO_CODE" => Kind::STRING_TO_CODE,
+        "STRING_STOI" => Kind::STRING_STOI,
+        "STRING_FROM_CODE" => Kind::STRING_FROM_CODE,
+        "STRING_ITOS" => Kind::STRING_ITOS,
+        "STRING_TO_LOWER" => Kind::STRING_TO_LOWER,
+        "STRING_TO_UPPER" => Kind::STRING_TO_UPPER,
+        "STRING_REV" => Kind::STRING_REV,
+        "STRING_TO_REGEXP" => Kind::STRING_TO_REGEXP,
+        "STRING_IN_REGEXP" => Kind::STRING_IN_REGEXP,
+        "STRING_SUBSTR" => Kind::STRING_SUBSTR,
+        "STRING_CHARAT" => Kind::STRING_CHARAT,
+        "STRING_UPDATE" => Kind::STRING_UPDATE,
+        "STRING_INDEXOF" => Kind::STRING_INDEXOF,
+        "STRING_INDEXOF_RE" => Kind::STRING_INDEXOF_RE,
+        "STRING_REPLACE_RE" => Kind::STRING_REPLACE_RE,
+        "STRING_REPLACE_RE_ALL" => Kind::STRING_REPLACE_RE_ALL,
+        "REGEXP_CONCAT" => Kind::REGEXP_CONCAT,
+        "REGEXP_UNION" => Kind::REGEXP_UNION,
+        "REGEXP_INTER" => Kind::REGEXP_INTER,
+        "REGEXP_DIFF" => Kind::REGEXP_DIFF,
+        "REGEXP_STAR" => Kind::REGEXP_STAR,
+        "REGEXP_PLUS" => Kind::REGEXP_PLUS,
+        "REGEXP_OPT" => Kind::REGEXP_OPT,
+        "REGEXP_COMPLEMENT" => Kind::REGEXP_COMPLEMENT,
+        "REGEXP_NONE" => Kind::REGEXP_NONE,
+        "REGEXP_ALL" => Kind::REGEXP_ALL,
+        "REGEXP_ALLCHAR" => Kind::REGEXP_ALLCHAR,
+        "REGEXP_RANGE" => Kind::REGEXP_RANGE,
+        "REGEXP_REPEAT" => Kind::REGEXP_REPEAT,
+        "REGEXP_LOOP" => Kind::REGEXP_LOOP,
+        "BOUND_VAR_LIST" => Kind::BOUND_VAR_LIST,
+        "FORALL" => Kind::FORALL,
+        "EXISTS" => Kind::EXISTS,
+        "INST_PATTERN" => Kind::INST_PATTERN,
+        "INST_NO_PATTERN" => Kind::INST_NO_PATTERN,
+        "INST_PATTERN_LIST" => Kind::INST_PATTERN_LIST,
+        "LAMBDA" => Kind::LAMBDA,
+        "WITNESS" => Kind::WITNESS,
+        "APPLY_UF" => Kind::APPLY_UF,
+        "HO_APPLY" => Kind::HO_APPLY,
         _ => panic!("unknown kind {k}"),
     }
 }
@@ -760,6 +838,30 @@ fn main() {
                         c.getSharedSelector(&sortOf(&nm, &datatypes, f[2]), f[4].parse().unwrap())
                     }
                     _ => c.getSelector(f[4].parse().unwrap()),
+                }
+            }
+            "A" => {
+                let cs: Vec<u32> = if f[1] == "-" {
+                    Vec::new()
+                } else {
+                    f[1].split(',').map(|c| c.parse().unwrap()).collect()
+                };
+                nm.mkConst(&eikon::String::new(cs))
+            }
+            "U" => {
+                let a: u32 = f[2].parse().unwrap();
+                let b: u64 = f.get(3).map_or(0, |b| b.parse().unwrap());
+                match f[1] {
+                    "REGEXP_REPEAT" => nm.mkConst(&RegExpRepeat::new(a)),
+                    "REGEXP_LOOP" => nm.mkConst(&RegExpLoop::new(a, b as u32)),
+                    "BITVECTOR_EXTRACT" => nm.mkConst(&BitVectorExtract::new(a, b as u32)),
+                    "BITVECTOR_ZERO_EXTEND" => nm.mkConst(&BitVectorZeroExtend::new(a)),
+                    "BITVECTOR_SIGN_EXTEND" => nm.mkConst(&BitVectorSignExtend::new(a)),
+                    "BITVECTOR_REPEAT" => nm.mkConst(&BitVectorRepeat::new(a)),
+                    "BITVECTOR_ROTATE_LEFT" => nm.mkConst(&BitVectorRotateLeft::new(a)),
+                    "BITVECTOR_ROTATE_RIGHT" => nm.mkConst(&BitVectorRotateRight::new(a)),
+                    "INT_TO_BITVECTOR" => nm.mkConst(&IntToBitVector::new(a)),
+                    _ => nm.mkConst(&BitVector::new(a, b)),
                 }
             }
             "C" => nm.mkConst(&(f[1] != "0")),

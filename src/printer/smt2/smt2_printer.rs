@@ -832,6 +832,14 @@ impl Smt2Printer {
             return true;
         } else if k == Kind::FORALL || k == Kind::EXISTS || k == Kind::LAMBDA || k == Kind::WITNESS
         {
+            // eikon: at the depth limit a binder's children are elided, as any
+            // other term's are: `(forall (...))`. cvc5 prints the body at
+            // depth -1 here, which is no limit (docs/cvc5-changes.md, "A binder
+            // at the depth limit is printed in full").
+            if toDepth == 0 {
+                stream!(out, '(', Self::smtKindString(k), " (...))");
+                return true;
+            }
             stream!(out, '(', Self::smtKindString(k), " ");
             // do not letify the bound variable list
             self.toStream_lbind_depth(out, &n[0], None, toDepth, None);

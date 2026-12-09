@@ -22,8 +22,6 @@ impl TestSmt {
     }
 
     /// `d_skolemManager`, which cvc5 sets to `d_nodeManager->getSkolemManager()`.
-    // Used only by tests not yet ported.
-    #[allow(dead_code)]
     pub fn d_skolemManager(&self) -> &SkolemManager {
         self.d_nodeManager.getSkolemManager()
     }

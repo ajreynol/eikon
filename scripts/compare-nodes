@@ -43,8 +43,18 @@ threshold (0 for no let), the depth, and the four flags of
 options::ioutils. The printed text is compared as it is, but for the ids
 that unnamed variables and skolems print (var_<id>, SKOLEM_<id>), which are
 relative. It prints no node with a shared selector of a tuple in it, which
-cvc5 prints as the selector of the first component, and purifies no SEXPR,
-whose children cvc5 purifies (docs/cvc5-changes.md has both).
+cvc5 prints as the selector of the first component, and no binder at the
+depth limit, which cvc5 prints whole; and it purifies no SEXPR, whose
+children cvc5 purifies (docs/cvc5-changes.md has the three).
+
+Besides Booleans, integers, reals, bit-vectors, arrays and datatypes, the
+nodes are strings and regular expressions (with constants whose characters
+SMT-LIB escapes), applications of parameterized kinds whose operator is a
+constant (re.^, re.loop, extract, extensions, rotations, int2bv) and
+bit-vector constants of several widths, quantifiers with and without
+patterns, lambda and witness over bound variable lists, and higher-order
+terms: variables of function sorts applied with APPLY_UF or partially with
+HO_APPLY, and lambdas applied as functions.
 
 It asks for the properties of types (cardinality, cardinality class,
 well-foundedness, closed enumerability, isCardinalityLessThan) and makes
@@ -187,7 +197,76 @@ KINDS = {
     "BITVECTOR_ADD": ("V8", None, "V8"),
     "BITVECTOR_AND": ("V8", None, "V8"),
     "BITVECTOR_NOT": ("V8", 1, "V8"),
+    "BITVECTOR_OR": ("V8", None, "V8"),
+    "BITVECTOR_MULT": ("V8", None, "V8"),
+    "BITVECTOR_SUB": ("V8", 2, "V8"),
+    "BITVECTOR_SHL": ("V8", 2, "V8"),
+    "BITVECTOR_ULT": ("V8", 2, "B"),
+    "BITVECTOR_SLE": ("V8", 2, "B"),
+    "BITVECTOR_CONCAT": ("V8", 2, "-"),
+    "BITVECTOR_REDOR": ("V8", 1, "-"),
+    "STRING_CONCAT": ("G", None, "G"),
+    "STRING_LENGTH": ("G", 1, "I"),
+    "STRING_LT": ("G", 2, "B"),
+    "STRING_LEQ": ("G", 2, "B"),
+    "STRING_PREFIX": ("G", 2, "B"),
+    "STRING_SUFFIX": ("G", 2, "B"),
+    "STRING_CONTAINS": ("G", 2, "B"),
+    "STRING_REPLACE": ("G", 3, "G"),
+    "STRING_REPLACE_ALL": ("G", 3, "G"),
+    "STRING_IS_DIGIT": ("G", 1, "B"),
+    "STRING_TO_CODE": ("G", 1, "I"),
+    "STRING_STOI": ("G", 1, "I"),
+    "STRING_FROM_CODE": ("I", 1, "G"),
+    "STRING_ITOS": ("I", 1, "G"),
+    "STRING_TO_LOWER": ("G", 1, "G"),
+    "STRING_TO_UPPER": ("G", 1, "G"),
+    "STRING_REV": ("G", 1, "G"),
+    "STRING_TO_REGEXP": ("G", 1, "E"),
+    "REGEXP_CONCAT": ("E", None, "E"),
+    "REGEXP_UNION": ("E", None, "E"),
+    "REGEXP_INTER": ("E", None, "E"),
+    "REGEXP_DIFF": ("E", 2, "E"),
+    "REGEXP_STAR": ("E", 1, "E"),
+    "REGEXP_PLUS": ("E", 1, "E"),
+    "REGEXP_OPT": ("E", 1, "E"),
+    "REGEXP_COMPLEMENT": ("E", 1, "E"),
+    "REGEXP_NONE": ("E", 0, "E"),
+    "REGEXP_ALL": ("E", 0, "E"),
+    "REGEXP_ALLCHAR": ("E", 0, "E"),
 }
+
+# Kinds whose children are of fixed sorts, not all the same: (the sorts of
+# the children, the result sort).
+MIXED_KINDS = {
+    "STRING_IN_REGEXP": ("GE", "B"),
+    "STRING_SUBSTR": ("GII", "G"),
+    "STRING_CHARAT": ("GI", "G"),
+    "STRING_UPDATE": ("GIG", "G"),
+    "STRING_INDEXOF": ("GGI", "I"),
+    "STRING_INDEXOF_RE": ("GEI", "I"),
+    "STRING_REPLACE_RE": ("GEG", "G"),
+    "STRING_REPLACE_RE_ALL": ("GEG", "G"),
+}
+
+# Parameterized kinds whose operator is a constant (a U operation), with the
+# sort of their one child.
+PARAM_KINDS = {
+    "REGEXP_REPEAT": "E", "REGEXP_LOOP": "E", "BITVECTOR_EXTRACT": "V8",
+    "BITVECTOR_ZERO_EXTEND": "V8", "BITVECTOR_SIGN_EXTEND": "V8", "BITVECTOR_REPEAT": "V8",
+    "BITVECTOR_ROTATE_LEFT": "V8", "BITVECTOR_ROTATE_RIGHT": "V8", "INT_TO_BITVECTOR": "I",
+}
+
+# Kinds that bind variables, and the higher-order ones, made by cases in
+# script(), only well sorted.
+BINDER_KINDS = ["FORALL", "EXISTS", "LAMBDA", "WITNESS", "APPLY_UF", "HO_APPLY", "REGEXP_RANGE"]
+
+# Function sorts: F, then the sorts of the arguments and of the range.
+FUNCS = ["FIB", "FII", "FGI", "FIIB", "FRB", "FBG"]
+
+# The characters of string constants: mostly letters, and some that SMT-LIB
+# writes escaped (", \, control characters, non-ASCII, the last code).
+CHARS = [97, 97, 98, 98, 99, 34, 92, 0, 10, 31, 127, 233, 945, 0x2FFFF]
 
 # Kinds whose children are of more than one sort, made by cases in script(),
 # with their number of children (for a datatype application, with its
@@ -219,10 +298,10 @@ INTERNAL_IDS = ["SEQ_MODEL_BASE_ELEMENT", "IEVAL_NONE", "IEVAL_SOME", "SYGUS_ANY
                 "QUANTIFIERS_SYNTH_FUN_EMBED"]
 
 # Tuple sorts: P, then the sorts of the two components.
-TUPLES = ["PII", "PIB", "PBR"]
+TUPLES = ["PII", "PIB", "PBR", "PIG"]
 
 # Array sorts: A, then the index and the element sort.
-ARRAYS = ["AII", "AIB", "ABI", "AIR"]
+ARRAYS = ["AII", "AIB", "ABI", "AIR", "AGI"]
 
 
 def script(seed, count):
@@ -242,6 +321,13 @@ def script(seed, count):
     # the size of each live node as a tree, with the cache values of
     # skolems (capped), which is what printing it without lets writes
     tree = []
+    # the depths (bits 0 to 4) at which a binder is part of each live node
+    # when it is printed, and whether one is at any depth (bit 5), which cvc5 prints whole at the depth limit
+    # (docs/cvc5-changes.md, "A binder at the depth limit is printed in
+    # full"). A skolem prints its cache values at its own depth, and an
+    # original form has them in place of skolems: both are taken to have a
+    # binder at every depth if their nodes have one.
+    bmask = []
     # the datatypes declared (D<m>): for each, the sorts of the arguments of
     # each of its constructors
     dts = []
@@ -263,13 +349,81 @@ def script(seed, count):
         tree.append(min(10**6, 1 + sum(tree[c] for c in refs)))
         # refs: the nodes the line names, children and cache values
         shtuple.append(line.startswith("O H P") or any(shtuple[c] for c in refs))
+        m = 0
+        for c in refs:
+            m |= bmask[c]
+        if line[0] == "N":
+            # bit 5: a binder at any depth
+            c = m
+            m = (c << 1) & 31 | (32 if c else 0)
+            if kind in ("APPLY_UF", "HO_APPLY"):
+                # An application of a term that is not a variable prints as
+                # a chain of HO_APPLY, and a flattened chain prints its head
+                # and arguments at its own depth.
+                m |= (c | c << 2 | c << 3) & 31
+            if kind in ("FORALL", "EXISTS", "LAMBDA", "WITNESS"):
+                m |= 33
+        elif line[0] in "MV" and line.split()[1] in "FP":
+            # a function constant, which prints as a lambda
+            m = 63
+        elif m:
+            m = 63
+        bmask.append(m)
         live.append(sort)
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
         compound.append(line[0] == "N")
-        constant.append(line[0] in "CZQM" or (
+        constant.append(line[0] in "CZQMAU" or (
             sort != "?" and kind in ("STORE", "APPLY_CONSTRUCTOR")
             and all(constant[c] for c in children[kind == "APPLY_CONSTRUCTOR":])))
+
+    def plain(sort):
+        """The sort a skolem for a node of the sort has: "-" for those of
+        operators, bound variable lists and patterns, which nothing takes."""
+        return "-" if sort == "op" or sort[0] == "$" else sort
+
+    def bv(width):
+        return "V8" if width == 8 else "-"
+
+    def param_op(k):
+        """A U operation for the parameterized kind k, with random indices,
+        and the result sort of applying it to a node of sort PARAM_KINDS[k]."""
+        if k == "REGEXP_REPEAT":
+            return f"U {k} {rng.randint(0, 4)}", "E"
+        if k == "REGEXP_LOOP":
+            lo = rng.randint(0, 3)
+            return f"U {k} {lo} {lo + rng.randint(0, 3)}", "E"
+        if k == "BITVECTOR_EXTRACT":
+            lo = rng.randint(0, 7)
+            hi = rng.randint(lo, 7)
+            return f"U {k} {hi} {lo}", bv(hi - lo + 1)
+        if k in ("BITVECTOR_ZERO_EXTEND", "BITVECTOR_SIGN_EXTEND"):
+            a = rng.choice([0, 0, 1, 8])
+            return f"U {k} {a}", bv(8 + a)
+        if k == "BITVECTOR_REPEAT":
+            a = rng.randint(1, 3)
+            return f"U {k} {a}", bv(8 * a)
+        if k == "INT_TO_BITVECTOR":
+            a = rng.choice([1, 8, 8, 16])
+            return f"U {k} {a}", bv(a)
+        return f"U {k} {rng.randint(0, 10)}", "V8"
+
+    def bvl(n=None):
+        """A bound variable list (sort $L, then the sorts of its variables)
+        of n variables (1 or 2 if None), often one made before; or None."""
+        lists = [i for i, x in enumerate(live)
+                 if x.startswith("$L") and (n is None or len(x) == 2 + n)]
+        if lists and rng.random() < 0.5:
+            return rng.choice(lists)
+        bvars = [i for i, line in enumerate(lines_of)
+                 if line.startswith("B ") and live[i] in ("B", "I", "R", "G")]
+        n = n or rng.randint(1, 2)
+        if len(bvars) < n:
+            return None
+        vs = rng.sample(bvars, n)
+        push("N BOUND_VAR_LIST " + " ".join(map(str, vs)),
+             "$L" + "".join(live[v] for v in vs), "BOUND_VAR_LIST", vs)
+        return len(live) - 1
 
     def datatype_sorts():
         return [f"D{m}" for m in range(len(dts))] + TUPLES
@@ -293,7 +447,7 @@ def script(seed, count):
             for i in range(rng.randint(1, 3)):
                 args = []
                 for _ in range(rng.randint(0, 3)):
-                    sorts = ["B", "I", "R", "V8"] + datatype_sorts()[:base]
+                    sorts = ["B", "I", "R", "V8", "G"] + datatype_sorts()[:base]
                     if i > 0:
                         # The first constructor refers to no datatype of
                         # this declaration, so that each is well founded.
@@ -332,7 +486,7 @@ def script(seed, count):
                     return
                 vals = [rng.choice(cands[c]) for c in spec]
             if result == "=":
-                result = live[vals[0]] if live[vals[0]] != "op" else "-"
+                result = plain(live[vals[0]])
             elif result == "i":
                 result = live[vals[0]][1]
             push(" ".join(["F", k] + [str(v) for v in vals]), result, "F")
@@ -358,7 +512,7 @@ def script(seed, count):
             terms = [i for i in typed if live[i] != "X"]
             if terms:
                 i = rng.choice(terms)
-                push(f"P {i}", live[i] if live[i] != "op" else "-", "P")
+                push(f"P {i}", plain(live[i]), "P")
         elif x < 0.7:
             sort = rng.choice(["B", "I", "R", "V8", "U"] + ARRAYS + datatype_sorts())
             vals = [rng.randrange(len(live)) for _ in range(rng.randint(0, 2) if live else 0)]
@@ -472,7 +626,7 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            for v in (live, badarray, compound, constant, lines_of, tree, shtuple):
+            for v in (live, badarray, compound, constant, lines_of, tree, shtuple, bmask):
                 v[i] = v[-1]
                 v.pop()
             continue
@@ -483,10 +637,13 @@ def script(seed, count):
         if r < 0.02:
             # Ask for the properties of a type (X), make its ground term (M)
             # or ground value (V), or enumerate its first values (E).
-            sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
+            sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", "G", rng.choice(ARRAYS)]
                      + [rng.choice(datatype_sorts())])
             t = rng.choice("==FPASQ")
             a, b = rng.choice(sorts), (rng.choice(sorts) if t in "FPA" else "")
+            if t == "=" and rng.random() < 0.15:
+                # RegLan, which is not first class: only on its own
+                a = "E"
             if r >= 0.008 and t == "=" and rng.random() < 0.4:
                 # an array constant, on which STOREs may be constants
                 a = rng.choice(ARRAYS)
@@ -544,16 +701,27 @@ def script(seed, count):
         if r < 0.095:
             # Print a well-sorted node and its type, mostly an application,
             # with random settings of the stream.
+            # A binder's body is letified afresh, so a node with binders in
+            # it may print as large as its tree, with lets or without.
             cands = [i for i, x in enumerate(live)
-                     if x != "?" and not badarray[i] and not shtuple[i]]
+                     if x != "?" and not badarray[i] and not shtuple[i]
+                     and not (bmask[i] and tree[i] > 2000)]
             apps = [i for i in cands if compound[i]]
-            if apps and rng.random() < 0.8:
+            binders = [i for i in cands if bmask[i]]
+            if binders and rng.random() < 0.3:
+                # binders, which are rarer
+                cands = binders
+            elif apps and rng.random() < 0.8:
                 cands = apps
             if cands:
                 lang = rng.choice(["smt2", "smt2", "smt2", "sygus", "ast"])
                 i = rng.choice(cands)
                 dag = rng.choice([0, 1, 1, 2, 3])
                 depth = rng.choice([-1, -1, -1, 0, 1, 2, 4])
+                if depth >= 0 and bmask[i] and (dag != 0 or bmask[i] >> depth & 1):
+                    # a binder at the depth limit, or anywhere when lets
+                    # move terms to the top
+                    depth = -1
                 if tree[i] > 2000 and dag != 1 and depth < 0:
                     # Without lets, or with lets for terms that occur more
                     # than twice, a shared term is written as a tree.
@@ -563,10 +731,29 @@ def script(seed, count):
             continue
         if r < 0.125 and live:
             # A node whose children are of any sort, likely ill-typed.
-            k = rng.choice(list(KINDS) + list(OTHER_KINDS))
-            n = OTHER_KINDS.get(k) or KINDS.get(k, (None, None))[1] or rng.randint(2, 5)
+            k = rng.choice(list(KINDS) + list(OTHER_KINDS) + list(MIXED_KINDS)
+                           + list(PARAM_KINDS) + ["APPLY_UF"])
+            if k in MIXED_KINDS:
+                n = len(MIXED_KINDS[k][0])
+            elif k in PARAM_KINDS:
+                n = 2
+            elif k == "APPLY_UF":
+                n = rng.randint(2, 4)
+            else:
+                n = OTHER_KINDS[k] if k in OTHER_KINDS else KINDS[k][1]
+                n = rng.randint(2, 5) if n is None else n
             children = [rng.randrange(len(live)) for _ in range(n)]
-            if k.startswith("APPLY_"):
+            if k == "APPLY_UF":
+                # a function, whose type the rule computes without checking
+                fs = [i for i, x in enumerate(live) if x[0] == "F" and not badarray[i]]
+                if not fs:
+                    continue
+                children[0] = rng.choice(fs)
+            elif k in PARAM_KINDS:
+                # the operator, which the rule takes to be of the kind's
+                push(param_op(k)[0], "op", "U")
+                children[0] = len(live) - 1
+            elif k in ("APPLY_CONSTRUCTOR", "APPLY_SELECTOR", "APPLY_TESTER"):
                 # The operator: cvc5's type rules compute its type without
                 # checking, which on an ill-sorted SELECT or STORE is outside
                 # their contract; and the tester's rule takes the operator to
@@ -602,8 +789,8 @@ def script(seed, count):
             continue
         if r < 0.08:
             names += 1
-            sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U"]
-                              + ARRAYS + datatype_sorts())
+            sort = rng.choice(["B", "B", "I", "I", "R", "V8", "V8", f"V{rng.randint(1, 64)}", "U",
+                               "G", "G", rng.choice(FUNCS)] + ARRAYS + datatype_sorts())
             op = "S" if rng.random() < 0.85 else "B"
             # A fresh sort (U) has nothing to combine with; it still makes
             # nodes, so keep it but never pick it as a child.
@@ -614,8 +801,15 @@ def script(seed, count):
             push(f"Z {rng.choice([rng.randint(-5, 5), rng.randint(-10**6, 10**6)])}", "I")
         elif r < 0.22:
             push(f"Q {rng.randint(-20, 20)} {rng.randint(1, 20)}", "R")
+        elif r < 0.24:
+            codes = [rng.choice(CHARS) for _ in range(rng.choice([0, 1, 1, 2, 3, 5]))]
+            push("A " + (",".join(map(str, codes)) or "-"), "G", "A")
+        elif r < 0.25:
+            w = rng.choice([8, 8, 8, 1, 4, 16])
+            push(f"U CONST_BITVECTOR {w} {rng.randrange(2 ** w)}", bv(w), "U")
         else:
-            k = rng.choice(list(KINDS) + list(OTHER_KINDS))
+            k = rng.choice(list(KINDS) + list(OTHER_KINDS) + list(MIXED_KINDS)
+                           + list(PARAM_KINDS) + BINDER_KINDS)
             if k == "SEXPR":
                 typed = [i for i, x in enumerate(live) if x != "?" and not badarray[i]]
                 if not typed:
@@ -623,7 +817,7 @@ def script(seed, count):
                 children = [rng.choice(typed) for _ in range(rng.randint(2, 5))]
                 push("N SEXPR " + " ".join(map(str, children)), "X", k, children)
             elif k in ("EQUAL", "DISTINCT"):
-                sort = rng.choice(["B", "I", "V8", rng.choice(ARRAYS)])
+                sort = rng.choice(["B", "I", "V8", "G", rng.choice(ARRAYS), rng.choice(FUNCS)])
                 cands = pick(sort)
                 if not cands:
                     continue
@@ -631,7 +825,7 @@ def script(seed, count):
                 children = [rng.choice(cands) for _ in range(n)]
                 push(f"N {k} " + " ".join(map(str, children)), "B", k, children)
             elif k == "ITE":
-                sort = rng.choice(["B", "I", "V8", rng.choice(ARRAYS)])
+                sort = rng.choice(["B", "I", "V8", "G", rng.choice(ARRAYS), rng.choice(FUNCS)])
                 conds, cands = pick("B"), pick(sort)
                 if not conds or not cands:
                     continue
@@ -649,7 +843,7 @@ def script(seed, count):
                     children = [rng.choice(c) for c in cands]
                 push(f"N {k} " + " ".join(map(str, children)),
                      a[2] if k == "SELECT" else a, k, children)
-            elif k.startswith("APPLY_"):
+            elif k in ("APPLY_CONSTRUCTOR", "APPLY_SELECTOR", "APPLY_TESTER"):
                 sort = rng.choice(datatype_sorts())
                 ctors = constructors(sort)
                 i = rng.randrange(len(ctors))
@@ -676,12 +870,76 @@ def script(seed, count):
                     else rng.choice(c) for a, c in zip(ctors[i] if k == "APPLY_CONSTRUCTOR"
                                                        else [sort], cands)]
                 push(f"N {k} " + " ".join(map(str, children)), result, k, children)
+            elif k in MIXED_KINDS:
+                sorts, result = MIXED_KINDS[k]
+                cands = [pick(x) for x in sorts]
+                if not all(cands):
+                    continue
+                children = [rng.choice(c) for c in cands]
+                push(f"N {k} " + " ".join(map(str, children)), result, k, children)
+            elif k in PARAM_KINDS:
+                cands = pick(PARAM_KINDS[k])
+                if not cands:
+                    continue
+                child = rng.choice(cands)
+                line, result = param_op(k)
+                push(line, "op", "U")
+                children = [len(live) - 1, child]
+                push(f"N {k} {children[0]} {child}", result, k, children)
+            elif k in ("FORALL", "EXISTS"):
+                v, bodies = bvl(), pick("B")
+                if v is None or not bodies:
+                    continue
+                children = [v, rng.choice(bodies)]
+                if rng.random() < 0.3:
+                    # with patterns
+                    terms = [i for i, x in enumerate(live)
+                             if x not in ("?", "op") and x[0] != "$" and not badarray[i]]
+                    if rng.random() < 0.8:
+                        pk, ts = "INST_PATTERN", [rng.choice(terms) for _ in range(rng.randint(1, 2))]
+                    else:
+                        pk, ts = "INST_NO_PATTERN", [rng.choice(terms)]
+                    push(f"N {pk} " + " ".join(map(str, ts)), "$P", pk, ts)
+                    push(f"N INST_PATTERN_LIST {len(live) - 1}", "$Q", "INST_PATTERN_LIST",
+                         (len(live) - 1,))
+                    children.append(len(live) - 1)
+                push(f"N {k} " + " ".join(map(str, children)), "B", k, children)
+            elif k in ("LAMBDA", "WITNESS"):
+                v = bvl(None if k == "LAMBDA" else 1)
+                sort = rng.choice("BIRG") if k == "LAMBDA" else "B"
+                bodies = pick(sort)
+                if v is None or not bodies:
+                    continue
+                children = [v, rng.choice(bodies)]
+                result = "F" + live[v][2:] + sort if k == "LAMBDA" else live[v][2]
+                push(f"N {k} " + " ".join(map(str, children)), result, k, children)
+            elif k in ("APPLY_UF", "HO_APPLY"):
+                fs = [i for i, x in enumerate(live) if x[0] == "F"]
+                if not fs:
+                    continue
+                f = rng.choice(fs)
+                fsort = live[f]
+                args = fsort[1:-1] if k == "APPLY_UF" else fsort[1]
+                cands = [pick(x) for x in args]
+                if not all(cands):
+                    continue
+                children = [f] + [rng.choice(c) for c in cands]
+                result = (fsort[-1] if k == "APPLY_UF" or len(fsort) == 3
+                          else "F" + fsort[2:])
+                push(f"N {k} " + " ".join(map(str, children)), result, k, children)
+            elif k == "REGEXP_RANGE":
+                # of constants of one character
+                chars = [i for i in pick("G") if re.fullmatch(r"A \d+", lines_of[i])]
+                if not chars:
+                    continue
+                children = [rng.choice(chars), rng.choice(chars)]
+                push(f"N {k} " + " ".join(map(str, children)), "E", k, children)
             else:
                 child, n, result = KINDS[k]
                 cands = pick(child)
-                if not cands:
+                if not cands and n != 0:
                     continue
-                n = n or rng.randint(2, 5)
+                n = rng.randint(2, 5) if n is None else n
                 children = [rng.choice(cands) for _ in range(n)]
                 push(f"N {k} " + " ".join(map(str, children)), result, k, children)
     return "\n".join(lines) + "\n"
@@ -715,7 +973,7 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIW")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIWAU")
     skolems = sum(1 for line in lines if line[0] in "FLPI")
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
@@ -745,9 +1003,15 @@ def main():
         if x.startswith("p= "):
             # printed text: its numerals are not ids, but the ids that
             # unnamed variables and skolems print (var_<id>, SKOLEM_<id>)
-            # are
-            return re.sub(r"(?<![@\w])(var|[A-Z][A-Z_]*)_(\d+)\b",
-                          lambda m: f"{m.group(1)}_{int(m.group(2)) - base}", x)
+            # are, also in the values of an unnamed sort (@var_<id>_<i>,
+            # @SORT_TYPE_<id>_<i>); a skolem's name (@IEVAL_SOME_4) ends
+            # with its counter
+            def sub(m):
+                name = m.group(1) or m.group(3) or m.group(5)
+                return f"{name}_{int(m.group(2) or m.group(4) or m.group(6)) - base}"
+            return re.sub(r"(?<!\w)(var)_(\d+)(?!\d)"
+                          r"|(?<!\w)(@[A-Z][A-Z_]*)_(\d+)(?=_\d)"
+                          r"|(?<![@\w])([A-Z][A-Z_]*)_(\d+)\b", sub, x)
         return " ".join(str(int(t) - base) if t.isdigit() else t for t in x.split())
 
     for i, (a, b) in enumerate(zip(r, o)):

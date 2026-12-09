@@ -238,10 +238,19 @@ how the comparisons treat them:
   its component, where cvc5 prints 0 ("A shared selector of a tuple prints
   as that of its first component"). Only SyGuS makes shared selectors, and
   we know of no output that prints one of a tuple; compare-nodes prints no
-  node that has one.
+  node that has one, and
+  [printer_differences.rs](../test/unit/printer/printer_differences.rs)
+  tests eikon's.
 - `mkPurifySkolem` purifies an `SEXPR` as it does any term, where cvc5
   purifies its children ("`mkPurifySkolem` splits a symbolic expression").
   No input purifies an `SEXPR`; compare-nodes purifies none.
+- With `--expr-depth`, a quantifier, `lambda` or `witness` at the depth
+  limit prints as `(forall (...))`, where cvc5 prints it whole ("A binder at
+  the depth limit is printed in full"). Only output with `--expr-depth` set
+  shows it, which no regression sets; compare-nodes prints no binder at the
+  depth limit, and
+  [printer_differences.rs](../test/unit/printer/printer_differences.rs)
+  tests eikon's.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -312,7 +321,11 @@ compare. Meanwhile:
   with the reference build's object files, and runs cvc5's `NodeManager`
   beside eikon's ([examples/compare_nodes.rs](../examples/compare_nodes.rs))
   on random scripts that make skolems, bound variables, constants, terms and
-  types, declare datatypes and apply their constructors, selectors (or
+  types (Booleans, integers and reals, bit-vectors, strings and regular
+  expressions, arrays, tuples and datatypes, function sorts; applications
+  of parameterized operators such as `extract` and `re.loop`; quantifiers
+  with patterns, `lambda`, `witness`, and higher-order applications),
+  declare datatypes and apply their constructors, selectors (or
   shared selectors) and testers, ask a constructor which of its arguments a
   selector accesses, ask for types and whether terms are constants (stores and
   constructor applications are often built from constants, so that
