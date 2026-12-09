@@ -38,8 +38,19 @@ It asks for the properties of types (cardinality, cardinality class,
 well-foundedness, closed enumerability, isCardinalityLessThan) and makes
 their ground terms, which it then uses as nodes: ground terms of arrays are
 array constants, on which a STORE may be a constant too. It makes a ground
-term only where cvc5's NodeManager::mkGroundTerm reaches no bit-vector or
-uninterpreted sort, whose ground terms eikon cannot make yet (ground()).
+term only where cvc5's NodeManager::mkGroundTerm reaches no bit-vector sort,
+whose ground term eikon cannot make yet (ground()); that of an uninterpreted
+sort is a skolem function.
+
+It makes skolem functions with both overloads of mkSkolemFunction (the one
+with one cache value splits an SEXPR into its children), purification
+skolems and internal skolem functions, takes the original form of nodes,
+and asks what the skolem manager knows of nodes; the skolems' names show
+the skolem counter and the printing of identifiers. The cache values meet
+what getTypeFor asks of them. Internal skolem functions use only the
+identifiers before cvc5's HO_TYPE_MATCH_PRED, which eikon deletes: the
+others are numbered differently, and their number is in the cache value
+(docs/porting.md).
 
 Each side runs under a limit on its memory and its time (--max-memory, in
 MB, and --timeout, in seconds): a wrong eikon can take all the memory of the
@@ -157,7 +168,30 @@ KINDS = {
 # with their number of children (for a datatype application, with its
 # operator).
 OTHER_KINDS = {"EQUAL": 2, "DISTINCT": None, "ITE": 3, "SELECT": 2, "STORE": 3,
-               "APPLY_CONSTRUCTOR": None, "APPLY_SELECTOR": 2, "APPLY_TESTER": 2}
+               "APPLY_CONSTRUCTOR": None, "APPLY_SELECTOR": 2, "APPLY_TESTER": 2,
+               "SEXPR": None}
+
+# Skolem identifiers for F and L: (what each cache value is, the sort of the
+# skolem). A cache value is "t", a node that is well sorted (getTypeFor or
+# the assertion on PURIFY asks for its type), "a" an array of the sort of the
+# other "a", "f" a well-sorted node of a first-class sort, or "*" any node.
+# The sort "=" is that of the first cache value, "i" the index sort of the
+# array.
+SKOLEM_IDS = {
+    "DIV_BY_ZERO": ("", "-"), "INT_DIV_BY_ZERO": ("", "-"), "MOD_BY_ZERO": ("", "-"),
+    "BV_EMPTY": ("", "-"), "ARITH_VTS_DELTA": ("", "R"), "ARITH_VTS_DELTA_FREE": ("", "R"),
+    "PURIFY": ("t", "="), "ARRAY_DEQ_DIFF": ("aa", "i"),
+    "STRINGS_NUM_OCCUR": ("**", "I"), "STRINGS_NUM_OCCUR_RE": ("**", "I"),
+    "STRINGS_DEQ_DIFF": ("**", "I"), "STRINGS_STOI_NON_DIGIT": ("*", "I"),
+    "STRINGS_OCCUR_INDEX": ("**", "-"), "STRINGS_OCCUR_INDEX_RE": ("**", "-"),
+    "STRINGS_STOI_RESULT": ("*", "-"), "STRINGS_ITOS_RESULT": ("*", "-"),
+    "RE_UNFOLD_POS_COMPONENT": ("***", "-"),
+    "STRINGS_REPLACE_ALL_RESULT": ("f**", "-"), "STRINGS_REPLACE_RE_ALL_RESULT": ("f**", "-"),
+}
+
+# Internal skolem identifiers numbered alike in cvc5 and eikon.
+INTERNAL_IDS = ["SEQ_MODEL_BASE_ELEMENT", "IEVAL_NONE", "IEVAL_SOME", "SYGUS_ANY_CONSTANT",
+                "QUANTIFIERS_SYNTH_FUN_EMBED"]
 
 # Tuple sorts: P, then the sorts of the two components.
 TUPLES = ["PII", "PIB", "PBR"]
@@ -175,6 +209,7 @@ def script(seed, count):
     # whether each live node is a constant, or a STORE or constructor
     # application of constants (which may be a constant)
     constant = []
+    lines_of = []  # the operation that made each live node
     # the datatypes declared (D<m>): for each, the sorts of the arguments of
     # each of its constructors
     dts = []
@@ -194,6 +229,7 @@ def script(seed, count):
 
     def push(line, sort, kind=None, children=()):
         lines.append(line)
+        lines_of.append(line)
         live.append(sort)
         badarray.append((sort == "?" and kind in ("SELECT", "STORE"))
                         or any(badarray[c] for c in children))
@@ -213,8 +249,7 @@ def script(seed, count):
 
     class Waits(Exception):
         """eikon would stop with Unimplemented!: the ground term of a
-        bit-vector type needs TypeEnumerator, and that of an uninterpreted
-        sort SkolemManager::mkSkolemFunction."""
+        bit-vector type needs TypeEnumerator."""
 
     def ground(t, a, b):
         """Whether eikon can make the ground term of the type that M t a b
@@ -226,7 +261,7 @@ def script(seed, count):
         cache = set(grounded)
 
         def term(s):  # NodeManager::mkGroundTerm, for the sorts of sortOf
-            if s[0] in "VU":
+            if s[0] == "V":
                 raise Waits()
             if s[0] == "A":
                 # an array constant of the element's ground term, which is
@@ -299,6 +334,66 @@ def script(seed, count):
         dts.extend(decl)
         lines.append("DT " + " ".join(words))
 
+    def skolem():
+        """An F, L, P, I, W or H operation."""
+        typed = [i for i, x in enumerate(live) if x != "?" and not badarray[i]]
+        first = [i for i in typed if live[i][0] in "BIRADP" or live[i] == "V8"]
+        x = rng.random()
+        if x < 0.3 or (x < 0.45 and not live):
+            k = rng.choice(list(SKOLEM_IDS))
+            spec, result = SKOLEM_IDS[k]
+            if spec == "aa":
+                arrays = sorted({live[i] for i in typed if live[i][0] == "A"})
+                if not arrays:
+                    return
+                a = rng.choice(arrays)
+                vals = [rng.choice(pick(a)) for _ in spec]
+            else:
+                cands = {"t": typed, "f": first, "*": list(range(len(live)))}
+                if any(not cands[c] for c in spec):
+                    return
+                vals = [rng.choice(cands[c]) for c in spec]
+            if result == "=":
+                result = live[vals[0]] if live[vals[0]] != "op" else "-"
+            elif result == "i":
+                result = live[vals[0]][1]
+            push(" ".join(["F", k] + [str(v) for v in vals]), result, "F")
+        elif x < 0.45:
+            # one cache value, often an SEXPR, which is split into its
+            # children; or none, the default
+            sexprs = [i for i, x in enumerate(live) if x == "X"]
+            if sexprs and rng.random() < 0.5:
+                k = rng.choice(["STRINGS_NUM_OCCUR", "STRINGS_NUM_OCCUR_RE", "STRINGS_DEQ_DIFF",
+                                "STRINGS_OCCUR_INDEX", "RE_UNFOLD_POS_COMPONENT"])
+                push(f"L {k} {rng.choice(sexprs)}", SKOLEM_IDS[k][1], "L")
+            elif rng.random() < 0.5:
+                k = rng.choice([k for k, (spec, _) in SKOLEM_IDS.items() if spec == ""])
+                push(f"L {k}", SKOLEM_IDS[k][1], "L")
+            else:
+                k = rng.choice(["STRINGS_STOI_NON_DIGIT", "STRINGS_STOI_RESULT",
+                                "STRINGS_ITOS_RESULT"])
+                push(f"L {k} {rng.randrange(len(live))}", SKOLEM_IDS[k][1], "L")
+        elif x < 0.6:
+            if typed:
+                i = rng.choice(typed)
+                push(f"P {i}", live[i] if live[i] != "op" else "-", "P")
+        elif x < 0.7:
+            sort = rng.choice(["B", "I", "R", "V8", "U"] + ARRAYS + datatype_sorts())
+            vals = [rng.randrange(len(live)) for _ in range(rng.randint(0, 2) if live else 0)]
+            push(" ".join(["I", rng.choice(INTERNAL_IDS), sort] + [str(v) for v in vals]),
+                 sort if sort != "U" else "-", "I")
+        elif live and x < 0.85:
+            # mostly an application, whose children may be purification
+            # skolems
+            apps = [i for i in range(len(live)) if compound[i]]
+            i = rng.choice(apps) if apps and rng.random() < 0.8 else rng.randrange(len(live))
+            push(f"W {i}", live[i], "W", (i,))
+        elif live:
+            # mostly a skolem function
+            skolems = [i for i in range(len(live)) if lines_of[i][0] in "FLPI"]
+            cands = skolems if skolems and rng.random() < 0.8 else range(len(live))
+            lines.append(f"H {rng.choice(cands)}")
+
     names = 0
     while len(lines) < count:
         r = rng.random()
@@ -307,7 +402,7 @@ def script(seed, count):
         if live and r < min(0.6, len(live) / 600):
             i = rng.randrange(len(live))
             lines.append(f"D {i}")
-            for v in (live, badarray, compound, constant):
+            for v in (live, badarray, compound, constant, lines_of):
                 v[i] = v[-1]
                 v.pop()
             continue
@@ -330,7 +425,10 @@ def script(seed, count):
                 sort = a if t == "=" else f"A{a}{b}" if t == "A" else "-"
                 push(f"M {t} {a} {b}".rstrip(), sort if sort[0] != "V" and sort[0] != "U" else "-", "M")
             continue
-        if r < 0.035:
+        if r < 0.03:
+            skolem()
+            continue
+        if r < 0.045:
             # Ask whether a node is a constant, mostly an application, and
             # often one of constants.
             cands = range(len(live))
@@ -343,7 +441,7 @@ def script(seed, count):
             if cands:
                 lines.append(f"K {rng.choice(cands)}")
             continue
-        if r < 0.075:
+        if r < 0.085:
             # Ask for the type of a node, with or without checking.
             # Mostly applications, which the type rules are for.
             cands = range(len(live))
@@ -355,7 +453,7 @@ def script(seed, count):
                 check = 1 if badarray[i] else rng.randint(0, 1)
                 lines.append(f"{rng.choice('GY')} {i} {check}")
             continue
-        if r < 0.115 and live:
+        if r < 0.125 and live:
             # A node whose children are of any sort, likely ill-typed.
             k = rng.choice(list(KINDS) + list(OTHER_KINDS))
             n = OTHER_KINDS.get(k) or KINDS.get(k, (None, None))[1] or rng.randint(2, 5)
@@ -410,7 +508,13 @@ def script(seed, count):
             push(f"Q {rng.randint(-20, 20)} {rng.randint(1, 20)}", "R")
         else:
             k = rng.choice(list(KINDS) + list(OTHER_KINDS))
-            if k in ("EQUAL", "DISTINCT"):
+            if k == "SEXPR":
+                typed = [i for i, x in enumerate(live) if x != "?" and not badarray[i]]
+                if not typed:
+                    continue
+                children = [rng.choice(typed) for _ in range(rng.randint(2, 5))]
+                push("N SEXPR " + " ".join(map(str, children)), "X", k, children)
+            elif k in ("EQUAL", "DISTINCT"):
                 sort = rng.choice(["B", "I", "V8", rng.choice(ARRAYS)])
                 cands = pick(sort)
                 if not cands:
@@ -497,7 +601,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTOM")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTOMFLPIW")
+    skolems = sum(1 for line in lines if line[0] in "FLPI")
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
     grounds = sum(1 for line in lines if line[0] == "M")
@@ -530,6 +635,7 @@ def main():
           f"{declared} datatypes declared, {consts} constants found, "
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
           f"{properties} types' properties asked for, {grounds} ground terms made, "
+          f"{skolems} skolem functions made, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")
     return 0

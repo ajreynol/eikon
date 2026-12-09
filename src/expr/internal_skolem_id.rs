@@ -45,6 +45,27 @@ pub enum InternalSkolemId {
 }
 
 impl InternalSkolemId {
+    /// eikon: `static_cast<InternalSkolemId>(i)`, the identifier whose value
+    /// is `i`.
+    pub fn new(i: u32) -> InternalSkolemId {
+        static ids: &[InternalSkolemId] = &[
+            InternalSkolemId::NONE,
+            InternalSkolemId::SEQ_MODEL_BASE_ELEMENT,
+            InternalSkolemId::IEVAL_NONE,
+            InternalSkolemId::IEVAL_SOME,
+            InternalSkolemId::SYGUS_ANY_CONSTANT,
+            InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED,
+            InternalSkolemId::MBQI_INPUT,
+            InternalSkolemId::MBQI_CHOICE_FUN,
+            InternalSkolemId::ABSTRACT_VALUE,
+            InternalSkolemId::QE_CLOSED_INPUT,
+            InternalSkolemId::QUANTIFIERS_ATTRIBUTE_INTERNAL,
+            InternalSkolemId::GET_VALUE_PURIFY,
+            InternalSkolemId::NORMALIZE_INPUT_VARIABLE,
+        ];
+        ids[i as usize]
+    }
+
     /// Converts an internal skolem function name to a string.
     pub fn toString(self) -> &'static str {
         match self {

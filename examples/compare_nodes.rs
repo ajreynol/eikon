@@ -6,10 +6,13 @@ use std::io::{BufRead, Write};
 use std::rc::Rc;
 
 use eikon::base::exception::catch;
+use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
-use eikon::{Kind, Node, NodeManager, Rational, TypeNode};
+use eikon::{
+    InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode,
+};
 
 /// `datatypes`: the datatypes declared so far (D<m>).
 fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
@@ -81,7 +84,44 @@ fn kindOf(k: &str) -> Kind {
         "APPLY_CONSTRUCTOR" => Kind::APPLY_CONSTRUCTOR,
         "APPLY_SELECTOR" => Kind::APPLY_SELECTOR,
         "APPLY_TESTER" => Kind::APPLY_TESTER,
+        "SEXPR" => Kind::SEXPR,
         _ => panic!("unknown kind {k}"),
+    }
+}
+
+fn skolemIdOf(id: &str) -> SkolemId {
+    match id {
+        "PURIFY" => SkolemId::PURIFY,
+        "ARRAY_DEQ_DIFF" => SkolemId::ARRAY_DEQ_DIFF,
+        "BV_EMPTY" => SkolemId::BV_EMPTY,
+        "DIV_BY_ZERO" => SkolemId::DIV_BY_ZERO,
+        "INT_DIV_BY_ZERO" => SkolemId::INT_DIV_BY_ZERO,
+        "MOD_BY_ZERO" => SkolemId::MOD_BY_ZERO,
+        "ARITH_VTS_DELTA" => SkolemId::ARITH_VTS_DELTA,
+        "ARITH_VTS_DELTA_FREE" => SkolemId::ARITH_VTS_DELTA_FREE,
+        "STRINGS_NUM_OCCUR" => SkolemId::STRINGS_NUM_OCCUR,
+        "STRINGS_OCCUR_INDEX" => SkolemId::STRINGS_OCCUR_INDEX,
+        "STRINGS_NUM_OCCUR_RE" => SkolemId::STRINGS_NUM_OCCUR_RE,
+        "STRINGS_OCCUR_INDEX_RE" => SkolemId::STRINGS_OCCUR_INDEX_RE,
+        "STRINGS_DEQ_DIFF" => SkolemId::STRINGS_DEQ_DIFF,
+        "STRINGS_REPLACE_ALL_RESULT" => SkolemId::STRINGS_REPLACE_ALL_RESULT,
+        "STRINGS_REPLACE_RE_ALL_RESULT" => SkolemId::STRINGS_REPLACE_RE_ALL_RESULT,
+        "STRINGS_ITOS_RESULT" => SkolemId::STRINGS_ITOS_RESULT,
+        "STRINGS_STOI_RESULT" => SkolemId::STRINGS_STOI_RESULT,
+        "STRINGS_STOI_NON_DIGIT" => SkolemId::STRINGS_STOI_NON_DIGIT,
+        "RE_UNFOLD_POS_COMPONENT" => SkolemId::RE_UNFOLD_POS_COMPONENT,
+        _ => panic!("unknown skolem id {id}"),
+    }
+}
+
+fn internalSkolemIdOf(id: &str) -> InternalSkolemId {
+    match id {
+        "SEQ_MODEL_BASE_ELEMENT" => InternalSkolemId::SEQ_MODEL_BASE_ELEMENT,
+        "IEVAL_NONE" => InternalSkolemId::IEVAL_NONE,
+        "IEVAL_SOME" => InternalSkolemId::IEVAL_SOME,
+        "SYGUS_ANY_CONSTANT" => InternalSkolemId::SYGUS_ANY_CONSTANT,
+        "QUANTIFIERS_SYNTH_FUN_EMBED" => InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED,
+        _ => panic!("unknown internal skolem id {id}"),
     }
 }
 
@@ -213,7 +253,47 @@ fn main() {
             .unwrap();
             continue;
         }
+        if f[0] == "H" {
+            let k = &live[f[1].parse::<usize>().unwrap()];
+            let indices = sm.getIndices(k);
+            write!(out, "{} n={}", sm.getId(k), indices.len()).unwrap();
+            for x in &indices {
+                write!(out, " {}", x.getId()).unwrap();
+            }
+            writeln!(
+                out,
+                " {} abs={} {}",
+                sm.getInternalId(k),
+                if sm.isAbstractValue(k) { "t" } else { "f" },
+                SkolemManager::getUnpurifiedForm(k).getId()
+            )
+            .unwrap();
+            continue;
+        }
+        let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "F" | "L" | "I" => {
+                let first = if f[0] == "I" { 3 } else { 2 };
+                let children: Vec<Node> = f[first..]
+                    .iter()
+                    .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                    .collect();
+                match f[0] {
+                    "F" => sm.mkSkolemFunction_cacheVals(skolemIdOf(f[1]), &children),
+                    "L" => sm.mkSkolemFunction(skolemIdOf(f[1]), children.first()),
+                    _ => sm.mkInternalSkolemFunction(
+                        internalSkolemIdOf(f[1]),
+                        &sortOf(&nm, &datatypes, f[2]),
+                        if children.is_empty() {
+                            None
+                        } else {
+                            Some(&children)
+                        },
+                    ),
+                }
+            }
+            "P" => SkolemManager::mkPurifySkolem(&live[f[1].parse::<usize>().unwrap()]),
+            "W" => SkolemManager::getOriginalForm(&live[f[1].parse::<usize>().unwrap()]),
             "M" => NodeManager::mkGroundTerm(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
             "S" => sm.mkDummySkolem(f[1], &sortOf(&nm, &datatypes, f[2]), None),
             "B" => NodeManager::mkBoundVar(f[1], &sortOf(&nm, &datatypes, f[2])),
@@ -240,7 +320,11 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
-        writeln!(out, "{}", n.getId()).unwrap();
+        write!(out, "{}", n.getId()).unwrap();
+        if named {
+            write!(out, " {}", n.getAttribute(VarNameAttr)).unwrap();
+        }
+        writeln!(out).unwrap();
         live.push(n);
     }
 }

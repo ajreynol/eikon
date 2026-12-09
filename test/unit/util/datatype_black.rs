@@ -7,12 +7,6 @@
 //! variable that only a trace reads is still made. `d_nodeManager` names the
 //! fixture's node manager. A comparison with a number, which C++ converts
 //! with `Cardinality(long)`, constructs the cardinality explicitly.
-//!
-//! `mutual_list_trees1` and `mutual_list_trees2` are ignored for now. Their
-//! placeholders are uninterpreted sorts (`mkSort`), not unresolved datatypes,
-//! so the ground term of `tree` is `leaf` applied to a ground term of the
-//! sort `list`, which cvc5 makes with `SkolemManager::mkSkolemFunction`, not
-//! yet ported.
 
 use std::rc::Rc;
 
@@ -261,7 +255,6 @@ fn listIntUpdate() {
 }
 
 #[test]
-#[ignore = "waits for SkolemManager::mkSkolemFunction"]
 // The vectors are filled as cvc5 fills them.
 #[allow(clippy::vec_init_then_push)]
 fn mutual_list_trees1() {
@@ -332,7 +325,6 @@ fn mutual_list_trees1() {
 }
 
 #[test]
-#[ignore = "waits for SkolemManager::mkSkolemFunction"]
 // The vectors are filled as cvc5 fills them.
 #[allow(clippy::vec_init_then_push)]
 fn mutual_list_trees2() {

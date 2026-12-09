@@ -337,7 +337,10 @@ pub struct NodeManager {
     pub(crate) d_self: Weak<NodeManager>,
 
     /// The skolem manager
-    d_skManager: SkolemManager,
+    ///
+    /// eikon: an `Option` for cvc5's `std::unique_ptr`, which the destructor
+    /// resets first.
+    d_skManager: Option<SkolemManager>,
 
     d_nodeValuePool: RefCell<NodeValuePool>,
 
@@ -400,7 +403,7 @@ impl NodeManager {
     pub fn new() -> Rc<NodeManager> {
         let nm = Rc::new_cyclic(|this| NodeManager {
             d_self: this.clone(),
-            d_skManager: SkolemManager::new(this.clone()),
+            d_skManager: Some(SkolemManager::new(this.clone())),
             d_nodeValuePool: RefCell::new(NodeValuePool::default()),
             d_nextId: Cell::new(0),
             d_attrManager: AttributeManager::new(),
@@ -489,7 +492,9 @@ impl NodeManager {
 
     /// Get this node manager's skolem manager
     pub fn getSkolemManager(&self) -> &SkolemManager {
-        &self.d_skManager
+        self.d_skManager
+            .as_ref()
+            .expect("the NodeManager is being destroyed")
     }
 
     /// Return the datatype at the given index owned by this class. Type nodes are
@@ -1733,6 +1738,10 @@ impl Drop for NodeManager {
     /// eikon: see the top of this file. The tables are cleared in cvc5's
     /// order; the NodeValues go with the pool.
     fn drop(&mut self) {
+        // Destroy skolem and bound var manager before cleaning up attributes and
+        // zombies
+        self.d_skManager = None;
+
         {
             let _dontGC = ScopedBool::new(&self.d_inReclaimZombies);
             // By this point, all SolverEngines should have been deleted, along with

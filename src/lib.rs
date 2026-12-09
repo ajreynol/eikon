@@ -5,9 +5,16 @@
 //! directory of cvc5's `src/`, once ported, is declared here as a module of
 //! the same name. Items of cvc5's namespace `cvc5::internal` are re-exported
 //! here, so that `crate::Kind` names what `cvc5::internal::Kind` does.
+//! cvc5's public headers (`include/cvc5/`) are the module `include`, mounted
+//! from outside `src/`; what they declare in namespace `cvc5`, which
+//! `cvc5::internal` sees unqualified, is re-exported here too.
 
+pub mod api;
 pub mod base;
 pub mod expr;
+#[path = "../include/mod.rs"]
+pub mod include;
+pub mod printer;
 pub mod theory;
 pub mod util;
 
@@ -29,6 +36,7 @@ pub use crate::expr::sequence::{Sequence, SequenceHashFunction};
 pub use crate::expr::skolem_manager::SkolemManager;
 pub use crate::expr::sort_to_term::{SortToTerm, SortToTermHashFunction};
 pub use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
+pub use crate::include::cvc5::cvc5_skolem_id::{SkolemId, SkolemIdHashFunction};
 pub use crate::theory::builtin::abstract_type::{AbstractType, AbstractTypeHashFunction};
 pub use crate::theory::builtin::generic_op::{GenericOp, GenericOpHashFunction};
 pub use crate::theory::datatypes::project_op::{ProjectOp, ProjectOpHashFunction};

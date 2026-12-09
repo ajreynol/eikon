@@ -38,6 +38,21 @@
 //                         is that of T <t> <a> [<b>] for t in FPASQ, and the
 //                         sort a for t = "=".
 //   M <t> <a> [<b>]       NodeManager::mkGroundTerm of that type; push it
+//   F <id> <i>...         sm->mkSkolemFunction(SkolemId::<id>, {live[i],
+//                         ...}), the overload with a vector; push it
+//   L <id> [<i>]          sm->mkSkolemFunction(SkolemId::<id>, live[i]),
+//                         the overload with one node (without <i>, its
+//                         default null node); push it
+//   P <i>                 SkolemManager::mkPurifySkolem(live[i]); push it
+//   I <id> <s> <i>...     sm->mkInternalSkolemFunction(InternalSkolemId::<id>,
+//                         sort s, {live[i], ...}), without <i> its default
+//                         empty vector; push it
+//   W <i>                 SkolemManager::getOriginalForm(live[i]); push it
+//   H <i>                 what the skolem manager knows of live[i]:
+//                         <getId> n=<number of indices> <getIndices>...
+//                         <getInternalId> abs=t|f <getUnpurifiedForm>
+//
+// F, L, P and I print the name of the skolem (its VarNameAttr) after its id.
 //
 // A sort is B (booleanType), I (integerType), R (realType), V<w>
 // (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t)), P<s><t>
@@ -58,6 +73,7 @@
 #include "expr/dtype_cons.h"
 #include "expr/node.h"
 #include "expr/node_manager.h"
+#include "expr/node_manager_attributes.h"
 #include "expr/skolem_manager.h"
 #include "expr/type_node.h"
 #include "util/cardinality.h"
@@ -145,8 +161,49 @@ static Kind kindOf(const std::string& k)
       {"APPLY_CONSTRUCTOR", Kind::APPLY_CONSTRUCTOR},
       {"APPLY_SELECTOR", Kind::APPLY_SELECTOR},
       {"APPLY_TESTER", Kind::APPLY_TESTER},
+      {"SEXPR", Kind::SEXPR},
   };
   return kinds.at(k);
+}
+
+static cvc5::SkolemId skolemIdOf(const std::string& id)
+{
+  static const std::map<std::string, cvc5::SkolemId> ids = {
+      {"PURIFY", cvc5::SkolemId::PURIFY},
+      {"ARRAY_DEQ_DIFF", cvc5::SkolemId::ARRAY_DEQ_DIFF},
+      {"BV_EMPTY", cvc5::SkolemId::BV_EMPTY},
+      {"DIV_BY_ZERO", cvc5::SkolemId::DIV_BY_ZERO},
+      {"INT_DIV_BY_ZERO", cvc5::SkolemId::INT_DIV_BY_ZERO},
+      {"MOD_BY_ZERO", cvc5::SkolemId::MOD_BY_ZERO},
+      {"ARITH_VTS_DELTA", cvc5::SkolemId::ARITH_VTS_DELTA},
+      {"ARITH_VTS_DELTA_FREE", cvc5::SkolemId::ARITH_VTS_DELTA_FREE},
+      {"STRINGS_NUM_OCCUR", cvc5::SkolemId::STRINGS_NUM_OCCUR},
+      {"STRINGS_OCCUR_INDEX", cvc5::SkolemId::STRINGS_OCCUR_INDEX},
+      {"STRINGS_NUM_OCCUR_RE", cvc5::SkolemId::STRINGS_NUM_OCCUR_RE},
+      {"STRINGS_OCCUR_INDEX_RE", cvc5::SkolemId::STRINGS_OCCUR_INDEX_RE},
+      {"STRINGS_DEQ_DIFF", cvc5::SkolemId::STRINGS_DEQ_DIFF},
+      {"STRINGS_REPLACE_ALL_RESULT", cvc5::SkolemId::STRINGS_REPLACE_ALL_RESULT},
+      {"STRINGS_REPLACE_RE_ALL_RESULT",
+       cvc5::SkolemId::STRINGS_REPLACE_RE_ALL_RESULT},
+      {"STRINGS_ITOS_RESULT", cvc5::SkolemId::STRINGS_ITOS_RESULT},
+      {"STRINGS_STOI_RESULT", cvc5::SkolemId::STRINGS_STOI_RESULT},
+      {"STRINGS_STOI_NON_DIGIT", cvc5::SkolemId::STRINGS_STOI_NON_DIGIT},
+      {"RE_UNFOLD_POS_COMPONENT", cvc5::SkolemId::RE_UNFOLD_POS_COMPONENT},
+  };
+  return ids.at(id);
+}
+
+static InternalSkolemId internalSkolemIdOf(const std::string& id)
+{
+  static const std::map<std::string, InternalSkolemId> ids = {
+      {"SEQ_MODEL_BASE_ELEMENT", InternalSkolemId::SEQ_MODEL_BASE_ELEMENT},
+      {"IEVAL_NONE", InternalSkolemId::IEVAL_NONE},
+      {"IEVAL_SOME", InternalSkolemId::IEVAL_SOME},
+      {"SYGUS_ANY_CONSTANT", InternalSkolemId::SYGUS_ANY_CONSTANT},
+      {"QUANTIFIERS_SYNTH_FUN_EMBED",
+       InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED},
+  };
+  return ids.at(id);
 }
 
 int main()
@@ -314,8 +371,64 @@ int main()
                 << "\n";
       continue;
     }
+    if (op == "H")
+    {
+      size_t i;
+      in >> i;
+      const Node& k = live[i];
+      std::vector<Node> indices = sm->getIndices(k);
+      std::cout << sm->getId(k) << " n=" << indices.size();
+      for (const Node& x : indices)
+      {
+        std::cout << " " << x.getId();
+      }
+      std::cout << " " << sm->getInternalId(k)
+                << " abs=" << (sm->isAbstractValue(k) ? "t" : "f") << " "
+                << SkolemManager::getUnpurifiedForm(k).getId() << "\n";
+      continue;
+    }
     Node n;
-    if (op == "M")
+    bool named = op == "F" || op == "L" || op == "P" || op == "I";
+    if (op == "F" || op == "L" || op == "I")
+    {
+      std::string id, sort;
+      in >> id;
+      if (op == "I")
+      {
+        in >> sort;
+      }
+      std::vector<Node> children;
+      size_t i;
+      while (in >> i)
+      {
+        children.push_back(live[i]);
+      }
+      if (op == "F")
+      {
+        n = sm->mkSkolemFunction(skolemIdOf(id), children);
+      }
+      else if (op == "L")
+      {
+        n = children.empty() ? sm->mkSkolemFunction(skolemIdOf(id))
+                             : sm->mkSkolemFunction(skolemIdOf(id), children[0]);
+      }
+      else
+      {
+        n = children.empty()
+                ? sm->mkInternalSkolemFunction(internalSkolemIdOf(id),
+                                               sortOf(nm, sort))
+                : sm->mkInternalSkolemFunction(
+                    internalSkolemIdOf(id), sortOf(nm, sort), children);
+      }
+    }
+    else if (op == "P" || op == "W")
+    {
+      size_t i;
+      in >> i;
+      n = op == "P" ? SkolemManager::mkPurifySkolem(live[i])
+                    : SkolemManager::getOriginalForm(live[i]);
+    }
+    else if (op == "M")
     {
       std::string t, a, b;
       in >> t >> a >> b;
@@ -379,7 +492,12 @@ int main()
       }
       n = nm.mkNode(kindOf(k), children);
     }
-    std::cout << n.getId() << "\n";
+    std::cout << n.getId();
+    if (named)
+    {
+      std::cout << " " << n.getAttribute(expr::VarNameAttr());
+    }
+    std::cout << "\n";
     live.push_back(n);
   }
   // before the NodeManager goes

@@ -201,8 +201,11 @@ compare. Meanwhile:
   `computeIsConst` is reached), ask for the properties of types
   (cardinality, cardinality class, well-foundedness, closed enumerability,
   `isCardinalityLessThan`), make ground terms (`NodeManager::mkGroundTerm`,
-  except where one of an uninterpreted sort would be needed, which waits for
-  `SkolemManager::mkSkolemFunction`), and drop nodes. The answers must be
+  except where one of a bit-vector sort would be needed, which waits for
+  the type enumerators), make skolem functions, purification skolems and
+  internal skolem functions and print their names, take original forms,
+  ask the skolem manager what it knows of nodes, and drop nodes. The
+  answers must be
   the same, and the id of every node made must be the same, up to
   the constant by which eikon's ids are smaller (above), which shows that
   nodes are found in the pool, freed as zombies, collected and renumbered as
@@ -240,6 +243,20 @@ it. The workspace allows the lints that would object (`non_snake_case`,
 directory re-exports their items, so that `crate::theory::THEORY_BOOL` names
 what `theory::THEORY_BOOL` does; [src/lib.rs](../src/lib.rs) does the same
 for `cvc5::internal`.
+
+**cvc5's public headers keep their path too** (decided).
+`include/cvc5/x.h` is `include/cvc5/x.rs`, outside `src/`, a module of the
+eikon crate (`crate::include::cvc5::x`) that [src/lib.rs](../src/lib.rs)
+mounts. What the header declares and `src/api/cpp/x.cpp` defines is
+defined in `src/api/cpp/x.rs`, which holds the `impl`s; the header's names
+that only the C API uses (under `CVC5_API_USE_C_ENUMS`) go with the C
+bindings. What the headers declare in namespace `cvc5`, which
+`cvc5::internal` sees unqualified, is re-exported at the crate root
+(`crate::SkolemId`). The reason: the internals use the API's enumerations
+(`SkolemId`, the proof rules, `UnknownExplanation`), and a cvc5 developer
+looks for them in these files
+([include/cvc5/cvc5_skolem_id.rs](../include/cvc5/cvc5_skolem_id.rs),
+[src/api/cpp/cvc5_skolem_id.rs](../src/api/cpp/cvc5_skolem_id.rs)).
 
 **Each ported file says what it ports.** Its first line is a doc comment
 naming the cvc5 files at the pin, for example
@@ -383,6 +400,21 @@ aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs))
   derives from its `exception` as in C++.
 - A method whose cvc5 name is that of a standard trait method (`Rational::cmp`)
   keeps it; Clippy's `should_implement_trait` is allowed.
+- A free function overloaded on its first parameter's type becomes a method
+  of that type only where the type has no method of that name. The
+  `TypeConstant` overloads of `kind::getCardinality`, `isWellFounded` and
+  `mkGroundTerm` are methods of `TypeConstant` (`tc.getCardinality()`); the
+  `TypeNode` overloads stay free functions of `kind`
+  (`kind::getCardinality(&tn)`), which `TypeNode::getCardinality` and
+  `TypeNode::isWellFounded` call as in cvc5
+  ([src/expr/type_properties_template.rs](../src/expr/type_properties_template.rs)).
+- A method overloaded with one that has the same parameters but a leading
+  `TypeNode t`, for which it uses the object's own type, takes the suffix
+  `_self`: `DType::getCardinality(t)` and `getCardinality_self()`,
+  `isFinite(t, fmfEnabled)` and `isFinite_self(fmfEnabled)`. cvc5 declares
+  the overload with `t` first, so this is the rule for suffixes (below,
+  among the conventions to confirm), with a suffix that says what the
+  overload without `t` uses.
 
 **Conventions to confirm.** Applied in the term layer and the util payloads,
 but not yet agreed with the maintainer:
@@ -423,7 +455,8 @@ but not yet agreed with the maintainer:
   (an attribute's `s_id`) is initialised on first use.
 - `getConst<T>()` returns a `Ref<T>` borrowed from the payload's `RefCell`,
   where cvc5 returns `const T&`.
-- A cast from an integer to `Kind` (`Kind(i)`) is `Kind::new(i)`.
+- A cast from an integer to an enumeration (`Kind(i)`,
+  `static_cast<InternalSkolemId>(i)`) is `T::new(i)`.
 - Of a const and a non-const accessor pair (`const Rational&
   getRationalValue() const` and `Rational& getRationalValue()`), only the
   const one is ported; callers of the other use the field.
@@ -485,21 +518,6 @@ but not yet agreed with the maintainer:
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
-- A free function overloaded on its first parameter's type becomes a method
-  of that type only where the type has no method of that name. The
-  `TypeConstant` overloads of `kind::getCardinality`, `isWellFounded` and
-  `mkGroundTerm` are methods of `TypeConstant` (`tc.getCardinality()`); the
-  `TypeNode` overloads stay free functions of `kind`
-  (`kind::getCardinality(&tn)`), which `TypeNode::getCardinality` and
-  `TypeNode::isWellFounded` call as in cvc5
-  ([src/expr/type_properties_template.rs](../src/expr/type_properties_template.rs)).
-- A method overloaded with one that has the same parameters but a leading
-  `TypeNode t`, for which it uses the object's own type, takes the suffix
-  `_self`: `DType::getCardinality(t)` and `getCardinality_self()`,
-  `isFinite(t, fmfEnabled)` and `isFinite_self(fmfEnabled)`. cvc5 declares
-  the overload with `t` first, so this is the rule for suffixes above, with
-  a suffix that says what the overload without `t` uses.
-
 **Not yet decided**, and code that depends on one waits:
 
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
@@ -518,13 +536,6 @@ but not yet agreed with the maintainer:
   (`TheoryRewriter`) wait too:
   [src/theory/arrays/theory_arrays_rewriter.rs](../src/theory/arrays/theory_arrays_rewriter.rs)
   has only the attributes that the arrays' type rules use.
-- **Where cvc5's API headers go.** `include/cvc5/` declares enumerations
-  that the internals use as well: `SkolemId` (cvc5_skolem_id.h), and the
-  proof rules, the unknown explanations and others (cvc5_proof_rule.h,
-  cvc5_types.h). They belong to no directory of `src/`, so the layout above
-  does not place them. `SkolemManager::mkSkolemFunction`, and with it the
-  ground terms of uninterpreted sorts (`SortProperties::mkGroundTerm`),
-  waits.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields
