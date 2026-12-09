@@ -223,6 +223,28 @@ def compare_options(out):
     ok &= compare_as_is("Options(): what the safe build sets",
                   re.findall(r"this\.d_(\w+)\.(\w+) = options::(\w+::\w+);", rs),
                   re.findall(r"#ifdef CVC5_SAFE_MODE\s*d_(\w+)->(\w+) = options::(\w+::\w+);", cpp))
+
+    # io_utils: the printer options whose values streams carry, each with its
+    # type and default, and the Scope that saves and restores them.
+    rs = read(os.path.join(out, "src", "options", "io_utils.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "options", "io_utils.cpp"))
+    h = read(os.path.join(CVC5_GEN, "options", "io_utils.h"))
+    ok &= compare_as_is("io_utils: options, their types and defaults, in order",
+                  re.findall(r"static s_(\w+)Default: Cell<([^>]+)> = const \{ Cell::new\((.+?)\) \};", rs),
+                  [(n, mkoptions.rust_type(t), mkoptions.rust_default(Stub(t, d, n)))
+                   for t, n, d in re.findall(r"static thread_local (\S+) s_(\w+)Default = (.*);", cpp)])
+    ok &= compare_as_is("io_utils: setDefault, apply and get, in order",
+                  re.findall(r"pub fn ((?:setDefault|apply|get)\w+)\(", rs),
+                  [f for f in re.findall(r"^\S+ ((?:setDefault|apply|get)\w+)\(", cpp, re.M)
+                   if f != "getData"])
+    ok &= compare_as_is("io_utils: Scope's members, in order",
+                  [n for n, _ in re.findall(r"^\s*d_(\w+): ([^,]+),$", block(rs, "pub struct Scope", "\n}"), re.M)
+                   if n != "ios"],
+                  [n for n in re.findall(r"^\s*\S+ d_(\w+);$", block(h, "class CVC5_EXPORT Scope", "\n};"), re.M)
+                   if n != "ios"])
+    ok &= compare_as_is("io_utils: Scope's restores, in order",
+                  re.findall(r"apply(\w+)\(&mut \*self\.d_ios, self\.d_\w+\);", rs),
+                  re.findall(r"apply(\w+)\(d_ios, d_\w+\);", cpp))
     return ok
 
 

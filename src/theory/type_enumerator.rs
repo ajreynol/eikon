@@ -49,7 +49,7 @@ exception_class!(NoMoreValuesException: Exception, base);
 impl NoMoreValuesException {
     pub fn new(n: &TypeNode) -> NoMoreValuesException {
         NoMoreValuesException {
-            base: Exception::new(format!("No more values for type `{}'", n)),
+            base: Exception::new(format!("No more values for type `{}'", n.toString())),
         }
     }
 }
@@ -175,7 +175,7 @@ impl TypeEnumerator {
                     Assert!(
                         n.isConst(),
                         "Term {} from type enumerator is not constant",
-                        n
+                        n.toString()
                     );
                     Assert!(!self.isFinished());
                     n

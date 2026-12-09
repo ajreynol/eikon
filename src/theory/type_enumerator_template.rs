@@ -27,13 +27,13 @@ impl TypeEnumerator {
         // clang-format off
 ${mk_type_enumerator_type_constant_cases}
           // clang-format on
-          _ => crate::Unhandled!("No type enumerator for type `{}'", r#type),
+          _ => crate::Unhandled!("No type enumerator for type `{}'", r#type.toString()),
         }
       }
       // clang-format off
 ${mk_type_enumerator_cases}
       // clang-format on
-      _ => crate::Unhandled!("No type enumerator for type `{}'", r#type),
+      _ => crate::Unhandled!("No type enumerator for type `{}'", r#type.toString()),
     }
   }
 }

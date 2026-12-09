@@ -82,6 +82,7 @@ use crate::expr::type_node::TypeNode;
 use crate::util::hash::HashMap;
 use crate::*;
 use crate::{attribute, throw, AlwaysAssert, Assert, AssertArgument, Unhandled};
+use crate::base::ostream::{ostream, stringstream};
 
 /// `using Record = std::vector<std::pair<std::string, TypeNode>>;`
 pub type Record = Vec<(std::string::String, TypeNode)>;
@@ -233,17 +234,17 @@ impl TupleTypeCache {
         let index = index.unwrap_or(0);
         if index == types.len() {
             if self.d_data.borrow().isNull() {
-                let mut sst = std::string::String::new();
-                sst.push_str("__cvc5_tuple");
+                let mut sst = stringstream::new();
+                crate::stream!(&mut sst, "__cvc5_tuple");
                 for t in types {
-                    let _ = write!(sst, "_{}", t);
+                    crate::stream!(&mut sst, "_", t);
                 }
-                let dt = DType::new(sst.clone());
+                let dt = DType::new(sst.str());
                 dt.setTuple();
-                let ssc = format!("{}_ctor", sst);
+                let ssc = format!("{}_ctor", sst.as_str());
                 let c = Rc::new(DTypeConstructor::new(ssc, None));
                 for (i, t) in types.iter().enumerate() {
-                    let ss = format!("{}_stor_{}", sst, i);
+                    let ss = format!("{}_stor_{}", sst.as_str(), i);
                     c.addArg(ss, t);
                 }
                 dt.addConstructor(c);
@@ -286,14 +287,14 @@ impl RecTypeCache {
         let index = index.unwrap_or(0);
         if index == rec.len() {
             if self.d_data.borrow().isNull() {
-                let mut sst = std::string::String::new();
-                sst.push_str("__cvc5_record");
+                let mut sst = stringstream::new();
+                crate::stream!(&mut sst, "__cvc5_record");
                 for i in rec {
-                    let _ = write!(sst, "_{}_{}", i.0, i.1);
+                    crate::stream!(&mut sst, "_", i.0, "_", i.1);
                 }
-                let dt = DType::new(sst.clone());
+                let dt = DType::new(sst.str());
                 dt.setRecord();
-                let ssc = format!("{}_ctor", sst);
+                let ssc = format!("{}_ctor", sst.as_str());
                 let c = Rc::new(DTypeConstructor::new(ssc, None));
                 for i in rec {
                     c.addArg(i.0.clone(), &i.1);
@@ -568,10 +569,10 @@ impl NodeManager {
     /// (default: false)
     /// @param errOut An (optional) output stream to print type checking errors
     ///
-    /// eikon: `std::ostream* errOut` is `Option<&mut dyn fmt::Write>`, and
+    /// eikon: `std::ostream* errOut` is `Option<&mut dyn ostream>`, and
     /// cvc5's do-while loop over `visit` is a `while let`, which is the same
     /// loop since `visit` starts with `n`.
-    pub fn getType(n: &TNode, check: Option<bool>, mut errOut: Option<&mut dyn fmt::Write>) -> TypeNode {
+    pub fn getType(n: &TNode, check: Option<bool>, mut errOut: Option<&mut dyn ostream>) -> TypeNode {
         let check = check.unwrap_or(false);
         let mut typeNode = TypeNode::null();
         let ta = TypeAttr;
@@ -618,7 +619,7 @@ impl NodeManager {
                         &nm,
                         &cur,
                         Some(check),
-                        errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
+                        errOut.as_mut().map(|e| &mut **e as &mut dyn ostream),
                     );
                     // if null, immediately return without further caching
                     if typeNode.isNull() {

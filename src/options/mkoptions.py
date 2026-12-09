@@ -16,9 +16,9 @@
 # <module>_options.rs. Rust names items by path, so the holders need no
 # forward declarations and the headers are not included.
 #
-# Not yet ported: what fills io_utils_template.{h,cpp} (`generate_iodecls`,
-# `generate_ioimpls` and the `generate_ioscope_*`), which waits for the
-# decision on streams, and options_public_template.cpp (`generate_public_*`,
+# io_utils_template.{h,cpp} is io_utils_template.rs, which needs no
+# declarations (`generate_iodecls`). Not yet ported:
+# options_public_template.cpp (`generate_public_*`,
 # `generate_option_enum_and_table`, `generate_get*`, `generate_set_impl`,
 # `generate_getinfo_impl`), which waits for options_handler. Left out:
 # main/options_template.cpp (the command line, `generate_parsing`,
@@ -44,6 +44,7 @@
 
       - <src>/options/module_template.rs
       - <src>/options/options_template.rs
+      - <src>/options/io_utils_template.rs
 
     <toml>+ must be the list of all *.toml option configuration files.
 
@@ -51,6 +52,7 @@
     This script generates the following files:
       - <dst>/options/<module>.rs (for every toml file)
       - <dst>/options/options.rs
+      - <dst>/options/io_utils.rs
 """
 
 import os
@@ -548,6 +550,83 @@ def generate_module_mode_impl(module):
 
 
 ################################################################################
+# for io_utils.h and io_utils.cpp
+
+
+def __get_printer_options(modules):
+    for mod, opt in all_options(modules):
+        if mod.id == 'printer':
+            yield opt
+
+
+def _rust_printer_option(option):
+    """eikon: the fields of `option` that the io_utils templates use, in
+    Rust."""
+    o = Option.__new__(Option)
+    o.__dict__ = dict(option.__dict__, type=rust_type(option.type),
+                      fqdefault=rust_default(option))
+    return o
+
+
+def generate_ioimpls(modules):
+    return concat_format(
+        '''
+static s_ios{name_capitalized}: LazyLock<i32> = LazyLock::new(xalloc);
+thread_local! {{ static s_{name}Default: Cell<{type}> = const {{ Cell::new({fqdefault}) }}; }}
+pub fn setDefault{name_capitalized}(value: {type}) {{ s_{name}Default.with(|d| d.set(value)); }}
+pub fn apply{name_capitalized}(ios: &mut dyn ostream, value: {type}) {{ setData(ios, *s_ios{name_capitalized}, value); }}
+pub fn get{name_capitalized}(ios: &mut dyn ostream) -> {type} {{ getData(ios, *s_ios{name_capitalized}, s_{name}Default.with(Cell::get)) }}
+''', [_rust_printer_option(o) for o in __get_printer_options(modules)])
+
+
+def generate_ioscope_members(modules):
+    return concat_format('  d_{name}: {type},',
+                         [_rust_printer_option(o) for o in __get_printer_options(modules)])
+
+
+def generate_ioscope_memberinit(modules):
+    """eikon: each member's initializer as a `let`, before the struct is
+    made, since it reads the stream that the struct then holds."""
+    return concat_format('let d_{name} = get{name_capitalized}(&mut *ios);',
+                         __get_printer_options(modules))
+
+
+def generate_ioscope_fields(modules):
+    """eikon: the members, initialized by the `let`s above."""
+    return concat_format('d_{name},', __get_printer_options(modules))
+
+
+def generate_ioscope_restore(modules):
+    return concat_format('apply{name_capitalized}(&mut *self.d_ios, self.d_{name});',
+                         __get_printer_options(modules))
+
+
+def generate_io_data_impls(modules):
+    """eikon: `IosData` for each mode of the printer's options, whose values
+    are numbered in order from 0."""
+    res = []
+    for option in __get_printer_options(modules):
+        if not option.mode:
+            continue
+        values = [rust_ident(v) for v in option.mode.keys()]
+        arms = '\n'.join('            {} => {}::{},'.format(i, option.type, v)
+                         for i, v in enumerate(values[:-1]))
+        res.append('''impl IosData for {type} {{
+    fn to_long(self) -> i64 {{
+        self as i64
+    }}
+    fn from_long(l: i64) -> Self {{
+        match l {{
+{arms}
+            _ => {type}::{last},
+        }}
+    }}
+}}
+'''.format(type=option.type, arms=arms, last=values[-1]))
+    return '\n'.join(res)
+
+
+################################################################################
 # main code generation for individual modules
 
 
@@ -579,6 +658,15 @@ def codegen_module(module, dst_dir, tpls):
 def codegen_all_modules(modules, src_dir, build_dir, dst_dir, tpls):
     """Generate code for all option modules."""
     data = {
+        # options/io_utils.h
+        'ioscope_members': generate_ioscope_members(modules),
+        # options/io_utils.cpp
+        'ioimpls': generate_ioimpls(modules),
+        'ioscope_memberinit': generate_ioscope_memberinit(modules),
+        'ioscope_restore': generate_ioscope_restore(modules),
+        # eikon
+        'ioscope_fields': generate_ioscope_fields(modules),
+        'io_data_impls': generate_io_data_impls(modules),
         # options/options.h
         'holder_mem_decls': generate_holder_mem_decls(modules),
         'holder_ref_decls': generate_holder_ref_decls(modules),
@@ -739,6 +827,7 @@ def mkoptions_main():
         {'input': 'options/module_template.rs'},
     ]
     global_tpls = [
+        {'input': 'options/io_utils_template.rs'},
         {'input': 'options/options_template.rs'},
     ]
 

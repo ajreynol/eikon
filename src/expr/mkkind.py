@@ -162,7 +162,7 @@ class CodeGenerator:
                 '%TYPE%', 'typeNode')
             self.type_groundterms += f"        Kind::{name} => return {rust_expr(groundterm_computer)},\n"
         else:
-            self.type_groundterms += f"        Kind::{name} => Unhandled!(\"{{}}\", typeNode),\n"
+            self.type_groundterms += f"        Kind::{name} => Unhandled!(\"{{}}\", typeNode.toString()),\n"
 
         self.type_wellfoundednesses += f"        Kind::{name} => return {rust_expr(computer)},\n"
 

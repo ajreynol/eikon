@@ -5,9 +5,8 @@
 //! eikon: `CVC5_EQUAL(lhs, rhs)` forces C++ to evaluate `lhs` before `rhs`;
 //! Rust's `==` evaluates its operands left to right, so it is `lhs == rhs`.
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::cardinality_constraint::{CardinalityConstraint, CombinedCardinalityConstraint};
 use crate::expr::function_array_const::FunctionArrayConst;
 use crate::expr::kind::Kind;
@@ -31,7 +30,7 @@ impl UfTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_UF);
         let f = n.getOperator();
@@ -61,12 +60,15 @@ impl UfTypeRule {
                 let currentArgumentType = argument_type.clone();
                 if !currentArgument.isComparableTo(&currentArgumentType) {
                     if let Some(errOut) = errOut {
-                        let _ = write!(
+                        crate::stream!(
                             errOut,
-                            "argument type is not the type of the function's argument type:\nargument:  {}\nhas type:  {}\nnot type: {}\nin term : {}",
+                            "argument type is not the type of the function's argument type:\nargument:  ",
                             argument,
+                            "\nhas type:  ",
                             argument.getTypeOrNull(None),
+                            "\nnot type: ",
                             argument_type,
+                            "\nin term : ",
                             n
                         );
                     }
@@ -104,7 +106,7 @@ impl CardinalityConstraintOpTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let cc = n.getConst::<CardinalityConstraint>();
@@ -142,7 +144,7 @@ impl CombinedCardinalityConstraintOpTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let cc = n.getConst::<CombinedCardinalityConstraint>();
@@ -173,7 +175,7 @@ impl HoApplyTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::HO_APPLY);
         let fType = n[0].getTypeOrNull(None);
@@ -226,14 +228,15 @@ impl LambdaTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if n[0].getTypeOrNull(None) != nodeManager.boundVarListType() {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                crate::stream!(
                     errOut,
-                    "expected a bound var list for LAMBDA expression, got `{}'",
-                    n[0].getTypeOrNull(None)
+                    "expected a bound var list for LAMBDA expression, got `",
+                    n[0].getTypeOrNull(None),
+                    "'"
                 );
             }
             return TypeNode::null();
@@ -260,7 +263,7 @@ impl FunctionArrayConstTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::FUNCTION_ARRAY_CONST);
         let fc = n.getConst::<FunctionArrayConst>();
@@ -320,7 +323,7 @@ impl IntToBitVectorOpTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::INT_TO_BITVECTOR_OP);
         let bvSize = u32::from(*n.getConst::<IntToBitVector>()) as usize;
@@ -353,7 +356,7 @@ impl BitVectorConversionTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if n.getKind() == Kind::INT_TO_BITVECTOR {
             let bvSize = u32::from(*n.getOperator().getConst::<IntToBitVector>()) as usize;
@@ -392,7 +395,7 @@ impl DistinctTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let mut child_it = n.begin();

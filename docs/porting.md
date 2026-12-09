@@ -68,6 +68,15 @@ developer finds everything else where cvc5 has it. In detail:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
   normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
   (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`) go too.
+- **Not built:** tracing. The safe build is configured as the unrestricted
+  one, with `ENABLE_TRACING` off
+  ([ConfigUnrestricted.cmake](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/cmake/ConfigUnrestricted.cmake)),
+  so `Trace(tag) << ...` evaluates nothing to its right and `TraceIsOn(tag)`
+  is false
+  ([output.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/base/output.h#L337-L348)),
+  and the binary refuses `-t` ("cannot use trace messages in safe mode").
+  Neither the `Trace` statements nor the code under `if (TraceIsOn(...))`
+  are ported.
 - **Simplified:** code that can run only under option values safe mode
   never has. An option that safe mode fixes (an expert option, an option
   that does not support proofs, one that `setDefaultsPre` sets) has its one
@@ -472,6 +481,41 @@ does, in its order (both in
 [src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
 Two cases are still open (below).
 
+**Streams** (decided by Claude with the maintainer's leave, 2026-12-09;
+[src/base/ostream.rs](../src/base/ostream.rs)). cvc5 keeps the printer's
+settings in the stream: `options::ioutils` stores the output language,
+`--dag-thresh`, `--expr-depth` and five more in each `std::ostream`'s
+`iword`, `out << n` prints with `out`'s, and a fresh `std::stringstream`
+prints with the defaults that the printer options set. Some code sets them
+on a stream before printing to it (TypeNode's `toStream` sets a DAG
+threshold of 0; the proof printers set several). So `std::ostream` is a
+trait `ostream: fmt::Write` with `iword(index) -> &mut i64`, and
+`std::ios_base::xalloc` is a global counter. Three streams implement it:
+
+- `stringstream`, a `String` with its words;
+- the standard streams `cout()` and `cerr()`, thread-local
+  `Rc<RefCell<stdstream>>`s, which the managed streams' `operator*` returns;
+- `formatter_stream`, a `fmt::Formatter` with words of its own, through
+  which a `Display` implementation writes as to a fresh stream.
+
+`std::ostream&` is `&mut dyn ostream` everywhere, the type rules' `errOut`
+included. `out << a << b` is `stream!(out, a, b)`, which calls
+`StreamOut::stream_out` on each item. Every `Display` type writes its text
+that way. `Node`, `TNode` and `TypeNode` implement `StreamOut` with
+`toStream(out)` and have no `Display`, so what prints them sees the stream's
+words. A node or type that cvc5 writes into a fresh `std::stringstream` for
+a message is written to a `stringstream`, or with `toString()` into
+`format!`.
+
+io_utils is generated as cvc5 generates it
+([src/options/io_utils_template.rs](../src/options/io_utils_template.rs)).
+Each printer option has `setDefault*`, `apply*` and `get*`, and its index
+comes from `xalloc` on first use. `Scope` saves the stream's settings and
+restores them when it is dropped. It lends the stream it holds
+(`let mut scope = Scope::new(out); applyDagThresh(&mut *scope, 0);`),
+since Rust does not let the stream be used while `Scope` holds it. All of it
+is safe Rust: nothing writes through a C++ stream.
+
 **Conventions** (decided):
 
 - An overload that differs only by trailing parameters, and a default
@@ -483,7 +527,9 @@ Two cases are still open (below).
 - A constructor call `T(args)` is `T::new(args)`; a constructor overloaded on
   the type of one argument takes `impl Into<…>`. A default constructor is
   `Default`.
-- `operator<<` to a stream is `Display`. Arithmetic, comparison and index
+- `operator<<` to a stream is `stream!` (above, "Streams"), and a class's
+  `operator<<` is `Display`, or `StreamOut` where what it prints depends on
+  the stream's settings. Arithmetic, comparison and index
   operators are the `std::ops` and `std::cmp` traits. `operator++` and
   `operator--` are the methods `inc` and `dec`; unary `operator*` is `star`.
 - An `enum class` is a Rust `enum`. A plain C++ `enum` that cvc5 also uses as
@@ -526,7 +572,7 @@ Two cases are still open (below).
   `_self`: `DType::getCardinality(t)` and `getCardinality_self()`,
   `isFinite(t, fmfEnabled)` and `isFinite_self(fmfEnabled)`. cvc5 declares
   the overload with `t` first, so this is the rule for suffixes (below,
-  among the conventions to confirm), with a suffix that says what the
+  among the conventions decided by Claude), with a suffix that says what the
   overload without `t` uses.
 
 - A reference member that a class binds to an object it owns (`const
@@ -543,8 +589,9 @@ Two cases are still open (below).
   `Default`, written out with the initializers in the members' order.
   (This and the three above were decided with the options, 2026-12-09.)
 
-**Conventions to confirm.** Applied in the term layer and the util payloads,
-but not yet agreed with the maintainer:
+**Conventions decided by Claude.** These are applied in the term layer and
+the util payloads. The maintainer left the open proposals to Claude's
+judgment (2026-12-09), so they stand until the maintainer reverses one:
 
 - Among overloads told apart by a suffix, the one cvc5 declares first keeps
   the bare name: `mkSort()`, `mkSort_name(name, fresh)`,
@@ -596,14 +643,13 @@ but not yet agreed with the maintainer:
   associated constant. Generated code names it with a turbofish
   (`SimpleTypeRule::<RBool, AInteger>::computeType`), and Rust fills in the
   defaults ([src/expr/type_checker_util.rs](../src/expr/type_checker_util.rs)).
-- `std::ostream&` is `&mut dyn fmt::Write` and `std::ostream*` (a stream
-  that may be null, such as a type rule's `errOut`) is
-  `Option<&mut dyn fmt::Write>`; `(*errOut) << a << b` is
-  `let _ = write!(errOut, "{}{}", a, b)`, since a C++ stream's failure is
-  not checked either. A `std::stringstream` is a `String`.
+- `std::ostream*` (a stream that may be null, such as a type rule's
+  `errOut`) is `Option<&mut dyn ostream>`; `(*errOut) << a << b` is
+  `stream!(errOut, a, b)`. A write's failure is ignored, as a C++ stream's
+  failure is not checked either.
 - Passing `errOut` on and using it again (`checkMaybeBitVector(t, errOut)`
   in a loop) reborrows it as `NodeManager::getType` does:
-  `errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)`.
+  `errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)`.
   `errOut.as_deref_mut()` keeps the trait object's lifetime, so it borrows
   `errOut` for good and fails in a loop.
 - A write to `*errOut` that cvc5 does not guard with `if (errOut)` is
@@ -616,8 +662,9 @@ but not yet agreed with the maintainer:
   exception is dropped, as cvc5's `new Node(node)` does until its destructor
   ([src/expr/node.rs](../src/expr/node.rs)).
 - Printing (`operator<<` of a `Kind`, `Node` or `TypeNode`) goes through
-  printer/printer, which is not yet ported. Until it is, `Display` writes a
-  kind's name and a node's short `Debug` form; only error messages use it.
+  printer/printer, which is not yet ported. Until it is, a kind writes its
+  name and a node's `toStream` writes the node's short `Debug` form. Only
+  error messages use it.
 - An `if` whose body is only another `if` without `else`
   (`if (check) { if (!c) { ... } }`) is one `if` on both conditions
   (`if check && !c { ... }`), and `if (a && errOut)` (or an `if (errOut)`
@@ -684,24 +731,6 @@ but not yet agreed with the maintainer:
   and compute what libc++ computes, as stdexcept.rs keeps the exceptions.
 
 **Not yet decided**, and code that depends on one waits:
-
-- **Streams.** cvc5 keeps the printer's settings in the stream:
-  `options::ioutils` stores the output language, `--dag-thresh`,
-  `--expr-depth` and five more in each `std::ostream`'s `iword`, and
-  `out << n` prints with `out`'s, while a fresh `std::stringstream` has none
-  and prints with the defaults that the printer options set. Some code sets
-  them on a stream before printing to it (TypeNode's `toStream` sets a DAG
-  threshold of 0; the proof printers set several). `&mut dyn fmt::Write`
-  (above) carries no settings, so io_utils, the managed streams' `operator*`
-  and the printer wait. Proposed: a trait `ostream: fmt::Write` with the
-  words that `iword` gives, in src/base beside stdexcept.rs, implemented by
-  an eikon `stringstream` (a `String` with its words), by the standard
-  streams, and by a `fmt::Formatter`, which has none (a fresh stream);
-  `std::ostream&` becomes `&mut dyn ostream` everywhere, the type rules'
-  `errOut` included. Since `Display` cannot see a stream's words, a node or a
-  type written to a stream is written with `toStream(out)`, or with a macro
-  for chains (`out << "(" << n << ")"`), and `Display` is kept for what cvc5
-  writes to a fresh stream (`toString()`). All of it is safe Rust.
 
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
   `CDHashMap`) saves and restores objects through raw pointers when the

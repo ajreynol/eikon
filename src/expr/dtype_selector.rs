@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::fmt;
 
 use crate::Assert;
+use crate::base::ostream::{formatter_stream, ostream};
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 
@@ -99,7 +100,7 @@ impl DTypeSelector {
     }
 
     /// prints this datatype constructor argument to stream
-    pub fn toStream(&self, out: &mut dyn fmt::Write) {
+    pub fn toStream(&self, out: &mut dyn ostream) {
         let _ = write!(out, "{}: ", self.getName());
         let mut t = TypeNode::null();
         if self.d_resolved.get() {
@@ -127,14 +128,14 @@ impl DTypeSelector {
             let _ = write!(out, "unresolved");
             return;
         }
-        let _ = write!(out, "{}", t);
+        crate::stream!(out, t);
     }
 }
 
 impl fmt::Display for DTypeSelector {
     /// `std::ostream& operator<<(std::ostream& os, const DTypeSelector& arg)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(f);
+        self.toStream(&mut formatter_stream::new(f));
         Ok(())
     }
 }

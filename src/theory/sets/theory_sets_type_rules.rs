@@ -14,9 +14,8 @@
 //! `RelationGroupTypeRule`, `RelationAggregateTypeRule` and
 //! `RelationProjectTypeRule`, with `isMaybeRelation`, which only they call.
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::emptyset::EmptySet;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
@@ -38,7 +37,7 @@ impl SetsBinaryOperatorTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(
             n.getKind() == Kind::SET_UNION
@@ -58,12 +57,15 @@ impl SetsBinaryOperatorTypeRule {
         }
         if retType.isNull() {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                crate::stream!(
                     errOut,
-                    "Operator {} expects two sets of comparable type. Found types '{}' and '{}'.",
+                    "Operator ",
                     n.getKind(),
+                    " expects two sets of comparable type. Found types '",
                     setType,
-                    secondSetType
+                    "' and '",
+                    secondSetType,
+                    "'."
                 );
             }
             return TypeNode::null();
@@ -97,7 +99,7 @@ impl SubsetTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_SUBSET);
         let setType = n[0].getTypeOrNull(None);
@@ -133,7 +135,7 @@ impl MemberTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_MEMBER);
         let setType = n[1].getTypeOrNull(None);
@@ -147,11 +149,13 @@ impl MemberTypeRule {
             let elementType = n[0].getTypeOrNull(None);
             if !elementType.isComparableTo(&setType.getSetElementType()) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    crate::stream!(
                         errOut,
-                        "member operating on sets of different types:\nchild type:  {}\nnot type: {}\nin term : {}",
+                        "member operating on sets of different types:\nchild type:  ",
                         elementType,
+                        "\nnot type: ",
                         setType.getSetElementType(),
+                        "\nin term : ",
                         n
                     );
                 }
@@ -175,7 +179,7 @@ impl SingletonTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_SINGLETON);
         let type1 = n[0].getTypeOrNull(None);
@@ -200,7 +204,7 @@ impl EmptySetTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_EMPTY);
         let emptySet: EmptySet = n.getConst::<EmptySet>().clone();
@@ -220,7 +224,7 @@ impl CardTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_CARD);
         let setType = n[0].getTypeOrNull(None);
@@ -249,7 +253,7 @@ impl ChooseTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_CHOOSE);
         let setType = n[0].getTypeOrNull(None);
@@ -283,7 +287,7 @@ impl IsSetTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_IS_EMPTY || n.getKind() == Kind::SET_IS_SINGLETON);
         let setType = n[0].getTypeOrNull(None);
@@ -314,7 +318,7 @@ impl InsertTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SET_INSERT);
         Assert!(n.getNumChildren() == 2);
@@ -356,7 +360,7 @@ impl SetEmptyOfTypeTypeRule {
         nm: &NodeManager,
         _n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         nm.mkAbstractType(Kind::SET_TYPE)
     }

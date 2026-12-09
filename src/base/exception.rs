@@ -14,6 +14,7 @@ use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
 
+use crate::base::ostream::{formatter_stream, ostream, stringstream};
 use crate::base::stdexcept;
 
 /// The name of the enclosing function, for messages that use
@@ -49,7 +50,7 @@ pub trait ExceptionClass: Any + Send + fmt::Debug {
     fn upcast(&self, t: TypeId) -> Option<&dyn Any>;
     /// `virtual void toStream(std::ostream& os) const` of `Exception`. A
     /// class that does not derive from `Exception` prints `what()`.
-    fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
+    fn toStream(&self, os: &mut dyn ostream) -> fmt::Result {
         os.write_str(self.what())
     }
 }
@@ -71,7 +72,7 @@ macro_rules! exception_class {
                     $crate::base::exception::ExceptionClass::upcast(&self.$field, t)
                 }
             }
-            fn toStream(&self, os: &mut dyn ::std::fmt::Write) -> ::std::fmt::Result {
+            fn toStream(&self, os: &mut dyn $crate::base::ostream::ostream) -> ::std::fmt::Result {
                 $crate::base::exception::ExceptionClass::toStream(&self.$field, os)
             }
         }
@@ -99,9 +100,9 @@ impl Thrown {
     }
     /// `cout << e`
     pub fn toString(&self) -> String {
-        let mut s = String::new();
+        let mut s = stringstream::new();
         let _ = self.0.toStream(&mut s);
-        s
+        s.str()
     }
 }
 
@@ -180,9 +181,9 @@ impl Exception {
     }
     /// Get this exception as a string.
     pub fn toString(&self) -> String {
-        let mut ss = String::new();
+        let mut ss = stringstream::new();
         let _ = ExceptionClass::toStream(self, &mut ss);
-        ss
+        ss.str()
     }
 }
 
@@ -198,7 +199,7 @@ impl ExceptionClass for Exception {
             self.base.upcast(t)
         }
     }
-    fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
+    fn toStream(&self, os: &mut dyn ostream) -> fmt::Result {
         os.write_str(&self.d_msg)
     }
 }
@@ -206,7 +207,7 @@ impl ExceptionClass for Exception {
 impl fmt::Display for Exception {
     /// `std::ostream& operator<<(std::ostream& os, const Exception& e)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        ExceptionClass::toStream(self, f)
+        ExceptionClass::toStream(self, &mut formatter_stream::new(f))
     }
 }
 

@@ -2,9 +2,8 @@
 //!
 //! Typing rules for the theory of strings and regexps.
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
@@ -34,7 +33,7 @@ impl StringConcatTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let mut tret = TypeNode::null();
         for nc in n {
@@ -74,7 +73,7 @@ impl StringSubstrTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         if check {
@@ -115,7 +114,7 @@ impl StringUpdateTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         let t3 = n[2].getTypeOrNull(None);
@@ -157,7 +156,7 @@ impl StringAtTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         if check {
@@ -190,7 +189,7 @@ impl StringIndexOfTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let mut t = n[0].getTypeOrNull(None);
@@ -236,7 +235,7 @@ impl StringReplaceTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let mut t = TypeNode::null();
         for nc in n {
@@ -275,7 +274,7 @@ impl StringStrToBoolTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let mut firstType = TypeNode::null();
@@ -320,7 +319,7 @@ impl StringStrToIntTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let t = n[0].getTypeOrNull(None);
@@ -350,7 +349,7 @@ impl StringStrToStrTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         if check && !isMaybeStringLike(&t) {
@@ -378,7 +377,7 @@ impl StringRelationTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let t = n[0].getTypeOrNull(None);
@@ -414,7 +413,7 @@ impl RegExpRangeTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let mut it = n.begin();
@@ -448,7 +447,7 @@ impl StringToRegExpTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let tn = n[0].getTypeOrNull(None);
@@ -488,7 +487,7 @@ impl ConstSequenceTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::CONST_SEQUENCE);
         nodeManager.mkSequenceType(n.getConst::<Sequence>().getType())
@@ -506,7 +505,7 @@ impl SeqUnitTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SEQ_UNIT);
         let argType = n[0].getTypeOrNull(None);
@@ -525,7 +524,7 @@ impl SeqNthTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SEQ_NTH);
         let t = n[0].getTypeOrNull(None);
@@ -571,7 +570,7 @@ impl SeqEmptyOfTypeTypeRule {
         nm: &NodeManager,
         _n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         nm.mkAbstractType(Kind::SEQUENCE_TYPE)
     }

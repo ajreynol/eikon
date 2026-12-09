@@ -5,8 +5,7 @@
 //! eikon: `CVC5_EQUAL(lhs, rhs)` forces C++ to evaluate `lhs` before `rhs`;
 //! Rust's `==` evaluates its operands left to right, so it is `lhs == rhs`.
 
-use std::fmt;
-
+use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
@@ -27,7 +26,7 @@ impl EqualityTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let lhsType = n[0].getTypeOrNull(None);
@@ -35,9 +34,9 @@ impl EqualityTypeRule {
             if !lhsType.isComparableTo(&rhsType) {
                 if let Some(errOut) = errOut {
                     let _ = writeln!(errOut, "Subexpressions must have the same type:");
-                    let _ = writeln!(errOut, "Equation: {}", n);
-                    let _ = writeln!(errOut, "Type 1: {}", lhsType);
-                    let _ = writeln!(errOut, "Type 2: {}", rhsType);
+                    crate::stream!(errOut, "Equation: ", n, "\n");
+                    crate::stream!(errOut, "Type 1: ", lhsType, "\n");
+                    crate::stream!(errOut, "Type 2: ", rhsType, "\n");
                 }
                 return TypeNode::null();
             }
@@ -57,7 +56,7 @@ impl SExprTypeRule {
         nodeManager: &NodeManager,
         _n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         nodeManager.sExprType()
     }
@@ -74,7 +73,7 @@ impl UninterpretedSortValueTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         n.getConst::<UninterpretedSortValue>().getType().clone()
     }
@@ -91,14 +90,15 @@ impl WitnessTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if n[0].getTypeOrNull(None) != nodeManager.boundVarListType() {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                crate::stream!(
                     errOut,
-                    "expected a bound var list for WITNESS expression, got `{}'",
-                    n[0].getType(None)
+                    "expected a bound var list for WITNESS expression, got `",
+                    n[0].getType(None),
+                    "'"
                 );
             }
             return TypeNode::null();
@@ -151,7 +151,7 @@ impl ApplyIndexedSymbolicTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         // get the concrete application version of this, if possible
         let cn = GenericOp::getConcreteApp(&Node::from(n));
@@ -177,7 +177,7 @@ impl TypeOfTypeRule {
         nodeManager: &NodeManager,
         _n: &TNode,
         _check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         nodeManager.builtinOperatorType()
     }

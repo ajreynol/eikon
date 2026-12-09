@@ -6,7 +6,7 @@
 // Template: ${template_file_path}
 //
 // Differences forced by Rust:
-// - `std::ostream* errOut` is `Option<&mut dyn fmt::Write>`.
+// - `std::ostream* errOut` is `Option<&mut dyn ostream>`.
 // - A `case` of the switch is a match arm; cvc5's fall-through from the
 //   variable kinds to one body is an or-pattern.
 // - Trace output (`Trace("getType")`) is not ported: eikon has no tracing.
@@ -21,6 +21,7 @@ use crate::expr::node_manager_attributes::TypeAttr;
 use crate::expr::type_checker_util::*;
 use crate::expr::type_node::TypeNode;
 use crate::{Assert, Unhandled};
+use crate::base::ostream::ostream;
 
 // eikon: cvc5 includes each theory's type checker header here; Rust names
 // the type rules by path.
@@ -90,7 +91,7 @@ ${pretyperules}
         nodeManager: &NodeManager,
         n: &TNode,
         check: Option<bool>,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let check = check.unwrap_or(false);
         let typeNode;

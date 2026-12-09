@@ -30,6 +30,7 @@ use std::rc::Rc;
 use crate::Assert;
 use crate::attribute;
 use crate::base::exception::{Exception, ExceptionClass};
+use crate::base::ostream::{StreamOut, ostream, stringstream};
 use crate::expr::attribute_internals::AttrKind;
 use crate::expr::internal_skolem_id::InternalSkolemId;
 use crate::expr::kind::{Kind, isClosureKind};
@@ -119,13 +120,19 @@ impl ExceptionClass for TypeCheckingExceptionPrivate {
     /// Returns the message corresponding to the type-checking failure.
     /// We prefer toStream() to toString() because that keeps the expr-depth
     /// and expr-language settings present in the stream.
-    fn toStream(&self, os: &mut dyn fmt::Write) -> fmt::Result {
+    fn toStream(&self, os: &mut dyn ostream) -> fmt::Result {
         let n = self.getNode();
-        write!(
+        crate::stream!(
             os,
-            "Error during type checking: {}\n{}\nThe ill-typed expression: {}",
-            self.base.d_msg, n, n
-        )
+            "Error during type checking: ",
+            self.base.d_msg,
+            "\n",
+            n,
+            "\n",
+            "The ill-typed expression: ",
+            n
+        );
+        Ok(())
     }
 }
 
@@ -325,9 +332,9 @@ impl TNode {
         let tn = NodeManager::getType(self, Some(check), None);
         if tn.isNull() {
             // recompute with an error stream and throw a type exception
-            let mut errOutTmp = std::string::String::new();
+            let mut errOutTmp = stringstream::new();
             let _ = NodeManager::getType(self, Some(check), Some(&mut errOutTmp));
-            throw!(TypeCheckingExceptionPrivate::new(self, errOutTmp));
+            throw!(TypeCheckingExceptionPrivate::new(self, errOutTmp.str()));
         }
         tn
     }
@@ -634,6 +641,22 @@ impl TNode {
     pub fn begin_kind(&self, kind: Kind) -> kinded_iterator<'_> {
         self.assertTNodeNotExpired();
         kinded_iterator::begin(self, kind)
+    }
+
+    /// Converts this node into a string representation.
+    /// @return the string representation of this node.
+    pub fn toString(&self) -> String {
+        self.assertTNodeNotExpired();
+        self.d_nv.toString()
+    }
+
+    /// Converts this node into a string representation and sends it to the
+    /// given stream
+    ///
+    /// @param out the stream to serialize this node to
+    pub fn toStream(&self, out: &mut dyn ostream) {
+        self.assertTNodeNotExpired();
+        self.d_nv.toStream(out);
     }
 
     // constToStream: not yet ported (metakind::nodeValueConstantToStream,
@@ -977,14 +1000,12 @@ impl fmt::Debug for TNode {
     }
 }
 
-/// `std::ostream& operator<<(std::ostream& out, TNode n)`
-///
-/// eikon: printing goes through printer/printer, which is not yet ported.
-/// Until it is, this writes the short form of `Debug`, which only error
-/// messages use.
-impl fmt::Display for TNode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.d_nv, f)
+/// `std::ostream& operator<<(std::ostream& out, TNode n)`: printed with the
+/// stream's settings, so a node has no `Display` (docs/porting.md,
+/// "Streams").
+impl StreamOut for TNode {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }
 
@@ -994,9 +1015,9 @@ impl fmt::Debug for Node {
     }
 }
 
-impl fmt::Display for Node {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.d_tn, f)
+impl StreamOut for Node {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }
 

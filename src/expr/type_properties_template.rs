@@ -63,7 +63,7 @@ ${type_cardinalities}
       // clang-format on
     _ => InternalError!(
       "A theory kinds file did not provide a cardinality or cardinality computer for type:\n{}\nof kind {}",
-      typeNode,
+      typeNode.toString(),
       k
     ),
   }
@@ -93,7 +93,7 @@ ${type_wellfoundednesses}
       // clang-format on
     _ => InternalError!(
       "A theory kinds file did not provide a well-foundedness or well-foundedness computer for type:\n{}\nof kind {}",
-      typeNode,
+      typeNode.toString(),
       k
     ),
   }
@@ -123,7 +123,7 @@ ${type_groundterms}
       // clang-format on
     _ => InternalError!(
       "A theory kinds file did not provide a ground term or ground term computer for type:\n{}\nof kind {}",
-      typeNode,
+      typeNode.toString(),
       k
     ),
   }

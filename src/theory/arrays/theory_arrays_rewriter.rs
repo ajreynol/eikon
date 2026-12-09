@@ -81,7 +81,11 @@ impl TheoryArraysRewriter {
                 ret =
                     TheoryArraysRewriter::normalizeConstant(nm, node, Some(&Cardinality::INTEGERS));
             }
-            Assert!(ret.isConst(), "Non-constant after normalization: {}", ret);
+            Assert!(
+                ret.isConst(),
+                "Non-constant after normalization: {}",
+                ret.toString()
+            );
             return ret;
         };
 

@@ -16,10 +16,10 @@
 //! `SimpleTypeRule<RBool, AInteger, ANone, ANone>`. A `typeName` is an
 //! associated constant.
 
-use std::fmt;
 use std::marker::PhantomData;
 
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
@@ -171,7 +171,7 @@ impl<R: ReturnType, A0: ArgType, A1: ArgType, A2: ArgType> SimpleTypeRule<R, A0,
         nm: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             if !A0::checkArg(n, 0) {
@@ -226,7 +226,7 @@ impl<R: ReturnType, A: ArgType> SimpleTypeRuleVar<R, A> {
         nm: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             for i in 0..n.getNumChildren() {

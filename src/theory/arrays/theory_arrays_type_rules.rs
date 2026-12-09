@@ -7,9 +7,8 @@
 //! builds"); the kind is deleted (docs/porting.md, "Safe mode decides the
 //! scope").
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::array_store_all::ArrayStoreAll;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
@@ -34,7 +33,7 @@ impl ArraySelectTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::SELECT);
         let arrayType = n[0].getTypeOrNull(None);
@@ -76,7 +75,7 @@ impl ArrayStoreTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if n.getKind() == Kind::STORE {
             let arrayType = n[0].getTypeOrNull(None);

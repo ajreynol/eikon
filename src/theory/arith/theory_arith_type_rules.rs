@@ -15,9 +15,8 @@
 //! (`INDEXED_ROOT_PREDICATE_OP`, which needs libpoly) and
 //! `StarContainsTypeRule` (`STAR_CONTAINS`, which needs normaliz).
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::{TNode, TypeCheckingExceptionPrivate};
 use crate::expr::node_manager::NodeManager;
@@ -42,7 +41,7 @@ impl ArithConstantTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        _errOut: Option<&mut dyn fmt::Write>,
+        _errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         // we use different kinds for constant integers and reals
         if n.getKind() == Kind::CONST_RATIONAL {
@@ -74,7 +73,7 @@ impl ArithRelationTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             Assert!(n.getNumChildren() == 2);
@@ -107,7 +106,7 @@ impl ArithOperatorTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let integerType = nodeManager.integerType();
         let realType = nodeManager.realType();

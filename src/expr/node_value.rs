@@ -31,6 +31,7 @@ use std::fmt;
 use std::rc::{Rc, Weak};
 
 use crate::Assert;
+use crate::base::ostream::{ostream, stringstream};
 use crate::expr::kind::Kind;
 use crate::expr::metakind::metakind::{self, NodeValueCompare};
 use crate::expr::metakind::{MetaKind, metaKindOf};
@@ -211,6 +212,24 @@ impl NodeValue {
     #[inline]
     pub fn dKindToKind(d: Kind) -> Kind {
         d
+    }
+
+    pub fn toString(&self) -> String {
+        let mut ss = stringstream::new();
+        self.toStream(&mut ss);
+        ss.str()
+    }
+
+    /// eikon: printing goes through printer/printer, which is not yet
+    /// ported. Until it is, this writes the short form of `Debug`, which only
+    /// error messages use.
+    pub fn toStream(&self, out: &mut dyn ostream) {
+        // Ensure that this node value is live for the length of this call.
+        // It really breaks things badly if we don't have a nonzero ref
+        // count, even just for printing.
+        let _guard = RefCountGuard::new(self);
+
+        let _ = write!(out, "{self:?}");
     }
 
     /// `begin<T>()`: the children, the operator of a parameterized kind

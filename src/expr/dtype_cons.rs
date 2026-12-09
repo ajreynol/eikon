@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
+use crate::base::ostream::{formatter_stream, ostream};
 use crate::expr;
 use crate::expr::ascription_type::AscriptionType;
 use crate::expr::dtype::{DType, DTypeConsIndexAttr, DTypeIndexAttr};
@@ -284,7 +285,7 @@ impl DTypeConstructor {
         Assert!(
             returnType.isDatatype(),
             "DTypeConstructor::getInstantiatedConstructorType: expected datatype, got {}",
-            returnType
+            returnType.toString()
         );
         let d_constructor = self.d_constructor.borrow().clone();
         let ctn = d_constructor.getType(None);
@@ -615,8 +616,8 @@ impl DTypeConstructor {
                 Assert!(
                     !isValue || arg.isConst(),
                     "Expected non-constant constructor argument : {} of type {}",
-                    arg,
-                    arg.getType(None)
+                    arg.toString(),
+                    arg.getType(None).toString()
                 );
                 groundTerms.push(arg);
             }
@@ -638,7 +639,7 @@ impl DTypeConstructor {
         Assert!(
             !isValue || groundTerm.isConst(),
             "Non-constant term {} returned for computeGroundTerm",
-            groundTerm
+            groundTerm.toString()
         );
         groundTerm
     }
@@ -873,7 +874,7 @@ impl DTypeConstructor {
     }
 
     /// prints this datatype constructor to stream
-    pub fn toStream(&self, out: &mut dyn fmt::Write) {
+    pub fn toStream(&self, out: &mut dyn ostream) {
         let _ = write!(out, "{}", self.getName());
 
         let nargs = self.getNumArgs();
@@ -894,7 +895,7 @@ impl DTypeConstructor {
 impl fmt::Display for DTypeConstructor {
     /// `std::ostream& operator<<(std::ostream& os, const DTypeConstructor& ctor)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(f);
+        self.toStream(&mut formatter_stream::new(f));
         Ok(())
     }
 }

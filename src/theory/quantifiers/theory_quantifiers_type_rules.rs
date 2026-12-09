@@ -11,9 +11,8 @@
 //! mode decides the scope"): `QuantifierOracleFormulaGenTypeRule`, the type
 //! rule of `ORACLE_FORMULA_GEN`.
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
@@ -40,7 +39,7 @@ impl QuantifierTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(
             (n.getKind() == Kind::FORALL || n.getKind() == Kind::EXISTS) && n.getNumChildren() > 0
@@ -107,7 +106,7 @@ impl QuantifierBoundVarListTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::BOUND_VAR_LIST);
         if check {
@@ -138,7 +137,7 @@ impl QuantifierInstPatternTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::INST_PATTERN);
         if check {
@@ -172,7 +171,7 @@ impl QuantifierAnnotationTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         // eikon: cvc5 throws a TypeCheckingExceptionPrivate for the first
         // three errors below, so `getTypeOrNull`, which promises the null
@@ -246,7 +245,7 @@ impl QuantifierInstPatternListTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::INST_PATTERN_LIST);
         if check {

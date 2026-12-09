@@ -239,6 +239,6 @@ impl AssertArgumentException {
 
 impl fmt::Display for AssertArgumentException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        ExceptionClass::toStream(self, f)
+        ExceptionClass::toStream(self, &mut crate::base::ostream::formatter_stream::new(f))
     }
 }

@@ -120,6 +120,7 @@ fn generate_options(python: &str, root: &Path, out: &Path) {
         script,
         "src/options/module_template.rs",
         "src/options/options_template.rs",
+        "src/options/io_utils_template.rs",
     ]
     .iter()
     .chain(OPTIONS_TOML_FILES)

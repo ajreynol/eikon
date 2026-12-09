@@ -13,11 +13,16 @@
 //! its constructor gives it, and what only opening one reaches is left out:
 //! `ManagedStream::open`, `specialCases`, `d_owned`, `detail::openOStream`,
 //! `detail::openIStream` and `cvc5_errno_failreason`. `d_nonowned` is the
-//! stream's description, which names the standard stream it is. Not yet
-//! ported: `operator*`, `operator->` and the conversions to the stream, which
-//! wait for the decision on streams (docs/porting.md, "Not yet decided").
+//! stream's description, which names the standard stream it is.
+//! `operator*`, `operator->`, `getPtr()` and the conversions to the stream
+//! are `star()`, which returns the standard stream (src/base/ostream.rs);
+//! `ManagedIn`'s waits for input streams, which only the parser needs.
 
+use std::cell::RefCell;
 use std::fmt;
+use std::rc::Rc;
+
+use crate::base::ostream::{cerr, cout, stdstream};
 
 /// Implements memory management for streams, both input and output. It is
 /// intended to be subclassed, where a subclass can provide a default value and
@@ -94,6 +99,20 @@ impl Default for ManagedOut {
         ManagedOut {
             base: ManagedStream::new("stdout"),
         }
+    }
+}
+
+impl ManagedErr {
+    /// `operator*()`: `std::cerr`, the only stream it has in safe mode.
+    pub fn star(&self) -> Rc<RefCell<stdstream>> {
+        cerr()
+    }
+}
+
+impl ManagedOut {
+    /// `operator*()`: `std::cout`, the only stream it has in safe mode.
+    pub fn star(&self) -> Rc<RefCell<stdstream>> {
+        cout()
     }
 }
 

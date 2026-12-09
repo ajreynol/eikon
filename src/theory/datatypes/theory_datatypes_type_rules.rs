@@ -14,8 +14,7 @@
 //! MATCH_BIND_CASE), `CodatatypeBoundVariableTypeRule`
 //! (CODATATYPE_BOUND_VARIABLE) and `NullableLiftTypeRule` (NULLABLE_LIFT).
 
-use std::fmt;
-
+use crate::base::ostream::ostream;
 use crate::expr::ascription_type::AscriptionType;
 use crate::expr::kind::Kind;
 use crate::expr::node::TNode;
@@ -47,7 +46,7 @@ impl DatatypeConstructorTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_CONSTRUCTOR);
         let consType = n.getOperator().getTypeOrNull(None);
@@ -92,10 +91,14 @@ impl DatatypeConstructorTypeRule {
                     let argumentType = tchild;
                     if !childType.isComparableTo(&argumentType) {
                         if let Some(errOut) = errOut {
-                            let _ = write!(
+                            crate::stream!(
                                 errOut,
-                                "bad type for constructor argument:\nchild type:  {}\nnot type: {}\nin term : {}",
-                                childType, argumentType, n
+                                "bad type for constructor argument:\nchild type:  ",
+                                childType,
+                                "\nnot type: ",
+                                argumentType,
+                                "\nin term : ",
+                                n
                             );
                         }
                         return TypeNode::null();
@@ -130,7 +133,7 @@ impl DatatypeSelectorTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_SELECTOR);
         let selType = n.getOperator().getTypeOrNull(None);
@@ -204,7 +207,7 @@ impl DatatypeTesterTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_TESTER);
         // eikon: cvc5 does not check that the operator is a tester. It takes
@@ -267,7 +270,7 @@ impl DatatypeUpdateTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_UPDATER);
         let updType = n.getOperator().getTypeOrNull(None);
@@ -318,7 +321,7 @@ impl DatatypeAscriptionTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_TYPE_ASCRIPTION);
         let t = n.getOperator().getConst::<AscriptionType>().getType();
@@ -374,7 +377,7 @@ impl DtSizeTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let t = n[0].getTypeOrNull(None);
@@ -403,7 +406,7 @@ impl DtBoundTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let t = n[0].getTypeOrNull(None);
@@ -444,7 +447,7 @@ impl DtSygusEvalTypeRule {
         _nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let headType = n[0].getTypeOrNull(None);
         if !headType.isDatatype() {
@@ -503,7 +506,7 @@ impl TupleProjectTypeRule {
         _nm: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(
             n.getKind() == Kind::TUPLE_PROJECT
@@ -515,11 +518,13 @@ impl TupleProjectTypeRule {
         if check {
             if n.getNumChildren() != 1 {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    crate::stream!(
                         errOut,
-                        "operands in term {} are {}, but TUPLE_PROJECT expects 1 operand.",
+                        "operands in term ",
                         n,
-                        n.getNumChildren()
+                        " are ",
+                        n.getNumChildren(),
+                        ", but TUPLE_PROJECT expects 1 operand."
                     );
                 }
                 return TypeNode::null();
@@ -527,10 +532,12 @@ impl TupleProjectTypeRule {
             let tupleType = n[0].getTypeOrNull(None);
             if !tupleType.isMaybeKind(Kind::TUPLE_TYPE) {
                 if let Some(errOut) = errOut {
-                    let _ = write!(
+                    crate::stream!(
                         errOut,
-                        "TUPLE_PROJECT expects a tuple for {}. Found{}",
-                        n[0], tupleType
+                        "TUPLE_PROJECT expects a tuple for ",
+                        n[0],
+                        ". Found",
+                        tupleType
                     );
                 }
                 return TypeNode::null();
@@ -545,10 +552,17 @@ impl TupleProjectTypeRule {
                 for &index in indices {
                     if index as usize >= numArgs {
                         if let Some(errOut) = errOut {
-                            let _ = writeln!(
+                            crate::stream!(
                                 errOut,
-                                "Project index {} in term {} is >= {} which is the length of tuple {}",
-                                index, n, numArgs, n[0]
+                                "Project index ",
+                                index,
+                                " in term ",
+                                n,
+                                " is >= ",
+                                numArgs,
+                                " which is the length of tuple ",
+                                n[0],
+                                "\n"
                             );
                         }
                         return TypeNode::null();

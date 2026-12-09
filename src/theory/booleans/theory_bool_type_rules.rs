@@ -2,8 +2,7 @@
 //!
 //! Type rules for the theory of booleans.
 
-use std::fmt;
-
+use crate::base::ostream::ostream;
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
@@ -23,7 +22,7 @@ impl BooleanTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let booleanType = nodeManager.booleanType();
         if check {
@@ -52,17 +51,24 @@ impl IteTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let thenType = n[1].getTypeOrNull(None);
         let elseType = n[2].getTypeOrNull(None);
         let resType = thenType.leastUpperBound(&elseType);
         if resType.isNull() {
             if let Some(errOut) = errOut {
-                let _ = write!(
+                crate::stream!(
                     errOut,
-                    "Branches of the ITE must have comparable type.\nthen branch: {}\nits type   : {}\nelse branch: {}\nits type   : {}\n",
-                    n[1], thenType, n[2], elseType
+                    "Branches of the ITE must have comparable type.\nthen branch: ",
+                    n[1],
+                    "\nits type   : ",
+                    thenType,
+                    "\nelse branch: ",
+                    n[2],
+                    "\nits type   : ",
+                    elseType,
+                    "\n"
                 );
             }
             return TypeNode::null();

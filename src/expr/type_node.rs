@@ -22,6 +22,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use crate::base::ostream::{StreamOut, ostream, stringstream};
 use crate::expr::attribute_internals::AttrKind;
 use crate::expr::dtype::DType;
 use crate::expr::kind::{Kind, TypeConstant};
@@ -32,6 +33,7 @@ use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_manager_attributes::{SortArityAttr, UnresolvedDatatypeAttr, VarNameAttr};
 use crate::expr::node_value::NodeValue;
+use crate::options::io_utils as ioutils;
 use crate::theory::builtin::abstract_type::AbstractType;
 use crate::util::bitvector::BitVectorSize;
 use crate::util::cardinality::Cardinality;
@@ -239,6 +241,26 @@ impl TypeNode {
         }
     }
 
+    /// Converts this type into a string representation.
+    ///
+    /// @return the string representation of this type.
+    pub fn toString(&self) -> String {
+        let mut ss = stringstream::new();
+        self.toStream(&mut ss);
+        ss.str()
+    }
+
+    /// Converts this node into a string representation and sends it to the
+    /// given stream
+    ///
+    /// @param out the stream to serialize this node to
+    /// @param language the language in which to output
+    pub fn toStream(&self, out: &mut dyn ostream) {
+        let mut scope = ioutils::Scope::new(out);
+        ioutils::applyDagThresh(&mut *scope, 0);
+        self.d_nv.toStream(&mut *scope);
+    }
+
     /// Returns true if this type is a null type.
     pub fn isNull(&self) -> bool {
         NodeValue::isNullValue(&self.d_nv)
@@ -332,7 +354,7 @@ impl TypeNode {
                 }
             } else {
                 // all types we care about should be handled above
-                DebugUnhandled!("{}", self);
+                DebugUnhandled!("{}", self.toString());
             }
         }
         self.setAttribute(TypeCardinalityClassAttr, ret as u64);
@@ -1064,14 +1086,12 @@ impl fmt::Debug for TypeNode {
     }
 }
 
-/// `std::ostream& operator<<(std::ostream& out, const TypeNode& n)`
-///
-/// eikon: printing goes through printer/printer, which is not yet ported.
-/// Until it is, this writes the short form of `Debug`, which only error
-/// messages use.
-impl fmt::Display for TypeNode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.d_nv, f)
+/// `std::ostream& operator<<(std::ostream& out, const TypeNode& n)`: printed
+/// with the stream's settings, so a type has no `Display` (docs/porting.md,
+/// "Streams").
+impl StreamOut for TypeNode {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }
 

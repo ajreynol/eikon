@@ -10,9 +10,8 @@
 //! `BITVECTOR_ACKERMANNIZE_UDIV` and `BITVECTOR_ACKERMANNIZE_UREM`, kinds that
 //! nothing in cvc5 builds (docs/porting.md, "Safe mode decides the scope").
 
-use std::fmt;
-
 use crate::Assert;
+use crate::base::ostream::ostream;
 use crate::expr::kind::Kind;
 use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
@@ -25,7 +24,7 @@ use crate::util::cardinality::Cardinality;
 use crate::util::integer::Integer;
 use crate::util::rational::Rational;
 
-fn checkBvResultSize(size: u64, errOut: Option<&mut dyn fmt::Write>) -> bool {
+fn checkBvResultSize(size: u64, errOut: Option<&mut dyn ostream>) -> bool {
     if size > u32::MAX as u64 {
         if let Some(errOut) = errOut {
             let _ = write!(
@@ -44,7 +43,7 @@ fn isMaybeBoolean(tn: &TypeNode) -> bool {
 
 /// Return true if tn is maybe a bit-vector type. Write to errOut if it exists
 /// and tn is not a maybe bit-vector type.
-fn checkMaybeBitVector(tn: &TypeNode, errOut: Option<&mut dyn fmt::Write>) -> bool {
+fn checkMaybeBitVector(tn: &TypeNode, errOut: Option<&mut dyn ostream>) -> bool {
     if tn.isMaybeKind(Kind::BITVECTOR_TYPE) {
         return true;
     }
@@ -92,7 +91,7 @@ impl BitVectorConstantTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check && n.getConst::<BitVector>().getSize() == 0 {
             if let Some(errOut) = errOut {
@@ -117,7 +116,7 @@ impl BitVectorConstantSymbolicTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             for nc in n {
@@ -161,16 +160,13 @@ impl BitVectorFixedWidthTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let mut t = TypeNode::null();
         for nc in n {
             let tc = nc.getTypeOrNull(None);
             if check
-                && !checkMaybeBitVector(
-                    &tc,
-                    errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
-                )
+                && !checkMaybeBitVector(&tc, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream))
             {
                 return TypeNode::null();
             }
@@ -206,13 +202,13 @@ impl BitVectorPredicateTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let lhsType = n[0].getTypeOrNull(None);
             if !checkMaybeBitVector(
                 &lhsType,
-                errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
+                errOut.as_mut().map(|e| &mut **e as &mut dyn ostream),
             ) {
                 return TypeNode::null();
             }
@@ -241,7 +237,7 @@ impl BitVectorRedTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let r#type = n[0].getTypeOrNull(None);
@@ -264,18 +260,14 @@ impl BitVectorBVPredTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let lhs = n[0].getTypeOrNull(None);
             let rhs = n[1].getTypeOrNull(None);
-            if !checkMaybeBitVector(
-                &lhs,
-                errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
-            ) || !checkMaybeBitVector(
-                &rhs,
-                errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
-            ) || !lhs.isComparableTo(&rhs)
+            if !checkMaybeBitVector(&lhs, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream))
+                || !checkMaybeBitVector(&rhs, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream))
+                || !lhs.isComparableTo(&rhs)
             {
                 if let Some(errOut) = errOut {
                     let _ = write!(errOut, "expecting comparable bit-vector terms");
@@ -302,7 +294,7 @@ impl BitVectorSizeTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(Some(check));
         if !checkMaybeBitVector(&t, errOut) {
@@ -323,7 +315,7 @@ impl BitVectorConcatTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let mut size: u32 = 0;
         let mut isAbstract = false;
@@ -332,7 +324,7 @@ impl BitVectorConcatTypeRule {
             // NOTE: We're throwing a type-checking exception here even
             // when check is false, bc if we don't check that the arguments
             // are bit-vectors the result type will be inaccurate
-            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)) {
+            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)) {
                 return TypeNode::null();
             }
             if isAbstract {
@@ -344,7 +336,7 @@ impl BitVectorConcatTypeRule {
             let nextSize: u64 = size as u64 + t.getBitVectorSize() as u64;
             if !checkBvResultSize(
                 nextSize,
-                errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write),
+                errOut.as_mut().map(|e| &mut **e as &mut dyn ostream),
             ) {
                 return TypeNode::null();
             }
@@ -369,7 +361,7 @@ impl BitVectorToBVTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         for child in n {
             let t = child.getTypeOrNull(None);
@@ -395,7 +387,7 @@ impl BitVectorITETypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         Assert!(n.getNumChildren() == 3);
         let thenpart = n[1].getTypeOrNull(None);
@@ -441,12 +433,12 @@ impl BitVectorBitTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let info = *n.getOperator().getConst::<BitVectorBit>();
             let t = n[0].getTypeOrNull(None);
-            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)) {
+            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)) {
                 return TypeNode::null();
             }
             // note this is not checked if the argument has abstract type
@@ -480,7 +472,7 @@ impl BitVectorExtractTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let extractInfo = *n.getOperator().getConst::<BitVectorExtract>();
 
@@ -499,7 +491,7 @@ impl BitVectorExtractTypeRule {
 
         if check {
             let t = n[0].getTypeOrNull(None);
-            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)) {
+            if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)) {
                 return TypeNode::null();
             }
             // note this is not checked if the argument has abstract type
@@ -534,13 +526,13 @@ impl BitVectorRepeatTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         // NOTE: We're throwing a type-checking exception here even
         // when check is false, bc if the argument isn't a bit-vector
         // the result type will be inaccurate
-        if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)) {
+        if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)) {
             return TypeNode::null();
         }
         let repeatAmount = u32::from(*n.getOperator().getConst::<BitVectorRepeat>());
@@ -575,13 +567,13 @@ impl BitVectorExtendTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         _check: bool,
-        mut errOut: Option<&mut dyn fmt::Write>,
+        mut errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         let t = n[0].getTypeOrNull(None);
         // NOTE: We're throwing a type-checking exception here even
         // when check is false, bc if the argument isn't a bit-vector
         // the result type will be inaccurate
-        if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn fmt::Write)) {
+        if !checkMaybeBitVector(&t, errOut.as_mut().map(|e| &mut **e as &mut dyn ostream)) {
             return TypeNode::null();
         }
         if t.isAbstract() {
@@ -616,7 +608,7 @@ impl BitVectorEagerAtomTypeRule {
         nodeManager: &NodeManager,
         n: &TNode,
         check: bool,
-        errOut: Option<&mut dyn fmt::Write>,
+        errOut: Option<&mut dyn ostream>,
     ) -> TypeNode {
         if check {
             let lhsType = n[0].getTypeOrNull(None);

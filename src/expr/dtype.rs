@@ -60,6 +60,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 
+use crate::base::ostream::{formatter_stream, ostream};
 use crate::expr;
 use crate::expr::dtype_cons::DTypeConstructor;
 use crate::expr::kind::Kind;
@@ -1280,7 +1281,7 @@ impl DType {
     }
 
     /// prints this datatype to stream
-    pub fn toStream(&self, out: &mut dyn fmt::Write) {
+    pub fn toStream(&self, out: &mut dyn ostream) {
         let _ = write!(out, "DATATYPE {}", self.getName());
         if self.isParametric() {
             let _ = write!(out, "[");
@@ -1288,7 +1289,7 @@ impl DType {
                 if i > 0 {
                     let _ = write!(out, ",");
                 }
-                let _ = write!(out, "{}", self.getParameter(i));
+                crate::stream!(out, self.getParameter(i));
             }
             let _ = write!(out, "]");
         }
@@ -1308,7 +1309,7 @@ impl DType {
 impl fmt::Display for DType {
     /// `std::ostream& operator<<(std::ostream& os, const DType& dt)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(f);
+        self.toStream(&mut formatter_stream::new(f));
         Ok(())
     }
 }
