@@ -65,6 +65,15 @@ first values of types with TypeEnumerator: Booleans, integers, reals,
 bit-vectors, uninterpreted sorts, arrays, functions, sets, sequences, tuples
 and datatypes.
 
+It prints models (smt::Model) and unsat cores (UnsatCore) with the same
+random settings. A model's sorts are named uninterpreted sorts, or Int,
+which the SMT-LIB printer does not print, and their elements values of
+those sorts (UninterpretedSortValue), or any nodes of them where
+--model-u-print is none; its terms are mostly variables, whose values are
+mostly constants and lambdas, under each --model-u-print. An unsat core is
+one of nodes, mostly Booleans, or of names, some of which SMT-LIB quotes.
+A model prints its nodes without lets, so none is large as a tree.
+
 It makes skolem functions with both overloads of mkSkolemFunction (the one
 with one cache value splits an SEXPR into its children), purification
 skolems and internal skolem functions, takes the original form of nodes,
@@ -303,6 +312,11 @@ TUPLES = ["PII", "PIB", "PBR", "PIG"]
 # Array sorts: A, then the index and the element sort.
 ARRAYS = ["AII", "AIB", "ABI", "AIR", "AGI"]
 
+# Names of assertions in an unsat core (RC s): simple symbols and others,
+# which the SMT-LIB printer quotes; "" is the empty name.
+CORE_NAMES = ["a", "b1", "~x", "1a", "x#y", "|q|", "a|b", "a\\b", "|", "||", "|a|b|",
+              "\u00e9", '""']
+
 
 def script(seed, count):
     rng = random.Random(seed)
@@ -529,6 +543,86 @@ def script(seed, count):
             skolems = [i for i in range(len(live)) if lines_of[i][0] in "FLPI"]
             cands = skolems if skolems and rng.random() < 0.8 else range(len(live))
             lines.append(f"H {rng.choice(cands)}")
+
+    def settings(chosen, forced_dag=False):
+        """The settings of a stream that prints the nodes chosen, as R
+        draws them: <lang> <dag> <depth> <abcd>. A model prints its nodes
+        without lets (forced_dag), whatever the stream's threshold."""
+        lang = rng.choice(["smt2", "smt2", "smt2", "sygus", "ast"])
+        dag = rng.choice([0, 1, 1, 2, 3])
+        depth = rng.choice([-1, -1, -1, 0, 1, 2, 4])
+        if any(bmask[i] for i in chosen):
+            # a binder at the depth limit (as R, but of any of the nodes)
+            depth = -1
+        if not forced_dag and any(tree[i] > 2000 for i in chosen) and depth < 0:
+            dag = 1
+        fl = "".join(rng.choice("01") for _ in range(4))
+        return f"{lang} {dag} {depth} {fl}", lang
+
+    def model_op():
+        """A value (UV) or variable of a named uninterpreted sort (N<k>), or
+        a model (RM) or unsat core (RC) printed."""
+        nonlocal names
+        x = rng.random()
+        k = rng.randint(0, 2)
+        if x < 0.4:
+            push(f"UV N{k} {rng.randint(0, 4)}", f"N{k}", "UV")
+            return
+        if x < 0.55:
+            names += 1
+            push(f"S s{names} N{k}", f"N{k}", "S")
+            return
+        # what prints as it is on both sides (R); a model prints its
+        # nodes without lets, so none that is large as a tree
+        cands = [i for i, x in enumerate(live)
+                 if x not in ("?", "op", "-") and x[0] != "$" and not badarray[i]
+                 and not shtuple[i] and not (bmask[i] and tree[i] > 2000)]
+        if x < 0.8:
+            cands = [i for i in cands if tree[i] <= 2000]
+            u = rng.choice(["none", "decl-sort-and-fun", "decl-fun", "dt"])
+            chosen, words = [], []
+            ns = rng.randint(0, 3)
+            for _ in range(ns):
+                # Int is not an uninterpreted sort, which the SMT-LIB
+                # printer says it does not know how to print
+                sort = rng.choice(["N0", "N1", "N2", "N0", "N1", "I"])
+                elems = [i for i in cands if live[i] == sort]
+                if u != "none" and sort != "I":
+                    # The SMT-LIB printer prints the elements of these as
+                    # uninterpreted sort values.
+                    elems = [i for i in elems if lines_of[i].startswith("UV ")]
+                elems = rng.sample(elems, min(len(elems), rng.randint(0, 4)))
+                chosen += elems
+                words += [sort, str(len(elems))] + [str(i) for i in elems]
+            terms = []
+            # values: mostly constants and lambdas, as in a model
+            consts = [i for i in cands if constant[i]]
+            lambdas = [i for i in cands if lines_of[i].startswith("N LAMBDA ")]
+            for _ in range(rng.randint(0, 4) if cands else 0):
+                y = rng.random()
+                j = rng.choice(consts if consts and y < 0.5
+                               else lambdas if lambdas and y < 0.75 else cands)
+                # a term of the sort of its value (a lambda's is printed
+                # with the range of the term's type), mostly a variable
+                same = [c for c in cands if live[c] == live[j]]
+                variables = [c for c in same if lines_of[c][0] in "SB"]
+                i = rng.choice(variables if variables and rng.random() < 0.85 else same)
+                terms += [str(i), str(j)]
+                chosen += [i, j]
+            setting, _ = settings(chosen, forced_dag=True)
+            lines.append(f"RM {setting} {u} {ns} " + " ".join(words)
+                         + f" {len(terms) // 2} " + " ".join(terms))
+            return
+        if rng.random() < 0.7:
+            bools = [i for i in cands if live[i] == "B"]
+            pool = bools if bools and rng.random() < 0.8 else cands
+            core = [rng.choice(pool) for _ in range(rng.randint(0, 4))] if pool else []
+            setting, _ = settings(core)
+            lines.append(f"RC {setting} n {len(core)} " + " ".join(map(str, core)))
+            return
+        core = [rng.choice(CORE_NAMES) for _ in range(rng.randint(0, 4))]
+        setting, _ = settings([])
+        lines.append(f"RC {setting} s {len(core)} " + " ".join(core))
 
     level = 0  # the context's level
     # the number of objects of each kind, of nodes (c) and of trackers (k)
@@ -776,6 +870,9 @@ def script(seed, count):
         if r < 0.004 and len(dts) < 60:
             declare()
             continue
+        if r < 0.02:
+            model_op()
+            continue
         if r < 0.03:
             sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
                      + [rng.choice(datatype_sorts())])
@@ -986,12 +1083,14 @@ def main():
     contexts = sum(1 for line in lines if line[0] in "ck")
     freed = sum(x.count("#") for line, x in zip(lines, r) if line[0] in "ck")
     pops = sum(1 for line in lines if line == "cQ")
-    printed = sum(1 for line in lines if line[0] == "R")
+    printed = sum(1 for line in lines if line.startswith("R "))
+    models = sum(1 for line in lines if line.startswith("RM "))
+    cores = sum(1 for line in lines if line.startswith("RC "))
 
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith("p= "):
+        if x.startswith(("p= ", "m= ", "u= ")):
             return []
         return [int(t) for t in x.split() if t.isdigit()]
 
@@ -1000,7 +1099,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith("p= "):
+        if x.startswith(("p= ", "m= ", "u= ")):
             # printed text: its numerals are not ids, but the ids that
             # unnamed variables and skolems print (var_<id>, SKOLEM_<id>)
             # are, also in the values of an unnamed sort (@var_<id>_<i>,
@@ -1029,6 +1128,7 @@ def main():
           f"{properties} types' properties asked for, {grounds} ground terms and values made, "
           f"{enumerated} values enumerated, {indices} selector indices asked for, "
           f"{skolems} skolem functions made, {printed} nodes printed, "
+          f"{models} models and {cores} unsat cores printed, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

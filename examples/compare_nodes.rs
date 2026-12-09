@@ -3,6 +3,7 @@
 //! scripts/compare-nodes.cpp is cvc5's side, and describes the script.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
@@ -22,12 +23,15 @@ use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
 use eikon::options::io_utils;
 use eikon::options::language::Language;
+use eikon::options::printer_options::ModelUninterpPrintMode;
+use eikon::smt::model::Model;
 use eikon::theory::TypeEnumerator;
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
-    BitVectorSignExtend, BitVectorZeroExtend, IntToBitVector, InternalSkolemId, Kind, Node,
-    NodeManager, Rational, RegExpLoop, RegExpRepeat, SkolemId, SkolemManager, TypeNode, stream,
+    BitVectorSignExtend, BitVectorZeroExtend, IntToBitVector, Integer, InternalSkolemId, Kind,
+    Node, NodeManager, Rational, RegExpLoop, RegExpRepeat, SkolemId, SkolemManager, TypeNode,
+    UninterpretedSortValue, UnsatCore, stream,
 };
 
 /// `datatypes`: the datatypes declared so far (D<m>).
@@ -48,6 +52,16 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
             nm.mkTupleType(&[first, second])
         }
         "D" => datatypes[s[1..].parse::<usize>().unwrap()].clone(),
+        "N" => {
+            // the uninterpreted sort u<k>, made on first use
+            let k: usize = s[1..].parse().unwrap();
+            s_usorts.with(|u| {
+                u.borrow_mut()
+                    .entry(k)
+                    .or_insert_with(|| nm.mkSort_name(&format!("u{k}"), None))
+                    .clone()
+            })
+        }
         "G" => nm.stringType(),
         "E" => nm.regExpType(),
         "F" => {
@@ -222,6 +236,26 @@ thread_local! {
     static s_count: RefCell<HashMap<i64, i64>> = RefCell::new(HashMap::default());
     /// The trackers whose count reached 0, in order.
     static s_freed: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+    /// The named uninterpreted sorts made so far (N<k>), by k.
+    static s_usorts: RefCell<BTreeMap<usize, TypeNode>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Reads `<lang> <dag> <depth> <abcd>` from f and applies them to ss, as R
+/// describes.
+fn applySettings(f: &[&str], ss: &mut stringstream) {
+    let lang = match f[0] {
+        "ast" => Language::LANG_AST,
+        "sygus" => Language::LANG_SYGUS_V2,
+        _ => Language::LANG_SMTLIB_V2_6,
+    };
+    io_utils::applyOutputLanguage(ss, lang);
+    io_utils::applyDagThresh(ss, f[1].parse().unwrap());
+    io_utils::applyNodeDepth(ss, f[2].parse().unwrap());
+    let fl = f[3].as_bytes();
+    io_utils::applyPrintArithLitToken(ss, fl[0] == b'1');
+    io_utils::applyPrintSkolemDefinitions(ss, fl[1] == b'1');
+    io_utils::applyBvPrintConstsAsIndexedSymbols(ss, fl[2] == b'1');
+    io_utils::applyFlattenHOChains(ss, fl[3] == b'1');
 }
 
 /// A value that counts its copies, as a Node counts its references, and logs
@@ -663,21 +697,70 @@ fn main() {
         if f[0] == "R" {
             let n = &live[f[1].parse::<usize>().unwrap()];
             let mut ss = stringstream::new();
-            let lang = match f[2] {
-                "ast" => Language::LANG_AST,
-                "sygus" => Language::LANG_SYGUS_V2,
-                _ => Language::LANG_SMTLIB_V2_6,
-            };
-            io_utils::applyOutputLanguage(&mut ss, lang);
-            io_utils::applyDagThresh(&mut ss, f[3].parse().unwrap());
-            io_utils::applyNodeDepth(&mut ss, f[4].parse().unwrap());
-            let fl = f[5].as_bytes();
-            io_utils::applyPrintArithLitToken(&mut ss, fl[0] == b'1');
-            io_utils::applyPrintSkolemDefinitions(&mut ss, fl[1] == b'1');
-            io_utils::applyBvPrintConstsAsIndexedSymbols(&mut ss, fl[2] == b'1');
-            io_utils::applyFlattenHOChains(&mut ss, fl[3] == b'1');
+            applySettings(&f[2..], &mut ss);
             stream!(&mut ss, n, " :: ", n.getType(None));
             writeln!(out, "p= {}", ss.str().replace('\n', "\\n")).unwrap();
+            continue;
+        }
+        if f[0] == "RM" {
+            let mut ss = stringstream::new();
+            applySettings(&f[1..], &mut ss);
+            io_utils::applyModelUninterpPrint(
+                &mut ss,
+                match f[5] {
+                    "decl-sort-and-fun" => ModelUninterpPrintMode::DeclSortAndFun,
+                    "decl-fun" => ModelUninterpPrintMode::DeclFun,
+                    "dt" => ModelUninterpPrintMode::Datatype,
+                    _ => ModelUninterpPrintMode::None,
+                },
+            );
+            let mut w = f[6..].iter();
+            let mut word = || *w.next().unwrap();
+            let mut m = Model::new(true, "");
+            let ns: usize = word().parse().unwrap();
+            for _ in 0..ns {
+                let sort = word();
+                let ne: usize = word().parse().unwrap();
+                let elements: Vec<Node> = (0..ne)
+                    .map(|_| live[word().parse::<usize>().unwrap()].clone())
+                    .collect();
+                m.addDeclarationSort(sortOf(&nm, &datatypes, sort), &elements);
+            }
+            let nt: usize = word().parse().unwrap();
+            for _ in 0..nt {
+                let i: usize = word().parse().unwrap();
+                let j: usize = word().parse().unwrap();
+                m.addDeclarationTerm(live[i].clone(), live[j].clone());
+            }
+            stream!(&mut ss, m);
+            writeln!(out, "m= {}", ss.str().replace('\n', "\\n")).unwrap();
+            continue;
+        }
+        if f[0] == "RC" {
+            let mut ss = stringstream::new();
+            applySettings(&f[1..], &mut ss);
+            let k: usize = f[6].parse().unwrap();
+            let words = &f[7..7 + k];
+            if f[5] == "n" {
+                let core: Vec<Node> = words
+                    .iter()
+                    .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                    .collect();
+                stream!(&mut ss, UnsatCore::new(&core));
+            } else {
+                let names: Vec<String> = words
+                    .iter()
+                    .map(|w| {
+                        if *w == "\"\"" {
+                            String::new()
+                        } else {
+                            w.to_string()
+                        }
+                    })
+                    .collect();
+                stream!(&mut ss, UnsatCore::new_names(&names));
+            }
+            writeln!(out, "u= {}", ss.str().replace('\n', "\\n")).unwrap();
             continue;
         }
         if f[0] == "K" {
@@ -826,6 +909,10 @@ fn main() {
             "W" => SkolemManager::getOriginalForm(&live[f[1].parse::<usize>().unwrap()]),
             "M" => NodeManager::mkGroundTerm(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
             "V" => NodeManager::mkGroundValue(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
+            "UV" => nm.mkConst(&UninterpretedSortValue::new(
+                &sortOf(&nm, &datatypes, f[1]),
+                &Integer::from(f[2].parse::<i64>().unwrap()),
+            )),
             "S" => sm.mkDummySkolem(f[1], &sortOf(&nm, &datatypes, f[2]), None),
             "B" => NodeManager::mkBoundVar(f[1], &sortOf(&nm, &datatypes, f[2])),
             "O" => {
@@ -887,4 +974,5 @@ fn main() {
     }
     // before the NodeManager goes
     destroyAll(&mut cs);
+    s_usorts.with(|u| u.borrow_mut().clear());
 }

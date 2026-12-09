@@ -37,7 +37,8 @@ must match, where a cvc5 file goes, and what is still undecided).
   objects, linked from the reference build, beside eikon's on random scripts,
   and compares node ids, printed nodes and the order in which the objects
   free what they hold; run it after changing `src/expr/node*`,
-  `src/expr/skolem_manager.rs`, `src/context/` or `src/printer/`.
+  `src/expr/skolem_manager.rs`, `src/context/`, `src/printer/`,
+  `src/smt/model.rs` or `src/proof/unsat_core.rs`.
 
 ## Rules
 

@@ -371,7 +371,10 @@ compare. Meanwhile:
   internal skolem functions and print their names, take original forms,
   ask the skolem manager what it knows of nodes, print nodes and their types
   (with the SMT-LIB, SyGuS or AST printer, and a random DAG threshold,
-  depth and the four flags of `options::ioutils`), and drop nodes. They also
+  depth and the four flags of `options::ioutils`), print models
+  (`smt::Model`, with values of uninterpreted sorts, constants and
+  `lambda`s, under each `--model-u-print`) and unsat cores (`UnsatCore`, of
+  assertions or of names that need quoting), and drop nodes. They also
   push and pop a context, and keep nodes in the context-dependent objects of
   src/context (`CDO`, `CDList`, `CDQueue`, `CDHashMap`, `CDHashSet`,
   `CDInsertHashMap`), made and destroyed at any level. The answers must be
@@ -596,7 +599,7 @@ written out as cvc5 writes it otherwise (`ArrayEnumerator`'s makes the array
 type again). A destructor that cvc5 writes out is `Drop` and does what it
 does, in its order (both in
 [src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
-Two cases are still open (below).
+One case is still open (below).
 
 **Streams** (decided by Claude with the maintainer's leave, 2026-12-09;
 [src/base/ostream.rs](../src/base/ostream.rs)). cvc5 keeps the printer's
@@ -853,7 +856,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   provided method of its trait, which an implementation overrides where
   cvc5's class does (`Printer::toStreamCmdSuccess`, overridden by
   `Smt2Printer` and `AstPrinter`; [src/printer/printer.rs](../src/printer/printer.rs)).
-  An override that calls the version it overrides is still open (below).
+  An override that calls the version it overrides calls a function that
+  holds that version's body (`Printer_toStream_model`; among the conventions
+  decided by Claude).
 - Overloads of a virtual method, and of a method of an implementing class,
   are told apart by a suffix that says what the overload takes, the first
   declared keeping the bare name: `toStream(out, n)`, `toStream_lbind(out,
@@ -948,6 +953,16 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   derived class that the base's code would call virtually is called on the
   derived object (`CDQueue::push` calls its own `makeCurrent`, so that the
   queue's `save` runs).
+- An override that calls the version of the trait's own class
+  (`this->Printer::toStream(out, m)`, in `Smt2Printer` and `AstPrinter`)
+  calls a generic function that holds that version's body, named for the
+  class and the method (`Printer_toStream_model<P: Printer + ?Sized>(this:
+  &P, out, m)`, after the trait in
+  [src/printer/printer.rs](../src/printer/printer.rs)); the provided method
+  calls it too. A trait object cannot call a provided method that its
+  implementation overrides, and the function is generic over `?Sized` so
+  that the provided method, whose `Self` may be unsized, can pass `self`.
+  Only versions that some override calls get one.
 - An accessor that returns a `const` reference into a `RefCell`
   (`CDO::get`, `CDList::operator[]`) returns a `Ref`; an iterator over such
   a container yields `Ref`s, or the `Rc` of each element where elements are
@@ -984,15 +999,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   managers and the equality engine hold pointers or references to one
   another. (A helper that points back to its owner only to be called by it,
   `OptionsHandler`, is decided, above.)
-- **Two cases of inheritance** that the rule above does not cover: a
-  `dynamic_cast` to a derived class, and an override that calls the version
-  of the class that declares the method (`Base::f()`): once an
-  implementation overrides a provided method, the provided body cannot be
-  called. (An override that calls the version of a concrete class it
-  derives from is decided: it holds that class's struct and calls its
-  implementation, among the conventions decided by Claude.) The printers'
-  `toStream` of a `smt::Model`, which calls `Printer::toStream(out, m)`,
-  waits for it.
+- **A case of inheritance** that the rule above does not cover: a
+  `dynamic_cast` to a derived class. (An override that calls the version of
+  a class it derives from, concrete or the trait's own, is decided, among
+  the conventions decided by Claude.)
 - **Templates** in general. One kind is decided (above): a template whose
   code calls static members of its type arguments.
 - **White tests' access to private members.** cvc5 compiles its white tests

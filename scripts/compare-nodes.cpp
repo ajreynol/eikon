@@ -37,6 +37,22 @@
 //                         (bv-print-consts-as-indexed-symbols) and d
 //                         (flatten-ho-chains), each 0 or 1: "p= <node> ::
 //                         <type>", a newline written as \n
+//   RM <lang> <dag> <depth> <abcd> <u> <ns> <sort>... <nt> <term>...
+//                         an smt::Model(true, ""), printed (<<) to a
+//                         std::stringstream with the settings of R and the
+//                         --model-u-print u (none, decl-sort-and-fun,
+//                         decl-fun or dt): "m= <model>". Each of its ns sorts
+//                         is <s> <ne> <i>..., addDeclarationSort(s, {live[i],
+//                         ...}), and each of its nt terms <i> <j>,
+//                         addDeclarationTerm(live[i], live[j])
+//   RC <lang> <dag> <depth> <abcd> n <k> <i>...
+//   RC <lang> <dag> <depth> <abcd> s <k> <name>...
+//                         an UnsatCore of the k nodes live[i] or of the k
+//                         names ("" for the empty name), printed (<<) to a
+//                         std::stringstream with the settings of R:
+//                         "u= <core>"
+//   UV <s> <k>            mkConst(UninterpretedSortValue(s, Integer(k))) of
+//                         the uninterpreted sort s; push it
 //   DT <n> <datatype>...  mkMutualDatatypeTypes of n datatypes, each
 //                         <name> <c> <constructor>..., each constructor
 //                         <name> <a> <selector>..., each selector
@@ -146,6 +162,9 @@
 #include "expr/type_node.h"
 #include "options/io_utils.h"
 #include "options/language.h"
+#include "options/printer_options.h"
+#include "proof/unsat_core.h"
+#include "smt/model.h"
 #include "theory/type_enumerator.h"
 #include "util/cardinality.h"
 #include "util/bitvector.h"
@@ -153,11 +172,15 @@
 #include "util/rational.h"
 #include "util/regexp.h"
 #include "util/string.h"
+#include "util/uninterpreted_sort_value.h"
 
 using namespace cvc5::internal;
 
 // the datatypes declared so far (D<m>)
 static std::vector<TypeNode> datatypes;
+
+// the named uninterpreted sorts made so far (N<k>), by k
+static std::map<size_t, TypeNode> usorts;
 
 static TypeNode sortOf(NodeManager& nm, const std::string& s)
 {
@@ -181,6 +204,17 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
       return nm.mkTupleType({first, second});
     }
     case 'D': return datatypes[std::stoul(s.substr(1))];
+    case 'N':
+    {
+      // the uninterpreted sort u<k>, made on first use
+      size_t k = std::stoul(s.substr(1));
+      auto it = usorts.find(k);
+      if (it == usorts.end())
+      {
+        it = usorts.emplace(k, nm.mkSort("u" + std::to_string(k))).first;
+      }
+      return it->second;
+    }
     case 'G': return nm.stringType();
     case 'E': return nm.regExpType();
     case 'F':
@@ -221,6 +255,36 @@ static TypeNode typeOf(NodeManager& nm,
     case 'S': return nm.mkSetType(sa);
     default: return nm.mkSequenceType(sa);
   }
+}
+
+// Reads <lang> <dag> <depth> <abcd> and applies them to ss, as R describes.
+static void applySettings(std::istream& in, std::stringstream& ss)
+{
+  std::string lang, fl;
+  int64_t dag, depth;
+  in >> lang >> dag >> depth >> fl;
+  options::ioutils::applyOutputLanguage(
+      ss,
+      lang == "ast"     ? Language::LANG_AST
+      : lang == "sygus" ? Language::LANG_SYGUS_V2
+                        : Language::LANG_SMTLIB_V2_6);
+  options::ioutils::applyDagThresh(ss, dag);
+  options::ioutils::applyNodeDepth(ss, depth);
+  options::ioutils::applyPrintArithLitToken(ss, fl[0] == '1');
+  options::ioutils::applyPrintSkolemDefinitions(ss, fl[1] == '1');
+  options::ioutils::applyBvPrintConstsAsIndexedSymbols(ss, fl[2] == '1');
+  options::ioutils::applyFlattenHOChains(ss, fl[3] == '1');
+}
+
+// text with each newline written as \n
+static std::string escaped(const std::string& text)
+{
+  std::string esc;
+  for (char c : text)
+  {
+    esc += (c == '\n' ? std::string("\\n") : std::string(1, c));
+  }
+  return esc;
 }
 
 static Kind kindOf(const std::string& k)
@@ -825,29 +889,83 @@ int main()
     if (op == "R")
     {
       size_t i;
-      std::string lang, fl;
-      int64_t dag, depth;
-      in >> i >> lang >> dag >> depth >> fl;
+      in >> i;
       std::stringstream ss;
-      options::ioutils::applyOutputLanguage(
-          ss,
-          lang == "ast"     ? Language::LANG_AST
-          : lang == "sygus" ? Language::LANG_SYGUS_V2
-                            : Language::LANG_SMTLIB_V2_6);
-      options::ioutils::applyDagThresh(ss, dag);
-      options::ioutils::applyNodeDepth(ss, depth);
-      options::ioutils::applyPrintArithLitToken(ss, fl[0] == '1');
-      options::ioutils::applyPrintSkolemDefinitions(ss, fl[1] == '1');
-      options::ioutils::applyBvPrintConstsAsIndexedSymbols(ss, fl[2] == '1');
-      options::ioutils::applyFlattenHOChains(ss, fl[3] == '1');
+      applySettings(in, ss);
       ss << live[i] << " :: " << live[i].getType();
-      std::string text = ss.str();
-      std::string esc;
-      for (char c : text)
+      std::cout << "p= " << escaped(ss.str()) << "\n";
+      continue;
+    }
+    if (op == "RM")
+    {
+      std::stringstream ss;
+      applySettings(in, ss);
+      std::string u;
+      size_t ns, nt;
+      in >> u >> ns;
+      options::ioutils::applyModelUninterpPrint(
+          ss,
+          u == "decl-sort-and-fun"
+              ? options::ModelUninterpPrintMode::DeclSortAndFun
+          : u == "decl-fun" ? options::ModelUninterpPrintMode::DeclFun
+          : u == "dt"       ? options::ModelUninterpPrintMode::Datatype
+                            : options::ModelUninterpPrintMode::None);
+      smt::Model m(true, "");
+      for (size_t k = 0; k < ns; k++)
       {
-        esc += (c == '\n' ? std::string("\\n") : std::string(1, c));
+        std::string sort;
+        size_t ne;
+        in >> sort >> ne;
+        std::vector<Node> elements;
+        for (size_t e = 0; e < ne; e++)
+        {
+          size_t i;
+          in >> i;
+          elements.push_back(live[i]);
+        }
+        m.addDeclarationSort(sortOf(nm, sort), elements);
       }
-      std::cout << "p= " << esc << "\n";
+      in >> nt;
+      for (size_t k = 0; k < nt; k++)
+      {
+        size_t i, j;
+        in >> i >> j;
+        m.addDeclarationTerm(live[i], live[j]);
+      }
+      ss << m;
+      std::cout << "m= " << escaped(ss.str()) << "\n";
+      continue;
+    }
+    if (op == "RC")
+    {
+      std::stringstream ss;
+      applySettings(in, ss);
+      std::string t;
+      size_t k;
+      in >> t >> k;
+      if (t == "n")
+      {
+        std::vector<Node> core;
+        for (size_t e = 0; e < k; e++)
+        {
+          size_t i;
+          in >> i;
+          core.push_back(live[i]);
+        }
+        ss << UnsatCore(core);
+      }
+      else
+      {
+        std::vector<std::string> names;
+        for (size_t e = 0; e < k; e++)
+        {
+          std::string name;
+          in >> name;
+          names.push_back(name == "\"\"" ? "" : name);
+        }
+        ss << UnsatCore(names);
+      }
+      std::cout << "u= " << escaped(ss.str()) << "\n";
       continue;
     }
     if (op == "K")
@@ -1052,6 +1170,13 @@ int main()
       n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
                     : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
     }
+    else if (op == "UV")
+    {
+      std::string sort;
+      size_t k;
+      in >> sort >> k;
+      n = nm.mkConst(UninterpretedSortValue(sortOf(nm, sort), Integer(k)));
+    }
     else if (op == "S" || op == "B")
     {
       std::string name, sort;
@@ -1159,5 +1284,6 @@ int main()
   // before the NodeManager goes
   destroyAll(cs);
   datatypes.clear();
+  usorts.clear();
   return 0;
 }

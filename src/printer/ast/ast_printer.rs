@@ -16,8 +16,7 @@
 //! Not ported, as safe mode excludes them (docs/porting.md, "Safe mode
 //! decides the scope"): the printers of `declare-pool`,
 //! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`, which the AST
-//! printer does not override. Not yet ported: `toStream` of a `smt::Model`,
-//! which waits for that class.
+//! printer does not override.
 
 use crate::base::ostream::{endl, ostream, stringstream};
 use crate::expr::kind::{self, Kind};
@@ -27,7 +26,8 @@ use crate::expr::type_node::TypeNode;
 use crate::include::cvc5::cvc5_types::modes;
 use crate::options::io_utils;
 use crate::printer::let_binding::LetBinding;
-use crate::printer::printer::Printer;
+use crate::printer::printer::{Printer, Printer_toStream_model};
+use crate::smt::model::Model;
 use crate::stream;
 
 pub struct AstPrinter;
@@ -161,6 +161,12 @@ impl Printer for AstPrinter {
 
     fn toStream_kind(&self, out: &mut dyn ostream, k: Kind) {
         stream!(out, kind::kindToString(k));
+    }
+
+    fn toStream_model(&self, out: &mut dyn ostream, m: &Model) {
+        stream!(out, "Model(", endl);
+        Printer_toStream_model(self, out, m);
+        stream!(out, ")", endl);
     }
 
     fn toStreamModelSort(&self, out: &mut dyn ostream, tn: &TypeNode, elements: &[Node]) {

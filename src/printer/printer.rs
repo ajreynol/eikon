@@ -15,9 +15,11 @@
 //! Not ported: the printers of the commands that safe mode rejects
 //! (`toStreamCmdDeclarePool`, `toStreamCmdDeclareOracleFun`, both
 //! `toStreamCmdDefineFunctionRec`, `toStreamCmdDeclareHeap`; docs/porting.md,
-//! "Safe mode decides the scope"). Not yet ported: `toStream` of a
-//! `smt::Model`, an `UnsatCore`, an `InstantiationList` and a `SkolemList`,
-//! which wait for those classes.
+//! "Safe mode decides the scope"). Not yet ported: `toStream` of an
+//! `InstantiationList` and a `SkolemList`, which wait for those classes (and
+//! `theory::InferenceId`). `toStream` of a `smt::Model` is `toStream_model`
+//! and of an `UnsatCore` `toStream_core`; the body of the first, which the
+//! printers' overrides call, is the function `Printer_toStream_model`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -32,6 +34,8 @@ use crate::options::language::Language;
 use crate::printer::ast::ast_printer::AstPrinter;
 use crate::printer::let_binding::LetBinding;
 use crate::printer::smt2::smt2_printer::Smt2Printer;
+use crate::proof::unsat_core::UnsatCore;
+use crate::smt::model::Model;
 use crate::theory::uf::function_const::FunctionConst;
 use crate::{Assert, Unhandled, stream};
 
@@ -71,6 +75,19 @@ pub trait Printer {
 
     /// Write a Kind out to a stream with this Printer.
     fn toStream_kind(&self, out: &mut dyn ostream, k: Kind);
+
+    /// Write a Model out to a stream with this Printer.
+    fn toStream_model(&self, out: &mut dyn ostream, m: &Model) {
+        Printer_toStream_model(self, out, m);
+    }
+
+    /// Write an UnsatCore out to a stream with this Printer.
+    fn toStream_core(&self, out: &mut dyn ostream, core: &UnsatCore) {
+        for i in core.iter() {
+            self.toStreamCmdAssert(out, i);
+            stream!(out, endl);
+        }
+    } /* Printer::toStream(UnsatCore) */
 
     /// Print command success status
     fn toStreamCmdSuccess(&self, out: &mut dyn ostream) {
@@ -491,6 +508,23 @@ pub trait Printer {
     /// by this printer.
     fn printUnknownCommand(&self, out: &mut dyn ostream, name: &str) {
         stream!(out, "ERROR: don't know how to print ", name, " command");
+    }
+}
+
+/// `Printer::toStream(out, m)`, `Printer`'s version of the virtual method:
+/// the provided method `toStream_model` calls it, and so do the overrides
+/// where cvc5's call `this->Printer::toStream(out, m)` (docs/porting.md,
+/// "Inheritance and virtual methods").
+pub fn Printer_toStream_model<P: Printer + ?Sized>(this: &P, out: &mut dyn ostream, m: &Model) {
+    // print the declared sorts
+    let dsorts = m.getDeclaredSorts();
+    for tn in dsorts {
+        this.toStreamModelSort(out, tn, m.getDomainElements(tn));
+    }
+    // print the declared terms
+    let dterms = m.getDeclaredTerms();
+    for n in dterms {
+        this.toStreamModelTerm(out, n, &m.getValue(n));
     }
 }
 

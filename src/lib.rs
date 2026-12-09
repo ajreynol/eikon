@@ -17,6 +17,8 @@ pub mod expr;
 pub mod include;
 pub mod options;
 pub mod printer;
+pub mod proof;
+pub mod smt;
 pub mod theory;
 pub mod util;
 
@@ -44,6 +46,7 @@ pub use crate::options::language::{Language, language};
 pub use crate::options::managed_streams::{ManagedErr, ManagedIn, ManagedOut, ManagedStream};
 pub use crate::options::option_exception::{FatalOptionException, OptionException};
 pub use crate::options::options::Options;
+pub use crate::proof::unsat_core::UnsatCore;
 pub use crate::theory::builtin::abstract_type::{AbstractType, AbstractTypeHashFunction};
 pub use crate::theory::builtin::generic_op::{GenericOp, GenericOpHashFunction};
 pub use crate::theory::datatypes::project_op::{ProjectOp, ProjectOpHashFunction};

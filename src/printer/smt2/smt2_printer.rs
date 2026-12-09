@@ -16,11 +16,10 @@
 //! terms, of real algebraic numbers and indexed root predicates (libpoly),
 //! of `match`, `set.universe` and the other extended set operators, of
 //! codatatypes in datatype declarations, and the commands `declare-pool`,
-//! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`. Nor
-//! `toStreamWithLetify`, which cvc5 declares but does not define
-//! (docs/cvc5-changes.md, "Code that nothing reaches"). Not yet ported:
-//! `toStream` of a `smt::Model` and of an `UnsatCore`, which wait for those
-//! classes, and `sygusGrammarString`, which waits for
+//! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`, and the
+//! printing of a model's heap. Nor `toStreamWithLetify`, which cvc5 declares
+//! but does not define (docs/cvc5-changes.md, "Code that nothing reaches").
+//! Not yet ported: `sygusGrammarString`, which waits for
 //! `theory::datatypes::utils::sygusToBuiltin`: the commands that print a
 //! grammar stop with `Unimplemented` when they are given one.
 
@@ -44,7 +43,9 @@ use crate::include::cvc5::cvc5_types::modes;
 use crate::options::io_utils;
 use crate::options::printer_options::ModelUninterpPrintMode;
 use crate::printer::let_binding::LetBinding;
-use crate::printer::printer::Printer;
+use crate::printer::printer::{Printer, Printer_toStream_model};
+use crate::proof::unsat_core::UnsatCore;
+use crate::smt::model::Model;
 use crate::theory::builtin::abstract_type::AbstractType;
 use crate::theory::builtin::generic_op::GenericOp;
 use crate::theory::datatypes::project_op::ProjectOp;
@@ -1161,6 +1162,32 @@ impl Printer for Smt2Printer {
 
     fn toStream_kind(&self, out: &mut dyn ostream, k: Kind) {
         stream!(out, Self::smtKindString(k));
+    }
+
+    fn toStream_core(&self, out: &mut dyn ostream, core: &UnsatCore) {
+        stream!(out, "(", endl);
+        if core.useNames() {
+            // use the names
+            let cnames = core.getCoreNames();
+            for cn in cnames {
+                stream!(out, quoteSymbol(cn), endl);
+            }
+        } else {
+            // otherwise, use the formulas
+            for i in core.iter() {
+                stream!(out, i, endl);
+            }
+        }
+        stream!(out, ")", endl);
+    } /* Smt2Printer::toStream(UnsatCore, map<Expr, string>) */
+
+    fn toStream_model(&self, out: &mut dyn ostream, m: &Model) {
+        // print the model
+        stream!(out, "(", endl);
+        // don't need to print approximations since they are built into choice
+        // functions in the values of variables.
+        Printer_toStream_model(self, out, m);
+        stream!(out, ")", endl);
     }
 
     fn toStreamModelSort(&self, out: &mut dyn ostream, tn: &TypeNode, elements: &[Node]) {
