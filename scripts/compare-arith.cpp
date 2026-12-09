@@ -426,9 +426,19 @@ std::string preds(const Cardinality& c)
          + b(c.isLargeFinite()) + b(c.isInfinite()) + b(c.isCountable());
 }
 
+// What eikon prints for a cardinality that cvc5 prints as `printed`: the
+// same, but for a large finite one, which cvc5 prints as 2^64 and eikon as
+// ">= 2^64", because eikon does not copy that bug (docs/cvc5-changes.md,
+// "Printing a large finite cardinality").
+std::string showCard(const Cardinality& c, const std::string& printed)
+{
+  return c.isLargeFinite() ? ">= 2^64" : printed;
+}
+
 std::string queries(const Cardinality& c)
 {
-  std::string s = preds(c) + "," + c.toString() + "," + str(c);
+  std::string s = preds(c) + "," + showCard(c, c.toString()) + ","
+                  + showCard(c, str(c));
   if (c.isFinite() && !c.isLargeFinite())
   {
     s += "," + c.getFiniteCardinality().toString();
@@ -476,11 +486,11 @@ void cardinalities(const std::vector<std::string>& f, std::ostream& out)
   {
     Cardinality a = x;
     a += y;
-    r.push_back(a.toString());
+    r.push_back(showCard(a, a.toString()));
     a *= z;
-    r.push_back(a.toString());
+    r.push_back(showCard(a, a.toString()));
     a ^= y;
-    r.push_back(a.toString());
+    r.push_back(showCard(a, a.toString()));
     a ^= z;
     r.push_back(queries(a));
   }

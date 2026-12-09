@@ -34,15 +34,21 @@ must match, where a cvc5 file goes, and what is still undecided).
 - **cvc5 at the pin is the ground truth.** Port from its source in
   `deps/cvc5`, not from memory of cvc5 or from another revision. Match the
   binary's behaviour, not your reading of the code: when unsure, run
-  `deps/cvc5/build/bin/cvc5` (a safe build) on a small input. Behaviour you
-  think is a bug in cvc5 still gets matched, and recorded (next rule). Never
-  edit `deps/cvc5`.
+  `deps/cvc5/build/bin/cvc5` (a safe build) on a small input. Never edit
+  `deps/cvc5`.
 - **Notice what is wrong in cvc5, and write it down for cvc5.** A bug, a
   check that lets through what safe mode means to exclude, a message that
   suggests an option safe mode refuses, dead code: add it to
   `docs/cvc5-changes.md`, which is addressed to cvc5's maintainers, with an
   input, the safe build's output, links into cvc5's source at the pin, why it
   is wrong, and a suggested change.
+- **Don't copy cvc5's bugs.** Once a bug is shown (on the binary, or with
+  cvc5's own code), eikon does the right thing, as cvc5 will once it is
+  fixed: usually the change suggested in `docs/cvc5-changes.md`, whose entry
+  then says what eikon does. Comment the place in eikon with what cvc5 does
+  and the entry's title, make the comparison scripts expect the difference,
+  and list it in `docs/porting.md` ("What must match"). Behaviour that is
+  only unusual is matched.
 - **ava6 is not the reference.** It can show which code safe mode reaches,
   and the kind of deletion wanted; it is out of date and restructured, so
   never port from it, and never delete because ava6 did.

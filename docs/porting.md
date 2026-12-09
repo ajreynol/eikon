@@ -9,8 +9,8 @@ and are decided once, here, before the code depends on them.
 **cvc5 at the commit in [scripts/deps.lock](../scripts/deps.lock), built as
 its `safe` build, is the ground truth.** eikon ports that revision's source
 and is compared with that build's binary. When eikon and cvc5 differ, eikon
-is wrong. That includes behaviour that looks like a bug in cvc5: it is
-matched, and recorded (below). [scripts/fetch-cvc5](../scripts/fetch-cvc5)
+is wrong, unless cvc5 is: a bug in cvc5 is not copied (below).
+[scripts/fetch-cvc5](../scripts/fetch-cvc5)
 restores the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`,
 as [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 
@@ -20,9 +20,18 @@ that lets through what safe mode means to exclude, a message that suggests
 an option safe mode refuses, code that nothing reaches. Each is recorded in
 [cvc5-changes.md](cvc5-changes.md), which is addressed to cvc5's
 maintainers: what happens at the pin, with an input that shows it, where in
-cvc5's source, why it is wrong, and what we suggest. eikon matches cvc5's
-behaviour anyway, with one exception: what safe mode means to exclude but
-lets through is deleted like the rest (below).
+cvc5's source, why it is wrong, and what we suggest.
+
+**cvc5's bugs are not copied.** Once a bug is shown, on the binary or with
+cvc5's own code, eikon does what cvc5 will do once it is fixed: usually the
+change the entry suggests, as if cvc5 had made it. The place in eikon says
+in a comment what cvc5 does, and names the entry; the entry says what eikon
+does; the comparisons expect the difference; and it is listed below ("What
+must match"). Behaviour that is only unusual, or that answers do not depend
+on, is matched. What safe mode means to exclude but lets through is deleted
+like the rest (below). When the pin moves, each difference is looked at
+again: where cvc5 has fixed the bug, eikon follows cvc5's fix, and the entry
+goes.
 
 **Safe mode decides the scope, and what it excludes is deleted.** cvc5's
 `safe` build (`configure.sh safe`) defines `CVC5_SAFE_MODE`: its
@@ -150,6 +159,28 @@ example, which side of an equality comes first after rewriting:
 creates terms when cvc5 does, frees them when cvc5 does (below), and a
 difference in the order of terms is a bug, except where an enumeration is
 numbered without what was deleted (above).
+
+**Except where cvc5 is wrong.** These are the differences that come from
+not copying a bug in cvc5 ([cvc5-changes.md](cvc5-changes.md) has each), and
+how the comparisons treat them:
+
+- A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
+  ("Printing a large finite cardinality"). compare-arith and compare-nodes
+  print eikon's form for cvc5.
+- A copy of a `SetEnumerator` keeps the elements it has drawn ("Copying a
+  set enumerator loses the elements it has seen"). No comparison copies one
+  that has drawn any.
+- `TypeEnumerator` has no check in `isFinished`, and the check of
+  `operator*` with the `assertions` feature on every compiler
+  ("TypeEnumerator's checks create nodes, on some compilers"). It makes no
+  nodes, so compare-nodes `--assertions` expects cvc5's ids.
+- The tester's type rule checks its operator ("The tester's type rule does
+  not check its operator"); the rule of `@bv` does not write to a null error
+  stream ("A type rule writes to a null error stream"); the rule of pool
+  annotations writes its errors to the error stream, the add-to-pool one
+  with a message of its own ("A pool annotation's type error names another
+  attribute"). On these cvc5 crashes, accepts an ill-typed term, or throws
+  where it should return the null type; compare-nodes builds none of them.
 
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
@@ -379,10 +410,10 @@ deleted by its owner) is a `Box<dyn Trait>`; one lent is a `&dyn Trait` or
 `&mut dyn Trait`, and an override that returns its own class
 (`BooleanEnumerator& operator++()`) returns the trait object. A copy
 constructor is `Clone`: derived where it copies member by member, and
-written out as cvc5 writes it otherwise, even where it leaves a member out
-([src/theory/sets/theory_sets_type_enumerator.rs](../src/theory/sets/theory_sets_type_enumerator.rs)).
-A destructor that cvc5 writes out is `Drop` and does what it does, in its
-order ([src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
+written out as cvc5 writes it otherwise (`ArrayEnumerator`'s makes the array
+type again). A destructor that cvc5 writes out is `Drop` and does what it
+does, in its order (both in
+[src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
 Two cases are still open (below).
 
 **Conventions** (decided):
@@ -544,6 +575,12 @@ but not yet agreed with the maintainer:
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
+- A `std::vector` that grows copies its elements when their class has no
+  move constructor (`TypeEnumerator`); a Rust `Vec` moves them. The copy
+  holds the nodes its original holds, and destroying the original frees none
+  of them, so no node is made or freed differently. The one copy that
+  differed from its original, `SetEnumerator`'s, is a bug that eikon does
+  not copy (above, "What must match").
 - A pointer to an object that the callee keeps but does not own
   (`TypeEnumeratorProperties* tep`, which the model builder owns and every
   enumerator it is given keeps) is an `Rc`: the parameter is an
@@ -558,11 +595,6 @@ but not yet agreed with the maintainer:
   argument filled in as `None` by the generator, from the table
   `_PARAMETERS` in [src/expr/rust_expr.py](../src/expr/rust_expr.py), which
   gives the function's number of parameters.
-- A check that cvc5 compiles only on compilers other than clang
-  (`TypeEnumerator::isFinished` and `operator*`) is left out, with and
-  without the `assertions` feature, because the reference build is
-  compiled by Apple clang and the check has side effects on node ids
-  ([cvc5-changes.md](cvc5-changes.md#typeenumerators-checks-create-nodes-on-some-compilers)).
 
 **Not yet decided**, and code that depends on one waits:
 
@@ -585,13 +617,6 @@ but not yet agreed with the maintainer:
   and so which ids they keep if built again. eikon follows cvc5's order where
   cvc5 writes the destructor out, and Rust's otherwise; no comparison has
   shown a difference yet.
-- **Copies made by containers.** A `std::vector` that grows copies the
-  elements of a class without a move constructor (`TypeEnumerator`), and a
-  Rust `Vec` moves them. Where a copy differs from its original
-  ([cvc5-changes.md](cvc5-changes.md#copying-a-set-enumerator-loses-the-elements-it-has-seen)),
-  cvc5's results depend on when its vectors grow. `DatatypesEnumerator`
-  makes all its children before it increments any, so its copies are equal
-  to their originals; `TermEnumeration`, not yet ported, will not be.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields

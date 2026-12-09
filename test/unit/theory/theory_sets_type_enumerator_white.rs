@@ -138,3 +138,27 @@ fn bv() {
     ASSERT_THROW!(setEnumerator.inc().star(), NoMoreValuesException);
     assert!(setEnumerator.isFinished());
 }
+
+/// eikon only: a copy of a set enumerator that has drawn elements continues
+/// where the original is, where cvc5's copy returns the empty set from then
+/// on (docs/cvc5-changes.md, "Copying a set enumerator loses the elements it
+/// has seen").
+#[test]
+fn copy_continues() {
+    let t = TestTheoryWhiteSetsTypeEnumerator::SetUp();
+    let nm = &t.d_nodeManager;
+    let mut original = eikon::theory::TypeEnumerator::new(&nm.mkSetType(&nm.booleanType()), None);
+    original.inc();
+    original.inc();
+    let mut copy = original.clone();
+    let mut n = 0;
+    while !original.isFinished() {
+        assert!(!copy.isFinished());
+        assert!(original.star() == copy.star());
+        original.inc();
+        copy.inc();
+        n += 1;
+    }
+    assert!(copy.isFinished());
+    assert_eq!(n, 2);
+}

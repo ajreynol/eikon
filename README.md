@@ -22,7 +22,11 @@ without being redesigned.
 - **Faithful** means the same verdicts (`sat`, `unsat`, `unknown`) and the
   same models as cvc5 on the same input and options. cvc5 at the commit in
   [scripts/deps.lock](scripts/deps.lock) is the ground truth, and a
-  difference from it is a bug in eikon. Proofs need not be identical to cvc5's.
+  difference from it is a bug in eikon, but for bugs in cvc5, which eikon
+  does not copy: it does what cvc5 will do once they are fixed, and records
+  them for cvc5's maintainers in
+  [docs/cvc5-changes.md](docs/cvc5-changes.md). Proofs need not be
+  identical to cvc5's.
 - **Safe mode only, and nothing outside it.** cvc5's safe mode admits no
   expert options or theories, and no feature without full proof and model
   support

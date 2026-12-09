@@ -9,10 +9,12 @@ input that shows it and what the safe build (`configure.sh safe`, run with no
 options unless one is shown) prints, points to the source, says why we think
 it is wrong, and suggests a change.
 
-eikon matches cvc5's behaviour anyway. The one exception is when safe mode
-means to exclude something but lets it through; then eikon leaves it out (see
-[porting.md](porting.md)). An entry is removed when the pin moves past a
-fix.
+eikon does not copy what an entry describes. It does what cvc5 should do,
+usually the suggested change, as if cvc5 had made it, and each entry says
+what eikon does; what safe mode means to exclude but lets through, eikon
+leaves out (see [porting.md](porting.md)). When the pin moves past a fix, the
+entry is removed, and eikon follows cvc5's fix where it differs from
+eikon's.
 
 ## Extended set operators get past safe mode
 
@@ -294,6 +296,9 @@ argument and drop it in safe and stable builds, as `IllegalChecker` already
 does. Don't print the "already its current value" remark for an option that
 `setDefaultsPre` fixes.
 
+eikon has not ported these messages yet. When it does, it prints them
+without the hints, and without the remark.
+
 ## Kinds that nothing builds
 
 Three kinds are declared and handled in places, but nothing constructs them:
@@ -353,6 +358,8 @@ what is expected, for example "Expecting the term of an add-to-pool
 annotation to have the element type of the pool."; and write the other
 three errors to `errOut` and return the null type, as the other rules do.
 
+eikon makes the suggested change, with that message.
+
 ## A type rule writes to a null error stream
 
 A type rule's `errOut` may be null: `Node::getType` and `getTypeOrNull`
@@ -378,7 +385,7 @@ Linked with the safe build's objects, this ends with a segmentation fault.
 No input reaches it: `@bv` is built only by `RewriteDbNodeConverter`, with
 integer constants
 ([rewrite_db_term_process.cpp:80-89](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/rewriter/rewrite_db_term_process.cpp#L80-L89)).
-eikon matches it as far as safe Rust allows: it panics there.
+eikon makes the suggested change: it returns the null type.
 
 **Suggested change:** wrap the write in `if (errOut)`, as the other rules
 do.
@@ -423,12 +430,12 @@ Unhandled case encountered arg must be a datatype constructor, selector, or test
 
 `t2` reads past the end of the children of `Int`, a type with none, and the
 program ends with a segmentation fault. The parser makes `APPLY_TESTER` only
-with a tester (`(_ is c)`), so no SMT-LIB input reaches this. eikon matches
-it as far as safe Rust allows: it panics where cvc5 reads past the end.
+with a tester (`(_ is c)`), so no SMT-LIB input reaches this. eikon makes the
+suggested change: both terms have the null type.
 
 **Suggested change:** begin the rule as the other two do: if the operator's
 type is not a tester type (`isDatatypeTester()`), write "expected tester to
-apply" and return the null type, whether or not it checks.
+apply" and return the null type, before anything else is checked.
 
 ## Printing a large finite cardinality
 
@@ -465,12 +472,12 @@ This cardinality is finite, but too large to represent.
 
 No output of the safe build prints a large cardinality that we found (the
 message of the sets' cardinality extension prints only infinite ones), so
-this shows in trace output and in debug builds. eikon matches it: with the
-`assertions` feature it fails the same assertion, and without, it prints the
-same number.
+this shows in trace output and in debug builds. eikon makes the suggested
+change: it prints `>= 2^64`, with and without assertions.
 
 **Suggested change:** print a large finite cardinality as such, for example
-`> 2^64`, in `operator<<`, before it calls `getFiniteCardinality()`.
+`>= 2^64` (a cardinality is large from 2^64 on), in `operator<<`, before it
+calls `getFiniteCardinality()`.
 
 ## Copying a set enumerator loses the elements it has seen
 
@@ -536,8 +543,8 @@ second such type is enumerated, every later sample of a set is the empty set.
 We have not found an input whose output this changes; it skews the samples,
 which only guide the search.
 
-eikon matches it: its `SetEnumerator`'s `Clone` leaves out `d_elementsSoFar`
-too, and gives the same sequence.
+eikon makes the suggested change: its `SetEnumerator` is copied member by
+member, and the copy continues where the original is.
 
 **Suggested change:** delete the copy constructor, so that the implicit one
 copies every member, `d_elementsSoFar` included; or add
@@ -599,10 +606,10 @@ bound variable is node 409 with the safe build's object and 411 with the
 check: the check made two nodes (the constituent's 31st value) that nothing
 uses.
 
-eikon follows the safe build, which is compiled with clang and without
-assertions: it has neither check. When it had the one in `isFinished`, its
-`assertions` build disagreed with cvc5 in its node ids after enumerating an
-array type.
+eikon makes the suggested change: it has no check in `isFinished`, and the
+one in `operator*` with its `assertions` feature, on every compiler. Its
+`assertions` build then numbers nodes as the safe build does; when it had
+the check in `isFinished`, it did not, after enumerating an array type.
 
 **Suggested change:** make the check in `isFinished` free of side effects,
 or drop it (the one in `operator*` covers the same property, from the other
@@ -647,4 +654,5 @@ We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them. eikon leaves out `hasCycles` and
 `getFixedCardinality`; the others are in files it has not ported yet. It
-keeps the generator's branch as cvc5 has it.
+keeps the generator's branch, which guards against a kinds file that the
+validator might let through one day, and passes it the file name.

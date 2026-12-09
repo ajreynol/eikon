@@ -29,7 +29,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+#[cfg(feature = "assertions")]
+use crate::Assert;
 use crate::base::exception::Exception;
+#[cfg(feature = "assertions")]
+use crate::base::exception::{catch, rethrow};
 use crate::exception_class;
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
@@ -146,25 +150,48 @@ impl TypeEnumerator {
         }
     }
 
-    // eikon: cvc5 checks here, with assertions, that `operator*` throws
-    // `NoMoreValuesException` exactly when the enumerator is finished, and in
-    // `star` that the value is a constant; it compiles the checks out when
-    // the compiler is clang (`!defined(__clang__)` here,
-    // `!(defined(__APPLE__) && defined(__clang__))` in `star`), to avoid a
-    // bug of clang 3.0. The reference build is compiled by Apple clang, so
-    // eikon leaves both checks out, with and without the `assertions`
-    // feature. They are not free of effects: the check here calls the
-    // enumerator's `operator*`, which makes the next value of an enumerator
-    // that its owner only increments and asks whether it is finished (as the
-    // array enumerator does its constituents'), so a build with them numbers
-    // terms differently (docs/cvc5-changes.md, "TypeEnumerator's checks
-    // create nodes, on some compilers").
+    // eikon: with assertions, cvc5 checks here that `operator*` throws
+    // `NoMoreValuesException` exactly when the enumerator is finished, by
+    // calling it, but not when the compiler is clang
+    // (`!defined(__clang__)`); and in `star` the converse, but not when it is
+    // Apple's clang (`!(defined(__APPLE__) && defined(__clang__))`), to avoid
+    // a bug of clang 3.0. The check here is not free of effects: `operator*`
+    // makes the next value of an enumerator that its owner only increments
+    // and asks whether it is finished (as the array enumerator does its
+    // constituents'), so a build with it numbers nodes differently
+    // (docs/cvc5-changes.md, "TypeEnumerator's checks create nodes, on some
+    // compilers"). eikon does not copy the bug: it leaves this check out, and
+    // makes the one in `star`, which has no such effect, with the
+    // `assertions` feature on any compiler.
     pub fn isFinished(&mut self) -> bool {
         self.d_te.isFinished()
     }
 
     pub fn star(&mut self) -> Node {
-        self.d_te.star()
+        #[cfg(feature = "assertions")]
+        {
+            match catch(|| self.d_te.star()) {
+                Ok(n) => {
+                    Assert!(
+                        n.isConst(),
+                        "Term {} from type enumerator is not constant",
+                        n
+                    );
+                    Assert!(!self.isFinished());
+                    n
+                }
+                Err(e) => {
+                    if e.is::<NoMoreValuesException>() {
+                        Assert!(self.isFinished());
+                    }
+                    rethrow(e)
+                }
+            }
+        }
+        #[cfg(not(feature = "assertions"))]
+        {
+            self.d_te.star()
+        }
     }
 
     pub fn inc(&mut self) -> &mut TypeEnumerator {

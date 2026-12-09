@@ -125,12 +125,15 @@ impl BitVectorConstantSymbolicTypeRule {
                 if !tn.isInteger() && !tn.isFullyAbstract() {
                     // eikon: cvc5 writes to `*errOut` without checking that
                     // errOut is not null, and dereferences a null pointer when
-                    // it is (docs/cvc5-changes.md). Unwrapping it is that
-                    // dereference: it panics where cvc5 crashes.
-                    let _ = write!(
-                        errOut.unwrap(),
-                        "expecting integer argument to symbolic bitvector constant"
-                    );
+                    // it is (docs/cvc5-changes.md, "A type rule writes to a
+                    // null error stream"). eikon does not copy the bug: it
+                    // checks, as every other rule does.
+                    if let Some(errOut) = errOut {
+                        let _ = write!(
+                            errOut,
+                            "expecting integer argument to symbolic bitvector constant"
+                        );
+                    }
                     return TypeNode::null();
                 }
             }

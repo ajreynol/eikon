@@ -360,8 +360,9 @@ int main()
       bool ce = tn.isClosedEnumerable();
       bool less = tn.isCardinalityLessThan(lt);
       // A large finite cardinality is printed as "large": cvc5 prints it
-      // through getFiniteCardinality, which asserts that it is not large
-      // (docs/cvc5-changes.md), and eikon follows with assertions.
+      // as 2^64, which is not its cardinality, and eikon, which does not copy
+      // that bug, as ">= 2^64" (docs/cvc5-changes.md, "Printing a large
+      // finite cardinality").
       std::cout << "card=";
       if (card.isLargeFinite())
       {

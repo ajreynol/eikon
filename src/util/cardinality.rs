@@ -516,8 +516,16 @@ impl fmt::Display for Cardinality {
     /// `std::ostream& operator<<(std::ostream& out, const Cardinality& c)`
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let c = self;
+        // eikon: cvc5 prints a finite cardinality through
+        // getFiniteCardinality(), which asserts that it is not large, and
+        // without assertions prints `d_card - 1` of a large one, 2^64, which
+        // is not its cardinality (docs/cvc5-changes.md, "Printing a large
+        // finite cardinality"). eikon does not copy the bug: it prints a large
+        // finite cardinality, which is at least 2^64, as `>= 2^64`.
         if c.isUnknown() {
             write!(f, "Cardinality::UNKNOWN")
+        } else if c.isLargeFinite() {
+            write!(f, ">= 2^64")
         } else if c.isFinite() {
             write!(f, "{}", c.getFiniteCardinality())
         } else {

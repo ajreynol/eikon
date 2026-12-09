@@ -309,3 +309,15 @@ fn cardinalities() {
     assert_eq!((&z ^ &z).compare(&(&x ^ &z)), Cardinality::EQUAL);
     assert_eq!((&z ^ &z).getBethNumber(), 3);
 }
+
+/// eikon only: a large finite cardinality prints as at least 2^64, where cvc5
+/// prints 2^64 (docs/cvc5-changes.md, "Printing a large finite cardinality").
+#[test]
+fn print_large_finite() {
+    let c = Cardinality::new(Integer::new_str("18446744073709551616", None));
+    let large = &c ^ &c;
+    assert!(large.isLargeFinite());
+    assert_eq!(large.to_string(), ">= 2^64");
+    assert_eq!(large.toString(), ">= 2^64");
+    assert_eq!(Cardinality::new(5).to_string(), "5");
+}

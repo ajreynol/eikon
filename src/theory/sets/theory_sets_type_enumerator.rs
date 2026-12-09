@@ -2,10 +2,12 @@
 //!
 //! Set enumerator implementation.
 //!
-//! eikon: the copy constructor leaves out `d_elementsSoFar`, as cvc5's does,
-//! so a copy of an enumerator that has found elements gives other sets than
-//! the original (docs/cvc5-changes.md, "Copying a set enumerator loses the
-//! elements it has seen"). The set's index is cvc5's
+//! eikon: cvc5's copy constructor copies every member but `d_elementsSoFar`,
+//! so a copy of an enumerator that has drawn an element returns the empty
+//! set from then on and never finishes (docs/cvc5-changes.md, "Copying a set
+//! enumerator loses the elements it has seen"). eikon does not copy the bug:
+//! its copy is member by member (a derived `Clone`), as cvc5's will be once
+//! fixed, and continues where the original is. The set's index is cvc5's
 //! `unsigned`, and `1 << d_elementsSoFar.size()` is an `int` shift that
 //! wraps at 32 bits, as the reference build computes it; neither is reached
 //! in practice. Trace output (`Trace("set-type-enum")`) is not ported.
@@ -26,6 +28,7 @@ use crate::theory::type_enumerator::{
 use crate::util::bitvector::BitVector;
 use crate::{Assert, throw};
 
+#[derive(Clone)]
 pub struct SetEnumerator {
     base: TypeEnumeratorInterface_data,
     /// a pointer to the node manager
@@ -55,22 +58,6 @@ impl SetEnumerator {
         };
         this.d_currentSet = this.d_nodeManager.mkConst(&EmptySet::new(r#type));
         this
-    }
-}
-
-impl Clone for SetEnumerator {
-    fn clone(&self) -> SetEnumerator {
-        let enumerator = self;
-        SetEnumerator {
-            base: TypeEnumeratorInterface_data::new(&enumerator.getType()),
-            d_nodeManager: Rc::clone(&enumerator.d_nodeManager),
-            d_elementEnumerator: enumerator.d_elementEnumerator.clone(),
-            d_isFinished: enumerator.d_isFinished,
-            // eikon: left out by cvc5's copy constructor (above).
-            d_elementsSoFar: Vec::new(),
-            d_currentSetIndex: enumerator.d_currentSetIndex,
-            d_currentSet: enumerator.d_currentSet.clone(),
-        }
     }
 }
 

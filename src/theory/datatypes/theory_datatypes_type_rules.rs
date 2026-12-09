@@ -207,6 +207,23 @@ impl DatatypeTesterTypeRule {
         errOut: Option<&mut dyn fmt::Write>,
     ) -> TypeNode {
         Assert!(n.getKind() == Kind::APPLY_TESTER);
+        // eikon: cvc5 does not check that the operator is a tester. It takes
+        // the first child of the operator's type to be the datatype tested,
+        // so it accepts a function of a datatype as a tester and reads past
+        // the end of the children of a type that has none
+        // (docs/cvc5-changes.md, "The tester's type rule does not check its
+        // operator"). eikon does not copy the bug: it checks the operator
+        // first, as the rules of constructors and selectors do. (Without
+        // checking, the type is preComputeType's Boolean, as in cvc5, and this
+        // is not reached.) A tester's type is known when it is made, so this
+        // computes nothing that cvc5 does not.
+        let testType = n.getOperator().getTypeOrNull(None);
+        if !testType.isDatatypeTester() {
+            if let Some(errOut) = errOut {
+                let _ = write!(errOut, "expected tester to apply");
+            }
+            return TypeNode::null();
+        }
         if check {
             if n.getNumChildren() != 1 {
                 if let Some(errOut) = errOut {
@@ -214,12 +231,7 @@ impl DatatypeTesterTypeRule {
                 }
                 return TypeNode::null();
             }
-            let testType = n.getOperator().getTypeOrNull(None);
             let childType = n[0].getTypeOrNull(None);
-            // eikon: if the operator is not a tester, cvc5 reads past the end
-            // of its type's children where its type has none, and this
-            // panics (docs/cvc5-changes.md, "The tester's type rule does not
-            // check its operator").
             let t = testType.index(0);
             Assert!(t.isDatatype());
             if t.isParametricDatatype() {

@@ -142,9 +142,10 @@ class CodeGenerator:
             if "enumerator" in kind:
                 # eikon: cvc5 passes the kind, not the file name, as
                 # `filename`, which only an unreachable error message reads
-                # (docs/cvc5-changes.md, "Code that nothing reaches").
+                # (docs/cvc5-changes.md, "Code that nothing reaches"). eikon
+                # passes the file name.
                 self.register_enumerator(kind["enumerator"], kind_name,
-                                         theory_id, kind)
+                                         theory_id, filename)
 
     def fill_template_data(self):
         self.fill_template(self.type_enumerator_includes_replacement_pattern,

@@ -13,12 +13,12 @@
 
 use std::fmt;
 
+use crate::Assert;
 use crate::expr::kind::Kind;
-use crate::expr::node::{Node, TNode, TypeCheckingExceptionPrivate};
+use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
-use crate::{Assert, throw};
 
 /// Type rule used for FORALL and EXISTS. Ensures the first argument is a
 /// bound variable list, the second argument has Boolean Type, and the third
@@ -174,44 +174,55 @@ impl QuantifierAnnotationTypeRule {
         check: bool,
         errOut: Option<&mut dyn fmt::Write>,
     ) -> TypeNode {
+        // eikon: cvc5 throws a TypeCheckingExceptionPrivate for the first
+        // three errors below, so `getTypeOrNull`, which promises the null
+        // type for an ill-typed term, throws on them; and for the fourth it
+        // writes the message of INST_ATTRIBUTE's (docs/cvc5-changes.md, "A
+        // pool annotation's type error names another attribute"). eikon does
+        // not copy the bugs: it writes each error to `errOut` and returns the
+        // null type, as the other rules do, and the fourth names the
+        // annotation.
         if check {
             let k = n.getKind();
             if k == Kind::INST_ATTRIBUTE {
                 if n.getNumChildren() > 1 {
                     // first must be a keyword
                     if n[0].getKind() != Kind::CONST_STRING {
-                        throw!(TypeCheckingExceptionPrivate::new(
-                            &n[0],
-                            "Expecting a keyword at the head of INST_ATTRIBUTE."
-                        ));
+                        if let Some(errOut) = errOut {
+                            let _ = write!(
+                                errOut,
+                                "Expecting a keyword at the head of INST_ATTRIBUTE."
+                            );
+                        }
+                        return TypeNode::null();
                     }
                 }
             } else if k == Kind::INST_POOL {
                 // arguments must have set types
                 for nn in n {
                     if !nn.getTypeOrNull(None).isSet() {
-                        throw!(TypeCheckingExceptionPrivate::new(
-                            n,
-                            "Expecting a set as argument."
-                        ));
+                        if let Some(errOut) = errOut {
+                            let _ = write!(errOut, "Expecting a set as argument.");
+                        }
+                        return TypeNode::null();
                     }
                 }
             } else if k == Kind::INST_ADD_TO_POOL || k == Kind::SKOLEM_ADD_TO_POOL {
                 let tn = n[0].getTypeOrNull(None);
                 let tn1 = n[1].getTypeOrNull(None);
                 if !tn1.isSet() {
-                    throw!(TypeCheckingExceptionPrivate::new(
-                        n,
-                        "Expecting a set as argument."
-                    ));
+                    if let Some(errOut) = errOut {
+                        let _ = write!(errOut, "Expecting a set as argument.");
+                    }
+                    return TypeNode::null();
                 }
                 if tn1.getSetElementType() != tn {
-                    // eikon: cvc5's message, although this is not
-                    // INST_ATTRIBUTE (docs/cvc5-changes.md, "A pool
-                    // annotation's type error names another attribute").
                     if let Some(errOut) = errOut {
-                        let _ =
-                            write!(errOut, "Expecting a keyword at the head of INST_ATTRIBUTE.");
+                        let _ = write!(
+                            errOut,
+                            "Expecting the term of an add-to-pool annotation to have the \
+                             element type of the pool."
+                        );
                     }
                     return TypeNode::null();
                 }
