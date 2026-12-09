@@ -9,6 +9,8 @@
 //! `eikon::String`.
 //!
 //! And for RealAlgebraicNumber, as cvc5's safe build has it, without libpoly.
+//!
+//! And for DidYouMean and the SMT-LIB quoting of symbols and strings.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -837,6 +839,50 @@ fn algebraic_numbers(f: &[&str]) -> String {
     r.join(" ")
 }
 
+/// The bytes of a field `x<hex>`, as UTF-8.
+fn unhex_utf8(h: &str) -> String {
+    let bytes: Vec<u8> = (1..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+        .collect();
+    String::from_utf8(bytes).unwrap()
+}
+
+/// `x` and the hex of the bytes of s.
+fn hex(s: &str) -> String {
+    let mut o = String::from("x");
+    for c in s.bytes() {
+        o.push_str(&format!("{c:02x}"));
+    }
+    o
+}
+
+/// W input word...
+fn did_you_mean(f: &[&str]) -> String {
+    let mut d = eikon::DidYouMean::default();
+    for w in &f[2..] {
+        d.addWord(&unhex_utf8(w));
+    }
+    let input = unhex_utf8(f[1]);
+    let m = d.getMatch(&input);
+    let ms = if m.is_empty() {
+        "-".to_string()
+    } else {
+        m.iter().map(|w| hex(w)).collect::<Vec<_>>().join(",")
+    };
+    format!("{ms}\t{}", hex(&d.getMatchAsString(&input)))
+}
+
+/// U s
+fn quoting(f: &[&str]) -> String {
+    let s = unhex_utf8(f[1]);
+    format!(
+        "{}\t{}",
+        hex(&eikon::quoteSymbol(&s)),
+        hex(&eikon::quoteString(&s))
+    )
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -855,6 +901,8 @@ fn main() {
             "E" => escapes(&f),
             "T" => string_methods(&f),
             "A" => algebraic_numbers(&f),
+            "W" => did_you_mean(&f),
+            "U" => quoting(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

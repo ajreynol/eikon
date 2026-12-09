@@ -18,6 +18,10 @@ src/util/string.cpp. An exception message is compared as the codes of its
 characters: cvc5's message holds the byte it rejects, eikon's the character
 of that code (src/util/string.rs).
 
+It also compares DidYouMean (src/util/didyoumean.cpp: the matches and the
+message for an input among random words) and the SMT-LIB quoting of symbols
+and strings (src/util/smt2_quote_string.cpp).
+
 It also compares RealAlgebraicNumber as cvc5's safe build has it, without
 libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
 undefined): the constructors from Integer and Rational, the queries, the
@@ -49,6 +53,8 @@ SOURCES = [
     "src/util/divisible.cpp",
     "src/util/regexp.cpp",
     "src/util/real_algebraic_number_poly_imp.cpp",
+    "src/util/didyoumean.cpp",
+    "src/util/smt2_quote_string.cpp",
     "src/base/check.cpp",
     "src/base/exception.cpp",
 ]
@@ -149,7 +155,7 @@ def random_string(rng):
 # whose fields are separated by tabs, and the share of the cases that are of
 # one of them. The other cases go 60% to Integer and Rational and 40% to
 # BitVector, Cardinality and the structs.
-NEW_KINDS = "ET"
+NEW_KINDS = "ETWU"
 NEW_SHARE = 0.3
 
 
@@ -251,8 +257,51 @@ def escape_case(rng):
     return f"E\t{maxCodePoint}\tx{s.encode().hex()}"
 
 
+# Pieces of the words of the "W" cases: few, so that words share prefixes and
+# are near one another, with letters in both cases.
+WORD_PIECES = ["a", "b", "ab", "ba", "A", "B", "-", "x", "inst", "Inst", "tag", "::",
+               "*", "e", "é"]
+
+
+def random_word(rng):
+    return "".join(rng.choice(WORD_PIECES) for _ in range(rng.choice([0, 1, 1, 2, 2, 3, 4, 6])))
+
+
+def didyoumean_case(rng):
+    # At least one word: with none, cvc5 reads an empty vector, and eikon
+    # returns no match (docs/cvc5-changes.md, "`DidYouMean::getMatch` reads an
+    # empty vector").
+    words = [random_word(rng) for _ in range(rng.choice([1, 1, 2, 3, 5, 12, 30]))]
+    r = rng.random()
+    if r < 0.2:
+        word = rng.choice(words)
+    elif r < 0.5:
+        # a word changed a little: a prefix, a letter swapped, its case changed
+        w = rng.choice(words)
+        i = rng.randint(0, len(w))
+        word = rng.choice([w[:i], w[i:], w[:i] + w[i + 1:i + 2] + w[i:i + 1] + w[i + 2:],
+                           w.upper(), w + rng.choice(WORD_PIECES)])
+    else:
+        word = random_word(rng)
+    return "W\t" + "\t".join("x" + v.encode().hex() for v in [word] + words)
+
+
+QUOTE_PIECES = ["a", "Z", "0", "9", "|", "\\", '"', " ", "~!@$%^&*_-+=<>.?/", "#", "(",
+                "'", ":", "é", "\U0001F600", "||", '""', "\t", "\n", ";", "{", "}"]
+
+
+def quote_case(rng):
+    v = "".join(rng.choice(QUOTE_PIECES) for _ in range(rng.choice([0, 1, 1, 2, 3, 5, 8])))
+    return f"U\tx{v.encode().hex()}"
+
+
 def new_case(rng, fixed):
-    if rng.random() < 0.45:
+    r = rng.random()
+    if r < 0.12:
+        return didyoumean_case(rng)
+    if r < 0.24:
+        return quote_case(rng)
+    if r < 0.6:
         return escape_case(rng)
     return string_case(rng)
 
@@ -497,7 +546,8 @@ def main():
     summary += ", " + ", ".join(f"{kinds.get(k, 0)} {name}" for k, name in
                                 [("B", "bit-vector"), ("S", "bit-vector string"),
                                  ("X", "struct"), ("C", "cardinality"),
-                                 ("E", "string escapes"), ("T", "string")])
+                                 ("E", "string escapes"), ("T", "string"),
+                                 ("W", "did-you-mean"), ("U", "quoting")])
     summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")

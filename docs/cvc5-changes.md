@@ -603,6 +603,29 @@ there.
 the help of `--lang`, and the options `tptpModels` and
 `tptpModelVerification`.
 
+## `DidYouMean::getMatch` reads an empty vector
+
+`getMatch` scores each word it has, sorts the scores and reads the best one
+as `scores.begin()->first`
+([didyoumean.cpp:132-133](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/didyoumean.cpp#L132-L133)).
+With no words there are no scores, and that dereferences the begin of an
+empty vector. Compiled from cvc5's `src/util/didyoumean.cpp`,
+
+```c++
+cvc5::internal::DidYouMean d;
+d.getMatch("x");
+```
+
+dies with a segmentation fault (exit code 139). Neither caller reaches it:
+the options handler passes the trace tags
+([options_handler.cpp:56-64](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L56-L64))
+and the driver the option names
+([main/options_template.cpp:172-183](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/options_template.cpp#L172-L183)),
+neither of them empty. eikon makes the suggested change.
+
+**Suggested change:** return no match when there are no scores, before
+`scores.begin()` is read.
+
 ## Code that nothing reaches
 
 - `DatatypesEnumerator::hasCycles`

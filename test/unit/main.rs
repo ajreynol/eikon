@@ -35,6 +35,7 @@ mod util {
     mod cardinality_black;
     mod check_white;
     mod datatype_black;
+    mod didyoumean_black;
     mod exception_black;
     mod integer_black;
     mod integer_white;

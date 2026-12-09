@@ -58,6 +58,7 @@ pub use crate::util::cardinality::{
 pub use crate::util::cardinality_class::{
     CardinalityClass, isCardinalityClassFinite, maxCardinalityClass,
 };
+pub use crate::util::didyoumean::DidYouMean;
 pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
 pub use crate::util::integer::Integer;
 pub use crate::util::rational::{Rational, RationalHashFunction};
@@ -67,6 +68,7 @@ pub use crate::util::real_algebraic_number::{
 pub use crate::util::regexp::{
     RegExpLoop, RegExpLoopHashFunction, RegExpRepeat, RegExpRepeatHashFunction,
 };
+pub use crate::util::smt2_quote_string::{quoteString, quoteSymbol};
 pub use crate::util::string::{String, strings};
 pub use crate::util::uninterpreted_sort_value::{
     UninterpretedSortValue, UninterpretedSortValueHashFunction,

@@ -27,11 +27,13 @@
 #include "util/bitvector.h"
 #include "util/bool.h"
 #include "util/cardinality.h"
+#include "util/didyoumean.h"
 #include "util/divisible.h"
 #include "util/integer.h"
 #include "util/rational.h"
 #include "util/real_algebraic_number.h"
 #include "util/regexp.h"
+#include "util/smt2_quote_string.h"
 #include "util/string.h"
 
 using namespace cvc5::internal;
@@ -749,6 +751,42 @@ void algebraicNumbers(const std::vector<std::string>& f, std::ostream& out)
   out << "\n";
 }
 
+std::string hex(const std::string& s)
+{
+  std::ostringstream o;
+  for (unsigned char c : s)
+  {
+    o << "0123456789abcdef"[c >> 4] << "0123456789abcdef"[c & 15];
+  }
+  return "x" + o.str();
+}
+
+// W input word...: DidYouMean's matches for input among the words (each field
+// is x and its hex), as getMatch and as getMatchAsString.
+void didYouMean(const std::vector<std::string>& f, std::ostream& out)
+{
+  DidYouMean d;
+  for (size_t i = 2; i < f.size(); ++i)
+  {
+    d.addWord(unhex(f[i].substr(1)));
+  }
+  std::string input = unhex(f[1].substr(1));
+  std::vector<std::string> m = d.getMatch(input);
+  std::string ms;
+  for (size_t i = 0; i < m.size(); ++i)
+  {
+    ms += (i == 0 ? "" : ",") + hex(m[i]);
+  }
+  out << (m.empty() ? "-" : ms) << "\t" << hex(d.getMatchAsString(input)) << "\n";
+}
+
+// U s: quoteSymbol(s) and quoteString(s).
+void quoting(const std::vector<std::string>& f, std::ostream& out)
+{
+  std::string s = unhex(f[1].substr(1));
+  out << hex(quoteSymbol(s)) << "\t" << hex(quoteString(s)) << "\n";
+}
+
 }  // namespace
 
 int main()
@@ -769,6 +807,8 @@ int main()
     else if (f[0] == "E") escapes(f, std::cout);
     else if (f[0] == "T") stringMethods(f, std::cout);
     else if (f[0] == "A") algebraicNumbers(f, std::cout);
+    else if (f[0] == "W") didYouMean(f, std::cout);
+    else if (f[0] == "U") quoting(f, std::cout);
   }
   return 0;
 }

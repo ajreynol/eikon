@@ -217,6 +217,9 @@ how the comparisons treat them:
   options of TPTP models, which nothing reads ("The output language
   `smt2-tptp` aborts at its first output"). compare-generated leaves the two
   options out of cvc5's tables; no regression uses them or `smt2-tptp`.
+- `DidYouMean::getMatch` with no words returns no match, where cvc5 reads
+  an empty vector ("`DidYouMean::getMatch` reads an empty vector"). No
+  caller in cvc5 has no words; compare-arith gives it at least one.
 
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
