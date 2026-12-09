@@ -11,7 +11,8 @@ eikon's kinds files are cvc5's without the kinds of what safe mode excludes
 cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
 before they are compared, so that the rest must agree, in cvc5's order.
 Likewise eikon has no options modules for the theories safe mode disables
-(OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's.
+(OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
+must the public tables of the options it has (options_public).
 
   scripts/compare-generated [OUT_DIR]
 
@@ -245,6 +246,193 @@ def compare_options(out):
     ok &= compare_as_is("io_utils: Scope's restores, in order",
                   re.findall(r"apply(\w+)\(&mut \*self\.d_ios, self\.d_\w+\);", rs),
                   re.findall(r"apply(\w+)\(d_ios, d_\w+\);", cpp))
+
+    ok &= compare_options_public(out, mkoptions)
+    return ok
+
+
+def compare_options_public(out, mkoptions):
+    """options_public: the options' enum, the map from names to it, the
+    names, and each option's case of get, set and getInfo, in order, without
+    the options eikon leaves out (those of the modules it does not have, and
+    OPTIONS_LEFT_OUT). A case is compared by what it reads, calls and
+    writes; the values in getInfo as numbers, strings or names. A case of set
+    that calls what eikon does not port (mkoptions.UNPORTED_SETTERS) must be
+    Unreachable! in eikon's."""
+    rs = read(os.path.join(out, "src", "options", "options_public.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "options", "options_public.cpp"))
+
+    def field(f):
+        """`opts.base.verbosity` and `opts.base().verbosity` as `base.verbosity`."""
+        return re.sub(r"^\w+\.", "", f.replace("()", "").replace("r#", ""))
+
+    # getInfo names the module and field of every option with a name; the
+    # options eikon leaves out are those whose module or field it has not.
+    theirs_info = re.findall(
+        r'case OptionEnum::(\w+):\s*return OptionInfo\{"([^"]*)", \{([^}]*)\}, \{([^}]*)\}, '
+        r'([\w.]+), OptionInfo::Category::(\w+), OptionInfo::(\w+)(?:<([\w:]+)>)?\{(.*)\}\};$',
+        block(cpp, "OptionInfo getInfo(", "\n}"), re.M)
+    gone = set()
+    for e, _, _, _, sbu, *_ in theirs_info:
+        if sbu != "false":
+            m, f = field(sbu).split(".")
+            if m in OPTION_MODULES_LEFT_OUT or f[:-len("WasSetByUser")] in OPTIONS_LEFT_OUT:
+                gone.add(e)
+
+    ok = True
+    ok &= compare("options_public: OptionEnum, in order",
+                  rust_enum(rs, "enum OptionEnum {"),
+                  [e for e in cxx_enum(cpp, "enum class OptionEnum {") if e not in gone],
+                  kinds=False)
+    ours_map = re.findall(r'^\s*\("([^"]*)", OptionEnum::(\w+)\),$',
+                          block(rs, "static NAME_TO_ENUM", "\n});"), re.M)
+    theirs_map = [(n, e) for n, e in re.findall(r'^\s*\{ "([^"]*)", OptionEnum::(\w+) \},$',
+                                                block(cpp, "NAME_TO_ENUM = {", "\n    };"), re.M)
+                  if e not in gone]
+    ok &= compare("options_public: NAME_TO_ENUM, in order", ours_map, theirs_map, kinds=False)
+    gone_names = {n for n, e in re.findall(r'^\s*\{ "([^"]*)", OptionEnum::(\w+) \},$', cpp, re.M)
+                  if e in gone}
+    ok &= compare("options_public: getNames, in order",
+                  re.findall(r'"([^"]*)"', block(rs, "pub fn getNames()", "\n}")),
+                  [n for n in re.findall(r'"([^"]*)"', block(cpp, "std::vector<std::string> getNames()", "\n}"))
+                   if n not in gone_names],
+                  kinds=False)
+
+    def get_case(e, body):
+        for kind, pattern in [
+                ("bool", r'return options\.(\w+\.\w+) \? "true" : "false";'),
+                ("string", r"return options\.(\w+\.\w+);"),
+                ("number", r"return std::to_string\(options\.(\w+\.\w+)\);"),
+                ("stream", r"\{ std::stringstream s; s << options\.(\w+\.\w+); return s\.str\(\); \}"),
+                ("bool", r'if options\.(\w+\(\)\.[\w#]+) \{ "true" \} else \{ "false" \}\.to_string\(\),'),
+                ("string", r"options\.(\w+\(\)\.[\w#]+)\.clone\(\),"),
+                ("number", r"std_string::to_string\(options\.(\w+\(\)\.[\w#]+)\),"),
+                ("stream", r"\{ let mut s = stringstream::new\(\); stream!\(&mut s, &options\.(\w+\(\)\.[\w#]+)\); s\.str\(\) \}")]:
+            m = re.fullmatch(pattern, body.strip())
+            if m:
+                return (e, kind, field("x." + m.group(1)))
+        return (e, "?", body.strip())
+
+    ok &= compare("options_public: get, what each option's case returns, in order",
+                  [get_case(e, b) for e, b in re.findall(r"^\s*OptionEnum::(\w+) => (.*)$",
+                                                         block(rs, "pub fn get(", "\n}"), re.M)],
+                  [get_case(e, b) for e, b in re.findall(r"^\s*case OptionEnum::(\w+): (.*)$",
+                                                         block(cpp, "std::string get(", "\n}"), re.M)
+                   if e not in gone],
+                  kinds=False)
+
+    def bound(v):
+        v = re.sub(r"^static_cast<[\w:]+>\((.*)\)$", r"\1", v.strip())
+        v = re.sub(r"_(?:i64|u64|f64)$", "", v)
+        return "UINT64_MAX" if v == "u64::MAX" else v
+
+    def set_cases(body, cxx):
+        cases = []
+        for e, stmts in re.findall(r"(?:case )?OptionEnum::(\w+)(?::| => \{)(.*?)(?=(?:case )?OptionEnum::|\Z)",
+                                   body, re.S):
+            calls, raw = [], set()
+            for st in [x.strip() for x in stmts.split("\n")]:
+                if st in ("", "{", "}", "break;") or st.startswith("//"):
+                    continue
+                m = (re.fullmatch(r"(?:auto|let) value = handlers::handleOption(?:::)?<([\w:]+)>\(name, optionarg\);", st)
+                     or None)
+                if m:
+                    t = m.group(1)
+                    raw.add(t)
+                    calls.append(("handleOption", mkoptions.rust_type(t) if cxx else t))
+                    continue
+                m = re.fullmatch(r"(?:auto|let) value = stringTo(\w+)\(optionarg\);", st)
+                if m:
+                    calls.append(("mode", m.group(1)))
+                    continue
+                m = re.fullmatch(r"(?:auto|let) value = opts\.handler\(\)\.(\w+)\(name, optionarg\);", st)
+                if m:
+                    raw.add(m.group(1))
+                    calls.append(("handler", m.group(1)))
+                    continue
+                m = re.fullmatch(r"(?:opts\.handler\(\)\.|OptionsHandler::)check(Minimum|Maximum)\(name, value, (.*)\);", st)
+                if m:
+                    calls.append((m.group(1), bound(m.group(2))))
+                    continue
+                m = re.fullmatch(r"opts\.handler\(\)\.(\w+)\(name, value\);", st)
+                if m:
+                    raw.add(m.group(1))
+                    calls.append(("predicate", m.group(1)))
+                    continue
+                m = re.fullmatch(r"(?:ioutils|io_utils)::setDefault(\w+)\(value\);", st)
+                if m:
+                    calls.append(("setDefault", m.group(1)))
+                    continue
+                m = re.fullmatch(r"opts\.write_(\w+)\(\)\.([\w#]+) = (value|true);", st)
+                if m:
+                    calls.append(("write", m.group(1), m.group(2).replace("r#", ""), m.group(3)))
+                    continue
+                m = re.fullmatch(r'Unreachable!\("set [\w-]+: [^"]*"\);', st)
+                if m:
+                    calls.append(("Unreachable",))
+                    continue
+                calls.append(("?", st))
+            if cxx and raw & mkoptions.UNPORTED_SETTERS:
+                calls = [("Unreachable",)]
+            cases.append((e, calls))
+        return cases
+
+    ok &= compare("options_public: set, what each option's case calls and writes, in order",
+                  set_cases(block(rs, "pub fn set(", "\n}"), cxx=False),
+                  [c for c in set_cases(block(cpp, "void set(", "\n}"), cxx=True)
+                   if c[0] not in gone],
+                  kinds=False)
+
+    def strings(xs):
+        return re.findall(r'"([^"]*)"', xs)
+
+    def value(v, number):
+        v = v.strip()
+        m = re.fullmatch(r'String::from\((".*")\)', v)
+        if m:
+            v = m.group(1)
+        m = re.fullmatch(r"Some\((.*)\)", v)
+        if m:
+            v = m.group(1)
+        v = "{}" if v == "None" else bound(v)
+        if number and v not in ("{}", "UINT64_MAX"):
+            try:
+                return float(v)
+            except ValueError:
+                pass
+        return v
+
+    def info(e, name, aliases, no_supports, sbu, category, ctor, args):
+        if ctor == "VoidInfo":
+            return (e, name, strings(aliases), strings(no_supports), field(sbu), category, ctor)
+        if ctor == "ModeInfo":
+            m = re.fullmatch(r'"([^"]*)", (\S+?), (?:\{ (.*) \}|&\[(.*)\])', args)
+            return (e, name, strings(aliases), strings(no_supports), field(sbu), category, ctor,
+                    m.group(1), field(m.group(2)), strings(m.group(3) or m.group(4) or ""))
+        number = ctor.startswith("NumberInfo")
+        m = (re.fullmatch(r"(?:defaultValue: )?(.*?), (?:currentValue: )?(opts\S+?)(?:\.clone\(\))?"
+                          r"(?:, (?:minimum: )?(.*?), (?:maximum: )?(.*?))?", args))
+        return (e, name, strings(aliases), strings(no_supports), field(sbu), category, ctor,
+                value(m.group(1), number), field(m.group(2)),
+                value(m.group(3), True) if m.group(3) else None,
+                value(m.group(4), True) if m.group(4) else None)
+
+    def cxx_ctor(ctor, t):
+        return ctor + ("_" + mkoptions.rust_type(t) if t else "")
+
+    ours_info = re.findall(
+        r'OptionEnum::(\w+) => OptionInfo \{\s*name: "([^"]*)"\.to_string\(\), aliases: vec!\[([^\]]*)\], '
+        r'noSupports: vec!\[([^\]]*)\], setByUser: ([\w.()#]+), category: Category::(\w+), '
+        r'valueInfo: ValueInfoVariant::(\w+)\((.*)\),\s*\},',
+        block(rs, "pub fn getInfo(", "\n}"))
+    ok &= compare("options_public: getInfo, each option's information, in order",
+                  [info(e, n, a, ns, sbu, c, v,
+                        re.sub(r"^(?:VoidInfo \{\}|ValueInfo \{ (.*) \}|NumberInfo \{ (.*) \}|ModeInfo::new\((.*)\))$",
+                               lambda m: m.group(1) or m.group(2) or m.group(3) or "", args))
+                   for e, n, a, ns, sbu, c, v, args in ours_info],
+                  [info(e, n, a, ns, sbu, c, cxx_ctor(ctor, t), args)
+                   for e, n, a, ns, sbu, c, ctor, t, args in theirs_info if e not in gone],
+                  kinds=False)
     return ok
 
 
