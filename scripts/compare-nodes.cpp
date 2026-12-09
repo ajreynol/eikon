@@ -63,14 +63,49 @@
 //
 // F, L, P and I print the name of the skolem (its VarNameAttr) after its id.
 //
-// A sort is B (booleanType), I (integerType), R (realType), V<w>
-// (mkBitVectorType(w)), A<s><t> (mkArrayType(s, t)), P<s><t>
-// (mkTupleType({s, t})), for one-letter sorts s and t, D<m> (the m-th
-// datatype declared) or U (a fresh mkSort()). Each pushing operation prints
-// the id of its node, T the id of its type; D prints "-". The script's N may
-// name children of any sort, so that the type checker sees ill-typed terms.
-// N's children for a parameterized kind (APPLY_CONSTRUCTOR, APPLY_SELECTOR,
-// APPLY_TESTER) begin with the operator.
+// The operations whose name begins with c use context-dependent objects of
+// src/context, which hold nodes: a CDO<Node> (o), CDList<Node> (l),
+// CDHashMap<Node, Node> (m), CDHashSet<Node> (h), CDInsertHashMap<Node,
+// Node> (n) and CDQueue<Node> (q), each made with new (true). Those whose
+// name begins with k do the same on objects of trackers (Tracker, below),
+// where an argument <i> is the tracker Tracker(i), made for the operation,
+// instead of live[i]; a tracker counts its copies as a node counts its
+// references. After what a c or k operation prints come the ids of the
+// trackers whose count reached 0 meanwhile, in order, as #<id>.
+//
+//   cP                    push the context; prints l=<level>
+//   cQ                    pop the context; prints l=<level>
+//   cO <x> [<i>]          make an object of kind x (o, l, m, h, n or q); a
+//                         CDO with <i> is CDO(context, live[i])
+//   cX <x> <k>            destroy the k-th object of kind x (deleteSelf;
+//                         the last takes its place). A hash container is
+//                         destroyed at level 0 only, and its keys and values
+//                         are kept (in its order of insertion) while it is,
+//                         and then dropped from the back, so that the order
+//                         in which its hash table destroys them (which
+//                         eikon's does not share, docs/porting.md) frees no
+//                         node
+//   cs <k> <i>            o[k].set(live[i])
+//   cg <k>                o[k].get(): its id, or null
+//   ca <k> <i>            l[k].push_back(live[i])
+//   ci <k> <i> <j>        m[k].insert(live[i], live[j]): t or f
+//   cb <k> <i> <j>        m[k][live[i]] = live[j]
+//   cf <k> <i>            m[k].find(live[i]): the id of its data, or end
+//   cc <k>                m[k].clear(), at level 0 only, its keys and values
+//                         kept as for cX
+//   cj <k> <i>            h[k].insert(live[i]): t or f
+//   ck <k> <i>            h[k].contains(live[i]): t or f
+//   cu <k> <i> <j>        n[k].insert_safe(live[i], live[j]): t or f
+//   cw <k> <i>            n[k][live[i]] if n[k].contains(live[i]): its id,
+//                         or no
+//   cz <k> <i>            q[k].push(live[i])
+//   cx <k>                q[k].pop(), or empty if it is
+//   cr <x> <k>            the contents of the k-th object of kind x (l, m,
+//                         h, n or q): n=<size>, then the ids of its elements
+//                         in order (a list's or queue's from begin(), a
+//                         map's keys and data in order of insertion, a set's
+//                         or insert-only map's in the order of key_begin())
+//   kO, kX, ks, ...       the same on the objects of trackers
 
 #include <iostream>
 #include <map>
@@ -78,6 +113,13 @@
 #include <string>
 #include <vector>
 
+#include "context/cdhashmap.h"
+#include "context/cdhashset.h"
+#include "context/cdinsert_hashmap.h"
+#include "context/cdlist.h"
+#include "context/cdo.h"
+#include "context/cdqueue.h"
+#include "context/context.h"
 #include "expr/dtype.h"
 #include "expr/dtype_cons.h"
 #include "expr/node.h"
@@ -216,17 +258,422 @@ static InternalSkolemId internalSkolemIdOf(const std::string& id)
   return ids.at(id);
 }
 
+// A value that counts its copies, as a Node counts its references, and
+// logs its id when the count reaches 0, as a node becomes a zombie: the k
+// operations keep trackers where the c operations keep nodes, and the log
+// shows the order in which the context-dependent objects free what they
+// hold. The default tracker (-1) is null, and counted by no one.
+static std::map<int64_t, int64_t> s_count;
+static std::vector<int64_t> s_freed;
+
+struct Tracker
+{
+  int64_t d_id = -1;
+  Tracker() = default;
+  explicit Tracker(int64_t id) : d_id(id) { inc(); }
+  Tracker(const Tracker& t) : d_id(t.d_id) { inc(); }
+  // as NodeTemplate::operator= does
+  Tracker& operator=(const Tracker& t)
+  {
+    if (d_id != t.d_id)
+    {
+      dec();
+      d_id = t.d_id;
+      inc();
+    }
+    return *this;
+  }
+  ~Tracker() { dec(); }
+  bool operator==(const Tracker& t) const { return d_id == t.d_id; }
+  bool isNull() const { return d_id < 0; }
+  void inc()
+  {
+    if (d_id >= 0) ++s_count[d_id];
+  }
+  void dec()
+  {
+    if (d_id >= 0 && --s_count[d_id] == 0)
+    {
+      s_freed.push_back(d_id);
+    }
+  }
+};
+
+namespace std {
+template <>
+struct hash<Tracker>
+{
+  size_t operator()(const Tracker& t) const { return t.d_id; }
+};
+}  // namespace std
+
+static std::string show(const Node& n) { return std::to_string(n.getId()); }
+static std::string show(const Tracker& t) { return "#" + std::to_string(t.d_id); }
+
+// The context-dependent objects of the c (T = Node) or k (T = Tracker)
+// operations.
+template <class T>
+struct ContextObjects
+{
+  std::vector<cvc5::context::CDO<T>*> o;
+  std::vector<cvc5::context::CDList<T>*> l;
+  std::vector<cvc5::context::CDHashMap<T, T>*> m;
+  std::vector<cvc5::context::CDHashSet<T>*> h;
+  std::vector<cvc5::context::CDInsertHashMap<T, T>*> n;
+  std::vector<cvc5::context::CDQueue<T>*> q;
+};
+
+// destroys v[k]; the last takes its place
+template <class T>
+static void destroy(std::vector<T*>& v, size_t k)
+{
+  T* x = v[k];
+  v[k] = v.back();
+  v.pop_back();
+  x->deleteSelf();
+}
+
+// drops the values kept, from the back
+template <class T>
+static void unpin(std::vector<T>& pins)
+{
+  while (!pins.empty())
+  {
+    pins.pop_back();
+  }
+}
+
+template <class T>
+static void pinMap(cvc5::context::CDHashMap<T, T>& m, std::vector<T>& pins)
+{
+  for (const auto& p : m)
+  {
+    pins.push_back(p.first);
+    pins.push_back(p.second);
+  }
+}
+
+template <class T>
+static void pinInsertMap(cvc5::context::CDInsertHashMap<T, T>& m,
+                         std::vector<T>& pins)
+{
+  for (auto it = m.key_begin(); it != m.key_end(); ++it)
+  {
+    pins.push_back(*it);
+    pins.push_back(m[*it]);
+  }
+}
+
+template <class T>
+static void pinSet(cvc5::context::CDHashSet<T>& h, std::vector<T>& pins)
+{
+  for (auto it = h.key_begin(); it != h.key_end(); ++it)
+  {
+    pins.push_back(*it);
+  }
+}
+
+// A c or k operation on the objects of cs, given its name without the c or
+// k; val gives the value of an argument.
+template <class T, class V>
+static void contextOp(cvc5::context::Context* c,
+                      const std::string& op,
+                      std::istringstream& in,
+                      V val,
+                      ContextObjects<T>& cs)
+{
+  using namespace cvc5::context;
+  if (op == "O")
+  {
+    std::string x;
+    in >> x;
+    size_t i;
+    switch (x[0])
+    {
+      case 'o':
+        if (in >> i)
+        {
+          cs.o.push_back(new (true) CDO<T>(c, val(i)));
+        }
+        else
+        {
+          cs.o.push_back(new (true) CDO<T>(c));
+        }
+        break;
+      case 'l': cs.l.push_back(new (true) CDList<T>(c)); break;
+      case 'm': cs.m.push_back(new (true) CDHashMap<T, T>(c)); break;
+      case 'h': cs.h.push_back(new (true) CDHashSet<T>(c)); break;
+      case 'n': cs.n.push_back(new (true) CDInsertHashMap<T, T>(c)); break;
+      default: cs.q.push_back(new (true) CDQueue<T>(c)); break;
+    }
+    std::cout << "-";
+    return;
+  }
+  if (op == "X")
+  {
+    std::string x;
+    size_t k;
+    in >> x >> k;
+    std::vector<T> pins;
+    switch (x[0])
+    {
+      case 'o': destroy(cs.o, k); break;
+      case 'l': destroy(cs.l, k); break;
+      case 'm':
+        pinMap(*cs.m[k], pins);
+        destroy(cs.m, k);
+        break;
+      case 'h':
+        pinSet(*cs.h[k], pins);
+        destroy(cs.h, k);
+        break;
+      case 'n':
+        pinInsertMap(*cs.n[k], pins);
+        destroy(cs.n, k);
+        break;
+      default: destroy(cs.q, k); break;
+    }
+    unpin(pins);
+    std::cout << "-";
+    return;
+  }
+  if (op == "r")
+  {
+    std::string x;
+    size_t k;
+    in >> x >> k;
+    switch (x[0])
+    {
+      case 'l':
+      {
+        CDList<T>& l = *cs.l[k];
+        std::cout << "n=" << l.size();
+        for (const T& e : l)
+        {
+          std::cout << " " << show(e);
+        }
+        break;
+      }
+      case 'm':
+      {
+        CDHashMap<T, T>& m = *cs.m[k];
+        std::cout << "n=" << m.size();
+        for (const auto& p : m)
+        {
+          std::cout << " " << show(p.first) << " " << show(p.second);
+        }
+        break;
+      }
+      case 'h':
+      {
+        CDHashSet<T>& h = *cs.h[k];
+        std::cout << "n=" << h.size();
+        for (auto it = h.key_begin(); it != h.key_end(); ++it)
+        {
+          std::cout << " " << show(*it);
+        }
+        break;
+      }
+      case 'n':
+      {
+        CDInsertHashMap<T, T>& m = *cs.n[k];
+        std::cout << "n=" << m.size();
+        for (auto it = m.key_begin(); it != m.key_end(); ++it)
+        {
+          std::cout << " " << show(*it) << " " << show(m[*it]);
+        }
+        break;
+      }
+      default:
+      {
+        CDQueue<T>& q = *cs.q[k];
+        std::cout << "n=" << q.size();
+        for (auto it = q.begin(); it != q.end(); ++it)
+        {
+          std::cout << " " << show(*it);
+        }
+        break;
+      }
+    }
+    return;
+  }
+  size_t k, i, j;
+  in >> k;
+  if (op == "s")
+  {
+    in >> i;
+    cs.o[k]->set(val(i));
+    std::cout << "-";
+  }
+  else if (op == "g")
+  {
+    const T& n = cs.o[k]->get();
+    std::cout << (n.isNull() ? "null" : show(n));
+  }
+  else if (op == "a")
+  {
+    in >> i;
+    cs.l[k]->push_back(val(i));
+    std::cout << "-";
+  }
+  else if (op == "i")
+  {
+    in >> i >> j;
+    std::cout << (cs.m[k]->insert(val(i), val(j)) ? "t" : "f");
+  }
+  else if (op == "b")
+  {
+    in >> i >> j;
+    (*cs.m[k])[val(i)] = val(j);
+    std::cout << "-";
+  }
+  else if (op == "f")
+  {
+    in >> i;
+    auto it = cs.m[k]->find(val(i));
+    std::cout << (it == cs.m[k]->end() ? "end" : show((*it).second));
+  }
+  else if (op == "c")
+  {
+    std::vector<T> pins;
+    pinMap(*cs.m[k], pins);
+    cs.m[k]->clear();
+    unpin(pins);
+    std::cout << "-";
+  }
+  else if (op == "j")
+  {
+    in >> i;
+    std::cout << (cs.h[k]->insert(val(i)) ? "t" : "f");
+  }
+  else if (op == "k")
+  {
+    in >> i;
+    std::cout << (cs.h[k]->contains(val(i)) ? "t" : "f");
+  }
+  else if (op == "u")
+  {
+    in >> i >> j;
+    std::cout << (cs.n[k]->insert_safe(val(i), val(j)) ? "t" : "f");
+  }
+  else if (op == "w")
+  {
+    in >> i;
+    T key = val(i);
+    std::cout << (cs.n[k]->contains(key) ? show((*cs.n[k])[key]) : "no");
+  }
+  else if (op == "z")
+  {
+    in >> i;
+    cs.q[k]->push(val(i));
+    std::cout << "-";
+  }
+  else if (op == "x")
+  {
+    if (cs.q[k]->empty())
+    {
+      std::cout << "empty";
+    }
+    else
+    {
+      cs.q[k]->pop();
+      std::cout << "-";
+    }
+  }
+}
+
+// destroys the context-dependent objects
+template <class T>
+static void destroyAll(ContextObjects<T>& cs)
+{
+  while (!cs.o.empty()) destroy(cs.o, cs.o.size() - 1);
+  while (!cs.l.empty()) destroy(cs.l, cs.l.size() - 1);
+  while (!cs.m.empty()) destroy(cs.m, cs.m.size() - 1);
+  while (!cs.h.empty()) destroy(cs.h, cs.h.size() - 1);
+  while (!cs.n.empty()) destroy(cs.n, cs.n.size() - 1);
+  while (!cs.q.empty()) destroy(cs.q, cs.q.size() - 1);
+}
+
+// The context of the c and k operations, and their objects.
+struct ContextState
+{
+  cvc5::context::Context* d_context = nullptr;
+  ContextObjects<Node> d_nodes;
+  ContextObjects<Tracker> d_trackers;
+};
+
+// A c or k operation (cP and cQ for either); prints what the trackers
+// freed after what the operation prints.
+static void contextOp(const std::string& op,
+                      std::istringstream& in,
+                      std::vector<Node>& live,
+                      ContextState& cs)
+{
+  if (cs.d_context == nullptr)
+  {
+    cs.d_context = new cvc5::context::Context();
+  }
+  cvc5::context::Context* c = cs.d_context;
+  if (op == "cP" || op == "cQ")
+  {
+    if (op == "cP")
+    {
+      c->push();
+    }
+    else
+    {
+      c->pop();
+    }
+    std::cout << "l=" << c->getLevel();
+  }
+  else if (op[0] == 'c')
+  {
+    contextOp(
+        c, op.substr(1), in, [&](size_t i) { return live[i]; }, cs.d_nodes);
+  }
+  else
+  {
+    contextOp(
+        c,
+        op.substr(1),
+        in,
+        [](size_t i) { return Tracker(i); },
+        cs.d_trackers);
+  }
+  for (int64_t id : s_freed)
+  {
+    std::cout << " #" << id;
+  }
+  s_freed.clear();
+  std::cout << "\n";
+}
+
+// destroys the context-dependent objects and the context, before the
+// NodeManager goes
+static void destroyAll(ContextState& cs)
+{
+  destroyAll(cs.d_nodes);
+  destroyAll(cs.d_trackers);
+  delete cs.d_context;
+}
+
 int main()
 {
   NodeManager nm;
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
+  ContextState cs;
   std::string line;
   while (std::getline(std::cin, line))
   {
     std::istringstream in(line);
     std::string op;
     in >> op;
+    if (op[0] == 'c' || op[0] == 'k')
+    {
+      contextOp(op, in, live, cs);
+      continue;
+    }
     if (op == "D")
     {
       size_t i;
@@ -549,6 +996,7 @@ int main()
     live.push_back(n);
   }
   // before the NodeManager goes
+  destroyAll(cs);
   datatypes.clear();
   return 0;
 }

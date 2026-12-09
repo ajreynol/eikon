@@ -2,15 +2,25 @@
 //! eikon's NodeManager and prints the id of each node it makes.
 //! scripts/compare-nodes.cpp is cvc5's side, and describes the script.
 
+use std::cell::RefCell;
+use std::hash::Hash;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
 use eikon::base::exception::catch;
+use eikon::context::cdhashmap::CDHashMap;
+use eikon::context::cdhashset::CDHashSet;
+use eikon::context::cdinsert_hashmap::CDInsertHashMap;
+use eikon::context::cdlist::CDList;
+use eikon::context::cdo::CDO;
+use eikon::context::cdqueue::CDQueue;
+use eikon::context::context::Context;
 use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
 use eikon::theory::TypeEnumerator;
+use eikon::util::hash::HashMap;
 use eikon::{
     InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode,
 };
@@ -126,16 +136,411 @@ fn internalSkolemIdOf(id: &str) -> InternalSkolemId {
     }
 }
 
+thread_local! {
+    /// The count of each tracker's copies (`Tracker`).
+    static s_count: RefCell<HashMap<i64, i64>> = RefCell::new(HashMap::default());
+    /// The trackers whose count reached 0, in order.
+    static s_freed: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A value that counts its copies, as a Node counts its references, and logs
+/// its id when the count reaches 0, as a node becomes a zombie
+/// (scripts/compare-nodes.cpp). The default tracker (-1) is null, and
+/// counted by no one.
+#[derive(PartialEq, Eq, Hash)]
+struct Tracker {
+    d_id: i64,
+}
+
+impl Tracker {
+    fn new(id: i64) -> Tracker {
+        let t = Tracker { d_id: id };
+        t.inc();
+        t
+    }
+
+    fn inc(&self) {
+        if self.d_id >= 0 {
+            s_count.with(|c| *c.borrow_mut().entry(self.d_id).or_insert(0) += 1);
+        }
+    }
+}
+
+impl Default for Tracker {
+    fn default() -> Tracker {
+        Tracker { d_id: -1 }
+    }
+}
+
+impl Clone for Tracker {
+    fn clone(&self) -> Tracker {
+        let t = Tracker { d_id: self.d_id };
+        t.inc();
+        t
+    }
+}
+
+impl Drop for Tracker {
+    fn drop(&mut self) {
+        if self.d_id >= 0 {
+            let zero = s_count.with(|c| {
+                let mut c = c.borrow_mut();
+                let n = c.get_mut(&self.d_id).unwrap();
+                *n -= 1;
+                *n == 0
+            });
+            if zero {
+                s_freed.with(|f| f.borrow_mut().push(self.d_id));
+            }
+        }
+    }
+}
+
+/// What the c and k operations keep: nodes and trackers.
+trait Value: Clone + Default + Hash + Eq + 'static {
+    fn show(&self) -> String;
+    fn null(&self) -> bool;
+}
+
+impl Value for Node {
+    fn show(&self) -> String {
+        self.getId().to_string()
+    }
+
+    fn null(&self) -> bool {
+        self.isNull()
+    }
+}
+
+impl Value for Tracker {
+    fn show(&self) -> String {
+        format!("#{}", self.d_id)
+    }
+
+    fn null(&self) -> bool {
+        self.d_id < 0
+    }
+}
+
+/// The context-dependent objects of the c (T = Node) or k (T = Tracker)
+/// operations.
+struct ContextObjects<T: Value> {
+    o: Vec<CDO<T>>,
+    l: Vec<CDList<T>>,
+    m: Vec<CDHashMap<T, T>>,
+    h: Vec<CDHashSet<T>>,
+    n: Vec<CDInsertHashMap<T, T>>,
+    q: Vec<CDQueue<T>>,
+}
+
+impl<T: Value> Default for ContextObjects<T> {
+    fn default() -> Self {
+        ContextObjects {
+            o: Vec::new(),
+            l: Vec::new(),
+            m: Vec::new(),
+            h: Vec::new(),
+            n: Vec::new(),
+            q: Vec::new(),
+        }
+    }
+}
+
+/// destroys v[k]; the last takes its place
+fn destroy<T>(v: &mut Vec<T>, k: usize) {
+    let x = v.swap_remove(k);
+    drop(x);
+}
+
+/// drops the values kept, from the back
+fn unpin<T>(pins: &mut Vec<T>) {
+    while pins.pop().is_some() {}
+}
+
+fn pinMap<T: Value>(m: &CDHashMap<T, T>, pins: &mut Vec<T>) {
+    for p in m {
+        pins.push(p.getKey().clone());
+        pins.push(p.get().clone());
+    }
+}
+
+fn pinInsertMap<T: Value>(m: &CDInsertHashMap<T, T>, pins: &mut Vec<T>) {
+    for k in m.key_begin().iter() {
+        pins.push(k.clone());
+        pins.push(m.index(k).clone());
+    }
+}
+
+fn pinSet<T: Value>(h: &CDHashSet<T>, pins: &mut Vec<T>) {
+    for k in h.key_begin().iter() {
+        pins.push(k.clone());
+    }
+}
+
+fn tf(b: bool) -> &'static str {
+    if b { "t" } else { "f" }
+}
+
+/// A c or k operation on the objects of cs, given its name without the c or
+/// k; val gives the value of an argument.
+fn contextObjectOp<T: Value>(
+    c: &Context,
+    op: &str,
+    f: &[&str],
+    val: impl Fn(usize) -> T,
+    cs: &mut ContextObjects<T>,
+    out: &mut impl Write,
+) {
+    let arg = |i: usize| f[i].parse::<usize>().unwrap();
+    match op {
+        "O" => {
+            match f[1] {
+                "o" => cs.o.push(CDO::new(
+                    c,
+                    f.get(2).map(|i| val(i.parse().unwrap())).as_ref(),
+                )),
+                "l" => cs.l.push(CDList::new(c, None, None)),
+                "m" => cs.m.push(CDHashMap::new(c)),
+                "h" => cs.h.push(CDHashSet::new(c)),
+                "n" => cs.n.push(CDInsertHashMap::new(c)),
+                _ => cs.q.push(CDQueue::new(c, None, None)),
+            }
+            write!(out, "-").unwrap();
+        }
+        "X" => {
+            let k = arg(2);
+            let mut pins = Vec::new();
+            match f[1] {
+                "o" => destroy(&mut cs.o, k),
+                "l" => destroy(&mut cs.l, k),
+                "m" => {
+                    pinMap(&cs.m[k], &mut pins);
+                    destroy(&mut cs.m, k);
+                }
+                "h" => {
+                    pinSet(&cs.h[k], &mut pins);
+                    destroy(&mut cs.h, k);
+                }
+                "n" => {
+                    pinInsertMap(&cs.n[k], &mut pins);
+                    destroy(&mut cs.n, k);
+                }
+                _ => destroy(&mut cs.q, k),
+            }
+            unpin(&mut pins);
+            write!(out, "-").unwrap();
+        }
+        "r" => {
+            let k = arg(2);
+            match f[1] {
+                "l" => {
+                    let l = &cs.l[k];
+                    write!(out, "n={}", l.size()).unwrap();
+                    for e in l {
+                        write!(out, " {}", e.show()).unwrap();
+                    }
+                }
+                "m" => {
+                    let m = &cs.m[k];
+                    write!(out, "n={}", m.size()).unwrap();
+                    for p in m {
+                        write!(out, " {} {}", p.getKey().show(), p.get().show()).unwrap();
+                    }
+                }
+                "h" => {
+                    let h = &cs.h[k];
+                    write!(out, "n={}", h.size()).unwrap();
+                    for e in h.key_begin().iter() {
+                        write!(out, " {}", e.show()).unwrap();
+                    }
+                }
+                "n" => {
+                    let m = &cs.n[k];
+                    write!(out, "n={}", m.size()).unwrap();
+                    for e in m.key_begin().iter() {
+                        write!(out, " {} {}", e.show(), m.index(e).show()).unwrap();
+                    }
+                }
+                _ => {
+                    let q = &cs.q[k];
+                    write!(out, "n={}", q.size()).unwrap();
+                    for e in q.begin() {
+                        write!(out, " {}", e.show()).unwrap();
+                    }
+                }
+            }
+        }
+        _ => {
+            let k = arg(1);
+            match op {
+                "s" => {
+                    cs.o[k].set(&val(arg(2)));
+                    write!(out, "-").unwrap();
+                }
+                "g" => {
+                    let n = cs.o[k].get();
+                    write!(
+                        out,
+                        "{}",
+                        if n.null() {
+                            "null".to_string()
+                        } else {
+                            n.show()
+                        }
+                    )
+                    .unwrap();
+                }
+                "a" => {
+                    cs.l[k].push_back(&val(arg(2)));
+                    write!(out, "-").unwrap();
+                }
+                "i" => {
+                    let t = cs.m[k].insert(&val(arg(2)), &val(arg(3)));
+                    write!(out, "{}", tf(t)).unwrap();
+                }
+                "b" => {
+                    // C++ evaluates the right of = first, and destroys the
+                    // left's temporary first
+                    let d = val(arg(3));
+                    let key = val(arg(2));
+                    cs.m[k].index(&key).set(&d);
+                    drop(key);
+                    drop(d);
+                    write!(out, "-").unwrap();
+                }
+                "f" => match cs.m[k].find(&val(arg(2))) {
+                    None => write!(out, "end").unwrap(),
+                    Some(it) => write!(out, "{}", it.get().show()).unwrap(),
+                },
+                "c" => {
+                    let mut pins = Vec::new();
+                    pinMap(&cs.m[k], &mut pins);
+                    cs.m[k].clear();
+                    unpin(&mut pins);
+                    write!(out, "-").unwrap();
+                }
+                "j" => {
+                    let t = cs.h[k].insert(&val(arg(2)));
+                    write!(out, "{}", tf(t)).unwrap();
+                }
+                "k" => {
+                    let t = cs.h[k].contains(&val(arg(2)));
+                    write!(out, "{}", tf(t)).unwrap();
+                }
+                "u" => {
+                    let t = cs.n[k].insert_safe(&val(arg(2)), &val(arg(3)));
+                    write!(out, "{}", tf(t)).unwrap();
+                }
+                "w" => {
+                    let key = val(arg(2));
+                    if cs.n[k].contains(&key) {
+                        write!(out, "{}", cs.n[k].index(&key).show()).unwrap();
+                    } else {
+                        write!(out, "no").unwrap();
+                    }
+                }
+                "z" => {
+                    cs.q[k].push(&val(arg(2)));
+                    write!(out, "-").unwrap();
+                }
+                "x" => {
+                    if cs.q[k].empty() {
+                        write!(out, "empty").unwrap();
+                    } else {
+                        cs.q[k].pop();
+                        write!(out, "-").unwrap();
+                    }
+                }
+                _ => panic!("unknown context operation {op}"),
+            }
+        }
+    }
+}
+
+/// destroys the context-dependent objects
+fn destroyObjects<T: Value>(cs: &mut ContextObjects<T>) {
+    while let Some(x) = cs.o.pop() {
+        drop(x);
+    }
+    while let Some(x) = cs.l.pop() {
+        drop(x);
+    }
+    while let Some(x) = cs.m.pop() {
+        drop(x);
+    }
+    while let Some(x) = cs.h.pop() {
+        drop(x);
+    }
+    while let Some(x) = cs.n.pop() {
+        drop(x);
+    }
+    while let Some(x) = cs.q.pop() {
+        drop(x);
+    }
+}
+
+/// The context of the c and k operations, and their objects.
+#[derive(Default)]
+struct ContextState {
+    d_context: Option<Rc<Context>>,
+    d_nodes: ContextObjects<Node>,
+    d_trackers: ContextObjects<Tracker>,
+}
+
+/// A c or k operation (cP and cQ for either), as scripts/compare-nodes.cpp
+/// describes them; prints what the trackers freed after what the operation
+/// prints.
+fn contextOp(f: &[&str], live: &[Node], cs: &mut ContextState, out: &mut impl Write) {
+    let c = cs.d_context.get_or_insert_with(Context::new).clone();
+    let op = f[0];
+    if op == "cP" || op == "cQ" {
+        if op == "cP" {
+            c.push();
+        } else {
+            c.pop();
+        }
+        write!(out, "l={}", c.getLevel()).unwrap();
+    } else if let Some(op) = op.strip_prefix('c') {
+        contextObjectOp(&c, op, f, |i| live[i].clone(), &mut cs.d_nodes, out);
+    } else {
+        contextObjectOp(
+            &c,
+            &op[1..],
+            f,
+            |i| Tracker::new(i as i64),
+            &mut cs.d_trackers,
+            out,
+        );
+    }
+    for id in s_freed.with(|f| std::mem::take(&mut *f.borrow_mut())) {
+        write!(out, " #{id}").unwrap();
+    }
+    writeln!(out).unwrap();
+}
+
+/// destroys the context-dependent objects and the context, before the
+/// NodeManager goes
+fn destroyAll(cs: &mut ContextState) {
+    destroyObjects(&mut cs.d_nodes);
+    destroyObjects(&mut cs.d_trackers);
+    cs.d_context = None;
+}
+
 fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
+    let mut cs = ContextState::default();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let f: Vec<&str> = line.split_whitespace().collect();
+        if f[0].starts_with('c') || f[0].starts_with('k') {
+            contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
         if f[0] == "D" {
             let i: usize = f[1].parse().unwrap();
             // live[i] = live.back(); live.pop_back();
@@ -355,4 +760,6 @@ fn main() {
         writeln!(out).unwrap();
         live.push(n);
     }
+    // before the NodeManager goes
+    destroyAll(&mut cs);
 }

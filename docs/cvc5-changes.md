@@ -698,10 +698,23 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
   ([random.h:63-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L63-L70),
   [84-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L84-L92)): every call of `pick` in `src/`
   gives its bounds.
+- `ContextObj::makeSaveRestorePoint`
+  ([context.h:500-509](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.h#L500-L509),
+  [718](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.h#L718)):
+  never called. Its comment points to CDOhash_map for an example, but
+  CDOhash_map does not call it. Called on an object that is current, it
+  would put the object and its saved copy in the same scope's list.
+- `InsertHashMap::push_front` and `pop_front`
+  ([cdinsert_hashmap.h:121-155](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/cdinsert_hashmap.h#L121-L155)):
+  never called; CDInsertHashMap, the only user of InsertHashMap, pushes and
+  pops at the back. The comments of cdhashmap.h and cdinsert_hashmap.h also
+  point to a `CDTrailHashMap`, which cvc5 no longer has.
 
 We checked each by searching `src/` and `include/` for its name.
 
-**Suggested change:** delete them. eikon leaves out `hasCycles`,
-`getFixedCardinality` and the overloads of `pick`; the others are in files it has not ported yet. It
+**Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
+eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
+`pick`, `makeSaveRestorePoint`, and `push_front` and `pop_front`; the
+others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

@@ -10,8 +10,9 @@ way around it, and it is held to cvc5 by differential testing. What exists
 is the start of the term layer: `Node`, `TypeNode`, `NodeManager` and their
 attributes, with cvc5's `Kind` generated from cvc5's own kinds files by its
 generator ported to write Rust; the payloads of constants in `src/util`;
-the parts of `src/base` and `src/theory` they rest on; and cvc5's options,
-generated from its options files the same way. The rules of the port
+the parts of `src/base` and `src/theory` they rest on; cvc5's options,
+generated from its options files the same way; and the context-dependent
+objects of `src/context`. The rules of the port
 are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
@@ -96,8 +97,8 @@ runs cvc5's code generators, ported, with Python 3.11 or later (or an older
 Python with the `tomli` package); set `PYTHON` to choose the interpreter.
 `scripts/fetch-cvc5` fetches and builds the reference cvc5 into `deps/`;
 `scripts/compare-generated`, `scripts/compare-arith` and
-`scripts/compare-nodes` then compare eikon's generated code, numbers and
-term layer with cvc5's.
+`scripts/compare-nodes` then compare eikon's generated code, numbers, term
+layer and context-dependent objects with cvc5's.
 
 ## The name
 

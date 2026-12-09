@@ -296,12 +296,18 @@ compare. Meanwhile:
   values of types with the type enumerators (`TypeEnumerator`, up to its
   end), make skolem functions, purification skolems and
   internal skolem functions and print their names, take original forms,
-  ask the skolem manager what it knows of nodes, and drop nodes. The
-  answers must be
+  ask the skolem manager what it knows of nodes, and drop nodes. They also
+  push and pop a context, and keep nodes in the context-dependent objects of
+  src/context (`CDO`, `CDList`, `CDQueue`, `CDHashMap`, `CDHashSet`,
+  `CDInsertHashMap`), made and destroyed at any level. The answers must be
   the same, and the id of every node made must be the same, up to
   the constant by which eikon's ids are smaller (above), which shows that
   nodes are found in the pool, freed as zombies, collected and renumbered as
-  in cvc5.
+  in cvc5. The ids would show a difference in the order in which a pop frees
+  nodes only where a collection falls inside the pop, so the same operations
+  run on trackers too, values that count their copies as nodes count their
+  references, and both sides print the order in which the counts reach 0.
+  That order must be the same.
 
 ## Where a cvc5 file is in eikon
 
@@ -516,6 +522,58 @@ restores them when it is dropped. It lends the stream it holds
 since Rust does not let the stream be used while `Scope` holds it. All of it
 is safe Rust: nothing writes through a C++ stream.
 
+**Context-dependent state** (decided by Claude with the maintainer's leave,
+2026-12-09; [src/context/context.rs](../src/context/context.rs)). In cvc5 a
+`Context` holds a stack of `Scope`s, each scope a list of the
+`ContextObj`s that changed in it, and each object the scope of its current
+version and a copy of its previous one, in memory from the context's memory
+manager; a pop walks the list and writes each copy back through raw
+pointers. Here:
+
+- A `Context` lives in an `Rc`, as the NodeManager does (`Context::new()`
+  returns one, and `this()` gives it back). Its scopes are `Rc<Scope>`s,
+  and a scope reaches its context through a `Weak`. `UserContext`, which
+  adds nothing to `Context`, is a type alias of it.
+- `ContextObj` is a trait (above, "Inheritance and virtual methods"): `save`
+  and `restore` are its required methods, and its members are in
+  `ContextObj_data`, which holds a `Weak` to the object itself. An object of
+  a derived class (`CDO_obj`, `CDList_obj`, …) lives in an `Rc`, built with
+  `Rc::new_cyclic`, and its user owns a handle of the class's name (`CDO`,
+  `CDList`, …) that holds the `Rc` and dereferences to it.
+- A scope holds a `Weak` to each object that changed in it, in the order of
+  cvc5's chain, and its `delete`, which `pop` calls where cvc5 deletes the
+  scope, restores them most recent first. An object dropped before then is
+  skipped, where cvc5's `destroy` unlinks it.
+- The copy that cvc5's `save` makes is kept in the object itself: the
+  derived class keeps a stack of the members it restores, and
+  `ContextObj_data` a stack of the scope of each copy. `save` pushes, and
+  `restore` pops. So the ContextMemoryManager, which allocates only the
+  copies and the scopes, is not ported. The bottom scope keeps no list: it
+  is never popped, and only tracing reads its list.
+- A `ContextNotifyObj` is a trait too, and the context keeps a `Weak` to
+  each one, so a dropped object leaves the list. A pop copies the list
+  before it notifies, so an object dropped or added by another's
+  notification is skipped, as cvc5's walk of its list does.
+- When a `Context` is dropped its `Rc` is gone, so a restore that would
+  reach the context panics. cvc5's restores do not reach it.
+
+The reason is memory safety: the context and its objects point at one
+another, and a `Weak` is the pointer that may outlive what it points at.
+Ids and the order in which a pop frees what the objects hold are checked by
+compare-nodes (above, "How it is checked").
+
+**Order of destruction** (decided by Claude with the maintainer's leave,
+2026-12-09). libc++ destroys a vector's elements from the back, an object's
+members in the reverse order of their declaration, and a pair's `second`
+before its `first`; Rust drops each from the front. Where destruction frees
+nodes, the order decides which of them are still zombies when more than
+5000 are collected, and so which ids they keep if built again. Where it can
+free nodes, eikon destroys in libc++'s order: `Drop` is written out where
+the derived order differs (a list truncated from the back, a hash map's
+element dropping its data before its key). src/context does so, and
+compare-nodes checks it with trackers. The term layer has not been audited
+for it yet.
+
 **Conventions** (decided):
 
 - An overload that differs only by trailing parameters, and a default
@@ -729,28 +787,39 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   choices (`<random>`'s engine and distributions, `std::shuffle`) keep
   their C++ names in [src/base/std_random.rs](../src/base/std_random.rs)
   and compute what libc++ computes, as stdexcept.rs keeps the exceptions.
+- A nested class sits beside its outer class, under its own name
+  (`Context::ScopedPush` is `context::ScopedPush`).
+- A destructor that must run while others still hold the object (`~Scope`,
+  which the scope's objects outlive) is a method `delete`, called where cvc5
+  deletes the object.
+- An override that calls the version of a concrete class it derives from
+  (`CDQueue::save` calling `CDList::save`) holds that class's struct as
+  `base`, and calls its implementation (`self.base.save()`). A method of the
+  derived class that the base's code would call virtually is called on the
+  derived object (`CDQueue::push` calls its own `makeCurrent`, so that the
+  queue's `save` runs).
+- An accessor that returns a `const` reference into a `RefCell`
+  (`CDO::get`, `CDList::operator[]`) returns a `Ref`; an iterator over such
+  a container yields `Ref`s, or the `Rc` of each element where elements are
+  shared (`CDHashMap`). `end()` is not ported, as for a node's `begin()`,
+  and `find` returns an `Option` where cvc5 returns `end()`.
+- A container's `Allocator` template parameter is dropped, and its
+  `HashFcn` is the key's `Hash`.
 
 **Not yet decided**, and code that depends on one waits:
 
-- **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
-  `CDHashMap`) saves and restores objects through raw pointers when the
-  context pops.
 - **Mutual references.** The theory engine, the theories, their inference
   managers and the equality engine hold pointers or references to one
   another.
 - **Two cases of inheritance** that the rule above does not cover: a
-  `dynamic_cast` to a derived class, and an override that calls its base
-  class's version (`Base::f()`): once an implementation overrides a provided
-  method, the provided body cannot be called.
+  `dynamic_cast` to a derived class, and an override that calls the version
+  of the class that declares the method (`Base::f()`): once an
+  implementation overrides a provided method, the provided body cannot be
+  called. (An override that calls the version of a concrete class it
+  derives from is decided: it holds that class's struct and calls its
+  implementation, among the conventions decided by Claude.)
 - **Templates** in general. One kind is decided (above): a template whose
   code calls static members of its type arguments.
-- **Order of destruction.** libc++ destroys a vector's elements from the
-  back and an object's members in the reverse order of their declaration;
-  Rust drops both from the front. Where destruction frees nodes, the order
-  decides which of them are still zombies when more than 5000 are collected,
-  and so which ids they keep if built again. eikon follows cvc5's order where
-  cvc5 writes the destructor out, and Rust's otherwise; no comparison has
-  shown a difference yet.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields
@@ -761,7 +830,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   ([src/util/hash.rs](../src/util/hash.rs)) are std's with a fixed hasher, so
   their order is deterministic, but it is not the order in which cvc5's
   `std::unordered_map` iterates. Code whose result depends on that order
-  cannot match cvc5 until this is settled.
+  cannot match cvc5 until this is settled. In src/context, `CDHashMap`
+  iterates in the order of insertion, as cvc5's does, but `CDHashSet` and
+  `CDInsertHashMap` iterate (`begin()`) and are destroyed in the table's
+  order, so compare-nodes destroys them only at level 0.
 
 ## The rule for `unsat`
 

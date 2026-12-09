@@ -11,6 +11,7 @@
 
 pub mod api;
 pub mod base;
+pub mod context;
 pub mod expr;
 #[path = "../include/mod.rs"]
 pub mod include;

@@ -33,9 +33,11 @@ must match, where a cvc5 file goes, and what is still undecided).
 - `scripts/compare-arith` runs cvc5's own `Integer`, `Rational` and other
   `src/util` classes, compiled from `deps/cvc5`, beside eikon's on random
   cases; run it after changing `src/util/`.
-- `scripts/compare-nodes` runs cvc5's own `NodeManager`, linked from the
-  reference build, beside eikon's on random scripts and compares node ids;
-  run it after changing `src/expr/node*` or `src/expr/skolem_manager.rs`.
+- `scripts/compare-nodes` runs cvc5's own `NodeManager` and context-dependent
+  objects, linked from the reference build, beside eikon's on random scripts,
+  and compares node ids and the order in which the objects free what they
+  hold; run it after changing `src/expr/node*`, `src/expr/skolem_manager.rs`
+  or `src/context/`.
 
 ## Rules
 

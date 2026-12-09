@@ -56,6 +56,17 @@ identifiers before cvc5's HO_TYPE_MATCH_PRED, which eikon deletes: the
 others are numbered differently, and their number is in the cache value
 (docs/porting.md).
 
+It also pushes and pops a context, and keeps nodes in the context-dependent
+objects of src/context (CDO, CDList, CDHashMap, CDHashSet, CDInsertHashMap
+and CDQueue), made and destroyed at any level, so that the ids show that a
+pop, which restores those objects, and their destruction free nodes when
+cvc5's do. Since ids show a difference in that order only where a
+collection of zombies falls inside a pop, it does the same with trackers,
+values that count their copies as nodes count their references, and
+compares the order in which their counts reach 0. The hash containers are destroyed and cleared at level 0 only,
+and their nodes are kept meanwhile, since the order in which a hash table
+destroys its entries is not cvc5's in eikon (docs/porting.md).
+
 Each side runs under a limit on its memory and its time (--max-memory, in
 MB, and --timeout, in seconds): a wrong eikon can take all the memory of the
 machine, as one did when it printed a shared term without sharing in a type
@@ -340,6 +351,94 @@ def script(seed, count):
             cands = skolems if skolems and rng.random() < 0.8 else range(len(live))
             lines.append(f"H {rng.choice(cands)}")
 
+    level = 0  # the context's level
+    # the number of objects of each kind, of nodes (c) and of trackers (k)
+    objs = {f: {x: 0 for x in "olmhnq"} for f in "ck"}
+
+    def context_op():
+        """A c or k operation (scripts/compare-nodes.cpp)."""
+        nonlocal level
+        x = rng.random()
+        if x < 0.06:
+            if level < 8:
+                lines.append("cP")
+                level += 1
+            return
+        if x < 0.12:
+            if level > 0:
+                lines.append("cQ")
+                level -= 1
+            return
+        f = "c" if rng.random() < 0.5 else "k"
+        os = objs[f]
+
+        def node():
+            # a node (live[i]), or a tracker of a few
+            return rng.randrange(len(live)) if f == "c" else rng.randrange(40)
+
+        def key():
+            # often the same, so that keys are found and set again
+            return rng.randrange(min(len(live), 20)) if f == "c" else rng.randrange(20)
+
+        if x < 0.17:
+            if sum(os.values()) < 40:
+                k = rng.choice("olmhnq")
+                line = f"{f}O {k}"
+                if k == "o" and rng.random() < 0.5:
+                    line += f" {node()}"
+                lines.append(line)
+                os[k] += 1
+            return
+        if x < 0.20:
+            kinds = [k for k in "olmhnq" if os[k] and (level == 0 or k in "olq")]
+            if kinds:
+                k = rng.choice(kinds)
+                lines.append(f"{f}X {k} {rng.randrange(os[k])}")
+                os[k] -= 1
+            return
+        kinds = [k for k in "olmhnq" if os[k]]
+        if not kinds:
+            return
+        k = rng.choice(kinds)
+        n = rng.randrange(os[k])
+        y = rng.random()
+        if k == "o":
+            lines.append(f"{f}s {n} {node()}" if y < 0.6 else f"{f}g {n}")
+        elif k == "l":
+            lines.append(f"{f}a {n} {node()}" if y < 0.8 else f"{f}r l {n}")
+        elif k == "m":
+            if y < 0.4:
+                lines.append(f"{f}i {n} {key()} {node()}")
+            elif y < 0.65:
+                lines.append(f"{f}b {n} {key()} {node()}")
+            elif y < 0.85:
+                lines.append(f"{f}f {n} {key()}")
+            elif y < 0.97 or level > 0:
+                lines.append(f"{f}r m {n}")
+            else:
+                lines.append(f"{f}c {n}")
+        elif k == "h":
+            if y < 0.6:
+                lines.append(f"{f}j {n} {key()}")
+            elif y < 0.85:
+                lines.append(f"{f}k {n} {key()}")
+            else:
+                lines.append(f"{f}r h {n}")
+        elif k == "n":
+            if y < 0.6:
+                lines.append(f"{f}u {n} {key()} {node()}")
+            elif y < 0.85:
+                lines.append(f"{f}w {n} {key()}")
+            else:
+                lines.append(f"{f}r n {n}")
+        else:
+            if y < 0.5:
+                lines.append(f"{f}z {n} {node()}")
+            elif y < 0.85:
+                lines.append(f"{f}x {n}")
+            else:
+                lines.append(f"{f}r q {n}")
+
     names = 0
     while len(lines) < count:
         r = rng.random()
@@ -351,6 +450,9 @@ def script(seed, count):
             for v in (live, badarray, compound, constant, lines_of):
                 v[i] = v[-1]
                 v.pop()
+            continue
+        if live and rng.random() < 0.12:
+            context_op()
             continue
         r = rng.random()
         if r < 0.02:
@@ -574,10 +676,13 @@ def main():
     properties = sum(1 for line in lines if line[0] == "X")
     grounds = sum(1 for line in lines if line[0] in "MV")
     typed_ops = sum(1 for line in lines if line[0] in "GY")
-    errors = sum(1 for x in r if x in ("E", "null"))
+    errors = sum(1 for line, x in zip(lines, r) if line[0] in "GY" and x in ("E", "null"))
     declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
-    consts = sum(1 for x in r if x == "t")
+    consts = sum(1 for line, x in zip(lines, r) if line[0] == "K" and x == "t")
     indices = sum(1 for line in lines if line[0] == "J")
+    contexts = sum(1 for line in lines if line[0] in "ck")
+    freed = sum(x.count("#") for line, x in zip(lines, r) if line[0] in "ck")
+    pops = sum(1 for line in lines if line == "cQ")
 
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
@@ -606,6 +711,8 @@ def main():
           f"{properties} types' properties asked for, {grounds} ground terms and values made, "
           f"{enumerated} values enumerated, {indices} selector indices asked for, "
           f"{skolems} skolem functions made, "
+          f"{contexts} context operations, {pops} of them pops, "
+          f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")
     return 0

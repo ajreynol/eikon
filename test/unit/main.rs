@@ -3,11 +3,20 @@
 //! paths of the files. This file has no cvc5 counterpart.
 
 mod test;
+mod test_context;
 mod test_node;
 mod test_smt;
 
 mod base {
     mod std_random;
+}
+
+mod context {
+    mod cdhashmap_black;
+    mod cdhashmap_white;
+    mod cdlist_black;
+    mod cdo_black;
+    mod context_black;
 }
 
 mod node {
