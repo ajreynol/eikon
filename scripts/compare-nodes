@@ -78,7 +78,10 @@ It builds SyGuS grammars (SygusGrammar) as the parser does: bound
 variables for the non-terminals and sygus variables, and rules of
 constants, variables, non-terminals and applications of non-terminals
 (the first of each non-terminal without one, so that the datatypes are
-well founded), any constants and any variables. It prints each grammar
+well founded), any constants and any variables. The first may be an any
+constant, which takes the constant as an argument, so that the datatype
+may have no constructor without arguments; DType::setSygus then adds a
+ground term of the sort as one. It prints each grammar
 (toString), resolves it, and, when it has at most two non-terminals, prints
 the grammar that SygusGrammar reconstructs from the datatype (with more,
 cvc5 orders them by a hash set's iteration). The datatypes join those that
@@ -575,7 +578,7 @@ def script(seed, count):
                     # datatypes are well founded
                     y = rng.random()
                     vs = [v for v in svars if live[v] == sort]
-                    if y < 0.3 and r > 0:
+                    if y < 0.1 or (y < 0.3 and r > 0):
                         specs.append(f"{k} c")
                         add(k, None, [sort])
                     elif y < 0.5 and vs:
@@ -607,6 +610,11 @@ def script(seed, count):
                      [c for c, _ in children])
                 specs.append(f"{k} r {len(live) - 1}")
                 add(k, len(live) - 1, [j for _, j in children if j is not None])
+            # An any-constant constructor takes the constant as an argument:
+            # with no constructor that takes none, DType::setSygus adds a
+            # ground term of the sort as one, after the rules.
+            if [sort] in cargs[k] and [] not in cargs[k]:
+                cargs[k].append([])
         # the datatypes the start symbol reaches, in the order in which the
         # constructors' arguments first name them
         order = [0]

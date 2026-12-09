@@ -17,15 +17,12 @@
 //!   hash functions use.
 //!
 //! Left out: `d_testerName`, which cvc5 declares but never sets or reads.
-//! Printing a node or type (`toStream`) uses `Display`, which writes a short
-//! form until printer/printer is ported.
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
-use std::fmt;
 use std::rc::Rc;
 
-use crate::base::ostream::{formatter_stream, ostream};
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr;
 use crate::expr::ascription_type::AscriptionType;
 use crate::expr::dtype::{DType, DTypeConsIndexAttr, DTypeIndexAttr};
@@ -883,7 +880,7 @@ impl DTypeConstructor {
         }
         let _ = write!(out, "(");
         for i in 0..nargs {
-            let _ = write!(out, "{}", self.d_args.borrow()[i]);
+            crate::stream!(out, *self.d_args.borrow()[i]);
             if i + 1 < nargs {
                 let _ = write!(out, ", ");
             }
@@ -892,10 +889,11 @@ impl DTypeConstructor {
     }
 }
 
-impl fmt::Display for DTypeConstructor {
-    /// `std::ostream& operator<<(std::ostream& os, const DTypeConstructor& ctor)`
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(&mut formatter_stream::new(f));
-        Ok(())
+/// `std::ostream& operator<<(std::ostream& os, const DTypeConstructor& ctor)`:
+/// printed with the stream's settings, since it prints types
+/// (docs/porting.md, "Streams").
+impl StreamOut for DTypeConstructor {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }

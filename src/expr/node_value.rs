@@ -20,9 +20,8 @@
 //! - Dropping a value drops its children's `Rc`s iteratively, so that a deep
 //!   term does not overflow the stack.
 //!
-//! Not yet ported: `toString`, `toStream` and `printAst`, and
-//! `operator<<(std::ostream&, const NodeValue&)`, which print through
-//! printer/printer.
+//! Left out: `operator<<(std::ostream&, const NodeValue&)`, which only
+//! traces use (trace output is not ported).
 
 use std::any::Any;
 use std::cell::{Cell, Ref, RefCell};
@@ -234,6 +233,31 @@ impl NodeValue {
         <dyn Printer>::getPrinter(out).toStream(out, &TNode::new_nv(self));
     }
 
+    pub fn printAst(&self, out: &mut dyn ostream, ind: Option<i32>) {
+        let ind = ind.unwrap_or(0);
+        let _guard = RefCountGuard::new(self);
+
+        Self::indent(out, ind);
+        let _ = write!(out, "(");
+        crate::stream!(out, self.getKind());
+        if self.getMetaKind() == metakind::VARIABLE
+            || self.getMetaKind() == metakind::NULLARY_OPERATOR
+        {
+            let _ = write!(out, " {}", self.getId());
+        } else if self.getMetaKind() == metakind::CONSTANT {
+            let _ = write!(out, " ");
+            metakind::nodeValueConstantToStream(out, self);
+        } else if !self.d_children.is_empty() {
+            for child in self.d_children.iter() {
+                let _ = writeln!(out);
+                child.d_nv.printAst(out, Some(ind + 1));
+            }
+            let _ = writeln!(out);
+            Self::indent(out, ind);
+        }
+        let _ = write!(out, ")");
+    }
+
     /// `begin<T>()`: the children, the operator of a parameterized kind
     /// excepted.
     pub fn begin(&self) -> iterator<'_> {
@@ -341,6 +365,15 @@ impl NodeValue {
     /// Returns true if the reference count is maximized.
     pub(crate) fn HasMaximizedReferenceCount(&self) -> bool {
         self.d_rc.get() == Self::MAX_RC
+    }
+
+    /// Indents the given stream a given amount of spaces.
+    /// @param out the stream to indent
+    /// @param indent the numer of spaces
+    fn indent(out: &mut dyn ostream, indent: i32) {
+        for _ in 0..indent {
+            let _ = write!(out, " ");
+        }
     }
 }
 

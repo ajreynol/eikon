@@ -15,10 +15,9 @@
 //! until the exception is dropped, as cvc5's `new Node(node)` does until the
 //! exception's destructor, so the node is freed when cvc5 frees it.
 //!
-//! Not yet ported: printing:
-//! `toString`, `toStream`, `printAst` and `operator<<`, which print through
-//! printer/printer. Until printing is ported, `Display` writes the short form
-//! of `Debug`, which only error messages use.
+//! A node prints with the stream's settings, through `StreamOut`
+//! (`operator<<`), not `Display` (docs/porting.md, "Streams"); `Debug`
+//! writes a short form for test failures.
 
 use std::borrow::Borrow;
 use std::cmp::Ordering;
@@ -666,6 +665,14 @@ impl TNode {
     pub fn constToStream(&self, out: &mut dyn ostream) {
         self.assertTNodeNotExpired();
         metakind::nodeValueConstantToStream(out, &self.d_nv);
+    }
+
+    /// Very basic pretty printer for Node.
+    /// @param out output stream to print to.
+    /// @param indent number of spaces to indent the formula by.
+    pub fn printAst(&self, out: &mut dyn ostream, indent: Option<i32>) {
+        self.assertTNodeNotExpired();
+        self.d_nv.printAst(out, indent);
     }
 
     /// Construct a boolean equality node.

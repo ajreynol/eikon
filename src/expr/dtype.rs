@@ -44,27 +44,20 @@
 //! `computeCardinalityRecSingleton` and the caches `d_cardRecSingleton` and
 //! `d_cardUAssume`).
 //!
-//! Not yet ported:
-//! - the case of `setSygus` that adds a ground term as a constant, which
-//!   names the constructor it adds by printing the term, and so waits for
-//!   printer/printer;
-//! - `std::hash<DType>`, which hashes the name with the C++ standard
-//!   library's `std::hash<std::string>`, and which only the API's hash
-//!   functions use.
-//!
-//! Printing a type (`toStream`) uses `Display`, which writes a short form
-//! until printer/printer is ported.
+//! Not yet ported: `std::hash<DType>`, which hashes the name with the C++
+//! standard library's `std::hash<std::string>`, and which only the API's
+//! hash functions use.
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::rc::Rc;
 
-use crate::base::ostream::{formatter_stream, ostream};
+use crate::base::ostream::{StreamOut, ostream, stringstream};
 use crate::expr;
 use crate::expr::dtype_cons::DTypeConstructor;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
+use crate::expr::node_manager::NodeManager;
 use crate::expr::sort_to_term::SortToTerm;
 use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
@@ -75,7 +68,7 @@ use crate::util::cardinality_class::{
 };
 use crate::util::hash::HashSet;
 use crate::util::rational::Rational;
-use crate::{Assert, Unhandled, Unimplemented, attribute};
+use crate::{Assert, Unhandled, attribute};
 
 // ----------------------- datatype attributes
 
@@ -585,12 +578,21 @@ impl DType {
             }
             if !hasConstant {
                 // add an arbitrary one
-                //
-                // eikon: `NodeManager::mkGroundTerm(st)` waits for the type
-                // properties (expr/type_properties).
-                Unimplemented!(
-                    "DType::setSygus without a constant waits for NodeManager::mkGroundTerm"
+                let op = NodeManager::mkGroundTerm(st);
+                // use same naming convention as SygusDatatype
+                let mut ss = stringstream::new();
+                crate::stream!(
+                    &mut ss,
+                    self.getName(),
+                    "_",
+                    self.getNumConstructors(),
+                    "_",
+                    op
                 );
+                // it has zero weight
+                let c = Rc::new(DTypeConstructor::new(ss.str(), Some(0)));
+                c.setSygus(&op);
+                self.addConstructor(c);
             }
         }
 
@@ -1300,16 +1302,17 @@ impl DType {
                 let _ = write!(out, " | ");
             }
             firstTime = false;
-            let _ = write!(out, "{}", ctor);
+            crate::stream!(out, **ctor);
         }
         let _ = writeln!(out, " END;");
     }
 }
 
-impl fmt::Display for DType {
-    /// `std::ostream& operator<<(std::ostream& os, const DType& dt)`
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(&mut formatter_stream::new(f));
-        Ok(())
+/// `std::ostream& operator<<(std::ostream& os, const DType& dt)`: printed
+/// with the stream's settings, since it prints types (docs/porting.md,
+/// "Streams").
+impl StreamOut for DType {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }

@@ -636,7 +636,9 @@ included. `out << a << b` is `stream!(out, a, b)`, which calls
 `StreamOut::stream_out` on each item. Every `Display` type writes its text
 that way. `Node`, `TNode` and `TypeNode` implement `StreamOut` with
 `toStream(out)` and have no `Display`, so what prints them sees the stream's
-words. A node or type that cvc5 writes into a fresh `std::stringstream` for
+words; so does every class whose `operator<<` prints one (the datatype
+classes `DType`, `DTypeConstructor` and `DTypeSelector`, payloads that
+hold a type or node, `smt::Model`, `UnsatCore`). A node or type that cvc5 writes into a fresh `std::stringstream` for
 a message is written to a `stringstream`, or with `toString()` into
 `format!`.
 

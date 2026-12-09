@@ -11,14 +11,12 @@
 //!
 //! Not yet ported: `std::hash<DTypeSelector>`, which hashes the name with
 //! the C++ standard library's `std::hash<std::string>`, and which only the
-//! API's hash functions use. Printing a type (`toStream`) uses `Display`,
-//! which writes a short form until printer/printer is ported.
+//! API's hash functions use.
 
 use std::cell::{Cell, RefCell};
-use std::fmt;
 
 use crate::Assert;
-use crate::base::ostream::{formatter_stream, ostream};
+use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 
@@ -132,10 +130,11 @@ impl DTypeSelector {
     }
 }
 
-impl fmt::Display for DTypeSelector {
-    /// `std::ostream& operator<<(std::ostream& os, const DTypeSelector& arg)`
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.toStream(&mut formatter_stream::new(f));
-        Ok(())
+/// `std::ostream& operator<<(std::ostream& os, const DTypeSelector& arg)`:
+/// printed with the stream's settings, since it prints a type
+/// (docs/porting.md, "Streams").
+impl StreamOut for DTypeSelector {
+    fn stream_out(&self, out: &mut dyn ostream) {
+        self.toStream(out);
     }
 }

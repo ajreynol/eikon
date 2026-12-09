@@ -734,6 +734,33 @@ fn toStream() {
     assert_eq!(sstr.str(), "(XOR (AND w (OR x y) z) (AND w (OR x y) z))");
 }
 
+/// eikon: no counterpart in cvc5, whose `printAst` only traces use. A
+/// variable prints its id, a constant its value, and an application its
+/// children, one to a line, each indented one more; a kind prints with the
+/// stream's printer (SMT-LIB's `+` for `ADD`).
+#[test]
+fn printAst() {
+    let t = TestNode::SetUp();
+    let nm = &t.d_nodeManager;
+    let x = NodeManager::mkBoundVar("x", &nm.integerType());
+    let one = nm.mkConstInt(&Rational::from(1));
+    let n = nm.mkNode(Kind::LT, (&nm.mkNode(Kind::ADD, (&x, &one)), &one));
+    let mut sstr = stringstream::new();
+    n.printAst(&mut sstr, Some(1));
+    let id = x.getId();
+    assert_eq!(
+        sstr.str(),
+        format!(
+            " (<\n  (+\n   (BOUND_VARIABLE {id})\n   (CONST_INTEGER 1)\n  )\n  \
+             (CONST_INTEGER 1)\n )"
+        )
+    );
+
+    sstr.str_string("");
+    nm.integerType().printAst(&mut sstr, None);
+    assert_eq!(sstr.str(), "(TYPE_CONSTANT integer type)");
+}
+
 #[test]
 fn dagifier() {
     let t = TestNode::SetUp();

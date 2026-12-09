@@ -9,7 +9,10 @@
 use eikon::expr::sygus_grammar::SygusGrammar;
 use eikon::printer::smt2::smt2_printer::Smt2Printer;
 use eikon::theory::datatypes::utils;
-use eikon::{BitVector, BitVectorExtract, BitVectorZeroExtend, Kind, Node, NodeManager, Rational};
+use eikon::{
+    BitVector, BitVectorExtract, BitVectorZeroExtend, Kind, Node, NodeManager, Rational,
+    SkolemFlags,
+};
 
 use crate::test_smt::TestSmt;
 
@@ -131,6 +134,62 @@ fn grammar_bv() {
          (bvadd S S) #b0001 (ite b S S)))(T (_ BitVec 8) (x ((_ zero_extend 4) S) \
          (Constant (_ BitVec 8)))))"
     );
+}
+
+/// The grammar of
+///
+/// ```text
+/// (find-synth :enum ((Start Int) (B Bool) (V (_ BitVec 4)))
+///   ((Start Int ((+ x Start) (ite B Start Start) (Constant Int)))
+///    (B Bool ((not B) (Constant Bool) (= V V)))
+///    (V (_ BitVec 4) ((bvnot V) (Constant (_ BitVec 4))))))
+/// ```
+///
+/// whose non-terminals have no rule that takes no argument (any constant
+/// takes the constant), so that `DType::setSygus` adds a ground term of
+/// each one's sort, with weight 0, after the rules.
+#[test]
+fn grammar_default_constant() {
+    let t = TestSmt::SetUp();
+    let nm = &t.d_nodeManager;
+    let int = nm.integerType();
+    let bool_ = nm.booleanType();
+    let bv4 = nm.mkBitVectorType(4);
+    let x = t
+        .d_skolemManager()
+        .mkDummySkolem("x", &int, Some(SkolemFlags::SKOLEM_EXACT_NAME));
+    let start = NodeManager::mkBoundVar("Start", &int);
+    let b = NodeManager::mkBoundVar("B", &bool_);
+    let v = NodeManager::mkBoundVar("V", &bv4);
+    let mut g = SygusGrammar::new(&[], &[start.clone(), b.clone(), v.clone()]);
+    g.addRules(
+        &start,
+        &[
+            nm.mkNode(Kind::ADD, (&x, &start)),
+            nm.mkNode(Kind::ITE, (&b, &start, &start)),
+        ],
+    );
+    g.addAnyConstant(&start, &int);
+    g.addRules(&b, &[nm.mkNode(Kind::NOT, &b)]);
+    g.addAnyConstant(&b, &bool_);
+    g.addRules(&b, &[nm.mkNode(Kind::EQUAL, (&v, &v))]);
+    g.addRules(&v, &[nm.mkNode(Kind::BITVECTOR_NOT, &v)]);
+    g.addAnyConstant(&v, &bv4);
+    assert_eq!(
+        g.toString(),
+        "((Start Int) (B Bool) (V (_ BitVec 4)) )((Start Int ((+ x Start) \
+         (ite B Start Start) (Constant Int) 0))(B Bool ((not B) (Constant Bool) \
+         (= V V) false))(V (_ BitVec 4) ((bvnot V) (Constant (_ BitVec 4)) \
+         #b0000)))"
+    );
+    let tn = g.resolve(None);
+    let dt = tn.getDType();
+    assert_eq!(dt.getNumConstructors(), 4);
+    let c = dt.index(3);
+    assert_eq!(c.getName(), "Start_3_0");
+    assert_eq!(c.getNumArgs(), 0);
+    assert_eq!(c.getWeight(), 0);
+    assert_eq!(c.getSygusOp(), nm.mkConstInt(&Rational::from(0)));
 }
 
 /// A term of the grammar, C_+(C_x, C_ite(C_<=(C_y, C_1), C_0, C_y)), is

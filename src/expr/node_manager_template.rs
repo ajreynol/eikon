@@ -37,10 +37,6 @@
 //   `mkRecordType` takes the slice of a `Record`. The children of the tuple
 //   and record type caches are `Rc`s, so that no borrow of a cache is held
 //   while a child makes its type, which calls `mkDatatypeType`.
-// - The names that the tuple and record type caches give their datatypes,
-//   constructors and selectors contain the printed types, which differ from
-//   cvc5's until printer/printer is ported (see `impl Display for
-//   TypeNode`). No node depends on them.
 //
 // Not ported, because safe mode excludes what they make
 // (docs/porting.md, "Safe mode decides the scope"): `roundingModeType`,

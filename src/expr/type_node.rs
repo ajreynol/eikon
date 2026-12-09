@@ -5,9 +5,7 @@
 //! returns a `TypeNode` by value in cvc5, is the method `index` rather than
 //! `std::ops::Index` (which can only lend a reference).
 //!
-//! Not yet ported: `isBitVector(size)`, which nothing ported calls yet; and
-//! printing (`toString`, `toStream`, `printAst`, `operator<<`), which goes
-//! through printer/printer.
+//! Not yet ported: `isBitVector(size)`, which nothing ported calls yet.
 //!
 //! Not ported, because safe mode excludes their types (docs/porting.md,
 //! "Safe mode decides the scope"): `isRoundingMode`, `isFiniteField`,
@@ -259,6 +257,14 @@ impl TypeNode {
         let mut scope = ioutils::Scope::new(out);
         ioutils::applyDagThresh(&mut *scope, 0);
         self.d_nv.toStream(&mut *scope);
+    }
+
+    /// Very basic pretty printer for TypeNode.
+    ///
+    /// @param out output stream to print to.
+    /// @param indent number of spaces to indent the formula by.
+    pub fn printAst(&self, out: &mut dyn ostream, indent: Option<i32>) {
+        self.d_nv.printAst(out, indent);
     }
 
     /// Returns true if this type is a null type.
