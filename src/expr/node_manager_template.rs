@@ -51,8 +51,6 @@
 // cases of `isSortKindAbstractable` and `mkAbstractType`.
 //
 // Not yet ported: the bound variable manager, `getKindForFunction`.
-// `mkGroundValue` uses theory/type_enumerator, whose enumerators are not yet
-// ported; until they are, it stops with `Unimplemented!`.
 // `mkTypeConst` is declared in cvc5 but never defined.
 
 
@@ -963,7 +961,7 @@ impl NodeManager {
     /// @param tn The type
     /// @return a ground value of the type
     pub fn mkGroundValue(tn: &TypeNode) -> Node {
-        let te = crate::theory::TypeEnumerator::new(tn);
+        let mut te = crate::theory::TypeEnumerator::new(tn, None);
         te.star()
     }
 

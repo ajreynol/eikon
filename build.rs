@@ -1,7 +1,8 @@
 //! eikon's build script: the part of cvc5's CMake build that generates
-//! sources (src/CMakeLists.txt and src/expr/CMakeLists.txt). It runs the
-//! ported generators over the same inputs, and writes their output under
-//! $OUT_DIR/src, where cvc5 writes it under build/src.
+//! sources (src/CMakeLists.txt, src/expr/CMakeLists.txt and
+//! src/theory/CMakeLists.txt). It runs the ported generators over the same
+//! inputs, and writes their output under $OUT_DIR/src, where cvc5 writes it
+//! under build/src.
 //!
 //! The generators are Python, as in cvc5: set PYTHON to choose the
 //! interpreter (default `python3`). It needs Python 3.11 or later, or the
@@ -124,5 +125,15 @@ fn main() {
         "src/expr/mkexpr.py",
         "src/expr/type_checker_template.rs",
         "src/expr/type_checker.rs",
+    );
+
+    // src/theory/CMakeLists.txt
+    generate(
+        &python,
+        &root,
+        &out,
+        "src/theory/mktheorytraits.py",
+        "src/theory/type_enumerator_template.rs",
+        "src/theory/type_enumerator.rs",
     );
 }

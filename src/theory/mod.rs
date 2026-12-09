@@ -17,7 +17,7 @@ pub mod uf;
 pub use self::booleans as boolean;
 
 pub use self::theory_id::*;
-pub use self::type_enumerator::TypeEnumerator;
+pub use self::type_enumerator::*;
 
 // Declared in expr/kind.h, in namespace theory.
 pub use crate::expr::kind::{kindToTheoryId, typeConstantToTheoryId};

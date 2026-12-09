@@ -245,6 +245,18 @@ def main():
         ok &= compare(f"type_properties {what}: case and result, in order",
                       rust_cases(ours), cxx_cases(block(cxx, cxx_start, cxx_end)))
 
+    # type_enumerator: the cases mktheorytraits.py writes in
+    # mkTypeEnumerator, type constant or kind and the enumerator's class, in
+    # order.
+    rs = read(os.path.join(out, "src", "theory", "type_enumerator.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "theory", "type_enumerator.cpp"))
+    ok &= compare("TypeEnumerator::mkTypeEnumerator: case and enumerator, in order",
+                  [(k, hasher(c)) for k, c in re.findall(
+                      r"^\s*(?:Kind::)?(\w+) => \{\s*return Box::new\(([\w:]+)::new\(r#type, tep\)\);",
+                      rs, re.M)],
+                  [(k, hasher(c)) for k, c in re.findall(
+                      r"^\s*case (?:Kind::)?(\w+):\s*return new ([\w:]+)\(type, tep\);", cpp, re.M)])
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 

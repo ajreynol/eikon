@@ -4,5 +4,7 @@
 pub mod abstract_type;
 pub mod generic_op;
 pub mod theory_builtin_type_rules;
+pub mod type_enumerator;
 
 pub use self::theory_builtin_type_rules::*;
+pub use self::type_enumerator::*;

@@ -2,5 +2,7 @@
 //! `cvc5::internal::theory::arith`.
 
 pub mod theory_arith_type_rules;
+pub mod type_enumerator;
 
 pub use self::theory_arith_type_rules::*;
+pub use self::type_enumerator::*;

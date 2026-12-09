@@ -16,6 +16,8 @@
 #                            (a temporary passed to a method is borrowed,
 #                            as eikon's methods take `const T&` as `&T`)
 #   x.mkNode(k, a, b)        x.mkNode(k, (a, b))  (children as one argument)
+#   T(a)                     T::new(a, None)  (a default argument left out,
+#                            for the functions in _PARAMETERS)
 #
 # rust_path does the same for a type or function-object name in expression
 # position: ::cvc5::internal::F< ::cvc5::internal::T > is crate::F::<crate::T>.
@@ -88,6 +90,33 @@ def _method_args(e):
     return ''.join(out)
 
 
+# Rust has no default arguments, so a call that leaves out trailing
+# arguments with defaults passes None for each (docs/porting.md,
+# "Conventions"). The functions the kinds files call so, with the number of
+# their parameters.
+_PARAMETERS = {
+    'crate::theory::TypeEnumerator::new': 2,  # (type, tep = nullptr)
+}
+
+
+def _defaults(e):
+    """Pass None for the default arguments a call leaves out."""
+    for name, n in _PARAMETERS.items():
+        out, i = [], 0
+        for m in re.finditer(re.escape(name) + r'\(', e):
+            if m.start() < i:
+                continue
+            close = _close(e, m.end() - 1)
+            if close is None:
+                return e
+            args = _split(e[m.end():close])
+            out.append(e[i:m.end()] + ', '.join(args + ['None'] * (n - len(args))) + ')')
+            i = close + 1
+        out.append(e[i:])
+        e = ''.join(out)
+    return e
+
+
 def rust_expr(expr):
     """The Rust for one of the C++ expressions a kinds file carries."""
     e = str(expr).strip()
@@ -99,7 +128,7 @@ def rust_expr(expr):
     e = re.sub(r'(\w)<([\w:]+)>\(', r'\1::<\2>(', e)
     e = _CONSTRUCTOR.sub(
         lambda m: f'{m.group(1)}::default()' if m.group(2) else f'{m.group(1)}::new(', e)
-    return _method_args(e)
+    return _method_args(_defaults(e))
 
 
 def rust_path(cxx):

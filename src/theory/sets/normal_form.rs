@@ -6,16 +6,46 @@
 //! is not ported, nor `checkNormalConstant`'s `orig`, which only the trace
 //! prints.
 //!
-//! Not yet ported: `elementsToSet`, `getElementsFromNormalConstant`, `mkBop`
-//! and `getCharacteristicSet`, which the sets rewriter, solver and type
-//! enumerator use.
+//! `elementsToSet`, a template over `NodeTemplate<ref_count>`, is generic
+//! over the element, a `Node` or a `TNode`; `std::set` is a `BTreeSet`,
+//! which orders nodes as `std::set` does, by `operator<`.
+//!
+//! Not yet ported: `getElementsFromNormalConstant`, `mkBop` and
+//! `getCharacteristicSet`, which the sets rewriter and solver use.
 
+use std::collections::BTreeSet;
+
+use crate::expr::emptyset::EmptySet;
 use crate::expr::kind::Kind;
-use crate::expr::node::TNode;
+use crate::expr::node::{Node, TNode};
+use crate::expr::node_builder::NodeBuilderArg;
+use crate::expr::type_node::TypeNode;
 
 pub struct NormalForm;
 
 impl NormalForm {
+    /// Constructs a set of the form:
+    ///   (union (singleton c1) ... (union (singleton c_{n-1}) (singleton c_n))))
+    /// from the set { c1 ... cn }, also handles empty set case, which is why
+    /// setType is passed to this method.
+    pub fn elementsToSet<N>(elements: &BTreeSet<N>, setType: &TypeNode) -> Node
+    where
+        for<'a> &'a N: NodeBuilderArg,
+    {
+        let nm = setType.getNodeManager();
+        if elements.is_empty() {
+            nm.mkConst(&EmptySet::new(setType))
+        } else {
+            let mut it = elements.iter();
+            let mut cur: Node = nm.mkNode(Kind::SET_SINGLETON, it.next().unwrap());
+            for e in it {
+                let singleton: Node = nm.mkNode(Kind::SET_SINGLETON, e);
+                cur = nm.mkNode(Kind::SET_UNION, (&singleton, &cur));
+            }
+            cur
+        }
+    }
+
     /// Returns true if n is considered to be a (canonical) constant set value.
     /// A canonical set value is one whose AST is:
     ///   (union (singleton c1) ... (union (singleton c_{n-1}) (singleton c_n))))

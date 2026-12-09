@@ -3,6 +3,8 @@
 
 pub mod theory_arrays_rewriter;
 pub mod theory_arrays_type_rules;
+pub mod type_enumerator;
 
 pub use self::theory_arrays_rewriter::*;
 pub use self::theory_arrays_type_rules::*;
+pub use self::type_enumerator::*;
