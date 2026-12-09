@@ -38,6 +38,10 @@
 //                         is that of T <t> <a> [<b>] for t in FPASQ, and the
 //                         sort a for t = "=".
 //   M <t> <a> [<b>]       NodeManager::mkGroundTerm of that type; push it
+//   V <t> <a> [<b>]       NodeManager::mkGroundValue of that type; push it
+//   E <n> <t> <a> [<b>]   a TypeEnumerator of that type: the ids of its
+//                         first n values, each dropped at once, and "end"
+//                         if it finishes before
 //   F <id> <i>...         sm->mkSkolemFunction(SkolemId::<id>, {live[i],
 //                         ...}), the overload with a vector; push it
 //   L <id> [<i>]          sm->mkSkolemFunction(SkolemId::<id>, live[i]),
@@ -76,6 +80,7 @@
 #include "expr/node_manager_attributes.h"
 #include "expr/skolem_manager.h"
 #include "expr/type_node.h"
+#include "theory/type_enumerator.h"
 #include "util/cardinality.h"
 #include "util/cardinality_class.h"
 #include "util/rational.h"
@@ -371,6 +376,27 @@ int main()
                 << "\n";
       continue;
     }
+    if (op == "E")
+    {
+      size_t count;
+      std::string t, a, b;
+      in >> count >> t >> a >> b;
+      theory::TypeEnumerator te(typeOf(nm, t, a, b));
+      std::string sep;
+      for (size_t k = 0; k < count; ++k)
+      {
+        if (te.isFinished())
+        {
+          std::cout << sep << "end";
+          break;
+        }
+        std::cout << sep << (*te).getId();
+        sep = " ";
+        ++te;
+      }
+      std::cout << "\n";
+      continue;
+    }
     if (op == "H")
     {
       size_t i;
@@ -428,11 +454,12 @@ int main()
       n = op == "P" ? SkolemManager::mkPurifySkolem(live[i])
                     : SkolemManager::getOriginalForm(live[i]);
     }
-    else if (op == "M")
+    else if (op == "M" || op == "V")
     {
       std::string t, a, b;
       in >> t >> a >> b;
-      n = NodeManager::mkGroundTerm(typeOf(nm, t, a, b));
+      n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
+                    : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
     }
     else if (op == "S" || op == "B")
     {

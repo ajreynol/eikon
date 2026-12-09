@@ -10,6 +10,7 @@ use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
+use eikon::theory::TypeEnumerator;
 use eikon::{
     InternalSkolemId, Kind, Node, NodeManager, Rational, SkolemId, SkolemManager, TypeNode,
 };
@@ -253,6 +254,22 @@ fn main() {
             .unwrap();
             continue;
         }
+        if f[0] == "E" {
+            let count: usize = f[1].parse().unwrap();
+            let mut te = TypeEnumerator::new(&typeOf(&nm, &datatypes, f[2], f[3], f.get(4)), None);
+            let mut sep = "";
+            for _ in 0..count {
+                if te.isFinished() {
+                    write!(out, "{sep}end").unwrap();
+                    break;
+                }
+                write!(out, "{sep}{}", te.star().getId()).unwrap();
+                sep = " ";
+                te.inc();
+            }
+            writeln!(out).unwrap();
+            continue;
+        }
         if f[0] == "H" {
             let k = &live[f[1].parse::<usize>().unwrap()];
             let indices = sm.getIndices(k);
@@ -295,6 +312,7 @@ fn main() {
             "P" => SkolemManager::mkPurifySkolem(&live[f[1].parse::<usize>().unwrap()]),
             "W" => SkolemManager::getOriginalForm(&live[f[1].parse::<usize>().unwrap()]),
             "M" => NodeManager::mkGroundTerm(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
+            "V" => NodeManager::mkGroundValue(&typeOf(&nm, &datatypes, f[1], f[2], f.get(3))),
             "S" => sm.mkDummySkolem(f[1], &sortOf(&nm, &datatypes, f[2]), None),
             "B" => NodeManager::mkBoundVar(f[1], &sortOf(&nm, &datatypes, f[2])),
             "O" => {

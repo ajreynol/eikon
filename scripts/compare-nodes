@@ -36,11 +36,12 @@ to be one; docs/cvc5-changes.md).
 
 It asks for the properties of types (cardinality, cardinality class,
 well-foundedness, closed enumerability, isCardinalityLessThan) and makes
-their ground terms, which it then uses as nodes: ground terms of arrays are
-array constants, on which a STORE may be a constant too. It makes a ground
-term only where cvc5's NodeManager::mkGroundTerm reaches no bit-vector sort,
-whose ground term eikon cannot make yet (ground()); that of an uninterpreted
-sort is a skolem function.
+their ground terms and ground values, which it then uses as nodes: ground
+terms of arrays are array constants, on which a STORE may be a constant
+too; that of an uninterpreted sort is a skolem function. It enumerates the
+first values of types with TypeEnumerator: Booleans, integers, reals,
+bit-vectors, uninterpreted sorts, arrays, functions, sets, sequences, tuples
+and datatypes.
 
 It makes skolem functions with both overloads of mkSkolemFunction (the one
 with one cache value splits an SEXPR into its children), purification
@@ -213,9 +214,6 @@ def script(seed, count):
     # the datatypes declared (D<m>): for each, the sorts of the arguments of
     # each of its constructors
     dts = []
-    # the datatype sorts whose DType has cached its ground term
-    # (DType::mkGroundTerm): see ground()
-    grounded = set()
     lines = []
 
     def pick(sort):
@@ -246,61 +244,6 @@ def script(seed, count):
         if sort[0] == "P":
             return [[sort[1], sort[2]]]
         return dts[int(sort[1:])]
-
-    class Waits(Exception):
-        """eikon would stop with Unimplemented!: the ground term of a
-        bit-vector type needs TypeEnumerator."""
-
-    def ground(t, a, b):
-        """Whether eikon can make the ground term of the type that M t a b
-        makes; if so, the datatypes whose ground term that caches are added to
-        grounded. This follows cvc5's NodeManager::mkGroundTerm, and
-        DType::computeGroundTerm in particular: which constructor it takes,
-        and so which argument types it reaches, depends on the ground terms
-        each DType has cached."""
-        cache = set(grounded)
-
-        def term(s):  # NodeManager::mkGroundTerm, for the sorts of sortOf
-            if s[0] == "V":
-                raise Waits()
-            if s[0] == "A":
-                # an array constant of the element's ground term, which is
-                # a constant for every sort that gets here
-                term(s[2:])
-            elif s[0] in "DP":
-                if s not in cache and dt_term(s, []):
-                    cache.add(s)
-
-        def dt_term(t, processing):  # DType::computeGroundTerm
-            if t in processing:
-                return False
-            processing.append(t)
-            for r in (0, 1):
-                for args in constructors(t):
-                    if (len(args) == 0) != (r == 0):
-                        continue
-                    if all(arg(t, x, processing) for x in args):
-                        processing.pop()
-                        return True
-            processing.pop()
-            return False
-
-        def arg(t, x, processing):  # an argument in DTypeConstructor::computeGroundTerm
-            if x[0] in "DP":
-                # gt is the cache of t's DType, which has only t
-                return (x == t and x in cache) or dt_term(x, processing)
-            term(x)
-            return True
-
-        try:
-            if t == "=":
-                term(a)
-            elif t in "FA":
-                term(b)
-        except Waits:
-            return False
-        grounded.update(cache)
-        return True
 
     def declare():
         """A DT operation: one to three datatypes, which may refer to each
@@ -408,22 +351,27 @@ def script(seed, count):
             continue
         r = rng.random()
         if r < 0.02:
-            # Ask for the properties of a type (X), or make its ground term
-            # (M), where eikon can.
+            # Ask for the properties of a type (X), make its ground term (M)
+            # or ground value (V), or enumerate its first values (E).
             sorts = (["B", "I", "R", "V8", f"V{rng.randint(1, 64)}", "U", rng.choice(ARRAYS)]
                      + [rng.choice(datatype_sorts())])
             t = rng.choice("==FPASQ")
             a, b = rng.choice(sorts), (rng.choice(sorts) if t in "FPA" else "")
-            if r >= 0.01 and t == "=" and rng.random() < 0.4:
+            if r >= 0.008 and t == "=" and rng.random() < 0.4:
                 # an array constant, on which STOREs may be constants
                 a = rng.choice(ARRAYS)
-            if r < 0.01:
+            if r < 0.008:
                 n = rng.choice([0, 1, 2, 3, 4, 5, 255, 256, 257, 2 ** rng.randint(0, 40),
                                 rng.randint(0, 10**6)])
                 lines.append(f"X {n} {t} {a} {b}".rstrip())
-            elif ground(t, a, b):
+            elif r < 0.017:
+                op = "M" if r < 0.014 else "V"
                 sort = a if t == "=" else f"A{a}{b}" if t == "A" else "-"
-                push(f"M {t} {a} {b}".rstrip(), sort if sort[0] != "V" and sort[0] != "U" else "-", "M")
+                push(f"{op} {t} {a} {b}".rstrip(),
+                     sort if (sort[0] != "V" or sort == "V8") and sort[0] != "U" else "-", op)
+            else:
+                n = rng.choice([1, 2, 3, 5, 8, 13, 20])
+                lines.append(f"E {n} {t} {a} {b}".rstrip())
             continue
         if r < 0.03:
             skolem()
@@ -601,11 +549,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTOMFLPIW")
+    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIW")
     skolems = sum(1 for line in lines if line[0] in "FLPI")
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
-    grounds = sum(1 for line in lines if line[0] == "M")
+    grounds = sum(1 for line in lines if line[0] in "MV")
     typed_ops = sum(1 for line in lines if line[0] in "GY")
     errors = sum(1 for x in r if x in ("E", "null"))
     declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
@@ -616,6 +564,7 @@ def main():
     def ids(x):
         return [int(t) for t in x.split() if t.isdigit()]
 
+    enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line[0] == "E")
     base_r = next((ids(x)[0] for x in r if ids(x)), 0)
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
@@ -634,7 +583,8 @@ def main():
     print(f"compare-nodes: all {len(lines)} operations the same ({made} nodes and types made, "
           f"{declared} datatypes declared, {consts} constants found, "
           f"{typed_ops} types asked for, {errors} of them ill-typed, "
-          f"{properties} types' properties asked for, {grounds} ground terms made, "
+          f"{properties} types' properties asked for, {grounds} ground terms and values made, "
+          f"{enumerated} values enumerated, "
           f"{skolems} skolem functions made, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")
