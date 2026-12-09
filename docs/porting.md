@@ -200,9 +200,10 @@ compare. Meanwhile:
   constructor applications are often built from constants, so that
   `computeIsConst` is reached), ask for the properties of types
   (cardinality, cardinality class, well-foundedness, closed enumerability,
-  `isCardinalityLessThan`), make ground terms (`NodeManager::mkGroundTerm`,
-  except where one of a bit-vector sort would be needed, which waits for
-  the type enumerators), make skolem functions, purification skolems and
+  `isCardinalityLessThan`), make ground terms and ground values
+  (`NodeManager::mkGroundTerm` and `mkGroundValue`), enumerate the first
+  values of types with the type enumerators (`TypeEnumerator`, up to its
+  end), make skolem functions, purification skolems and
   internal skolem functions and print their names, take original forms,
   ask the skolem manager what it knows of nodes, and drop nodes. The
   answers must be
@@ -358,6 +359,31 @@ present), so the GMP whose behaviour eikon matches is pinned by nothing in
 their relatives are macros (`Assert!(cond, "msg {}", x)` for
 `Assert(cond) << "msg " << x`). A fatal failure prints where it happened and
 aborts, as cvc5's `FatalStream` does ([src/base/check.rs](../src/base/check.rs)).
+
+**Inheritance and virtual methods** (decided; first applied to the type
+enumerators, [src/theory/type_enumerator.rs](../src/theory/type_enumerator.rs)).
+A class that declares virtual methods is a trait of its name. Its virtual
+methods are the trait's required methods, and its other methods are
+provided methods, which no implementation overrides. Its data members are in
+a struct `<Class>_data` (`TypeEnumeratorInterface_data`), whose `new` is the
+class's constructor; each derived class holds it as its first field, `base`,
+as an exception class holds its base, and lends it to the provided methods
+through a required accessor of the same name
+(`fn TypeEnumeratorInterface_data(&self)`). A derived class is a struct that
+implements the trait, with its overrides in cvc5's order. A class template
+that derives from the base for each class `T` and implements a method from
+`T` (the CRTP `TypeEnumeratorBase<T>`, whose `clone()` calls `T`'s copy
+constructor) is a supertrait with a blanket implementation for every `T`. An
+object owned through a pointer to its base (`TypeEnumeratorInterface* d_te`,
+deleted by its owner) is a `Box<dyn Trait>`; one lent is a `&dyn Trait` or
+`&mut dyn Trait`, and an override that returns its own class
+(`BooleanEnumerator& operator++()`) returns the trait object. A copy
+constructor is `Clone`: derived where it copies member by member, and
+written out as cvc5 writes it otherwise, even where it leaves a member out
+([src/theory/sets/theory_sets_type_enumerator.rs](../src/theory/sets/theory_sets_type_enumerator.rs)).
+A destructor that cvc5 writes out is `Drop` and does what it does, in its
+order ([src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
+Two cases are still open (below).
 
 **Conventions** (decided):
 
@@ -518,6 +544,26 @@ but not yet agreed with the maintainer:
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
+- A pointer to an object that the callee keeps but does not own
+  (`TypeEnumeratorProperties* tep`, which the model builder owns and every
+  enumerator it is given keeps) is an `Rc`: the parameter is an
+  `Option<&Rc<T>>`, `None` for null, and the member an `Option<Rc<T>>`. What
+  the owner changes after lending it is in a `Cell` or a `RefCell`
+  (`d_fixed_usort_card`, `d_fixed_card`).
+- A `NodeManager*` that an object keeps (`d_nm`) is an `Rc<NodeManager>`,
+  taken from `nm.this()` or `type.getNodeManager()`; one that is only passed
+  on is a `&NodeManager`.
+- An expression in a kinds file that calls a function with a default
+  argument (`TypeEnumerator(typeNode)`, a bit-vector's ground term) has the
+  argument filled in as `None` by the generator, from the table
+  `_PARAMETERS` in [src/expr/rust_expr.py](../src/expr/rust_expr.py), which
+  gives the function's number of parameters.
+- A check that cvc5 compiles only on compilers other than clang
+  (`TypeEnumerator::isFinished` and `operator*`) is left out, with and
+  without the `assertions` feature, because the reference build is
+  compiled by Apple clang and the check has side effects on node ids
+  ([cvc5-changes.md](cvc5-changes.md#typeenumerators-checks-create-nodes-on-some-compilers)).
+
 **Not yet decided**, and code that depends on one waits:
 
 - **Context-dependent state.** `src/context/` (`CDO`, `CDList`,
@@ -526,16 +572,26 @@ but not yet agreed with the maintainer:
 - **Mutual references.** The theory engine, the theories, their inference
   managers and the equality engine hold pointers or references to one
   another.
-- **Inheritance and virtual methods** in general (exceptions have their own
-  scheme), and **templates**. Until this is decided,
-  [src/theory/type_enumerator.rs](../src/theory/type_enumerator.rs) is a
-  placeholder whose constructor stops with `Unimplemented!`, so
-  `NodeManager::mkGroundValue` stops; cvc5's enumerators derive from
-  `TypeEnumeratorInterface` and `TypeEnumeratorBase<T>`, and
-  `TypeEnumerator` holds one behind a pointer. The theories' rewriters
-  (`TheoryRewriter`) wait too:
-  [src/theory/arrays/theory_arrays_rewriter.rs](../src/theory/arrays/theory_arrays_rewriter.rs)
-  has only the attributes that the arrays' type rules use.
+- **Two cases of inheritance** that the rule above does not cover: a
+  `dynamic_cast` to a derived class, and an override that calls its base
+  class's version (`Base::f()`): once an implementation overrides a provided
+  method, the provided body cannot be called.
+- **Templates** in general. One kind is decided (above): a template whose
+  code calls static members of its type arguments.
+- **Order of destruction.** libc++ destroys a vector's elements from the
+  back and an object's members in the reverse order of their declaration;
+  Rust drops both from the front. Where destruction frees nodes, the order
+  decides which of them are still zombies when more than 5000 are collected,
+  and so which ids they keep if built again. eikon follows cvc5's order where
+  cvc5 writes the destructor out, and Rust's otherwise; no comparison has
+  shown a difference yet.
+- **Copies made by containers.** A `std::vector` that grows copies the
+  elements of a class without a move constructor (`TypeEnumerator`), and a
+  Rust `Vec` moves them. Where a copy differs from its original
+  ([cvc5-changes.md](cvc5-changes.md#copying-a-set-enumerator-loses-the-elements-it-has-seen)),
+  cvc5's results depend on when its vectors grow. `DatatypesEnumerator`
+  makes all its children before it increments any, so its copies are equal
+  to their originals; `TermEnumeration`, not yet ported, will not be.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields

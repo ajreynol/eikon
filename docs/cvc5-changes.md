@@ -471,3 +471,180 @@ same number.
 
 **Suggested change:** print a large finite cardinality as such, for example
 `> 2^64`, in `operator<<`, before it calls `getFiniteCardinality()`.
+
+## Copying a set enumerator loses the elements it has seen
+
+`SetEnumerator` enumerates the sets of a type by counting: `d_currentSetIndex`
+is a bit mask over `d_elementsSoFar`, the elements drawn so far from the
+element type, and a new element is drawn each time the index reaches a power
+of 2
+([theory_sets_type_enumerator.cpp:68-108](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets_type_enumerator.cpp#L68-L108)).
+Its copy constructor copies every member but `d_elementsSoFar`
+([theory_sets_type_enumerator.cpp:32-40](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/sets/theory_sets_type_enumerator.cpp#L32-L40)),
+so a copy made after the first element is drawn never reaches a power of 2
+again (until the index wraps around): it returns the empty set forever and
+never finishes. A `TypeEnumerator` copies the enumerator it wraps through
+`clone()`, which calls this constructor
+([type_enumerator.h:97-100, 122](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/type_enumerator.h#L97-L122)):
+
+```c++
+NodeManager nm;
+theory::TypeEnumerator te(nm.mkSetType(nm.booleanType()));
+std::cout << "original:";
+theory::TypeEnumerator* copy = nullptr;
+for (int i = 0; i < 6 && !te.isFinished(); ++i, ++te)
+{
+  if (i == 2) copy = new theory::TypeEnumerator(te);
+  std::cout << " " << *te;
+}
+std::cout << (te.isFinished() ? " (finished)" : "") << "\ncopy:    ";
+for (int i = 2; i < 8 && !copy->isFinished(); ++i, ++*copy)
+{
+  std::cout << " " << **copy;
+}
+std::cout << (copy->isFinished() ? " (finished)" : " ...") << "\n";
+```
+
+Linked with the safe build's objects, this prints
+
+```
+original: (as set.empty (Set Bool)) (set.singleton false) (set.singleton true) (set.union (set.singleton true) (set.singleton false)) (finished)
+copy:     (set.singleton true) (as set.empty (Set Bool)) (as set.empty (Set Bool)) (as set.empty (Set Bool)) (as set.empty (Set Bool)) (as set.empty (Set Bool)) ...
+```
+
+The copy should continue with `(set.union (set.singleton true) (set.singleton
+false))` and finish; `(Set Bool)` has four values.
+
+Copies are made where nobody writes one. `TermEnumeration` keeps its
+enumerators in a `std::vector<TypeEnumerator>` and appends one for each new
+type
+([term_enumeration.cpp:28-49](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/term_enumeration.cpp#L28-L49));
+`TypeEnumerator` has no move constructor, so when the vector grows, it copies
+every enumerator it holds, and a set enumerator that has been incremented
+loses its elements. A lost element shows only for an index above 0 (index 0
+is the first value, which `d_enum_terms` keeps). The callers that ask for
+one are `SygusSampler::getRandomValue`, which falls back on the term
+enumeration for every type other than Booleans, bit-vectors, floating-point
+numbers, strings, integers and reals, at an index drawn at random
+([sygus_sampler.cpp:609-621](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/sygus_sampler.cpp#L609-L621)),
+and the conjecture generator (`--conjecture-gen`, expert;
+[conjecture_generator.cpp:1463-1543](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/conjecture_generator.cpp#L1463-L1543)).
+Safe mode reaches the sampler through SyGuS solution reconstruction
+([rcons_type_info.cpp:45-47](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/sygus/rcons_type_info.cpp#L45-L47);
+`--sygus-si` and `--sygus-si-rcons` are regular options). There, once a
+second such type is enumerated, every later sample of a set is the empty set.
+We have not found an input whose output this changes; it skews the samples,
+which only guide the search.
+
+eikon matches it: its `SetEnumerator`'s `Clone` leaves out `d_elementsSoFar`
+too, and gives the same sequence.
+
+**Suggested change:** delete the copy constructor, so that the implicit one
+copies every member, `d_elementsSoFar` included; or add
+`d_elementsSoFar(enumerator.d_elementsSoFar)` to it.
+
+## TypeEnumerator's checks create nodes, on some compilers
+
+In a build with assertions, `TypeEnumerator::isFinished` checks that the
+enumerator it wraps throws `NoMoreValuesException` from `operator*` exactly
+when it is finished, by calling `operator*`
+([type_enumerator.h:132-169](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/type_enumerator.h#L132-L169)),
+and `TypeEnumerator::operator*` checks the converse
+([type_enumerator.h:170-192](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/type_enumerator.h#L170-L192)).
+Three things are wrong with them.
+
+- The guards disagree. The check in `isFinished` is compiled when
+  `defined(CVC5_ASSERTIONS) && !(defined(__clang__))`, the one in
+  `operator*` when `defined(CVC5_ASSERTIONS) && !(defined(__APPLE__) &&
+  defined(__clang__))`. The comment inside the first gives the second's
+  condition as its own, and the comments that close both give a third,
+  `!(APPLE || clang)`. The workaround they share is
+  for a code-generation bug of clang 3.0, from 2012
+  ([llvm bug 13359](http://llvm.org/bugs/show_bug.cgi?id=13359)).
+- The check in `isFinished` has side effects. `operator*` of an enumerator
+  creates nodes, and `isFinished` is called where `operator*` would not be:
+  `ArrayEnumerator::operator++` increments its last constituent and asks
+  whether it is finished
+  ([arrays/type_enumerator.cpp:107-119](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/arrays/type_enumerator.cpp#L107-L119)),
+  so with the check the constituent's value is made there, also after the
+  last increment, when nobody asks for it.
+- So a build with assertions numbers nodes differently depending on the
+  compiler: with gcc it creates nodes that a production build, or a build
+  with assertions and clang, does not. Node ids decide the order of children
+  in many rewrites (of an equality in UF, for example,
+  [theory_uf_rewriter.cpp:65](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/uf/theory_uf_rewriter.cpp#L65)),
+  so the builds can take different paths on the same input.
+
+To show the second point we compiled cvc5's `arrays/type_enumerator.cpp`
+against a copy of `type_enumerator.h` whose first guard is `#if 1`, as gcc
+compiles it with assertions, and linked it in place of the safe build's
+object. Enumerating 30 values of `(Array Int (Array Int Int))` and then
+making a bound variable:
+
+```c++
+NodeManager nm;
+TypeNode t = nm.mkArrayType(nm.integerType(),
+                            nm.mkArrayType(nm.integerType(), nm.integerType()));
+theory::TypeEnumerator te(t);
+for (int i = 0; i < 30 && !te.isFinished(); ++i, ++te)
+{
+  std::cout << (*te).getId() << " ";
+}
+std::cout << "\nnext node: " << nm.mkBoundVar("x", nm.integerType()).getId()
+          << "\n";
+```
+
+Both give the same 30 values with the same ids, `320 324 ... 408`, but the
+bound variable is node 409 with the safe build's object and 411 with the
+check: the check made two nodes (the constituent's 31st value) that nothing
+uses.
+
+eikon follows the safe build, which is compiled with clang and without
+assertions: it has neither check. When it had the one in `isFinished`, its
+`assertions` build disagreed with cvc5 in its node ids after enumerating an
+array type.
+
+**Suggested change:** make the check in `isFinished` free of side effects,
+or drop it (the one in `operator*` covers the same property, from the other
+side, where `operator*` is called anyway); and give the one in `operator*`
+the guard `CVC5_ASSERTIONS` alone, so that every compiler checks the same
+way.
+
+## Code that nothing reaches
+
+- `DatatypesEnumerator::hasCycles`
+  ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/type_enumerator.h#L67-L77)):
+  never called; the constructor calls `hasCyclesDt` directly
+  ([datatypes/type_enumerator.cpp:242](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/type_enumerator.cpp#L242)).
+- `TermEnumeration::getDomain`
+  ([term_enumeration.cpp:53-71](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/term_enumeration.cpp#L53-L71)):
+  never called. `d_qbi`, which only it reads, is null in every
+  `TermEnumeration` cvc5 makes (the term registry's,
+  [term_registry.cpp:35](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/quantifiers/term_registry.cpp#L35),
+  and the sygus sampler's).
+- `TypeEnumeratorProperties::getFixedCardinality`
+  ([type_enumerator.h:80](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/type_enumerator.h#L80)):
+  never called. It reads `d_fixed_card` with `operator[]`, so a call would
+  also insert 0 for a type that has no entry.
+- The locals `typ_enum_map` and `typ_enum` in
+  `TheoryDatatypes::collectModelValues`
+  ([theory_datatypes.cpp:1170-1171](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/datatypes/theory_datatypes.cpp#L1170-L1171)):
+  declared, never used.
+- The error branch of `register_enumerator` in the generator of
+  `type_enumerator.cpp`
+  ([mktheorytraits.py:111-117](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/mktheorytraits.py#L111-L117)).
+  `register_kinds` adds the kind's name to `type_kinds` or `type_constants`
+  just before it registers the kind's enumerator
+  ([mktheorytraits.py:128-142](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/theory/mktheorytraits.py#L128-L142)),
+  for each of the six kind types that the validator accepts; it stops on any
+  other type before (`found kind with invalid type: ...`,
+  [theory_validator.py:194-196](https://github.com/cvc5/cvc5/blob/3c7bf3e8de9492898539f0a8a3b1eea481de1f34/src/expr/theory_validator.py#L194-L196)).
+  The message, "enumerator must appear after definition", dates from when
+  enumerators were declared apart from kinds, and it would print the kind's
+  table as the file name: `register_kinds` passes `kind` for `filename`.
+
+We checked each by searching `src/` and `include/` for its name.
+
+**Suggested change:** delete them. eikon leaves out `hasCycles` and
+`getFixedCardinality`; the others are in files it has not ported yet. It
+keeps the generator's branch as cvc5 has it.
