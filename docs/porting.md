@@ -251,10 +251,24 @@ input in scope, eikon reports one, but its message, and for an input out of
 scope its point, may differ. The same holds for other minor details of
 output, which are decided as they come up and recorded here.
 
+**Hash tables iterate in their own order** (decided by the maintainer,
+2026-12-09: low-level details need not match). eikon's `HashMap` and
+`HashSet` ([src/util/hash.rs](../src/util/hash.rs)) are std's with a fixed
+hasher, so their order is deterministic, but it is not the order in which
+cvc5's `std::unordered_map` iterates, and eikon does not try to reproduce
+that order, which differs between the C++ standard libraries of Linux and
+macOS anyway. Where cvc5 iterates over a hash table and the result depends
+on the order (the terms it builds on the way, and so their ids, or a choice
+among equals), eikon may differ from the reference build, as a build of
+cvc5 on Linux may. The comparisons avoid such places: compare-nodes
+destroys `CDHashSet` and `CDInsertHashMap`, which destroy and iterate in
+the table's order, only at level 0, where nothing is restored. On cvc5's
+regressions, such a place could change a model, or the search and so
+whether it ends in time, though not which of `sat` and `unsat` holds; each
+one found that does is recorded here.
+
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
-…) must match word for word. Whether eikon must reproduce the iteration
-order of C++'s `std::unordered_map` where cvc5's behaviour depends on it (it
-differs between the C++ standard libraries of Linux and macOS).
+…) must match word for word.
 
 ## How it is checked
 
@@ -826,14 +840,6 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   (`Node::s_null`, `NodeBuilder::d_nv`). Rust's tests see only `pub` items.
   The tests that need them wait (node_white, attribute_white's
   `attributes`).
-- **Iteration order of hash containers.** eikon's `HashMap` and `HashSet`
-  ([src/util/hash.rs](../src/util/hash.rs)) are std's with a fixed hasher, so
-  their order is deterministic, but it is not the order in which cvc5's
-  `std::unordered_map` iterates. Code whose result depends on that order
-  cannot match cvc5 until this is settled. In src/context, `CDHashMap`
-  iterates in the order of insertion, as cvc5's does, but `CDHashSet` and
-  `CDInsertHashMap` iterate (`begin()`) and are destroyed in the table's
-  order, so compare-nodes destroys them only at level 0.
 
 ## The rule for `unsat`
 
