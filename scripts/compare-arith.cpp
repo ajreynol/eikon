@@ -16,7 +16,8 @@
 //
 // And it compares cvc5's Random (src/util/random.cpp) and std::shuffle with
 // it, whose numbers are those of the C++ library it is compiled with: libc++
-// here, as in the reference build.
+// here, as in the reference build; and DenseMap, DenseSet and DenseMultiset
+// (src/util/dense_map.h).
 
 #include <algorithm>
 #include <cstdint>
@@ -32,6 +33,7 @@
 #include "util/bitvector.h"
 #include "util/bool.h"
 #include "util/cardinality.h"
+#include "util/dense_map.h"
 #include "util/didyoumean.h"
 #include "util/divisible.h"
 #include "util/integer.h"
@@ -883,6 +885,121 @@ void randoms(const std::vector<std::string>& f, std::ostream& out)
   out << "\n";
 }
 
+// M op..., Y op..., Z op...: a DenseMap<uint32_t> (with a second one, for
+// splitInto and addAll), a DenseSet and a DenseMultiset, from empty, and what
+// each operation gives, one field each, then the keys in their order (and the
+// values or counts). The script sends only operations whose preconditions
+// hold. Map: s:k:v set, g:k get, i:k isKey, r:k remove, p pop_back, b back,
+// c clear, u purge, z size, S splitInto the second map (both key lists), A
+// addAll from the second map, T:k:v set in the second map. Set: a:k add, f:k
+// softAdd, r:k remove, m:k isMember, p, b, c, u, z. Multiset: a:k:c add (a:k
+// with the default count), s:k:c setCount, o:k removeOne, A:k removeAll, e
+// removeOneOfEverything, n:k count, m:k isMember, p, b, c, u, z.
+template <class M>
+std::string denseKeys(const M& m)
+{
+  std::ostringstream o;
+  bool first = true;
+  for (auto i = m.begin(); i != m.end(); ++i)
+  {
+    o << (first ? "" : ",") << *i;
+    first = false;
+  }
+  return first ? "-" : o.str();
+}
+
+void denseMaps(const std::vector<std::string>& f, std::ostream& out)
+{
+  DenseMap<uint32_t> map, other;
+  DenseSet set;
+  DenseMultiset ms;
+  char kind = f[0][0];
+  for (size_t i = 1; i < f.size(); ++i)
+  {
+    std::vector<std::string> a = splitColon(f[i]);
+    out << (i == 1 ? "" : "\t");
+    const std::string& op = a[0];
+    auto k = [&](size_t j) {
+      return static_cast<uint32_t>(std::stoul(a[j]));
+    };
+    if (op == "z")
+      out << (kind == 'M' ? map.size()
+                          : kind == 'Y' ? set.size() : ms.size());
+    else if (op == "b")
+      out << (kind == 'M' ? map.back() : kind == 'Y' ? set.back() : ms.back());
+    else if (op == "p")
+    {
+      if (kind == 'M') map.pop_back();
+      else if (kind == 'Y') set.pop_back();
+      else ms.pop_back();
+      out << "p";
+    }
+    else if (op == "c")
+    {
+      if (kind == 'M') map.clear();
+      else if (kind == 'Y') set.clear();
+      else ms.clear();
+      out << "c";
+    }
+    else if (op == "u")
+    {
+      if (kind == 'M') map.purge();
+      else if (kind == 'Y') set.purge();
+      else ms.purge();
+      out << "u";
+    }
+    else if (kind == 'M')
+    {
+      if (op == "s") { map.set(k(1), k(2)); out << "s"; }
+      else if (op == "g") out << map.get(k(1));
+      else if (op == "i") out << map.isKey(k(1));
+      else if (op == "r") { map.remove(k(1)); out << "r"; }
+      else if (op == "T") { other.set(k(1), k(2)); out << "T"; }
+      else if (op == "S")
+      {
+        map.splitInto(other);
+        out << denseKeys(map) << "/" << denseKeys(other);
+      }
+      else if (op == "A") { map.addAll(other); out << denseKeys(map); }
+    }
+    else if (kind == 'Y')
+    {
+      if (op == "a") { set.add(k(1)); out << "a"; }
+      else if (op == "f") { set.softAdd(k(1)); out << "f"; }
+      else if (op == "r") { set.remove(k(1)); out << "r"; }
+      else if (op == "m") out << set.isMember(k(1));
+    }
+    else
+    {
+      if (op == "a")
+      {
+        if (a.size() > 2) ms.add(k(1), k(2));
+        else ms.add(k(1));
+        out << "a";
+      }
+      else if (op == "s") { ms.setCount(k(1), k(2)); out << "s"; }
+      else if (op == "o") { ms.removeOne(k(1)); out << "o"; }
+      else if (op == "A") { ms.removeAll(k(1)); out << "A"; }
+      else if (op == "e") { ms.removeOneOfEverything(); out << "e"; }
+      else if (op == "n") out << ms.count(k(1));
+      else if (op == "m") out << ms.isMember(k(1));
+    }
+  }
+  out << (f.size() > 1 ? "\t" : "");
+  if (kind == 'M')
+  {
+    out << denseKeys(map);
+    for (auto i = map.begin(); i != map.end(); ++i) out << " " << map[*i];
+  }
+  else if (kind == 'Y') out << denseKeys(set);
+  else
+  {
+    out << denseKeys(ms);
+    for (auto i = ms.begin(); i != ms.end(); ++i) out << " " << ms.count(*i);
+  }
+  out << "\n";
+}
+
 }  // namespace
 
 int main()
@@ -906,6 +1023,7 @@ int main()
     else if (f[0] == "W") didYouMean(f, std::cout);
     else if (f[0] == "U") quoting(f, std::cout);
     else if (f[0] == "N") randoms(f, std::cout);
+    else if (f[0] == "M" || f[0] == "Y" || f[0] == "Z") denseMaps(f, std::cout);
   }
   return 0;
 }

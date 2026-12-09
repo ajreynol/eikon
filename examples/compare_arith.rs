@@ -13,6 +13,8 @@
 //! And for DidYouMean and the SMT-LIB quoting of symbols and strings.
 //!
 //! And for Random, and `std::shuffle` with it.
+//!
+//! And for DenseMap, DenseSet and DenseMultiset.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -936,6 +938,141 @@ fn randoms(f: &[&str]) -> String {
     out.join("\t")
 }
 
+fn dense_keys<'a>(keys: impl Iterator<Item = &'a u32>) -> String {
+    let v: Vec<String> = keys.map(|k| k.to_string()).collect();
+    if v.is_empty() {
+        "-".to_string()
+    } else {
+        v.join(",")
+    }
+}
+
+/// M op..., Y op..., Z op... (scripts/compare-arith.cpp says what each op is)
+fn dense_maps(f: &[&str]) -> String {
+    use eikon::util::dense_map::{DenseMap, DenseMultiset, DenseSet};
+
+    let mut map: DenseMap<u32> = DenseMap::default();
+    let mut other: DenseMap<u32> = DenseMap::default();
+    let mut set = DenseSet::default();
+    let mut ms = DenseMultiset::default();
+    let kind = f[0];
+    let mut out = Vec::new();
+    for op in &f[1..] {
+        let a: Vec<&str> = op.split(':').collect();
+        let k = |j: usize| a[j].parse::<u64>().unwrap() as u32;
+        let b = |x: bool| (x as u8).to_string();
+        out.push(match (kind, a[0]) {
+            ("M", "z") => map.size().to_string(),
+            ("Y", "z") => set.size().to_string(),
+            (_, "z") => ms.size().to_string(),
+            ("M", "b") => map.back().to_string(),
+            ("Y", "b") => set.back().to_string(),
+            (_, "b") => ms.back().to_string(),
+            (_, "p") => {
+                match kind {
+                    "M" => map.pop_back(),
+                    "Y" => set.pop_back(),
+                    _ => ms.pop_back(),
+                }
+                "p".to_string()
+            }
+            (_, "c") => {
+                match kind {
+                    "M" => map.clear(),
+                    "Y" => set.clear(),
+                    _ => ms.clear(),
+                }
+                "c".to_string()
+            }
+            (_, "u") => {
+                match kind {
+                    "M" => map.purge(),
+                    "Y" => set.purge(),
+                    _ => ms.purge(),
+                }
+                "u".to_string()
+            }
+            ("M", "s") => {
+                map.set(k(1), &k(2));
+                "s".to_string()
+            }
+            ("M", "g") => map.get(k(1)).to_string(),
+            ("M", "i") => b(map.isKey(k(1))),
+            ("M", "r") => {
+                map.remove(k(1));
+                "r".to_string()
+            }
+            ("M", "T") => {
+                other.set(k(1), &k(2));
+                "T".to_string()
+            }
+            ("M", "S") => {
+                map.splitInto(&mut other);
+                format!("{}/{}", dense_keys(map.begin()), dense_keys(other.begin()))
+            }
+            ("M", "A") => {
+                map.addAll(&other);
+                dense_keys(map.begin())
+            }
+            ("Y", "a") => {
+                set.add(k(1));
+                "a".to_string()
+            }
+            ("Y", "f") => {
+                set.softAdd(k(1));
+                "f".to_string()
+            }
+            ("Y", "r") => {
+                set.remove(k(1));
+                "r".to_string()
+            }
+            ("Y", "m") => b(set.isMember(k(1))),
+            ("Z", "a") => {
+                ms.add(k(1), if a.len() > 2 { Some(k(2)) } else { None });
+                "a".to_string()
+            }
+            ("Z", "s") => {
+                ms.setCount(k(1), k(2));
+                "s".to_string()
+            }
+            ("Z", "o") => {
+                ms.removeOne(k(1));
+                "o".to_string()
+            }
+            ("Z", "A") => {
+                ms.removeAll(k(1));
+                "A".to_string()
+            }
+            ("Z", "e") => {
+                ms.removeOneOfEverything();
+                "e".to_string()
+            }
+            ("Z", "n") => ms.count(k(1)).to_string(),
+            ("Z", "m") => b(ms.isMember(k(1))),
+            _ => panic!("unknown operation {op}"),
+        });
+    }
+    let last = match kind {
+        "M" => {
+            let mut s = dense_keys(map.begin());
+            for &i in map.begin() {
+                s.push_str(&format!(" {}", map[i]));
+            }
+            s
+        }
+        "Y" => dense_keys(set.begin()),
+        _ => {
+            let mut s = dense_keys(ms.begin());
+            for &i in ms.begin() {
+                s.push_str(&format!(" {}", ms.count(i)));
+            }
+            s
+        }
+    };
+    out.push(last);
+    out.join("\t")
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -957,6 +1094,7 @@ fn main() {
             "W" => did_you_mean(&f),
             "U" => quoting(&f),
             "N" => randoms(&f),
+            "M" | "Y" | "Z" => dense_maps(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

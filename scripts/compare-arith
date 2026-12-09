@@ -27,6 +27,9 @@ for each integer type cvc5 uses and for double, pickWithProb and std::shuffle
 with it, from given seeds. Their algorithms are libc++'s, the library the
 driver is compiled with, as the reference build is (src/base/std_random.rs).
 
+And it compares DenseMap, DenseSet and DenseMultiset (src/util/dense_map.h)
+on sequences of operations: what each gives, and the keys in their order.
+
 It also compares RealAlgebraicNumber as cvc5's safe build has it, without
 libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
 undefined): the constructors from Integer and Rational, the queries, the
@@ -164,10 +167,11 @@ def random_string(rng):
 
 
 # The kinds of case whose fields are separated by tabs (E and T for String's
-# constructors and methods, W for DidYouMean, U for quoting, N for Random),
+# constructors and methods, W for DidYouMean, U for quoting, N for Random,
+# M, Y and Z for DenseMap, DenseSet and DenseMultiset),
 # and the share of the cases that are of one of them. The other cases go 60%
 # to Integer and Rational and 40% to BitVector, Cardinality and the structs.
-NEW_KINDS = "ETWUN"
+NEW_KINDS = "ETWUNMYZ"
 NEW_SHARE = 0.3
 
 
@@ -376,8 +380,97 @@ def random_case(rng):
     return "\t".join(["N", rng.choice("gn"), str(random_seed(rng))] + ops)
 
 
+def dense_key(rng):
+    return rng.choice([rng.randint(0, 7), rng.randint(0, 7), rng.randint(0, 40),
+                       rng.choice([100, 255, 256, 1000, 4095])])
+
+
+def dense_case(rng):
+    """Operations on a DenseMap ("M"), DenseSet ("Y") or DenseMultiset ("Z"),
+    each one whose preconditions hold. The keys are followed here as a set
+    while that is exact; after an operation that removes keys the script does
+    not follow (pop_back, splitInto, removeOne, removeOneOfEverything), only
+    operations without preconditions are sent, until clear or purge."""
+    kind = rng.choice("MYZ")
+    keys = set()
+    exact = True
+    ops = []
+    for _ in range(rng.randint(1, 40)):
+        x = dense_key(rng)
+        known = exact and keys
+        r = rng.random()
+        if r < 0.04:
+            ops.append("z")
+        elif r < 0.1 and known:
+            if rng.random() < 0.5:
+                ops.append("b")
+            else:
+                ops.append("p")
+                exact = False
+        elif r < 0.12:
+            ops.append(rng.choice("cu"))
+            keys.clear()
+            exact = True
+        elif kind == "M":
+            choice = rng.choice("ssssgirTSA")
+            if choice in "gr" and known:
+                k = rng.choice(sorted(keys))
+                ops.append(f"{choice}:{k}")
+                if choice == "r":
+                    keys.discard(k)
+            elif choice == "T":
+                ops.append(f"T:{x}:{rng.getrandbits(32)}")
+            elif choice == "S":
+                ops.append("S")
+                exact = False
+            elif choice == "A":
+                # the second map's keys are not followed
+                ops.append("A")
+                exact = False
+            elif choice == "i":
+                ops.append(f"i:{x}")
+            else:
+                ops.append(f"s:{x}:{rng.getrandbits(32)}")
+                keys.add(x)
+        elif kind == "Y":
+            choice = rng.choice("aafrm")
+            if choice == "a" and exact and x not in keys:
+                ops.append(f"a:{x}")
+                keys.add(x)
+            elif choice == "r" and known:
+                k = rng.choice(sorted(keys))
+                ops.append(f"r:{k}")
+                keys.discard(k)
+            elif choice in "af":
+                ops.append(f"f:{x}")
+                keys.add(x)
+            else:
+                ops.append(f"m:{x}")
+        else:
+            choice = rng.choice("aasoAenm")
+            if choice == "a":
+                c = rng.choice([None, 1, 2, 5, 2**32 - 1])
+                ops.append(f"a:{x}" if c is None else f"a:{x}:{c}")
+                keys.add(x)
+            elif choice == "s":
+                ops.append(f"s:{x}:{rng.choice([0, 1, 3, 7])}")
+                keys.add(x)
+            elif choice == "A" and known:
+                k = rng.choice(sorted(keys))
+                ops.append(f"A:{k}")
+                keys.discard(k)
+            elif choice in "oe":
+                ops.append(f"o:{x}" if choice == "o" else "e")
+                exact = False
+            else:
+                ops.append(f"{'m' if choice == 'm' else 'n'}:{x}")
+    return "\t".join([kind] + ops)
+
+
 def new_case(rng, fixed):
     r = rng.random()
+    if r < 0.05:
+        return dense_case(rng)
     if r < 0.1:
         return random_case(rng)
     if r < 0.22:
@@ -631,7 +724,8 @@ def main():
                                  ("X", "struct"), ("C", "cardinality"),
                                  ("E", "string escapes"), ("T", "string"),
                                  ("W", "did-you-mean"), ("U", "quoting"),
-                                 ("N", "random")])
+                                 ("N", "random"), ("M", "dense map"),
+                                 ("Y", "dense set"), ("Z", "dense multiset")])
     summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")
