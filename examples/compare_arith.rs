@@ -11,6 +11,8 @@
 //! And for RealAlgebraicNumber, as cvc5's safe build has it, without libpoly.
 //!
 //! And for DidYouMean and the SMT-LIB quoting of symbols and strings.
+//!
+//! And for Random, and `std::shuffle` with it.
 
 // The results are listed in the order the C++ driver prints them.
 #![allow(clippy::vec_init_then_push)]
@@ -883,6 +885,57 @@ fn quoting(f: &[&str]) -> String {
     )
 }
 
+/// N g|n seed op... (scripts/compare-arith.cpp says what each op is)
+fn randoms(f: &[&str]) -> String {
+    use eikon::Random;
+    use eikon::base::std_random::shuffle;
+    use std::rc::Rc;
+
+    let seed: u64 = f[2].parse().unwrap();
+    let rng: Rc<Random> = if f[1] == "g" {
+        let r = Random::getRandom();
+        r.setSeed(seed);
+        r
+    } else {
+        Rc::new(Random::new(seed))
+    };
+    let bits = |h: &str| f64::from_bits(u64::from_str_radix(h, 16).unwrap());
+    let mut out = Vec::new();
+    for op in &f[3..] {
+        let a: Vec<&str> = op.split(':').collect();
+        let u = |i: usize| a[i].parse::<u64>().unwrap();
+        let l = |i: usize| a[i].parse::<i64>().unwrap();
+        out.push(match a[0] {
+            "r" => rng.call().to_string(),
+            "u" => rng.pick::<u64>(u(1), u(2)).to_string(),
+            "z" => rng.pick::<usize>(u(1) as usize, u(2) as usize).to_string(),
+            "l" => rng.pick::<i64>(l(1), l(2)).to_string(),
+            "i" => rng.pick::<i32>(l(1) as i32, l(2) as i32).to_string(),
+            "w" => rng.pick::<u32>(u(1) as u32, u(2) as u32).to_string(),
+            "d" => format!("{:x}", rng.pick::<f64>(bits(a[1]), bits(a[2])).to_bits()),
+            "p" => (rng.pickWithProb(bits(a[1])) as u8).to_string(),
+            "h" => {
+                let mut v: Vec<usize> = (0..u(1) as usize).collect();
+                shuffle(&mut v, &*rng);
+                if v.is_empty() {
+                    "-".to_string()
+                } else {
+                    v.iter()
+                        .map(|x| x.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                }
+            }
+            "s" => {
+                rng.setSeed(u(1));
+                "s".to_string()
+            }
+            _ => panic!("unknown operation {op}"),
+        });
+    }
+    out.join("\t")
+}
+
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -903,6 +956,7 @@ fn main() {
             "A" => algebraic_numbers(&f),
             "W" => did_you_mean(&f),
             "U" => quoting(&f),
+            "N" => randoms(&f),
             _ => continue,
         };
         writeln!(out, "{res}").unwrap();

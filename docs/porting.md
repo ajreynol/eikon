@@ -221,6 +221,17 @@ how the comparisons treat them:
   an empty vector ("`DidYouMean::getMatch` reads an empty vector"). No
   caller in cvc5 has no words; compare-arith gives it at least one.
 
+**Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
+it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
+fixes, through distributions whose algorithms it leaves to the library.
+libstdc++ has other algorithms than libc++, which the reference build uses,
+so cvc5 built with it need not choose as the reference build does from the
+same seed. eikon makes libc++'s choices
+([src/base/std_random.rs](../src/base/std_random.rs)), and compare-arith
+checks them against cvc5's `Random` compiled with libc++. That libc++ is
+the system's (the Command Line Tools' LLVM 21), which `scripts/deps.lock`
+does not pin, as with GMP (below).
+
 Where cvc5's own output depends on memory addresses or on the iteration
 order of a hash table, cvc5 is not deterministic across builds, and "the
 same model" is not defined there. Such places are recorded as found, and
@@ -658,6 +669,19 @@ but not yet agreed with the maintainer:
   argument filled in as `None` by the generator, from the table
   `_PARAMETERS` in [src/expr/rust_expr.py](../src/expr/rust_expr.py), which
   gives the function's number of parameters.
+- A function-local `static` object that cvc5 returns by reference (the
+  `static thread_local Random s_current` of `Random::getRandom()`) is a
+  `thread_local!` `Rc`, which the function returns a clone of, since Rust
+  lends a thread-local only to a closure. What its methods change is in a
+  `Cell` or a `RefCell`, borrowed only while the method runs, and they take
+  `&self`, so code that holds the object and calls code that uses it again
+  works as in cvc5 ([src/util/random.rs](../src/util/random.rs)).
+- `operator()` of a class that is not a hash function (`Random`, the
+  distributions) is the method `call`.
+- The parts of the C++ standard library whose results decide cvc5's
+  choices (`<random>`'s engine and distributions, `std::shuffle`) keep
+  their C++ names in [src/base/std_random.rs](../src/base/std_random.rs)
+  and compute what libc++ computes, as stdexcept.rs keeps the exceptions.
 
 **Not yet decided**, and code that depends on one waits:
 

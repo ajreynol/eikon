@@ -22,6 +22,11 @@ It also compares DidYouMean (src/util/didyoumean.cpp: the matches and the
 message for an input among random words) and the SMT-LIB quoting of symbols
 and strings (src/util/smt2_quote_string.cpp).
 
+It also compares Random (src/util/random.cpp): the numbers of the engine, pick
+for each integer type cvc5 uses and for double, pickWithProb and std::shuffle
+with it, from given seeds. Their algorithms are libc++'s, the library the
+driver is compiled with, as the reference build is (src/base/std_random.rs).
+
 It also compares RealAlgebraicNumber as cvc5's safe build has it, without
 libpoly (src/util/real_algebraic_number_poly_imp.cpp with CVC5_POLY_IMP
 undefined): the constructors from Integer and Rational, the queries, the
@@ -36,6 +41,7 @@ import argparse
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 
@@ -76,7 +82,9 @@ def build_driver():
         os.path.join(CVC5, s) for s in SOURCES
     ]
     if os.path.exists(driver) and all(
-        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs
+        # this script too, for the flags below
+        os.path.getmtime(driver) >= os.path.getmtime(i)
+        for i in inputs + [os.path.abspath(__file__)]
     ):
         return driver
     os.makedirs(OUT, exist_ok=True)
@@ -85,8 +93,12 @@ def build_driver():
     gmpxx_lib = cache_value("GMPXX_LIBRARIES")
     if not gmp_inc or not gmp_lib or not gmpxx_lib:
         sys.exit("compare-arith: GMP not found in deps/cvc5/build/CMakeCache.txt")
+    # -ffp-contract=off: clang fuses `(b - a) * x + a` of pick<double> into a
+    # multiply-add on arm64, which cvc5's one call (bounds 0 and 1,
+    # sygus_unif.cpp) does not; eikon computes it as written.
     cmd = [
-        os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-w", "-D__BUILDING_CVC5LIB",
+        os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-w", "-ffp-contract=off",
+        "-D__BUILDING_CVC5LIB",
         "-I" + os.path.join(CVC5, "src"),
         "-I" + os.path.join(CVC5, "src", "include"),
         "-I" + os.path.join(CVC5, "build", "src"),
@@ -151,11 +163,11 @@ def random_string(rng):
     return base, s
 
 
-# The kinds of case for String (E for its constructors, T for its methods),
-# whose fields are separated by tabs, and the share of the cases that are of
-# one of them. The other cases go 60% to Integer and Rational and 40% to
-# BitVector, Cardinality and the structs.
-NEW_KINDS = "ETWU"
+# The kinds of case whose fields are separated by tabs (E and T for String's
+# constructors and methods, W for DidYouMean, U for quoting, N for Random),
+# and the share of the cases that are of one of them. The other cases go 60%
+# to Integer and Rational and 40% to BitVector, Cardinality and the structs.
+NEW_KINDS = "ETWUN"
 NEW_SHARE = 0.3
 
 
@@ -295,13 +307,84 @@ def quote_case(rng):
     return f"U\tx{v.encode().hex()}"
 
 
+# The integer types of Random::pick in the "N" cases: the letter of the
+# operation, the least and the greatest value.
+PICK_TYPES = [("u", 0, 2**64 - 1), ("z", 0, 2**64 - 1), ("l", -2**63, 2**63 - 1),
+              ("i", -2**31, 2**31 - 1), ("w", 0, 2**32 - 1)]
+
+DOUBLES = [0.0, -0.0, 1.0, -1.0, 0.5, 1e-300, 5e-324, 1e300, -1e300, 3.0, 1000.0,
+           2.0**53, 2.0**64, -2.0**63]
+
+
+def double_bits(x):
+    return format(struct.unpack("<Q", struct.pack("<d", x))[0], "x")
+
+
+def pick_range(rng, lo, hi):
+    """Bounds a <= b in [lo, hi]: equal, a small range, a range of 2^k values
+    or one more or less, the whole type, or any."""
+    r = rng.random()
+    a = rng.choice([lo, hi, 0 if lo < 0 else lo, rng.randint(lo, hi),
+                    rng.randint(max(lo, -100), min(hi, 100))])
+    if r < 0.1:
+        return a, a
+    if r < 0.15:
+        return lo, hi
+    if r < 0.2:
+        return rng.choice([(lo + 1, hi), (lo, hi - 1), (lo + 1, hi - 1)])
+    if r < 0.45:
+        k = rng.randint(1, 20)
+    elif r < 0.75:
+        k = 2 ** rng.randint(1, (hi - lo).bit_length() - 1) + rng.choice([-2, -1, 0, 0, 1])
+    else:
+        a, b = sorted([rng.randint(lo, hi), rng.randint(lo, hi)])
+        return a, b
+    k = max(k, 0)
+    if a + k > hi:
+        a = hi - k
+    return a, a + k
+
+
+def random_op(rng):
+    r = rng.random()
+    if r < 0.1:
+        return "r"
+    if r < 0.6:
+        t, lo, hi = rng.choice(PICK_TYPES)
+        a, b = pick_range(rng, lo, hi)
+        return f"{t}:{a}:{b}"
+    if r < 0.72:
+        a, b = sorted([rng.choice(DOUBLES + [rng.uniform(-1000, 1000)]) for _ in range(2)])
+        if rng.random() < 0.15:
+            b = a
+        return f"d:{double_bits(a)}:{double_bits(b)}"
+    if r < 0.84:
+        x = rng.choice([0.0, 1.0, 0.5, 0.001, 0.000999, 0.999, 0.9995, 1e-10, rng.random()])
+        return f"p:{double_bits(x)}"
+    if r < 0.95:
+        return f"h:{rng.choice([0, 1, 2, 3, 4, 5, 8, 10, 33, 64, 300])}"
+    return f"s:{random_seed(rng)}"
+
+
+def random_seed(rng):
+    return rng.choice([0, 0, 1, 2, 42, 5489, 2**64 - 1, 2**63, rng.getrandbits(64),
+                       rng.getrandbits(16)])
+
+
+def random_case(rng):
+    ops = [random_op(rng) for _ in range(rng.randint(1, 12))]
+    return "\t".join(["N", rng.choice("gn"), str(random_seed(rng))] + ops)
+
+
 def new_case(rng, fixed):
     r = rng.random()
-    if r < 0.12:
+    if r < 0.1:
+        return random_case(rng)
+    if r < 0.22:
         return didyoumean_case(rng)
-    if r < 0.24:
+    if r < 0.34:
         return quote_case(rng)
-    if r < 0.6:
+    if r < 0.64:
         return escape_case(rng)
     return string_case(rng)
 
@@ -547,7 +630,8 @@ def main():
                                 [("B", "bit-vector"), ("S", "bit-vector string"),
                                  ("X", "struct"), ("C", "cardinality"),
                                  ("E", "string escapes"), ("T", "string"),
-                                 ("W", "did-you-mean"), ("U", "quoting")])
+                                 ("W", "did-you-mean"), ("U", "quoting"),
+                                 ("N", "random")])
     summary += f", {kinds.get('A', 0)} real algebraic number"
     if diffs:
         print(f"compare-arith: {len(diffs)} of {len(lines)} cases differ ({summary})")

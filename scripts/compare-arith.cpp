@@ -13,11 +13,16 @@
 //
 // It is also compiled with cvc5's src/util/real_algebraic_number_poly_imp.cpp,
 // without libpoly as in cvc5's safe build, and compares RealAlgebraicNumber.
+//
+// And it compares cvc5's Random (src/util/random.cpp) and std::shuffle with
+// it, whose numbers are those of the C++ library it is compiled with: libc++
+// here, as in the reference build.
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -30,6 +35,7 @@
 #include "util/didyoumean.h"
 #include "util/divisible.h"
 #include "util/integer.h"
+#include "util/random.h"
 #include "util/rational.h"
 #include "util/real_algebraic_number.h"
 #include "util/regexp.h"
@@ -787,6 +793,96 @@ void quoting(const std::vector<std::string>& f, std::ostream& out)
   out << hex(quoteSymbol(s)) << "\t" << hex(quoteString(s)) << "\n";
 }
 
+// N g|n seed op...: cvc5's Random, the thread's (getRandom() and
+// setSeed(seed)) or a new one (Random(seed)), and what each operation gives,
+// one field each: r is operator()(); u:a:b, z:a:b, l:a:b, i:a:b and w:a:b are
+// pick<T>(a, b) for uint64_t, size_t, int64_t, int32_t and uint32_t; d:a:b
+// is pick<double>(a, b) and p:x pickWithProb(x), doubles given and printed as
+// the hex of their bits; h:n is std::shuffle of 0..n-1 with the generator,
+// printed as the permutation; s:x is setSeed(x).
+std::vector<std::string> splitColon(const std::string& s)
+{
+  std::vector<std::string> out;
+  std::string field;
+  std::istringstream in(s);
+  while (std::getline(in, field, ':'))
+  {
+    out.push_back(field);
+  }
+  return out;
+}
+
+double bitsToDouble(const std::string& h)
+{
+  uint64_t u = std::stoull(h, nullptr, 16);
+  double d;
+  std::memcpy(&d, &u, sizeof d);
+  return d;
+}
+
+std::string doubleBits(double d)
+{
+  uint64_t u;
+  std::memcpy(&u, &d, sizeof u);
+  std::ostringstream o;
+  o << std::hex << u;
+  return o.str();
+}
+
+void randoms(const std::vector<std::string>& f, std::ostream& out)
+{
+  uint64_t seed = std::stoull(f[2]);
+  std::unique_ptr<Random> own;
+  Random* rng;
+  if (f[1] == "g")
+  {
+    rng = &Random::getRandom();
+    rng->setSeed(seed);
+  }
+  else
+  {
+    own.reset(new Random(seed));
+    rng = own.get();
+  }
+  for (size_t i = 3; i < f.size(); ++i)
+  {
+    std::vector<std::string> a = splitColon(f[i]);
+    out << (i == 3 ? "" : "\t");
+    const std::string& op = a[0];
+    if (op == "r") out << (*rng)();
+    else if (op == "u")
+      out << rng->pick<uint64_t>(std::stoull(a[1]), std::stoull(a[2]));
+    else if (op == "z")
+      out << rng->pick<size_t>(std::stoull(a[1]), std::stoull(a[2]));
+    else if (op == "l")
+      out << rng->pick<int64_t>(std::stoll(a[1]), std::stoll(a[2]));
+    else if (op == "i")
+      out << rng->pick<int32_t>(static_cast<int32_t>(std::stoll(a[1])),
+                                static_cast<int32_t>(std::stoll(a[2])));
+    else if (op == "w")
+      out << rng->pick<uint32_t>(static_cast<uint32_t>(std::stoull(a[1])),
+                                 static_cast<uint32_t>(std::stoull(a[2])));
+    else if (op == "d")
+      out << doubleBits(
+          rng->pick<double>(bitsToDouble(a[1]), bitsToDouble(a[2])));
+    else if (op == "p") out << rng->pickWithProb(bitsToDouble(a[1]));
+    else if (op == "h")
+    {
+      std::vector<int> v(std::stoull(a[1]));
+      for (size_t j = 0; j < v.size(); ++j) v[j] = static_cast<int>(j);
+      std::shuffle(v.begin(), v.end(), *rng);
+      for (size_t j = 0; j < v.size(); ++j) out << (j == 0 ? "" : ",") << v[j];
+      if (v.empty()) out << "-";
+    }
+    else if (op == "s")
+    {
+      rng->setSeed(std::stoull(a[1]));
+      out << "s";
+    }
+  }
+  out << "\n";
+}
+
 }  // namespace
 
 int main()
@@ -809,6 +905,7 @@ int main()
     else if (f[0] == "A") algebraicNumbers(f, std::cout);
     else if (f[0] == "W") didYouMean(f, std::cout);
     else if (f[0] == "U") quoting(f, std::cout);
+    else if (f[0] == "N") randoms(f, std::cout);
   }
   return 0;
 }

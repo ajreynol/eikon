@@ -6,6 +6,10 @@ mod test;
 mod test_node;
 mod test_smt;
 
+mod base {
+    mod std_random;
+}
+
 mod node {
     mod attribute_black;
     mod attribute_white;

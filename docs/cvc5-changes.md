@@ -626,6 +626,41 @@ neither of them empty. eikon makes the suggested change.
 **Suggested change:** return no match when there are no scores, before
 `scores.begin()` is read.
 
+## `SygusUnif::constructBestConditional` checks its index one too high
+
+`constructBestConditional` picks one of the conditions `conds` at random:
+
+```c++
+double r = Random::getRandom().pick<double>(0.0, 1.0);
+unsigned cindex = r * conds.size();
+if (cindex > conds.size())
+{
+  cindex = conds.size() - 1;
+}
+return conds[cindex];
+```
+
+([sygus_unif.cpp:85-96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif.cpp#L85-L96)).
+`pick<double>` promises a number in [0, 1)
+([random.h:94-104](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L94-L104)), so `cindex` is below
+`conds.size()` and the check never holds. The one value it could be meant
+for is `r` = 1.0, where `cindex` is `conds.size()`, which it lets through,
+and `conds[cindex]` reads past the end.
+
+libc++, the library of the reference build, does return 1.0: its
+`generate_canonical` divides one draw of the 64-bit engine, rounded to a
+`double`, by 2^64, so the largest 2^10 draws give 1.0 (the standard's issue
+LWG 2524). Given a generator with `mt19937_64`'s range that returns
+`max() - 1000`, `std::uniform_real_distribution<double>(0.0, 1.0)`, which is
+what `pick<double>(0.0, 1.0)` calls, returns 1, and `r * 3` is 3. Such a
+draw comes about once in 2^54, so no input shows it on the binary. Sygus
+problems by examples reach this function by default (`--sygus-pbe` is on, and
+`SygusUnifIo` falls back to it when it does not use information gain,
+[sygus_unif_io.cpp:1565-1571](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_io.cpp#L1565-L1571)).
+
+**Suggested change:** `if (cindex >= conds.size())`. eikon has not ported
+`sygus_unif.cpp` yet; when it does, it makes this change.
+
 ## Code that nothing reaches
 
 - `DatatypesEnumerator::hasCycles`
@@ -659,9 +694,14 @@ neither of them empty. eikon makes the suggested change.
   enumerators were declared apart from kinds, and it would print the kind's
   table as the file name: `register_kinds` passes `kind` for `filename`.
 
+- The overloads of `Random::pick` without bounds
+  ([random.h:63-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L63-L70),
+  [84-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L84-L92)): every call of `pick` in `src/`
+  gives its bounds.
+
 We checked each by searching `src/` and `include/` for its name.
 
-**Suggested change:** delete them. eikon leaves out `hasCycles` and
-`getFixedCardinality`; the others are in files it has not ported yet. It
+**Suggested change:** delete them. eikon leaves out `hasCycles`,
+`getFixedCardinality` and the overloads of `pick`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

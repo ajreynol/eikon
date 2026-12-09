@@ -61,6 +61,7 @@ pub use crate::util::cardinality_class::{
 pub use crate::util::didyoumean::DidYouMean;
 pub use crate::util::divisible::{Divisible, DivisibleHashFunction};
 pub use crate::util::integer::Integer;
+pub use crate::util::random::Random;
 pub use crate::util::rational::{Rational, RationalHashFunction};
 pub use crate::util::real_algebraic_number::{
     RealAlgebraicNumber, RealAlgebraicNumberHashFunction,
