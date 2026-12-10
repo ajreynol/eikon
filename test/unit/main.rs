@@ -49,6 +49,7 @@ mod printer {
 
 mod theory {
     mod arith_msum_white;
+    mod arith_ordering_white;
     mod arith_poly_norm_white;
     mod evaluator_white;
     mod rewriter_white;

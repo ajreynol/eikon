@@ -579,6 +579,19 @@ compare. Meanwhile:
   only by cvc5. Other results, construction order and ids match exactly.
   This mode has the same assertion-only self-check option.
 
+  `scripts/compare-nodes --arith-ordering` compares
+  `src/theory/arith/rewriter/ordering.h`: leaf order (values, Real before
+  Int, variables before composite terms, then ids) and product order
+  (single factors, arity, then lexicographic factor order). Values have
+  already been combined and product factors are sorted, as required by
+  cvc5. MULT and NONLINEAR_MULT are tested in separate canonical groups:
+  the comparator requires identical factors to identify the same node.
+  Cases include late-created variables, mixed Int/Real factors, empty and
+  repeated sort inputs, and repeated factors. Native tests check all pairs
+  against explicit expected orders. Irrational algebraic-node ordering is
+  omitted without libpoly. This mode has the same assertion-only self-check
+  option; arithmetic rewriting itself still waits for the remaining helpers.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,

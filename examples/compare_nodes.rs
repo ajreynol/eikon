@@ -32,6 +32,7 @@ use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_utilities::castToReal;
+use eikon::theory::arith::rewriter::ordering::{LeafNodeComparator, TermComparator};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
@@ -961,6 +962,40 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AO" {
+            let compare = |a: &Node, b: &Node| {
+                if f[1] == "leaf" || f[1] == "sortleaf" {
+                    LeafNodeComparator.call(a, b)
+                } else {
+                    TermComparator.call(a, b)
+                }
+            };
+            if f[1].starts_with("sort") {
+                let mut ns: Vec<_> = f[2..]
+                    .iter()
+                    .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                    .collect();
+                ns.sort_by(|a, b| {
+                    if compare(a, b) {
+                        std::cmp::Ordering::Less
+                    } else if compare(b, a) {
+                        std::cmp::Ordering::Greater
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                });
+                write!(out, "ao= len:{}", ns.len()).unwrap();
+                for n in ns {
+                    write!(out, " {}", n.getId()).unwrap();
+                }
+                writeln!(out).unwrap();
+            } else {
+                let a = &live[f[2].parse::<usize>().unwrap()];
+                let b = &live[f[3].parse::<usize>().unwrap()];
+                writeln!(out, "ao= {}", if compare(a, b) { "t" } else { "f" }).unwrap();
+            }
             continue;
         }
         if f[0] == "AS" {

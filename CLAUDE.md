@@ -75,6 +75,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   to unsafe mixed equalities. Run it after changing
   `src/theory/arith/arith_msum.rs` or `castToReal`; also run
   `--arith-msum --assertions --self-check`.
+- `scripts/compare-nodes --arith-ordering` compares arithmetic leaf/product
+  comparisons and sorted outputs. Run it after changing
+  `src/theory/arith/rewriter/ordering.rs`; also run
+  `--arith-ordering --assertions --self-check`.
 
 ## Rules
 

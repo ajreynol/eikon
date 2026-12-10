@@ -3,6 +3,8 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AO leaf|term i j     LeafNodeComparator or TermComparator
+//   AO sortleaf|sortterm i... sort a vector by that comparator; dump its ids
 //   AS new|clear [m]      create or clear a monomial sum
 //   AS mono|sum|lit m i   add a term/sum/literal, dump status and map ids
 //   AS split i c v       getMonomial with initial outputs c,v
@@ -239,6 +241,7 @@
 #include "theory/evaluator.h"
 #include "theory/arith/arith_poly_norm.h"
 #include "theory/arith/arith_msum.h"
+#include "theory/arith/rewriter/ordering.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1192,6 +1195,25 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "AO")
+    {
+      std::string action; in >> action;
+      auto compare = [&](const Node& a,const Node& b) {
+        return action == "leaf" || action == "sortleaf"
+            ? theory::arith::rewriter::LeafNodeComparator()(a,b)
+            : theory::arith::rewriter::TermComparator()(a,b);
+      };
+      if (action.rfind("sort",0) == 0)
+      {
+        std::vector<Node> ns; size_t i; while (in >> i) ns.push_back(live[i]);
+        std::sort(ns.begin(),ns.end(),compare);
+        std::cout << "ao= len:" << ns.size();
+        for (const Node& n : ns) std::cout << " " << n.getId();
+        std::cout << "\n";
+      }
+      else { size_t a,b; in >> a >> b; std::cout << "ao= " << (compare(live[a],live[b]) ? "t" : "f") << "\n"; }
       continue;
     }
     if (op == "AS")

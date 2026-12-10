@@ -118,7 +118,8 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
-                             [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter | --poly-norm | --arith-msum]
+                             [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
+                              --poly-norm | --arith-msum | --arith-ordering]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2197,6 +2198,78 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def arith_ordering_script(seed, count):
+    """Order normalized arithmetic leaves and canonical products.
+
+    Each input contains at most one distinct value, and products have sorted
+    non-value factors. MULT and NONLINEAR_MULT representations are tested in
+    separate canonical groups, as required by TermComparator's final assertion.
+    """
+    rng = random.Random(seed)
+    lines, types, isvar = [], [], []
+
+    def push(line,t,var=False):
+        lines.append(line)
+        i = len(types)
+        types.append(t)
+        isvar.append(var)
+        return i
+
+    def node(k,*args,t=None):
+        t = t or ("R" if any(types[a] == "R" for a in args) else "I")
+        n = push(f"N {k} "+" ".join(map(str,args)),t)
+        lines.append(f"G {n} 1")
+        return n
+
+    def order(action, ns):
+        lines.append(f"AO {action}" + (" "+" ".join(map(str,ns)) if ns else ""))
+
+    variables = {"I":[],"R":[]}
+    for j in range(4):
+        for t in ["I","R"]: variables[t].append(push(f"B ord_{t}_{j} {t}",t,True))
+    iv,rv = variables["I"],variables["R"]
+    others = [node("NEG",rv[0]),node("NEG",iv[0]),node("ADD",rv[0],rv[1]),
+              node("ADD",iv[0],iv[1]),node("ABS",iv[0]),node("ABS",rv[0]),
+              node("TO_REAL",iv[0],t="R"),node("DIVISION_TOTAL",rv[0],rv[1])]
+    # A late variable must precede earlier composite terms of its type.
+    for t in ["R","I"]: variables[t].append(push(f"B ord_{t}_late {t}",t,True))
+    nonvalues = variables["I"]+variables["R"]+others
+    value = push("Q 7 1","R")
+    leaves = nonvalues+[value]
+    def leafkey(n): return (0 if types[n] == "R" else 1,0 if isvar[n] else 1,n)
+    products = {"MULT":[],"NONLINEAR_MULT":[]}
+    def product(kind,ns):
+        ns = sorted(ns,key=leafkey)
+        n = node(kind,*ns)
+        products[kind].append(n)
+        return n
+    for kind in products:
+        for ns in [[rv[0],rv[0]],[rv[0],rv[1]],[rv[0],iv[0]],[iv[0],iv[1]],
+                   [rv[0],rv[0],rv[0]],[iv[0],iv[1],iv[2]],
+                   [others[0],others[1]],[rv[0],iv[0],others[1]],
+                   [rv[0]]*6]: product(kind,ns)
+        terms = leaves+products[kind]
+        for a in terms:
+            for b in terms: order("term",[a,b])
+        for ns in [[],[value],list(reversed(terms)),terms+terms[:3]]: order("sortterm",ns)
+    for a in leaves:
+        for b in leaves: order("leaf",[a,b])
+    for ns in [[],[value],list(reversed(leaves)),leaves+leaves[:3]]: order("sortleaf",ns)
+    while len(lines) < count:
+        choice = rng.randrange(5)
+        if choice == 0:
+            order("leaf",rng.choices(leaves,k=2))
+        elif choice == 1:
+            order("sortleaf",rng.choices(leaves,k=rng.randrange(0,25)))
+        else:
+            kind = rng.choice(list(products))
+            if choice == 2: product(kind,rng.choices(nonvalues,k=rng.randrange(2,8)))
+            terms = leaves+products[kind]
+            if choice == 3: order("sortterm",rng.choices(terms,k=rng.randrange(0,25)))
+            else: order("term",rng.choices(terms,k=2))
+    return "\n".join(lines)+"\n"
+
+
 def arith_msum_script(seed, count):
     """Monomial maps, construction, isolation and failure output contracts."""
     rng = random.Random(seed)
@@ -2782,6 +2855,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--arith-ordering", action="store_true",
+                    help="compare arithmetic leaf/product comparators and sorted factor/summand order")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
@@ -2789,13 +2864,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -2810,7 +2885,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (arith_msum_script(args.seed, args.count) if args.arith_msum else
+    data = (arith_ordering_script(args.seed, args.count) if args.arith_ordering else
+            arith_msum_script(args.seed, args.count) if args.arith_msum else
             bv_rewriter_script(args.seed, args.count) if args.bv_rewriter else
             poly_norm_script(args.seed, args.count) if args.poly_norm else
             bv_rules_script(args.seed, args.count) if args.bv_rules else
@@ -2829,7 +2905,7 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ")))
                or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
@@ -2920,6 +2996,7 @@ def main():
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith('PN ') for line in lines)} polynomial operations, "
           f"{sum(line.startswith('AS ') for line in lines)} monomial-sum operations, "
+          f"{sum(line.startswith('AO ') for line in lines)} ordering operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "
