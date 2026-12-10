@@ -612,13 +612,24 @@ def main():
     ok &= compare("BV RewriteRuleId: ported identifiers, in order", rules,
                   [r for r in theirs if r in rules], kinds=False)
     ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', rs))
-    theirs = dict(re.findall(r'case (\w+): out << "([^"]+)";', cpp))
+    theirs = dict(re.findall(r'case (\w+):\s*out << "([^"]+)";', cpp))
     # Upstream omits or misnames these rule ids; use the documented correction.
     # See "The BV rewrite-rule printer omits EvalUltBv" in cvc5-changes.md.
     for rule in ("EvalUltBv", "NegoEliminate", "SdivoEliminate", "UsuboEliminate", "SltSelf", "UltSelf"):
         theirs[rule] = rule
     ok &= compare("BV RewriteRuleId: ported printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)
+
+    # Check every actual specialization, not just identifiers already present
+    # in the Rust enum. The three aborting evaluation stubs are documented dead.
+    for suffix in ("", "_core", "_constant_evaluation", "_operator_elimination", "_simplification", "_normalization"):
+        name = "theory_bv_rewrite_rules" + suffix
+        rs = read(os.path.join(ROOT, "src", "theory", "bv", name + ".rs"))
+        cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "bv", name + ".h"))
+        ours = re.findall(r"impl RewriteRuleImplementation for RewriteRule<\{ (\w+) as u32 \}>", rs)
+        theirs = re.findall(r"^inline bool RewriteRule<(\w+)>::applies", cpp, re.M)
+        theirs = [r for r in theirs if r not in {"EvalAnd", "EvalOr", "EvalXor"}]
+        ok &= compare(f"BV specializations{name[len('theory_bv_rewrite_rules'):]}: active rules in source order", ours, theirs, kinds=False)
 
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1

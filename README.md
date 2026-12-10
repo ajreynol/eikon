@@ -20,8 +20,8 @@ print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin and UF rewriting, Boolean NNF normalization, and
 the node converters they use; and the BV core, constant-evaluation,
-operator-elimination and simplification rules and rewrite strategies that
-the BV rewriter will use.
+operator-elimination, simplification and normalization rules and rewrite
+strategies that the BV rewriter will use.
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -124,11 +124,11 @@ conversions and named-rule dispatch and lookup. Arithmetic and BV rewriters
 still wait, so their generated terms are compared without further normalization.
 This mode also supports `--assertions --self-check`.
 `scripts/compare-nodes --bv-rules` compares the BV core, constant and
-operator-elimination and simplification rules and their child and linear
-rewrite strategies
-directly, including applicability
-checks and node ids. It also supports `--assertions --self-check`. The full
-BV rewriter still waits for normalization.
+operator-elimination, simplification and normalization rules and their child
+and linear rewrite strategies directly, including applicability checks and
+node ids. It also supports `--assertions --self-check`. The full
+BV rewriter integration and its proof-rule support remain ahead. Use
+`--count 100000` to include coefficient-map garbage-collection stress.
 
 ## The name
 

@@ -1764,7 +1764,7 @@ def uf_rewriter_script(seed, count):
 
 
 def bv_rules_script(seed, count):
-    """Direct core/constant/operator/simplification BV rules and their strategies.
+    """Direct core/constant/operator/simplification/normalization BV rules.
 
     No full BV rewriter is registered: individual predicates/results, checked
     and unchecked runs, child adapters and the 20-slot strategy are compared.
@@ -2056,8 +2056,84 @@ def bv_rules_script(seed, count):
         ss = ext("BITVECTOR_SIGN_EXTEND", a, widths[s3] - w)
         lhs = node("BITVECTOR_MULT", s3, ss, width=widths[s3])
         check("MultSltMult", node("BITVECTOR_SLT", lhs, lhs))
+    norm = ["ExtractNot", "ExtractSignExtend", "FlattenAssocCommut", "AddCombineLikeTerms",
+            "MultSimplify", "MultDistribConst", "MultDistrib", "SolveEq", "BitwiseEq", "NegSub",
+            "NegAdd", "AndSimplify", "FlattenAssocCommutNoDuplicates", "OrSimplify", "XorSimplify",
+            "BitwiseSlicing"]
+    for rule in norm: run(rule, variables[8][0])
+    normal_sums = {}
+    for w in ws:
+        x, y, z = variables[w]
+        c0, c1 = constants[w][:2]
+        c2, c3 = constant(w, 2), constant(w, 3)
+        nx, ny = node("BITVECTOR_NEG", x, width=w), node("BITVECTOR_NEG", y, width=w)
+        sub = node("BITVECTOR_SUB", x, y, width=w)
+        p2 = node("BITVECTOR_MULT", x, c2, width=w)
+        p3 = node("BITVECTOR_MULT", x, c3, width=w)
+        pxy = node("BITVECTOR_MULT", x, y, c3, width=w)
+        negp = node("BITVECTOR_MULT", nx, c3, width=w)
+        subp = node("BITVECTOR_MULT", sub, c3, width=w)
+        sums = [node("BITVECTOR_ADD", *children, width=w) for children in [
+            [x, x], [x, y], [y, x], [p2, p3, nx, c1], [pxy, pxy, negp, c2],
+            [subp, nx, y, c3], [x, nx, c0], [c2, c3], [x, ny, sub, c2]]]
+        for n in sums: check("AddCombineLikeTerms", n, True)
+        normal_sums[w] = sums
+        for a in sums[:4]:
+            for b in [sums[0], sums[1], c0, c1, x]:
+                check("SolveEq", node("EQUAL", a, b))
+        for a, b in [(x, node("BITVECTOR_NOT", x, width=w)), (sub, c3), (p2, p3), (c2, c3), (sums[2], sums[2])]:
+            check("SolveEq", node("EQUAL", a, b))
+        for n in [node("BITVECTOR_MULT", y, x, width=w), node("BITVECTOR_MULT", x, nx, c2, c3, width=w),
+                  node("BITVECTOR_MULT", nx, ny, c1, width=w), node("BITVECTOR_MULT", c1, c2, c3, width=w),
+                  node("BITVECTOR_MULT", x, c0, y, width=w)]: check("MultSimplify", n, True)
+        for factor in [node("BITVECTOR_ADD", x, y, width=w), sub, nx]:
+            check("MultDistribConst", node("BITVECTOR_MULT", factor, c3, width=w), True)
+        for sum_node in [node("BITVECTOR_ADD", x, y, z, width=w), sub]:
+            for children in [[sum_node, z], [z, sum_node]]: check("MultDistrib", node("BITVECTOR_MULT", *children, width=w), True)
+        check("NegSub", node("BITVECTOR_NEG", sub, width=w), True)
+        check("NegAdd", node("BITVECTOR_NEG", sums[0], width=w), True)
+        for k in ["BITVECTOR_ADD", "BITVECTOR_MULT", "BITVECTOR_AND", "BITVECTOR_OR", "BITVECTOR_XOR"]:
+            n = node(k, x, node(k, y, z, width=w), node(k, z, x, width=w), width=w)
+            check("FlattenAssocCommut", n, True)
+            if k in ["BITVECTOR_AND", "BITVECTOR_OR"]: check("FlattenAssocCommutNoDuplicates", n, True)
+        bx = node("BITVECTOR_NOT", x, width=w)
+        by = node("BITVECTOR_NOT", y, width=w)
+        for k, rule in [("BITVECTOR_AND", "AndSimplify"), ("BITVECTOR_OR", "OrSimplify"), ("BITVECTOR_XOR", "XorSimplify")]:
+            for args in [[x, x, y, y, bx, by], [x, x, y], [bx, by, bx], [c0, c1, c2, c3], [x, bx], [bx, c3]]:
+                check(rule, node(k, *args, width=w), True)
+            n = node(k, x, y, c3, width=w)
+            simplified = check(rule, n, True)
+            check("BitwiseSlicing", simplified)
+            if w > 1:
+                for mask in [1, (1 << (w-1)), sum(1 << i for i in range(0, w, 2))]:
+                    check("BitwiseSlicing", node(k, x, y, const_big(w, mask), width=w))
+        for low, high in [(0, w-1), (w//2, w-1)]: check("ExtractNot", extract(bx, high, low), True)
+        se = ext("BITVECTOR_SIGN_EXTEND", x, 3)
+        for low, high in [(0, w-1), (max(0,w-2), w+1), (w, w+2)]: check("ExtractSignExtend", extract(se, high, low), True)
+    bx, by = variables[1][:2]
+    for k in ["BITVECTOR_AND", "BITVECTOR_OR", "BITVECTOR_NAND", "BITVECTOR_NOR", "BITVECTOR_COMP", "BITVECTOR_NOT", "BITVECTOR_NEG", "BITVECTOR_XOR"]:
+        n = node(k, bx, width=1) if k in ["BITVECTOR_NOT", "BITVECTOR_NEG"] else node(k, bx, by, width=1)
+        for v in constants[1][:2]:
+            check("BitwiseEq", node("EQUAL", v, n))
+            check("BitwiseEq", node("EQUAL", n, v))
+    if count >= 80000:
+        # Force reclamation of temporary coefficient-map keys. The inputs use
+        # flat products, so the two-factor keys created by updateCoefMap are
+        # absent from the input and disappear when all coefficients cancel.
+        cancelled_keys = []
+        pos, neg = constant(8, 3), constant(8, -3)
+        for batch in range(1300):
+            terms = []
+            for _ in range(rng.randrange(5, 11)):
+                a, b = fresh(8), fresh(8)
+                terms.extend([node("BITVECTOR_MULT", a, b, pos, width=8), node("BITVECTOR_MULT", a, b, neg, width=8)])
+                cancelled_keys.append((a, b))
+            check("AddCombineLikeTerms", node("BITVECTOR_ADD", *terms, width=8), True)
+        # Recreate keys near and far from collection boundaries and compare ids.
+        for a, b in cancelled_keys:
+            node("BITVECTOR_MULT", a, b, width=8)
     while len(lines) < count:
-        choice = rng.randrange(8)
+        choice = rng.randrange(12)
         w = rng.choice(ws)
         if choice == 0:
             ns = [rng.choice(pool[rng.choice(ws)]) for _ in range(rng.randint(2, 5))]
@@ -2095,6 +2171,24 @@ def bv_rules_script(seed, count):
             check(rule, n, True)
         elif choice == 6:
             check("MultSltMult", rng.choice(mult_slt_inputs), True)
+        elif choice == 7:
+            x, y, z = rng.choices(variables[w], k=3)
+            k, rule = rng.choice([("BITVECTOR_AND", "AndSimplify"), ("BITVECTOR_OR", "OrSimplify"), ("BITVECTOR_XOR", "XorSimplify")])
+            args = rng.choices([x, y, z, node("BITVECTOR_NOT", x, width=w), node("BITVECTOR_NOT", y, width=w), rng.choice(constants[w])], k=rng.randint(2, 8))
+            r = check(rule, node(k, *args, width=w), True)
+            check("BitwiseSlicing", r)
+        elif choice == 8:
+            a, b = rng.choices(normal_sums[w] + variables[w] + constants[w][:4], k=2)
+            check("SolveEq", node("EQUAL", a, b))
+        elif choice == 9:
+            x, y = rng.choices(variables[w], k=2)
+            c = rng.choice(constants[w])
+            p = node("BITVECTOR_MULT", x, y, c, width=w)
+            n = node("BITVECTOR_ADD", p, p, node("BITVECTOR_NEG", x, width=w), node("BITVECTOR_SUB", x, y, width=w), width=w)
+            check("AddCombineLikeTerms", n, True)
+        elif choice == 10:
+            x, y = rng.choices(pool[w], k=2)
+            check("MultSimplify", node("BITVECTOR_MULT", x, y, rng.choice(constants[w]), width=w), True)
         else:
             a, b = rng.choices(pool[w], k=2)
             n = node("EQUAL", a, b)
@@ -2116,7 +2210,7 @@ def main():
     ap.add_argument("--uf-rewriter", action="store_true",
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--bv-rules", action="store_true",
-                    help="compare direct BV core/constant/operator/simplification rules and strategies")
+                    help="compare all active direct BV rules and their strategies")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,

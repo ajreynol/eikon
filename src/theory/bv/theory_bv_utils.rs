@@ -124,6 +124,20 @@ pub mod utils {
         nm.mkConst(value)
     }
 
+    /// The vector overload; sorting mutates its input as in cvc5.
+    pub fn mkSortedNode(kind: Kind, children: &mut [Node]) -> Node {
+        Assert!(matches!(
+            kind,
+            Kind::BITVECTOR_AND | Kind::BITVECTOR_OR | Kind::BITVECTOR_XOR
+        ));
+        Assert!(!children.is_empty());
+        if children.len() == 1 {
+            return children[0].clone();
+        }
+        children.sort();
+        children[0].getNodeManager().mkNode(kind, &*children)
+    }
+
     /// Construct an associative/commutative node, retaining a singleton.
     /// This template is defined in the upstream header.
     pub fn mkNaryNode<N: Borrow<TNode>>(nm: &NodeManager, k: Kind, nodes: &[N]) -> Node {

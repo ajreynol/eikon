@@ -1109,8 +1109,18 @@ On the safe binary, simplifying `(bvand #x01 #x02)`, `(bvor #x01 #x02)`,
 specialization or callers anywhere in `src/`, `include/` or `test/`.
 eikon omits it when porting the active operator-elimination rules.
 
+The same audit of all five rule headers finds nine more identifiers with
+no specializations or execution: `NegEliminate`, `OrEliminate`,
+`XorEliminate`, `OrZero`, `OrOne`, `SltZero`, `DoubleNeg`, `NotConcat` and
+`ConcatToMult`. Their exact names occur only in the enum, its printer and
+the unused `AllRewriteRules` aggregate; searching the source, public headers
+and tests finds no other references. eikon omits them too. Its enum now
+contains every active specialization (122 rules plus `EmptyRule`) in the
+source headers' order.
+
 **Suggested change:** remove the five dead identifiers, their printer and
 unused `AllRewriteRules` aggregate, the undefined `UdivEliminate`, and the
+additional nine obsolete identifiers and their printer entries, and the
 three aborting specializations, along
 with the commented-out evaluation definitions. eikon omits them; its
 incremental rule enum contains only implementations already ported. These

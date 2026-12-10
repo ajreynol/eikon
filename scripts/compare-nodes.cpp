@@ -216,6 +216,7 @@
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewrite_rules_core.h"
+#include "theory/bv/theory_bv_rewrite_rules_normalization.h"
 #include "theory/bv/theory_bv_rewrite_rules_simplification.h"
 #include "theory/bv/theory_bv_rewrite_rules_operator_elimination.h"
 #include "theory/bv/theory_bv_rewrite_rules_constant_evaluation.h"
@@ -1084,6 +1085,22 @@ static std::pair<bool, Node> bvRule(const std::string& rule, const std::string& 
   if (rule == "MultSlice") return bvRuleOp<MultSlice>(op, checked, kind, n);
   if (rule == "UltAddOne") return bvRuleOp<UltAddOne>(op, checked, kind, n);
   if (rule == "MultSltMult") return bvRuleOp<MultSltMult>(op, checked, kind, n);
+  if (rule == "ExtractNot") return bvRuleOp<ExtractNot>(op, checked, kind, n);
+  if (rule == "ExtractSignExtend") return bvRuleOp<ExtractSignExtend>(op, checked, kind, n);
+  if (rule == "FlattenAssocCommut") return bvRuleOp<FlattenAssocCommut>(op, checked, kind, n);
+  if (rule == "AddCombineLikeTerms") return bvRuleOp<AddCombineLikeTerms>(op, checked, kind, n);
+  if (rule == "MultSimplify") return bvRuleOp<MultSimplify>(op, checked, kind, n);
+  if (rule == "MultDistribConst") return bvRuleOp<MultDistribConst>(op, checked, kind, n);
+  if (rule == "MultDistrib") return bvRuleOp<MultDistrib>(op, checked, kind, n);
+  if (rule == "SolveEq") return bvRuleOp<SolveEq>(op, checked, kind, n);
+  if (rule == "BitwiseEq") return bvRuleOp<BitwiseEq>(op, checked, kind, n);
+  if (rule == "NegSub") return bvRuleOp<NegSub>(op, checked, kind, n);
+  if (rule == "NegAdd") return bvRuleOp<NegAdd>(op, checked, kind, n);
+  if (rule == "AndSimplify") return bvRuleOp<AndSimplify>(op, checked, kind, n);
+  if (rule == "FlattenAssocCommutNoDuplicates") return bvRuleOp<FlattenAssocCommutNoDuplicates>(op, checked, kind, n);
+  if (rule == "OrSimplify") return bvRuleOp<OrSimplify>(op, checked, kind, n);
+  if (rule == "XorSimplify") return bvRuleOp<XorSimplify>(op, checked, kind, n);
+  if (rule == "BitwiseSlicing") return bvRuleOp<BitwiseSlicing>(op, checked, kind, n);
   std::abort();
 }
 static Node bvLinear(const Node& n)

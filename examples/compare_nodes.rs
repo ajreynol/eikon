@@ -879,6 +879,24 @@ fn bvRule(rule: &str, op: &str, checked: bool, kind: Kind, n: &Node) -> (bool, N
         "MultSlice" => bvRuleOp::<{ MultSlice as u32 }>(op, checked, kind, n),
         "UltAddOne" => bvRuleOp::<{ UltAddOne as u32 }>(op, checked, kind, n),
         "MultSltMult" => bvRuleOp::<{ MultSltMult as u32 }>(op, checked, kind, n),
+        "ExtractNot" => bvRuleOp::<{ ExtractNot as u32 }>(op, checked, kind, n),
+        "ExtractSignExtend" => bvRuleOp::<{ ExtractSignExtend as u32 }>(op, checked, kind, n),
+        "FlattenAssocCommut" => bvRuleOp::<{ FlattenAssocCommut as u32 }>(op, checked, kind, n),
+        "AddCombineLikeTerms" => bvRuleOp::<{ AddCombineLikeTerms as u32 }>(op, checked, kind, n),
+        "MultSimplify" => bvRuleOp::<{ MultSimplify as u32 }>(op, checked, kind, n),
+        "MultDistribConst" => bvRuleOp::<{ MultDistribConst as u32 }>(op, checked, kind, n),
+        "MultDistrib" => bvRuleOp::<{ MultDistrib as u32 }>(op, checked, kind, n),
+        "SolveEq" => bvRuleOp::<{ SolveEq as u32 }>(op, checked, kind, n),
+        "BitwiseEq" => bvRuleOp::<{ BitwiseEq as u32 }>(op, checked, kind, n),
+        "NegSub" => bvRuleOp::<{ NegSub as u32 }>(op, checked, kind, n),
+        "NegAdd" => bvRuleOp::<{ NegAdd as u32 }>(op, checked, kind, n),
+        "AndSimplify" => bvRuleOp::<{ AndSimplify as u32 }>(op, checked, kind, n),
+        "FlattenAssocCommutNoDuplicates" => {
+            bvRuleOp::<{ FlattenAssocCommutNoDuplicates as u32 }>(op, checked, kind, n)
+        }
+        "OrSimplify" => bvRuleOp::<{ OrSimplify as u32 }>(op, checked, kind, n),
+        "XorSimplify" => bvRuleOp::<{ XorSimplify as u32 }>(op, checked, kind, n),
+        "BitwiseSlicing" => bvRuleOp::<{ BitwiseSlicing as u32 }>(op, checked, kind, n),
         _ => panic!("unknown BV rule {rule}"),
     }
 }

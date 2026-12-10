@@ -465,7 +465,7 @@ compare. Meanwhile:
   applicability predicates, checked and unchecked `run`, child adapters,
   and a linear strategy using all 20 slots. It covers the ten core rules
   and 23 active constant-evaluation rules, 28 operator-elimination rules,
-  45 simplification rules,
+  45 simplification rules, 16 normalization rules,
   and the default `EmptyRule`.
   Cases include width 1 and widths beyond 64, zero divisors, boundary and
   oversized shifts, n-ary operations, extracts crossing concat boundaries,
@@ -494,8 +494,23 @@ compare. Meanwhile:
   comparison inputs and an ITE stage-order regression. The test evaluator
   adapter converts BV ITE/COMP, binary DISTINCT, subtraction and nonzero
   modulus into its supported primitives; the production evaluator is unchanged.
-  The full BV rewriter still waits for normalization and polynomial
-  normalization. The unused `AllRewriteRules`
+  Normalization includes associative flattening, collecting coefficients,
+  cancelling equality sides, multiplication distribution, bitwise parity and
+  slicing, and extract/sign-extension interaction. Multiplication inputs to
+  coefficient collection have at most one constant, at the end, as required
+  by cvc5's earlier multiplication normalization. The GC-sensitive guards
+  in `AddCombineLikeTerms` and `SolveEq` return the original term when a
+  rewrite would only reorder it; reconstruction still occurs first, matching
+  allocation order. Runs with at least 80000 operations also cancel thousands
+  of fresh two-factor keys held only in temporary coefficient maps, then
+  recreate every key to compare ids across garbage-collection boundaries.
+  Native tests exhaust coefficient/bitwise cases at widths 1–3, check one-bit
+  equality truth tables, the no-reordering guards, and 2000-level flattening.
+  `compare-generated` checks every active specialization in the five headers
+  (122 rules plus `EmptyRule`), including its source order, as well as enum
+  order and printing. The full BV rewriter's dispatch/response logic and
+  polynomial normalization for its named equality rule remain ahead.
+  The unused `AllRewriteRules`
   aggregate and dead BV evaluation entries are omitted as recorded in
   [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
 

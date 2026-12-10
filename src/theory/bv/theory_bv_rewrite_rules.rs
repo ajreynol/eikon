@@ -2,11 +2,10 @@
 //!
 //! Incremental rule identifiers and the RewriteRule, ApplyRuleToChildren and
 //! LinearRewriteStrategy templates, using the existing const-generic and
-//! static-member trait conventions. Only rules whose implementations have
-//! been ported are declared. Normalization rules wait.
+//! static-member trait conventions. Only identifiers with
+//! active, ported implementations are declared.
 //! The unused AllRewriteRules aggregate is omitted.
-//! Dead EvalAnd/EvalOr/EvalXor, undefined EvalRotateLeft/EvalRotateRight
-//! and the undefined UdivEliminate are omitted; see
+//! The 15 dead/undefined identifiers and the unused aggregate are omitted; see
 //! "Dead BV constant-evaluation rules" in cvc5-changes.md.
 //! Tracing is omitted, as in the safe build.
 
@@ -123,6 +122,22 @@ pub enum RewriteRuleId {
     SignExtendUltConst,
     ZeroExtendUltConst,
     IneqElimConversion,
+    ExtractNot,
+    ExtractSignExtend,
+    NegSub,
+    NegAdd,
+    FlattenAssocCommut,
+    FlattenAssocCommutNoDuplicates,
+    AddCombineLikeTerms,
+    MultSimplify,
+    MultDistribConst,
+    MultDistrib,
+    SolveEq,
+    BitwiseEq,
+    AndSimplify,
+    OrSimplify,
+    XorSimplify,
+    BitwiseSlicing,
     UltAddOne,
     MultSltMult,
     BitConst,
@@ -248,6 +263,22 @@ impl fmt::Display for RewriteRuleId {
             Self::SignExtendUltConst => "SignExtendUltConst",
             Self::ZeroExtendUltConst => "ZeroExtendUltConst",
             Self::IneqElimConversion => "IneqElimConversion",
+            Self::ExtractNot => "ExtractNot",
+            Self::ExtractSignExtend => "ExtractSignExtend",
+            Self::NegSub => "NegSub",
+            Self::NegAdd => "NegAdd",
+            Self::FlattenAssocCommut => "FlattenAssocCommut",
+            Self::FlattenAssocCommutNoDuplicates => "FlattenAssocCommutNoDuplicates",
+            Self::AddCombineLikeTerms => "AddCombineLikeTerms",
+            Self::MultSimplify => "MultSimplify",
+            Self::MultDistribConst => "MultDistribConst",
+            Self::MultDistrib => "MultDistrib",
+            Self::SolveEq => "SolveEq",
+            Self::BitwiseEq => "BitwiseEq",
+            Self::AndSimplify => "AndSimplify",
+            Self::OrSimplify => "OrSimplify",
+            Self::XorSimplify => "XorSimplify",
+            Self::BitwiseSlicing => "BitwiseSlicing",
             Self::UltAddOne => "UltAddOne",
             Self::MultSltMult => "MultSltMult",
             Self::BitConst => "BitConst",

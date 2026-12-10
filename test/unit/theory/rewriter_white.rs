@@ -1221,3 +1221,239 @@ fn bv_inequality_conversion_handles_negative_integers() {
         }
     }
 }
+
+#[test]
+fn bv_normalization_preserves_coefficients_and_cancellation() {
+    use eikon::BitVector;
+    use eikon::expr::node_converter::NodeConverter;
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    let nm = NodeManager::new();
+    let eval = Evaluator::new(None, None);
+    for width in 1..=3 {
+        let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(width));
+        let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(width));
+        let z = NodeManager::mkBoundVar("z", &nm.mkBitVectorType(width));
+        let zero = nm.mkConst(&BitVector::new(width, 0));
+        let one = nm.mkConst(&BitVector::new(width, 1));
+        let two = nm.mkConst(&BitVector::new(width, 2));
+        let three = nm.mkConst(&BitVector::new(width, 3));
+        let px = nm.mkNode(Kind::BITVECTOR_MULT, (&x, &two));
+        let py = nm.mkNode(Kind::BITVECTOR_MULT, (&x, &three));
+        let pxy = nm.mkNode(Kind::BITVECTOR_MULT, (&x, &y, &three));
+        let nx = nm.mkNode(Kind::BITVECTOR_NEG, &x);
+        let sub = nm.mkNode(Kind::BITVECTOR_SUB, (&x, &y));
+        let add = nm.mkNode(Kind::BITVECTOR_ADD, (&x, &y));
+        let mut pairs = Vec::new();
+        macro_rules! case {
+            ($rule:ident, $n:expr) => {{
+                let n = $n;
+                let r = RewriteRule::<{ $rule as u32 }>::run::<true>(&n);
+                pairs.push((n, r));
+            }};
+        }
+        case!(
+            AddCombineLikeTerms,
+            nm.mkNode(Kind::BITVECTOR_ADD, (&px, &py, &nx, &one))
+        );
+        case!(
+            AddCombineLikeTerms,
+            nm.mkNode(Kind::BITVECTOR_ADD, (&pxy, &pxy, &nx, &two))
+        );
+        case!(
+            AddCombineLikeTerms,
+            nm.mkNode(Kind::BITVECTOR_ADD, (&sub, &nx, &y))
+        );
+        case!(
+            MultSimplify,
+            nm.mkNode(Kind::BITVECTOR_MULT, (&nx, &y, &two, &three))
+        );
+        case!(
+            MultSimplify,
+            nm.mkNode(Kind::BITVECTOR_MULT, (&x, &zero, &y))
+        );
+        case!(
+            MultDistribConst,
+            nm.mkNode(Kind::BITVECTOR_MULT, (&add, &three))
+        );
+        case!(
+            MultDistribConst,
+            nm.mkNode(Kind::BITVECTOR_MULT, (&nx, &three))
+        );
+        case!(MultDistrib, nm.mkNode(Kind::BITVECTOR_MULT, (&z, &sub)));
+        case!(NegAdd, nm.mkNode(Kind::BITVECTOR_NEG, &add));
+        case!(NegSub, nm.mkNode(Kind::BITVECTOR_NEG, &sub));
+        case!(
+            SolveEq,
+            nm.mkNode(Kind::BITVECTOR_ADD, (&px, &y, &one))
+                .eqNode(&nm.mkNode(Kind::BITVECTOR_ADD, (&py, &x, &two)))
+        );
+        case!(SolveEq, x.eqNode(&add));
+        case!(SolveEq, x.eqNode(&nm.mkNode(Kind::BITVECTOR_NOT, &x)));
+        let converter = PrimitiveBvConverter::new(&nm);
+        for (n, r) in pairs {
+            assert_eq!(n.getType(Some(true)), r.getType(Some(true)));
+            let n = converter.convert(&n, None);
+            let r = converter.convert(&r, None);
+            for xv in 0..1u32 << width {
+                for yv in 0..1u32 << width {
+                    for zv in 0..1u32 << width {
+                        let args = [x.clone(), y.clone(), z.clone()];
+                        let vals: Vec<Node> = [xv, yv, zv]
+                            .iter()
+                            .map(|v| nm.mkConst(&BitVector::new(width, *v)))
+                            .collect();
+                        let expected = eval.eval(&n, &args, &vals, None);
+                        assert!(!expected.isNull());
+                        assert_eq!(eval.eval(&r, &args, &vals, None), expected);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bv_bitwise_normalization_exhaustive_small_widths() {
+    use eikon::BitVector;
+    use eikon::expr::node_converter::NodeConverter;
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    let nm = NodeManager::new();
+    let eval = Evaluator::new(None, None);
+    for width in 1..=3 {
+        let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(width));
+        let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(width));
+        let nx = nm.mkNode(Kind::BITVECTOR_NOT, &x);
+        let ny = nm.mkNode(Kind::BITVECTOR_NOT, &y);
+        let c3 = nm.mkConst(&BitVector::new(width, 3));
+        let c5 = nm.mkConst(&BitVector::new(width, 5));
+        let mut pairs = Vec::new();
+        for k in [Kind::BITVECTOR_AND, Kind::BITVECTOR_OR, Kind::BITVECTOR_XOR] {
+            for children in [
+                vec![x.clone(), nx.clone(), y.clone()],
+                vec![nx.clone(), ny.clone(), x.clone(), y.clone()],
+                vec![x.clone(), x.clone(), ny.clone(), c3.clone(), c5.clone()],
+                vec![nx.clone(), nx.clone(), ny.clone()],
+            ] {
+                let n = nm.mkNode(k, children);
+                let r = match k {
+                    Kind::BITVECTOR_AND => RewriteRule::<{ AndSimplify as u32 }>::run::<false>(&n),
+                    Kind::BITVECTOR_OR => RewriteRule::<{ OrSimplify as u32 }>::run::<false>(&n),
+                    _ => RewriteRule::<{ XorSimplify as u32 }>::run::<false>(&n),
+                };
+                pairs.push((n, r));
+            }
+            let n = nm.mkNode(k, (&x, &y, &c3));
+            let r = RewriteRule::<{ BitwiseSlicing as u32 }>::run::<true>(&n);
+            pairs.push((n, r));
+            let n = nm.mkNode(k, (&x, nm.mkNode(k, (&x, &y))));
+            let r = RewriteRule::<{ FlattenAssocCommut as u32 }>::run::<false>(&n);
+            pairs.push((n.clone(), r));
+            if k != Kind::BITVECTOR_XOR {
+                pairs.push((
+                    n.clone(),
+                    RewriteRule::<{ FlattenAssocCommutNoDuplicates as u32 }>::run::<false>(&n),
+                ));
+            }
+        }
+        let converter = PrimitiveBvConverter::new(&nm);
+        for (n, r) in pairs {
+            let n = converter.convert(&n, None);
+            let r = converter.convert(&r, None);
+            for xv in 0..1u32 << width {
+                for yv in 0..1u32 << width {
+                    let args = [x.clone(), y.clone()];
+                    let vals = [
+                        nm.mkConst(&BitVector::new(width, xv)),
+                        nm.mkConst(&BitVector::new(width, yv)),
+                    ];
+                    let expected = eval.eval(&n, &args, &vals, None);
+                    assert!(!expected.isNull());
+                    assert_eq!(eval.eval(&r, &args, &vals, None), expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bv_one_bit_equalities_match_boolean_truth_tables() {
+    use eikon::BitVector;
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    let nm = NodeManager::new();
+    let eval = Evaluator::new(None, None);
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(1));
+    let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(1));
+    for k in [
+        Kind::BITVECTOR_AND,
+        Kind::BITVECTOR_OR,
+        Kind::BITVECTOR_NAND,
+        Kind::BITVECTOR_NOR,
+        Kind::BITVECTOR_COMP,
+        Kind::BITVECTOR_NOT,
+        Kind::BITVECTOR_NEG,
+    ] {
+        let term = if matches!(k, Kind::BITVECTOR_NOT | Kind::BITVECTOR_NEG) {
+            nm.mkNode(k, &x)
+        } else {
+            nm.mkNode(k, (&x, &y))
+        };
+        for c in 0..2 {
+            let constant = nm.mkConst(&BitVector::new(1, c));
+            for n in [term.eqNode(&constant), constant.eqNode(&term)] {
+                assert!(RewriteRule::<{ BitwiseEq as u32 }>::applies(&n));
+                let r = RewriteRule::<{ BitwiseEq as u32 }>::run::<false>(&n);
+                for a in 0..2 {
+                    for b in 0..2 {
+                        let expected = match k {
+                            Kind::BITVECTOR_AND => a & b,
+                            Kind::BITVECTOR_OR => a | b,
+                            Kind::BITVECTOR_NAND => !(a & b) & 1,
+                            Kind::BITVECTOR_NOR => !(a | b) & 1,
+                            Kind::BITVECTOR_COMP => u32::from(a == b),
+                            Kind::BITVECTOR_NOT => !a & 1,
+                            _ => a,
+                        } == c;
+                        let args = [x.clone(), y.clone()];
+                        let vals = [
+                            nm.mkConst(&BitVector::new(1, a)),
+                            nm.mkConst(&BitVector::new(1, b)),
+                        ];
+                        assert_eq!(eval.eval(&r, &args, &vals, None), nm.mkConst(&expected));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bv_normalization_preserves_idempotency_guards_and_deep_flattening() {
+    use eikon::BitVector;
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    let nm = NodeManager::new();
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
+    let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(8));
+    let py = nm.mkNode(
+        Kind::BITVECTOR_MULT,
+        (&y, nm.mkConst(&BitVector::new(8, 2))),
+    );
+    let px = nm.mkNode(
+        Kind::BITVECTOR_MULT,
+        (&x, nm.mkConst(&BitVector::new(8, 3))),
+    );
+    let n = nm.mkNode(Kind::BITVECTOR_ADD, (&py, &px));
+    assert_eq!(
+        RewriteRule::<{ AddCombineLikeTerms as u32 }>::run::<false>(&n),
+        n
+    );
+    let eq = n.eqNode(&nm.mkConst(&BitVector::new(8, 0)));
+    assert_eq!(RewriteRule::<{ SolveEq as u32 }>::run::<false>(&eq), eq);
+    let mut deep = x.clone();
+    for _ in 0..2000 {
+        deep = nm.mkNode(Kind::BITVECTOR_ADD, (&deep, &y));
+    }
+    let flat = RewriteRule::<{ FlattenAssocCommut as u32 }>::run::<false>(&deep);
+    assert_eq!(flat.getNumChildren(), 2001);
+    assert_eq!(flat[2000], *x);
+    assert!(flat.begin().take(2000).all(|n| n == &y));
+}

@@ -56,10 +56,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   distinct and integer/bit-vector conversions. Run it after changing the UF
   rewriter or its helpers; also run `--uf-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --bv-rules` compares the ported BV core, constant,
-  operator-elimination and simplification
+  operator-elimination, simplification and normalization
   rule predicates and checked/unchecked execution, child adapters and linear
   strategies. Run it after changing these rules or their BV utilities; also
   run `--bv-rules --assertions --self-check`.
+  Use `--count 100000` to include coefficient-map garbage-collection stress.
 
 ## Rules
 
