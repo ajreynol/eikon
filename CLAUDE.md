@@ -61,6 +61,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   strategies. Run it after changing these rules or their BV utilities; also
   run `--bv-rules --assertions --self-check`.
   Use `--count 100000` to include coefficient-map garbage-collection stress.
+- `scripts/compare-nodes --bv-rewriter` adds full BV pre/post rewriting,
+  response statuses, named-rule dispatch/lookup, overflow expansion, caches
+  and evaluation. Run it after changing `src/theory/bv/theory_bv_rewriter.rs`;
+  also run `--bv-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --poly-norm` compares arithmetic/BV polynomial
   operations, typed normal forms, relation scaling, premises and caches.
   Run it after changing `src/theory/arith/arith_poly_norm.rs`; also run

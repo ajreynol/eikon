@@ -118,7 +118,7 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
-                             [--rewriter | --uf-rewriter | --bv-rules | --poly-norm]
+                             [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter | --poly-norm]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2197,6 +2197,212 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def bv_rewriter_script(seed, count):
+    """BV pre/post/full rewriting, named rules, expansion, caches and eval."""
+    rng = random.Random(seed)
+    lines, widths, sizes, depths = ["RI bv"], [], [], []
+    pool, variables, constants = {}, {}, {}
+
+    def push(line, w=None, children=(), keep=False):
+        lines.append(line)
+        i = len(widths)
+        widths.append(w)
+        sizes.append(1 + sum(sizes[c] for c in children))
+        depths.append(1 + max((depths[c] for c in children), default=0))
+        if keep and w and sizes[i] <= 40 and depths[i] <= 4:
+            pool.setdefault(w, []).append(i)
+        return i
+
+    def node(k, *args, w=None, keep=True):
+        return push(f"N {k} " + " ".join(map(str, args)), w, args, keep)
+
+    def rewrite(n, phases=True):
+        if phases: lines.append(f"RV p {n}")
+        r = push(f"RW {n}", widths[n], [n])
+        if phases:
+            # A post-rewriter expects its children already normalized. This
+            # is also checked on fresh parents of normalized children below.
+            lines.append(f"RV q {r}")
+            push(f"RW {n}", widths[n], [n])
+            push(f"RW {r}", widths[n], [r])
+        return r
+
+    def constant(w, value):
+        value %= 1 << w
+        if value < 1 << 64:
+            return push(f"U bv {w} {value}", w, keep=True)
+        hi, lo = constant(w-64, value >> 64), constant(64, value % (1 << 64))
+        return rewrite(node("BITVECTOR_CONCAT", hi, lo, w=w), False)
+
+    def extract(n, high, low):
+        op = push(f"U BITVECTOR_EXTRACT {high} {low}")
+        return node("BITVECTOR_EXTRACT", op, n, w=high-low+1)
+
+    def ext(k, n, amount):
+        op = push(f"U {k} {amount}")
+        w = widths[n] * amount if k == "BITVECTOR_REPEAT" else widths[n] if k.startswith("BITVECTOR_ROTATE") else widths[n] + amount
+        return node(k, op, n, w=w)
+
+    def concat(*ns):
+        return node("BITVECTOR_CONCAT", *ns, w=sum(widths[n] for n in ns))
+
+    def named(rule, n, applies=False):
+        r = push(f"UR v {rule} {n}", widths[n], [n])
+        push(f"UR r {rule} {n}", widths[n], [n])
+        if applies:
+            for ctx in ["PRE_DSL", "DSL_SUBCALL", "POST_DSL"]:
+                lines.extend([f"RF v {ctx} {n} {r}", f"RF r {ctx} {n} {r}"])
+        return r
+
+    binary = ["BITVECTOR_ADD", "BITVECTOR_MULT", "BITVECTOR_SUB", "BITVECTOR_AND", "BITVECTOR_OR",
+              "BITVECTOR_XOR", "BITVECTOR_XNOR", "BITVECTOR_NAND", "BITVECTOR_NOR", "BITVECTOR_COMP",
+              "BITVECTOR_ULT", "BITVECTOR_ULE", "BITVECTOR_UGT", "BITVECTOR_UGE", "BITVECTOR_SLT",
+              "BITVECTOR_SLE", "BITVECTOR_SGT", "BITVECTOR_SGE", "BITVECTOR_ULTBV", "BITVECTOR_SLTBV",
+              "BITVECTOR_UDIV", "BITVECTOR_UREM", "BITVECTOR_SDIV", "BITVECTOR_SREM", "BITVECTOR_SMOD",
+              "BITVECTOR_SHL", "BITVECTOR_LSHR", "BITVECTOR_ASHR", "EQUAL"]
+    overflow = ["BITVECTOR_UADDO", "BITVECTOR_SADDO", "BITVECTOR_UMULO", "BITVECTOR_SMULO", "BITVECTOR_USUBO", "BITVECTOR_SSUBO"]
+    predicates = set(binary[10:18] + overflow + ["BITVECTOR_NEGO", "BITVECTOR_SDIVO", "EQUAL"])
+    onebit = {"BITVECTOR_COMP", "BITVECTOR_ULTBV", "BITVECTOR_SLTBV", "BITVECTOR_REDOR", "BITVECTOR_REDAND"}
+    rules = ["MACRO_BV_EQ_SOLVE", "MACRO_BV_EXTRACT_CONCAT", "MACRO_BV_OR_SIMPLIFY", "MACRO_BV_AND_SIMPLIFY",
+             "MACRO_BV_XOR_SIMPLIFY", "MACRO_BV_AND_OR_XOR_CONCAT_PULLUP", "MACRO_BV_MULT_SLT_MULT",
+             "MACRO_BV_CONCAT_EXTRACT_MERGE", "MACRO_BV_CONCAT_CONSTANT_MERGE", "BV_UMULO_ELIM", "BV_SMULO_ELIM",
+             "BV_BITWISE_SLICING", "BV_REPEAT_ELIM"]
+    ws = [1, 2, 3, 4, 8, 16, 32, 64, 65, 127]
+    for w in ws:
+        variables[w] = [push(f"B bvr_{w}_{i} V{w}", w, keep=True) for i in range(3)]
+        constants[w] = [constant(w, v) for v in [0, 1, 2, -1, 1 << (w-1)]]
+    for w in ws:
+        x, y, z = variables[w]
+        zero, one, two, ones, sign = constants[w]
+        for k in binary + overflow + ["BITVECTOR_SDIVO"]:
+            outw = None if k in predicates else 1 if k in onebit else w
+            for a, b in [(x, y), (x, x), (x, zero), (ones, sign), (two, zero)]:
+                n = node(k, a, b, w=outw)
+                # These direct post inputs have normalized variable/constant children.
+                lines.append(f"RV q {n}")
+                rewrite(n)
+                if k in overflow:
+                    rewrite(push(f"BE e {n}", None, [n]))
+                    push(f"BE s {n}", None, [n])
+        for k in ["BITVECTOR_NOT", "BITVECTOR_NEG", "BITVECTOR_REDOR", "BITVECTOR_REDAND", "BITVECTOR_NEGO", "BITVECTOR_SIZE"]:
+            for a in [x, zero, ones]:
+                outw = None if k in predicates or k == "BITVECTOR_SIZE" else 1 if k in onebit else w
+                n = node(k, a, w=outw)
+                lines.append(f"RV q {n}")
+                rewrite(n)
+        # Node kinds with the identity dispatch also keep their response status.
+        lines.extend([f"RV p {x}", f"RV q {one}"])
+        push(f"BE e {x}", w, [x])
+        push(f"BE s {x}", w, [x])
+        # Concat/extract alternation, nested negations, normalized coefficients.
+        for n in [concat(extract(x, w-1, 0), extract(y, w-1, 0)),
+                  extract(concat(x, y), w, 0),
+                  node("BITVECTOR_NEG", node("BITVECTOR_NEG", node("BITVECTOR_NEG", x, w=w), w=w), w=w),
+                  node("BITVECTOR_NOT", node("BITVECTOR_NOT", x, w=w), w=w),
+                  node("BITVECTOR_ADD", node("BITVECTOR_MULT", two, x, w=w), node("BITVECTOR_MULT", x, sign, w=w), y, w=w)]:
+            rewrite(n)
+        for amount in [0, 1, 3]:
+            for k in ["BITVECTOR_ZERO_EXTEND", "BITVECTOR_SIGN_EXTEND"]:
+                se = ext(k, x, amount)
+                rewrite(se)
+                rewrite(extract(se, widths[se]-1, widths[se]-1))
+        for amount in [0, 1, w, w+1, (1 << 32)-1]:
+            for k in ["BITVECTOR_ROTATE_LEFT", "BITVECTOR_ROTATE_RIGHT"]:
+                rewrite(ext(k, x, amount))
+        for amount in [1, 2, 3]: rewrite(ext("BITVECTOR_REPEAT", x, amount))
+        for bit in [0, w-1]:
+            op = push(f"U BITVECTOR_BIT {bit}")
+            rewrite(node("BITVECTOR_BIT", op, x))
+        for k in ["BITVECTOR_ADD", "BITVECTOR_MULT", "BITVECTOR_AND", "BITVECTOR_OR", "BITVECTOR_XOR"]:
+            # Direct post-rewrite of a fresh parent with rewritten subterms.
+            a = rewrite(node(k, x, two, w=w), False)
+            b = rewrite(node(k, y, z, w=w), False)
+            n = node(k, a, b, w=w)
+            lines.append(f"RV q {n}")
+            rewrite(n)
+        for k, rule in [("BITVECTOR_AND", "MACRO_BV_AND_SIMPLIFY"), ("BITVECTOR_OR", "MACRO_BV_OR_SIMPLIFY"), ("BITVECTOR_XOR", "MACRO_BV_XOR_SIMPLIFY")]:
+            named(rule, node(k, x, x, y, w=w), True)
+            if w > 1:
+                named("BV_BITWISE_SLICING", node(k, x, y, one, w=w), True)
+                low = constant(1, 0)
+                part = push(f"B bvr_part_{w} V{w-1}", w-1)
+                named("MACRO_BV_AND_OR_XOR_CONCAT_PULLUP", node(k, x, concat(part, low), w=w), True)
+        named("BV_REPEAT_ELIM", ext("BITVECTOR_REPEAT", x, 2), True)
+        named("BV_UMULO_ELIM", node("BITVECTOR_UMULO", x, y), True)
+        named("BV_SMULO_ELIM", node("BITVECTOR_SMULO", x, y), True)
+        named("MACRO_BV_CONCAT_CONSTANT_MERGE", concat(one, ones), True)
+        if w > 1:
+            named("MACRO_BV_CONCAT_EXTRACT_MERGE", concat(extract(x, w-1, 1), extract(x, 0, 0)), True)
+        named("MACRO_BV_EXTRACT_CONCAT", extract(concat(x, y), w, 0), True)
+        a, b = node("BITVECTOR_ADD", x, y, w=w), node("BITVECTOR_ADD", y, x, w=w)
+        named("MACRO_BV_EQ_SOLVE", node("EQUAL", a, b), True)
+        named("MACRO_BV_EQ_SOLVE", node("EQUAL", node("BITVECTOR_ADD", x, one, w=w), x), True)
+        named("MACRO_BV_EQ_SOLVE", node("EQUAL", x, x))
+        for rule in rules: named(rule, x)
+    # ITE stages must settle equal children before inspecting constant branches.
+    c, d = variables[1][:2]
+    q = node("BITVECTOR_ITE", d, constants[8][0], constants[8][0], w=8)
+    rewrite(node("BITVECTOR_ITE", c, q, q, w=8))
+    for w in [1, 8, 65]:
+        for cond in variables[1] + constants[1][:2]:
+            n = node("BITVECTOR_ITE", cond, variables[w][0], variables[w][1], w=w)
+            rewrite(n)
+    for w in [1, 3, 8, 32, 65]:
+        x, t, a = variables[w]
+        add = node("BITVECTOR_ADD", x, t, w=w)
+        sa, sx, sadd = [ext("BITVECTOR_SIGN_EXTEND", n, w) for n in [a, x, add]]
+        n = node("BITVECTOR_SLT", node("BITVECTOR_MULT", sadd, sa, w=2*w), node("BITVECTOR_MULT", sx, sa, w=2*w))
+        named("MACRO_BV_MULT_SLT_MULT", n, True)
+        rewrite(n)
+    bvbool = push("B bvr_bool B")
+    for n in [bvbool, push("C 0"), push("C 1")]: rewrite(node("BITVECTOR_EAGER_ATOM", n))
+    for w in [1, 8, 65]:
+        for value in [-3, 0, 7]:
+            v, size = push(f"Z {value}"), push(f"Z {w}")
+            rewrite(node("CONST_BITVECTOR_SYMBOLIC", v, size, w=w))
+        iv = push(f"B bvr_int{w} I")
+        op = push(f"U INT_TO_BITVECTOR {w}")
+        cast = node("INT_TO_BITVECTOR", op, iv, w=w)
+        rewrite(cast)
+        rewrite(node("BITVECTOR_ULT", cast, constants[w][1]))
+        rewrite(node("BITVECTOR_UBV_TO_INT", variables[w][0]))
+        rewrite(node("BITVECTOR_SBV_TO_INT", variables[w][0]))
+    while len(lines) < count:
+        w = rng.choice(ws)
+        choice = rng.randrange(7)
+        if choice <= 2:
+            a, b = rng.choices(pool[w], k=2)
+            k = rng.choice(binary + overflow)
+            outw = None if k in predicates else 1 if k in onebit else w
+            n = node(k, a, b, w=outw)
+            r = rewrite(n)
+            if k in overflow and rng.randrange(3) == 0: rewrite(push(f"BE e {n}", None, [n]))
+            if rng.randrange(3) == 0:
+                args, vals = variables[w], [constant(w, rng.getrandbits(min(w, 64))) for _ in range(3)]
+                pairs = " ".join(f"{a} {v}" for a, v in zip(args, vals))
+                lines.append(f"EVR 196608 {n} 3 {pairs}")
+                lines.append(f"EVR 196608 {r} 3 {pairs}")
+        elif choice == 3:
+            n = rng.choice(pool[w])
+            low = rng.randrange(w)
+            rewrite(extract(n, rng.randrange(low, w), low))
+        elif choice == 4:
+            n = rng.choice(pool[w])
+            k = rng.choice(["BITVECTOR_NOT", "BITVECTOR_NEG", "BITVECTOR_REDOR", "BITVECTOR_REDAND", "BITVECTOR_NEGO"])
+            rewrite(node(k, n, w=None if k in predicates else 1 if k in onebit else w))
+        elif choice == 5:
+            a, b = rng.choices(pool[w], k=2)
+            cond = rng.choice(pool[1])
+            rewrite(node("BITVECTOR_ITE", cond, a, b, w=w))
+        else:
+            k, rule = rng.choice([("BITVECTOR_AND", "MACRO_BV_AND_SIMPLIFY"), ("BITVECTOR_OR", "MACRO_BV_OR_SIMPLIFY"), ("BITVECTOR_XOR", "MACRO_BV_XOR_SIMPLIFY")])
+            ns = rng.choices(variables[w]+constants[w], k=rng.randrange(2,6))
+            n = node(k, *ns, w=w)
+            named(rule, n, True)
+            rewrite(n)
+    return "\n".join(lines) + "\n"
+
+
 def poly_norm_script(seed, count):
     """Polynomial operations, typed normal forms, relation scaling and caches."""
     rng = random.Random(seed)
@@ -2417,6 +2623,8 @@ def main():
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--bv-rules", action="store_true",
                     help="compare all active direct BV rules and their strategies")
+    ap.add_argument("--bv-rewriter", action="store_true",
+                    help="compare BV pre/post/full and named rewriting, overflow expansion and evaluation")
     ap.add_argument("--poly-norm", action="store_true",
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--self-check", action="store_true",
@@ -2426,13 +2634,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.poly_norm]) > 1:
-        ap.error("choose one of --evaluator, --rewriter, --uf-rewriter, --bv-rules or --poly-norm")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.poly_norm
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm]) > 1:
+        ap.error("choose one of --evaluator, --rewriter, --uf-rewriter, --bv-rules, --bv-rewriter or --poly-norm")
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm
     if args.self_check and not (rewriting and args.assertions):
-        ap.error("--self-check requires --rewriter, --uf-rewriter, --bv-rules or --poly-norm, with --assertions")
+        ap.error("--self-check requires --rewriter, --uf-rewriter, --bv-rules, --bv-rewriter or --poly-norm, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--poly-norm" if args.poly_norm else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -2447,7 +2655,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (poly_norm_script(args.seed, args.count) if args.poly_norm else
+    data = (bv_rewriter_script(args.seed, args.count) if args.bv_rewriter else
+            poly_norm_script(args.seed, args.count) if args.poly_norm else
             bv_rules_script(args.seed, args.count) if args.bv_rules else
             uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
             rewriter_script(args.seed, args.count) if args.rewriter else
@@ -2541,7 +2750,7 @@ def main():
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'RV ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith('PN ') for line in lines)} polynomial operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "

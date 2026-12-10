@@ -129,18 +129,20 @@
 //   GI <kind> <i>         getIndicesForOperator, prints indices' ids
 //   GC <i>                getConcreteApp(live[i]), pushed
 //
-//   RI [uf]               initialize Boolean/builtin (optionally UF); other
+//   RI [uf|bv]            initialize Boolean/builtin (optionally UF, or UF/BV); other
 //                         theories use builtin's identity cases on both sides
 //   RW <i>                rewrite, push and print result id and text
 //   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
 //   RU <p|q> <i>          UF pre/postRewrite
+//   RV <p|q> <i>          BV pre/postRewrite, including response status
+//   BE <e|s> <i>          BV expandDefinition or static eliminateOverflows; push
 //   BA <rule> <i>         BV rule applies (no node retained)
 //   BR <rule> <check> <i> BV rule run, with/without applicability check
 //   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
 //   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
-//   UR <d|b|r> <rule> <i>    named rule, directly (UF/Boolean) or via core; retain result
-//   RF <d|b|r> <ctx> <a> <b> find named rule, directly (UF/Boolean) or via core
+//   UR <d|b|v|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
+//   RF <d|b|v|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
 //   EVR ...               EV with the configured rewriter
 //   NC <i>                identity NodeConverter, pushed
 //   CS <i>                SubtypeElimNodeConverter, pushed
@@ -227,6 +229,7 @@
 #include "theory/arith/arith_poly_norm.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
+#include "theory/bv/theory_bv_rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules_core.h"
 #include "theory/bv/theory_bv_rewrite_rules_normalization.h"
 #include "theory/bv/theory_bv_rewrite_rules_simplification.h"
@@ -971,6 +974,19 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "BETA_REDUCE") return cvc5::ProofRewriteRule::BETA_REDUCE;
   if (s == "LAMBDA_ELIM") return cvc5::ProofRewriteRule::LAMBDA_ELIM;
   if (s == "MACRO_LAMBDA_CAPTURE_AVOID") return cvc5::ProofRewriteRule::MACRO_LAMBDA_CAPTURE_AVOID;
+  if (s == "MACRO_BV_EXTRACT_CONCAT") return cvc5::ProofRewriteRule::MACRO_BV_EXTRACT_CONCAT;
+  if (s == "MACRO_BV_OR_SIMPLIFY") return cvc5::ProofRewriteRule::MACRO_BV_OR_SIMPLIFY;
+  if (s == "MACRO_BV_AND_SIMPLIFY") return cvc5::ProofRewriteRule::MACRO_BV_AND_SIMPLIFY;
+  if (s == "MACRO_BV_XOR_SIMPLIFY") return cvc5::ProofRewriteRule::MACRO_BV_XOR_SIMPLIFY;
+  if (s == "MACRO_BV_AND_OR_XOR_CONCAT_PULLUP") return cvc5::ProofRewriteRule::MACRO_BV_AND_OR_XOR_CONCAT_PULLUP;
+  if (s == "MACRO_BV_MULT_SLT_MULT") return cvc5::ProofRewriteRule::MACRO_BV_MULT_SLT_MULT;
+  if (s == "MACRO_BV_CONCAT_EXTRACT_MERGE") return cvc5::ProofRewriteRule::MACRO_BV_CONCAT_EXTRACT_MERGE;
+  if (s == "MACRO_BV_CONCAT_CONSTANT_MERGE") return cvc5::ProofRewriteRule::MACRO_BV_CONCAT_CONSTANT_MERGE;
+  if (s == "MACRO_BV_EQ_SOLVE") return cvc5::ProofRewriteRule::MACRO_BV_EQ_SOLVE;
+  if (s == "BV_UMULO_ELIM") return cvc5::ProofRewriteRule::BV_UMULO_ELIM;
+  if (s == "BV_SMULO_ELIM") return cvc5::ProofRewriteRule::BV_SMULO_ELIM;
+  if (s == "BV_BITWISE_SLICING") return cvc5::ProofRewriteRule::BV_BITWISE_SLICING;
+  if (s == "BV_REPEAT_ELIM") return cvc5::ProofRewriteRule::BV_REPEAT_ELIM;
   std::abort();
 }
 
@@ -1151,6 +1167,7 @@ int main()
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
   std::unique_ptr<theory::uf::TheoryUfRewriter> uf;
+  std::unique_ptr<theory::bv::TheoryBVRewriter> bv;
   theory::Rewriter rr(&nm);
   std::string line;
   while (std::getline(std::cin, line))
@@ -1270,10 +1287,15 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && mode == "uf")
+      if (in >> mode && (mode == "uf" || mode == "bv"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
+      }
+      if (mode == "bv")
+      {
+        if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
+        rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
       }
       std::cout << "-\n";
       continue;
@@ -1285,16 +1307,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU")
+    if (op == "RB" || op == "RU" || op == "RV")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : uf.get();
+      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -1756,6 +1778,11 @@ int main()
       in >> i;
       n = theory::booleans::TheoryBoolRewriter::computeNnfNorm(&nm, live[i]);
     }
+    else if (op == "BE")
+    {
+      char mode; size_t i; in >> mode >> i;
+      n = mode == 'e' ? bv->expandDefinition(live[i]) : theory::bv::TheoryBVRewriter::eliminateOverflows(live[i]);
+    }
     else if (op == "UR")
     {
       char mode;
@@ -1763,7 +1790,7 @@ int main()
       size_t i;
       in >> mode >> rule >> i;
       auto id = rewriteRuleOf(rule);
-      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
     {
@@ -1906,7 +1933,7 @@ int main()
       }
       n = nm.mkNode(kindOf(k), children);
     }
-    if (op == "RW" || op == "CS" || op == "SH" || op == "NC" || op == "UR" || op == "BN")
+    if (op == "RW" || op == "CS" || op == "SH" || op == "NC" || op == "UR" || op == "BN" || op == "BE")
     {
       if (n.isNull()) std::cout << "cv= null\n";
       else std::cout << "cv= " << n.getId() << " p= " << n << "\n";

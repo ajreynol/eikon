@@ -1457,3 +1457,276 @@ fn bv_normalization_preserves_idempotency_guards_and_deep_flattening() {
     assert_eq!(flat[2000], *x);
     assert!(flat.begin().take(2000).all(|n| n == &y));
 }
+
+#[test]
+fn bv_full_rewriter_preserves_stage_order_and_deep_caches() {
+    use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
+    use eikon::{BitVector, BitVectorExtract};
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let bv = TheoryBVRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    register(&mut rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let c = NodeManager::mkBoundVar("c", &nm.mkBitVectorType(1));
+    let d = NodeManager::mkBoundVar("d", &nm.mkBitVectorType(1));
+    let zero = nm.mkConst(&BitVector::new(8, 0));
+    let q = nm.mkNode(Kind::BITVECTOR_ITE, (&d, &zero, &zero));
+    let n = nm.mkNode(Kind::BITVECTOR_ITE, (&c, &q, &q));
+    let first = bv.preRewrite(&n);
+    assert_eq!(first.d_status, REWRITE_AGAIN);
+    assert_eq!(first.d_node, q);
+    assert_eq!(rr.rewrite(&n), zero);
+    assert_eq!(rr.rewrite(&n), zero);
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
+    let hi = nm.mkNode(&nm.mkConst(&BitVectorExtract::new(7, 4)), &x);
+    let lo = nm.mkNode(&nm.mkConst(&BitVectorExtract::new(3, 0)), &x);
+    let joined = nm.mkNode(Kind::BITVECTOR_CONCAT, (&hi, &lo));
+    assert_eq!(rr.rewrite(&joined), x);
+    let whole = nm.mkNode(&nm.mkConst(&BitVectorExtract::new(7, 0)), &joined);
+    assert_eq!(rr.rewrite(&whole), x);
+    let mut deep = x.clone();
+    for _ in 0..6000 {
+        deep = nm.mkNode(Kind::BITVECTOR_NOT, &deep);
+    }
+    assert_eq!(rr.rewrite(&deep), x);
+    let mut sum = x.clone();
+    for _ in 0..2000 {
+        sum = nm.mkNode(Kind::BITVECTOR_ADD, (&sum, &zero));
+    }
+    assert_eq!(rr.rewrite(&sum), x);
+    assert_eq!(rr.rewrite(&rr.rewrite(&sum)), x);
+}
+
+#[test]
+fn bv_full_constant_rewrites_match_integer_semantics() {
+    use eikon::BitVector;
+    use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let bv = TheoryBVRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    register(&mut rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    for width in 1..=4 {
+        let modulus = 1u64 << width;
+        let mask = modulus - 1;
+        let signed = |v: u64| {
+            if v < modulus / 2 {
+                v as i64
+            } else {
+                v as i64 - modulus as i64
+            }
+        };
+        let min = -(modulus as i64) / 2;
+        let max = modulus as i64 / 2 - 1;
+        for x in 0..modulus {
+            for y in 0..modulus {
+                let a = nm.mkConst(&BitVector::new(width, x));
+                let b = nm.mkConst(&BitVector::new(width, y));
+                let sx = signed(x);
+                let sy = signed(y);
+                let sdiv = if sy == 0 {
+                    if sx < 0 { 1 } else { -1 }
+                } else {
+                    sx / sy
+                };
+                let srem = if sy == 0 { sx } else { sx % sy };
+                let smod = if srem != 0 && (srem < 0) != (sy < 0) && sy != 0 {
+                    srem + sy
+                } else {
+                    srem
+                };
+                let ashr = if y >= width as u64 {
+                    if sx < 0 { -1 } else { 0 }
+                } else {
+                    sx >> y
+                };
+                let values = [
+                    (Kind::BITVECTOR_ADD, x + y),
+                    (Kind::BITVECTOR_MULT, x * y),
+                    (Kind::BITVECTOR_SUB, x.wrapping_sub(y)),
+                    (Kind::BITVECTOR_AND, x & y),
+                    (Kind::BITVECTOR_OR, x | y),
+                    (Kind::BITVECTOR_XOR, x ^ y),
+                    (Kind::BITVECTOR_XNOR, !(x ^ y)),
+                    (Kind::BITVECTOR_NAND, !(x & y)),
+                    (Kind::BITVECTOR_NOR, !(x | y)),
+                    (Kind::BITVECTOR_UDIV, x.checked_div(y).unwrap_or(mask)),
+                    (Kind::BITVECTOR_UREM, if y == 0 { x } else { x % y }),
+                    (Kind::BITVECTOR_SDIV, sdiv as u64),
+                    (Kind::BITVECTOR_SREM, srem as u64),
+                    (Kind::BITVECTOR_SMOD, smod as u64),
+                    (
+                        Kind::BITVECTOR_SHL,
+                        if y >= width as u64 { 0 } else { x << y },
+                    ),
+                    (
+                        Kind::BITVECTOR_LSHR,
+                        if y >= width as u64 { 0 } else { x >> y },
+                    ),
+                    (Kind::BITVECTOR_ASHR, ashr as u64),
+                ];
+                for (kind, expected) in values {
+                    let n = nm.mkNode(kind, (&a, &b));
+                    let r = rr.rewrite(&n);
+                    assert_eq!(
+                        r,
+                        nm.mkConst(&BitVector::new(width, expected & mask)),
+                        "{kind:?} at width {width}, {x}, {y}"
+                    );
+                }
+                for (kind, expected) in [
+                    (Kind::BITVECTOR_ULT, x < y),
+                    (Kind::BITVECTOR_ULE, x <= y),
+                    (Kind::BITVECTOR_UGT, x > y),
+                    (Kind::BITVECTOR_UGE, x >= y),
+                    (Kind::BITVECTOR_SLT, sx < sy),
+                    (Kind::BITVECTOR_SLE, sx <= sy),
+                    (Kind::BITVECTOR_SGT, sx > sy),
+                    (Kind::BITVECTOR_SGE, sx >= sy),
+                    (Kind::BITVECTOR_UADDO, x + y > mask),
+                    (Kind::BITVECTOR_SADDO, sx + sy < min || sx + sy > max),
+                    (Kind::BITVECTOR_UMULO, x * y > mask),
+                    (Kind::BITVECTOR_SMULO, sx * sy < min || sx * sy > max),
+                    (Kind::BITVECTOR_USUBO, x < y),
+                    (Kind::BITVECTOR_SSUBO, sx - sy < min || sx - sy > max),
+                    (Kind::BITVECTOR_SDIVO, sx == min && sy == -1),
+                    (Kind::EQUAL, x == y),
+                ] {
+                    let n = nm.mkNode(kind, (&a, &b));
+                    assert_eq!(
+                        rr.rewrite(&n),
+                        nm.mkConst(&expected),
+                        "{kind:?} at width {width}, {x}, {y}"
+                    );
+                }
+                for (kind, expected) in [
+                    (Kind::BITVECTOR_COMP, x == y),
+                    (Kind::BITVECTOR_ULTBV, x < y),
+                    (Kind::BITVECTOR_SLTBV, sx < sy),
+                ] {
+                    assert_eq!(
+                        rr.rewrite(&nm.mkNode(kind, (&a, &b))),
+                        nm.mkConst(&BitVector::new(1, u32::from(expected)))
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bv_named_rule_contexts_and_polynomial_equality() {
+    use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
+    use eikon::{BitVector, BitVectorRepeat, ProofRewriteRule};
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let bv = TheoryBVRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    register(&mut rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
+    let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(8));
+    let one = nm.mkConst(&BitVector::new(8, 1));
+    let a = nm.mkNode(Kind::BITVECTOR_ADD, (&x, &y));
+    let b = nm.mkNode(Kind::BITVECTOR_ADD, (&y, &x));
+    let eq = a.eqNode(&b);
+    let rule = ProofRewriteRule::MACRO_BV_EQ_SOLVE;
+    let r = bv.rewriteViaRule(rule, &eq);
+    assert_eq!(r, nm.mkConst(&true));
+    assert_eq!(rr.rewriteViaRule(rule, &eq), r);
+    assert_eq!(bv.findRule(&eq, &r, TheoryRewriteCtx::POST_DSL), rule);
+    assert_eq!(
+        rr.findRule(&eq, &r, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::NONE
+    );
+    assert_eq!(
+        bv.findRule(&eq, &r, TheoryRewriteCtx::DSL_SUBCALL),
+        ProofRewriteRule::NONE
+    );
+    let conflict = nm.mkNode(Kind::BITVECTOR_ADD, (&x, &one)).eqNode(&x);
+    assert_eq!(bv.rewriteViaRule(rule, &conflict), nm.mkConst(&false));
+    assert!(bv.rewriteViaRule(rule, &x.eqNode(&x)).isNull());
+    assert!(bv.rewriteViaRule(rule, &x.eqNode(&y)).isNull());
+    assert!(
+        bv.rewriteViaRule(ProofRewriteRule::BETA_REDUCE, &x)
+            .isNull()
+    );
+    let repeat = nm.mkNode(&nm.mkConst(&BitVectorRepeat::new(2)), &x);
+    let repeated = nm.mkNode(Kind::BITVECTOR_CONCAT, (&x, &x));
+    assert_eq!(
+        bv.rewriteViaRule(ProofRewriteRule::BV_REPEAT_ELIM, &repeat),
+        repeated
+    );
+    assert_eq!(
+        rr.findRule(&repeat, &repeated, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::BV_REPEAT_ELIM
+    );
+    assert_eq!(
+        rr.findRule(&repeat, &repeated, TheoryRewriteCtx::POST_DSL),
+        ProofRewriteRule::NONE
+    );
+    assert_eq!(bv.expandDefinition(&x), x);
+}
+
+#[test]
+fn bv_overflow_expansion_preserves_symbolic_and_constant_behavior() {
+    use eikon::BitVector;
+    use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let bv = TheoryBVRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    register(&mut rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let width = 4;
+    let ty = nm.mkBitVectorType(width);
+    let x = NodeManager::mkBoundVar("x", &ty);
+    let y = NodeManager::mkBoundVar("y", &ty);
+    let signed = |v: i64| if v < 8 { v } else { v - 16 };
+    for kind in [
+        Kind::BITVECTOR_UADDO,
+        Kind::BITVECTOR_SADDO,
+        Kind::BITVECTOR_UMULO,
+        Kind::BITVECTOR_SMULO,
+        Kind::BITVECTOR_USUBO,
+        Kind::BITVECTOR_SSUBO,
+    ] {
+        let n = nm.mkNode(kind, (&x, &y));
+        assert_eq!(rr.rewrite(&n), n);
+        let expansion = bv.expandDefinition(&n);
+        assert_ne!(expansion, n);
+        assert_eq!(TheoryBVRewriter::eliminateOverflows(&n), expansion);
+        let expanded = rr.rewrite(&expansion);
+        for xv in 0..16 {
+            for yv in 0..16 {
+                let sx = signed(xv);
+                let sy = signed(yv);
+                let expected = match kind {
+                    Kind::BITVECTOR_UADDO => xv + yv >= 16,
+                    Kind::BITVECTOR_SADDO => !(-8..=7).contains(&(sx + sy)),
+                    Kind::BITVECTOR_UMULO => xv * yv >= 16,
+                    Kind::BITVECTOR_SMULO => !(-8..=7).contains(&(sx * sy)),
+                    Kind::BITVECTOR_USUBO => xv < yv,
+                    _ => !(-8..=7).contains(&(sx - sy)),
+                };
+                let vals = [
+                    nm.mkConst(&BitVector::new(width, xv)),
+                    nm.mkConst(&BitVector::new(width, yv)),
+                ];
+                let result = Evaluator::new(Some(&rr), None).eval(
+                    &expanded,
+                    &[x.clone(), y.clone()],
+                    &vals,
+                    None,
+                );
+                assert_eq!(result, nm.mkConst(&expected));
+            }
+        }
+    }
+}

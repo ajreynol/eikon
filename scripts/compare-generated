@@ -631,6 +631,16 @@ def main():
         theirs = [r for r in theirs if r not in {"EvalAnd", "EvalOr", "EvalXor"}]
         ok &= compare(f"BV specializations{name[len('theory_bv_rewrite_rules'):]}: active rules in source order", ours, theirs, kinds=False)
 
+    rs = read(os.path.join(ROOT, "src", "theory", "bv", "theory_bv_rewriter.rs"))
+    cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "bv", "theory_bv_rewriter.cpp"))
+    theirs = re.findall(r"RewriteResponse TheoryBVRewriter::(\w+)\s*\(", cpp)
+    theirs = [r for r in theirs if r != "UndefinedRewrite"]  # documented dead
+    ours = [r for r in re.findall(r"fn (\w+)\(", rs) if r in theirs]
+    ok &= compare("BV rewriter: active response functions, in source order", ours, theirs, kinds=False)
+    ours = re.findall(r"self\.d_rewriteTable\[Kind::(\w+) as usize\]\s*=\s*Self::(\w+);", rs)
+    theirs = re.findall(r"d_rewriteTable\[static_cast<uint32_t>\(Kind::(\w+)\)\]\s*=\s*(\w+);", cpp)
+    ok &= compare("BV rewriter: kind dispatch table, in source order", ours, theirs, kinds=False)
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 

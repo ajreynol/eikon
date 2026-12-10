@@ -21,6 +21,19 @@ impl ProofRewriteRule {
             Self::BETA_REDUCE => "beta-reduce",
             Self::LAMBDA_ELIM => "lambda-elim",
             Self::MACRO_LAMBDA_CAPTURE_AVOID => "macro-lambda-capture-avoid",
+            Self::MACRO_BV_EXTRACT_CONCAT => "macro-bv-extract-concat",
+            Self::MACRO_BV_OR_SIMPLIFY => "macro-bv-or-simplify",
+            Self::MACRO_BV_AND_SIMPLIFY => "macro-bv-and-simplify",
+            Self::MACRO_BV_XOR_SIMPLIFY => "macro-bv-xor-simplify",
+            Self::MACRO_BV_AND_OR_XOR_CONCAT_PULLUP => "macro-bv-and-or-xor-concat-pullup",
+            Self::MACRO_BV_MULT_SLT_MULT => "macro-bv-mult-slt-mult",
+            Self::MACRO_BV_CONCAT_EXTRACT_MERGE => "macro-bv-concat-extract-merge",
+            Self::MACRO_BV_CONCAT_CONSTANT_MERGE => "macro-bv-concat-constant-merge",
+            Self::MACRO_BV_EQ_SOLVE => "macro-bv-eq-solve",
+            Self::BV_UMULO_ELIM => "bv-umulo-elim",
+            Self::BV_SMULO_ELIM => "bv-smulo-elim",
+            Self::BV_BITWISE_SLICING => "bv-bitwise-slicing",
+            Self::BV_REPEAT_ELIM => "bv-repeat-elim",
         }
     }
 }

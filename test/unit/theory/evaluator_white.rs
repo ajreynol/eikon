@@ -2,9 +2,9 @@
 //!
 //! eikon: these tests use the evaluator without a rewriter and compare the
 //! expected constants directly. Variables are public bound variables, since
-//! mkVar is private; the evaluator treats both as variables. `loop` uses the
-//! UF rewriter for beta reduction, then evaluates the residual BV operations;
-//! its rewrite-only assertion waits for the bit-vector rewriter.
+//! mkVar is private; the evaluator treats both as variables. `loop` uses
+//! UF and BV rewriting and checks the upstream rewrite-after-substitution
+//! comparison directly.
 //! Additional regressions exercise the
 //! no-rewriter contract and symbolic indexed applications.
 
@@ -40,6 +40,7 @@ fn r#loop() {
     use eikon::BitVectorExtract;
     use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
     use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+    use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
     use eikon::theory::rewriter::Rewriter;
     use eikon::theory::theory_id::*;
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -47,12 +48,14 @@ fn r#loop() {
     let builtin = TheoryBuiltinRewriter::new(&nm);
     let boolean = TheoryBoolRewriter::new(&nm);
     let uf = TheoryUfRewriter::new(&nm);
+    let bv = TheoryBVRewriter::new(&nm);
     let mut rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
         rr.registerTheoryRewriter(TheoryId(i), Some(&builtin));
     }
     rr.registerTheoryRewriter(THEORY_BOOL, Some(&boolean));
     rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
     let bv64Type = nm.mkBitVectorType(64);
     let w = NodeManager::mkBoundVar("w", &bv64Type);
     let x = NodeManager::mkBoundVar("x", &bv64Type);
@@ -69,11 +72,14 @@ fn r#loop() {
             nm.mkNode(Kind::APPLY_UF, (&lambda, &x)),
         ),
     );
-    let r = Evaluator::new(Some(&rr), None).eval(&t, &[x], &[c], None);
-    assert_eq!(
-        Evaluator::new(None, None).eval(&r, &[], &[], None),
-        nm.mkConst(&BitVector::new(64, 0))
+    let r = Evaluator::new(Some(&rr), None).eval(
+        &t,
+        std::slice::from_ref(&x),
+        std::slice::from_ref(&c),
+        None,
     );
+    assert_eq!(r, rr.rewrite(&t.substitute(&x, &c, None)));
+    assert_eq!(r, nm.mkConst(&BitVector::new(64, 0)));
 }
 
 #[test]

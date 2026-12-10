@@ -449,11 +449,10 @@ compare. Meanwhile:
   Arithmetic and BV rewriters remain identity cases in this harness; their
   generated terms are compared without further normalization. This mode has
   the same assertion-only self-check option. The evaluator's upstream `loop`
-  regression now uses UF beta reduction, followed by evaluation of the
-  residual BV operations; comparing the first result directly to a constant
-  waits for the BV rewriter.
+  regression now registers UF and BV rewriting and directly compares
+  evaluation with rewriting after substitution, as upstream does.
   The nine custom `ProofRewriteRule` identifiers used by UF, two independent
-  Boolean rules and `NONE`,
+  Boolean rules, thirteen BV rules and `NONE`,
   are ported incrementally in the header's order, with their printed names
   checked by `compare-generated`. Other custom/RARE identifiers and proof
   generation wait for their users. No rule numbers are emitted into proof
@@ -484,8 +483,9 @@ compare. Meanwhile:
   and maximum-u32 amounts. Output types are checked. Native regressions
   exhaust every pair of operands at widths 1 through 4 for signed division,
   remainder, modulus and all overflow predicates, and check rotations
-  independently. The tests eliminate the expansions' BV_SUB nodes before
-  evaluation because the BV rewriter is not registered yet.
+  independently. These isolated rule tests eliminate the expansions'
+  BV_SUB nodes before primitive evaluation, independently of the full BV
+  rewriter.
   `compare-generated` checks the incremental BV rule enum's order and names.
   The simplification cases cover ITE branch merging, bit tests, constant
   shifts, division/remainder and multiplication by powers of two, XOR cleanup,
@@ -513,11 +513,27 @@ compare. Meanwhile:
   equality truth tables, the no-reordering guards, and 2000-level flattening.
   `compare-generated` checks every active specialization in the five headers
   (122 rules plus `EmptyRule`), including its source order, as well as enum
-  order and printing. The full BV rewriter's dispatch/response logic and
-  named-rule integration remain ahead.
+  order and printing.
   The unused `AllRewriteRules`
   aggregate and dead BV evaluation entries are omitted as recorded in
   [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
+  `scripts/compare-nodes --bv-rewriter` adds
+  `src/theory/bv/theory_bv_rewriter.{h,cpp}` to the Boolean/builtin/UF
+  harness: all 53 kind-table entries, pre/post response statuses, full
+  rewriting, repeated cache lookups, all thirteen named rules through the
+  theory and core, lookup in every context, six overflow definitions, and
+  evaluation with rewriting. Direct post-rewrite inputs have normalized
+  children, as the core requires; arbitrary nested inputs use full rewriting.
+  Cases include widths 1–127, nested ITE stages, concat/extract alternation,
+  coefficient normalization, zero divisors, oversized shifts/rotations,
+  integer conversions and widened multiplication comparisons.
+  `compare-generated` also checks the 51 active response functions and the
+  kind-table entries against cvc5 in source order. Native regressions check
+  full constant rewriting against independent integer arithmetic at widths
+  1–4, overflow expansion under substitutions, named-rule contexts,
+  polynomial equality, ITE stage order, caches and 6000-level BV negation.
+  This mode has the same assertion-only self-check option. Arithmetic
+  rewriting and proof production remain ahead.
   `scripts/compare-nodes --poly-norm` compares
   `src/theory/arith/arith_poly_norm.{h,cpp}`: monomial/polynomial operations,
   coefficient scaling/modulus, equality and proportionality (including

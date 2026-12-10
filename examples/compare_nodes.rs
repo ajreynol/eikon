@@ -36,10 +36,11 @@ use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::bv::theory_bv_rewrite_rules::*;
+use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
-use eikon::theory::theory_id::{THEORY_BOOL, THEORY_LAST, THEORY_UF, TheoryId};
+use eikon::theory::theory_id::{THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId};
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::util::hash::HashMap;
@@ -64,6 +65,19 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "BETA_REDUCE" => ProofRewriteRule::BETA_REDUCE,
         "LAMBDA_ELIM" => ProofRewriteRule::LAMBDA_ELIM,
         "MACRO_LAMBDA_CAPTURE_AVOID" => ProofRewriteRule::MACRO_LAMBDA_CAPTURE_AVOID,
+        "MACRO_BV_EXTRACT_CONCAT" => ProofRewriteRule::MACRO_BV_EXTRACT_CONCAT,
+        "MACRO_BV_OR_SIMPLIFY" => ProofRewriteRule::MACRO_BV_OR_SIMPLIFY,
+        "MACRO_BV_AND_SIMPLIFY" => ProofRewriteRule::MACRO_BV_AND_SIMPLIFY,
+        "MACRO_BV_XOR_SIMPLIFY" => ProofRewriteRule::MACRO_BV_XOR_SIMPLIFY,
+        "MACRO_BV_AND_OR_XOR_CONCAT_PULLUP" => ProofRewriteRule::MACRO_BV_AND_OR_XOR_CONCAT_PULLUP,
+        "MACRO_BV_MULT_SLT_MULT" => ProofRewriteRule::MACRO_BV_MULT_SLT_MULT,
+        "MACRO_BV_CONCAT_EXTRACT_MERGE" => ProofRewriteRule::MACRO_BV_CONCAT_EXTRACT_MERGE,
+        "MACRO_BV_CONCAT_CONSTANT_MERGE" => ProofRewriteRule::MACRO_BV_CONCAT_CONSTANT_MERGE,
+        "MACRO_BV_EQ_SOLVE" => ProofRewriteRule::MACRO_BV_EQ_SOLVE,
+        "BV_UMULO_ELIM" => ProofRewriteRule::BV_UMULO_ELIM,
+        "BV_SMULO_ELIM" => ProofRewriteRule::BV_SMULO_ELIM,
+        "BV_BITWISE_SLICING" => ProofRewriteRule::BV_BITWISE_SLICING,
+        "BV_REPEAT_ELIM" => ProofRewriteRule::BV_REPEAT_ELIM,
         _ => panic!("unknown rewrite rule {s}"),
     }
 }
@@ -936,6 +950,7 @@ fn main() {
     let builtin = std::cell::OnceCell::new();
     let boolean = std::cell::OnceCell::new();
     let uf = std::cell::OnceCell::new();
+    let bv = std::cell::OnceCell::new();
     let mut rr = Rewriter::new(&nm);
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -1074,9 +1089,13 @@ fn main() {
                 rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
             }
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
-            if f.get(1) == Some(&"uf") {
+            if matches!(f.get(1), Some(&"uf") | Some(&"bv")) {
                 let uf = uf.get_or_init(|| TheoryUfRewriter::new(&nm));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf));
+            }
+            if f.get(1) == Some(&"bv") {
+                let bv = bv.get_or_init(|| TheoryBVRewriter::new(&nm));
+                rr.registerTheoryRewriter(THEORY_BV, Some(bv));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -1093,18 +1112,22 @@ fn main() {
                 uf.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "b" {
                 boolean.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "v" {
+                bv.get().unwrap().findRule(a, b, ctx)
             } else {
                 rr.findRule(a, b, ctx)
             };
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if f[0] == "RB" || f[0] == "RU" {
+        if matches!(f[0], "RB" | "RU" | "RV") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 boolean.get().unwrap()
-            } else {
+            } else if f[0] == "RU" {
                 uf.get().unwrap()
+            } else {
+                bv.get().unwrap()
             };
             let r = if f[1] == "p" {
                 theory.preRewrite(n)
@@ -1455,6 +1478,14 @@ fn main() {
         }
         let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "BE" => {
+                let n = &live[f[2].parse::<usize>().unwrap()];
+                if f[1] == "e" {
+                    bv.get().unwrap().expandDefinition(n)
+                } else {
+                    TheoryBVRewriter::eliminateOverflows(n)
+                }
+            }
             "BN" => TheoryBoolRewriter::computeNnfNorm(&nm, &live[f[1].parse::<usize>().unwrap()]),
             "UR" => {
                 let rule = rewriteRuleOf(f[2]);
@@ -1463,6 +1494,8 @@ fn main() {
                     uf.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "b" {
                     boolean.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "v" {
+                    bv.get().unwrap().rewriteViaRule(rule, n)
                 } else {
                     rr.rewriteViaRule(rule, n)
                 }
@@ -1566,7 +1599,7 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
-        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR" | "BN") {
+        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR" | "BN" | "BE") {
             if n.isNull() {
                 writeln!(out, "cv= null").unwrap();
             } else {

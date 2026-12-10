@@ -18,11 +18,9 @@ AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
 cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
-caches, Boolean, builtin and UF rewriting, Boolean NNF normalization, and
-the node converters they use; and the BV core, constant-evaluation,
-operator-elimination, simplification and normalization rules and rewrite
-strategies that the BV rewriter will use; and arithmetic/BV polynomial
-normalization (`src/theory/arith/arith_poly_norm`).
+caches, Boolean, builtin, UF and BV rewriting, Boolean NNF normalization,
+the node converters they use, and the BV rules and strategies; and
+arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`).
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -121,15 +119,18 @@ Add `--assertions --self-check` to run its randomized assertions separately
 from the release-reference comparison.
 `scripts/compare-nodes --uf-rewriter` adds UF rewriting: beta reduction,
 capture avoidance, lambda normalization, distinct, integer/bit-vector
-conversions and named-rule dispatch and lookup. Arithmetic and BV rewriters
-still wait, so their generated terms are compared without further normalization.
+conversions and named-rule dispatch and lookup. This mode keeps arithmetic
+and BV terms unchanged; `--bv-rewriter` adds BV normalization.
 This mode also supports `--assertions --self-check`.
 `scripts/compare-nodes --bv-rules` compares the BV core, constant and
 operator-elimination, simplification and normalization rules and their child
 and linear rewrite strategies directly, including applicability checks and
-node ids. It also supports `--assertions --self-check`. The full
-BV rewriter integration and its proof-rule support remain ahead. Use
+node ids. It also supports `--assertions --self-check`. Use
 `--count 100000` to include coefficient-map garbage-collection stress.
+`scripts/compare-nodes --bv-rewriter` adds BV pre/post/full rewriting,
+response statuses, named-rule dispatch/lookup, overflow expansion, caches and
+evaluation with rewriting. This mode also supports `--assertions --self-check`.
+Proof production and arithmetic rewriting remain ahead.
 `scripts/compare-nodes --poly-norm` compares polynomial operations and
 normal forms for Int, Real and BV terms, relation scaling, premises and
 attribute caches. This mode also supports `--assertions --self-check`;

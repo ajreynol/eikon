@@ -1100,6 +1100,14 @@ changes. This does not change safe-build normal forms or solver answers.
 - `theory::datatypes::utils::getEliminateKind`
   ([sygus_datatype_utils.h:82-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.h#L82-L86)):
   declared, never defined or called.
+- `TheoryBVRewriter::UndefinedRewrite`
+  ([theory_bv_rewriter.cpp:836-847](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewriter.cpp#L836-L847)):
+  never called or stored in the rewrite table. The default table entry is
+  `IdentityRewrite`; `UndefinedRewrite` occurs there only in a comment.
+  The same class declares `RewriteUdivTotal` and `RewriteUremTotal`
+  ([theory_bv_rewriter.h:96-97](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewriter.h#L96-L97)),
+  with no definitions, callers or table entries. There is no input reaching
+  any of these functions; eikon omits them when porting the BV rewriter.
 - `OptionsListener`
   ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
   nothing derives from it or holds one. Only its forward declaration in
@@ -1118,7 +1126,8 @@ eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
 three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 `Rewriter::callRewriteEquality`,
-options_listener.h and `getEliminateKind`; the others are in files it has not ported yet. It
+options_listener.h, `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
+and `RewriteUremTotal`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.
 
