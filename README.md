@@ -18,16 +18,17 @@ AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
 cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
-caches, Boolean, builtin, UF and BV rewriting, Boolean NNF normalization,
-the node converters they use, and the BV rules and strategies; and
-arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
+caches, Boolean, builtin, UF, BV and arithmetic pre/post rewriting, Boolean
+NNF normalization, the node converters they use, and the BV rules and
+strategies; and arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
 and arithmetic monomial-sum helpers (`src/theory/arith/arith_msum`) and
 factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
 node construction (`src/theory/arith/rewriter/node_utils`), sum accumulation
 and product distribution (`src/theory/arith/rewriter/addition`), and arithmetic
 atom normalization (`src/theory/arith/rewriter/rewrite_atom`).
-Proof production and the remaining theory rewriters are still ahead. The
-rules of the port are in [docs/porting.md](docs/porting.md).
+Arithmetic definition expansion and string-entailment named rules still wait
+for their dependencies. Proof production and the remaining theory rewriters
+are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
 
@@ -159,6 +160,12 @@ distribution. It also supports `--assertions --self-check`.
 `scripts/compare-nodes --arith-atom` compares relation evaluation, coefficient
 normalization, integer bound tightening, equality orientation and arithmetic
 decomposition. It also supports `--assertions --self-check`.
+
+`scripts/compare-nodes --arith-rewriter` compares safe arithmetic pre/post
+and full rewriting, caches, evaluation with rewriting, two core integer
+named rules, extended equality normalization and inequality conversion to
+bit-vectors. It also compares flattening and shared-DAG coefficient
+collection. It supports `--assertions --self-check`.
 
 ## The name
 

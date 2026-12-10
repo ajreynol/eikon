@@ -3,6 +3,7 @@
 
 pub mod arith_msum;
 pub mod arith_poly_norm;
+pub mod arith_rewriter;
 pub mod arith_utilities;
 pub mod rewriter;
 pub mod theory_arith_type_rules;

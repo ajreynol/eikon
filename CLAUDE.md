@@ -74,6 +74,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   normalization, orientation and decomposition. Run it after changing
   `src/theory/arith/rewriter/rewrite_atom.rs`; also run
   `--arith-atom --assertions --self-check`.
+- `scripts/compare-nodes --arith-rewriter` compares arithmetic pre/post/full
+  rewriting, caches, evaluation, independent integer rules and flattening.
+  Run it after changing `src/theory/arith/arith_rewriter.rs` or
+  `src/expr/algorithm/flatten.rs`; also run
+  `--arith-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

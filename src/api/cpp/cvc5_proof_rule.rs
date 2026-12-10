@@ -16,6 +16,8 @@ impl ProofRewriteRule {
             Self::INT_TO_BV_ELIM => "int-to-bv-elim",
             Self::MACRO_BOOL_NNF_NORM => "macro-bool-nnf-norm",
             Self::MACRO_BOOL_EQ_CONST_EQ => "macro-bool-eq-const-eq",
+            Self::MACRO_ARITH_INT_EQ_CONFLICT => "macro-arith-int-eq-conflict",
+            Self::MACRO_ARITH_INT_GEQ_TIGHTEN => "macro-arith-int-geq-tighten",
             Self::DISTINCT_FALSE => "distinct-false",
             Self::DISTINCT_TRUE => "distinct-true",
             Self::BETA_REDUCE => "beta-reduce",

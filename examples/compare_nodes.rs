@@ -19,6 +19,7 @@ use eikon::context::cdo::CDO;
 use eikon::context::cdqueue::CDQueue;
 use eikon::context::context::Context;
 use eikon::expr::VarNameAttr;
+use eikon::expr::algorithm::flatten::canFlatten;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
 use eikon::expr::elim_shadow_converter::ElimShadowNodeConverter;
@@ -31,6 +32,7 @@ use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
+use eikon::theory::arith::arith_rewriter::{ArithRewriter, flattenAndCollectSum};
 use eikon::theory::arith::arith_utilities::castToReal;
 use eikon::theory::arith::rewriter::addition as aa;
 use eikon::theory::arith::rewriter::node_utils as an;
@@ -44,7 +46,9 @@ use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
-use eikon::theory::theory_id::{THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId};
+use eikon::theory::theory_id::{
+    THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
+};
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{ArithMSum, TypeEnumerator};
@@ -59,6 +63,8 @@ use eikon::{
 fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
     match s {
         "NONE" => ProofRewriteRule::NONE,
+        "MACRO_ARITH_INT_EQ_CONFLICT" => ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT,
+        "MACRO_ARITH_INT_GEQ_TIGHTEN" => ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN,
         "MACRO_BOOL_NNF_NORM" => ProofRewriteRule::MACRO_BOOL_NNF_NORM,
         "MACRO_BOOL_EQ_CONST_EQ" => ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
         "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
@@ -958,6 +964,7 @@ fn main() {
     let boolean = std::cell::OnceCell::new();
     let uf = std::cell::OnceCell::new();
     let bv = std::cell::OnceCell::new();
+    let arith: std::cell::OnceCell<ArithRewriter> = std::cell::OnceCell::new();
     let mut rr = Rewriter::new(&nm);
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -966,6 +973,57 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AF" {
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let kinds: Vec<_> = f[3..].iter().map(|k| kindOf(k)).collect();
+            match f[1] {
+                "can" => {
+                    writeln!(out, "af= {}", if canFlatten(n, &kinds) { "t" } else { "f" }).unwrap();
+                }
+                "node" => {
+                    let result = nm.flatten(n, &kinds);
+                    writeln!(out, "cv= {} p= {}", result.getId(), result.toString()).unwrap();
+                    live.push(result);
+                }
+                "flat" => {
+                    let mut children = Vec::new();
+                    n.flatten(&mut children, &kinds);
+                    write!(out, "af= len:{}", children.len()).unwrap();
+                    for c in children {
+                        write!(out, " {}", c.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "collect" => {
+                    let mut children = Vec::new();
+                    let ok = flattenAndCollectSum(n, &mut children, &kinds);
+                    write!(
+                        out,
+                        "af= ok:{} len:{}",
+                        if ok { "t" } else { "f" },
+                        children.len()
+                    )
+                    .unwrap();
+                    for (n, c) in children {
+                        write!(out, " {} c:{}", n.getId(), c.toString(None)).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                _ => panic!("unknown flatten helper"),
+            }
+            continue;
+        }
+        if f[0] == "AX" {
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let result = if f[1] == "eq" {
+                arith.get().unwrap().rewriteEqualityExt(n)
+            } else {
+                arith.get().unwrap().rewriteIneqToBv(n)
+            };
+            writeln!(out, "cv= {} p= {}", result.getId(), result.toString()).unwrap();
+            live.push(result);
             continue;
         }
         if f[0] == "AR" {
@@ -1444,13 +1502,17 @@ fn main() {
                 rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
             }
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
-            if matches!(f.get(1), Some(&"uf") | Some(&"bv")) {
+            if matches!(f.get(1), Some(&"uf") | Some(&"bv") | Some(&"arith")) {
                 let uf = uf.get_or_init(|| TheoryUfRewriter::new(&nm));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf));
             }
-            if f.get(1) == Some(&"bv") {
+            if matches!(f.get(1), Some(&"bv") | Some(&"arith")) {
                 let bv = bv.get_or_init(|| TheoryBVRewriter::new(&nm));
                 rr.registerTheoryRewriter(THEORY_BV, Some(bv));
+            }
+            if f.get(1) == Some(&"arith") {
+                let arith = arith.get_or_init(|| ArithRewriter::new(&nm));
+                rr.registerTheoryRewriter(THEORY_ARITH, Some(arith));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -1469,18 +1531,22 @@ fn main() {
                 boolean.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "v" {
                 bv.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "a" {
+                arith.get().unwrap().findRule(a, b, ctx)
             } else {
                 rr.findRule(a, b, ctx)
             };
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV") {
+        if matches!(f[0], "RB" | "RU" | "RV" | "RA") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 boolean.get().unwrap()
             } else if f[0] == "RU" {
                 uf.get().unwrap()
+            } else if f[0] == "RA" {
+                arith.get().unwrap()
             } else {
                 bv.get().unwrap()
             };
@@ -1851,6 +1917,8 @@ fn main() {
                     boolean.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "v" {
                     bv.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "a" {
+                    arith.get().unwrap().rewriteViaRule(rule, n)
                 } else {
                     rr.rewriteViaRule(rule, n)
                 }

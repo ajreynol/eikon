@@ -457,7 +457,7 @@ compare. Meanwhile:
   regression now registers UF and BV rewriting and directly compares
   evaluation with rewriting after substitution, as upstream does.
   The nine custom `ProofRewriteRule` identifiers used by UF, two independent
-  Boolean rules, thirteen BV rules and `NONE`,
+  Boolean rules, two core integer rules, thirteen BV rules and `NONE`,
   are ported incrementally in the header's order, with their printed names
   checked by `compare-generated`. Other custom/RARE identifiers and proof
   generation wait for their users. No rule numbers are emitted into proof
@@ -641,7 +641,41 @@ compare. Meanwhile:
   keys, so no reference into the map crosses a mutation. Sum rvalue parameters
   take ownership; the two decomposeSum overloads use optional trailing
   arguments, following the existing conventions. All arithmetic rewriter
-  helper files are now ported; `src/theory/arith/arith_rewriter.{h,cpp}` is next.
+  helper files are now ported.
+
+  `scripts/compare-nodes --arith-rewriter` compares the safe pre/post paths
+  of `src/theory/arith/arith_rewriter.{h,cpp}`: arithmetic atoms, equality
+  orientation without replacing terms, polynomial addition/multiplication,
+  distribution, negation/subtraction, partial and total real/integer division
+  and modulus, absolute value, Int/Real coercions, divisibility, and internal
+  power-of-two/logarithm operators. It also compares full rewriting with
+  Boolean, UF and BV rewriters, cache reuse and idempotence, evaluation with
+  rewriting, extended equality normalization, inequality-to-BV conversion
+  with out-of-range guards, the two independent integer conflict/tightening
+  rules and their lookup contexts. Failed named rewrites return null; lookup
+  queries use successful result nodes, since null is a failure marker. Direct
+  post-rewriting and extended equality tests supply rewritten operands, as
+  upstream callers do: monomial normalization assumes that arithmetic sums
+  within products have already been rewritten.
+  `expr/algorithm/flatten.h` and arithmetic `flattenAndCollectSum` are also
+  ported: ordered leaf traversal, append behavior, kind selection and counting
+  shared subterms by descending id rather than expanding each occurrence.
+  Native tests check exact values, signed Euclidean division, type preservation,
+  equality term preservation, rounding and BV boundaries, and a shared DAG
+  with 2^300 occurrences. The driver compiles the pinned arith_rewriter.cpp
+  directly instead of linking its existing object, so its otherwise hidden
+  variadic helper definitions are available for direct comparisons. The
+  source and reference checkout are unchanged. This mode has the same
+  assertion-only self-check option.
+
+  Arithmetic `expandDefinition` and its OperatorElim member/constructor
+  argument wait for Env and proof generators. The three string-entailment
+  named rules wait for ArithEntail and are not registered yet. Expert,
+  irrational algebraic and normaliz branches are omitted; expertEnabled is
+  fixed false. The trace-only Rewrite enum and returnRewrite's diagnostic
+  enum argument are omitted with tracing. These omissions leave every safe
+  ordinary pre/post path implemented, while definition expansion and the
+  remaining named rules are explicitly outside this incremental port.
 
 ## Where a cvc5 file is in eikon
 
@@ -962,6 +996,11 @@ for it yet.
   argument, become one function whose trailing parameters are `Option`s.
   Other overloads keep the cvc5 name and are told apart by a generic
   parameter where one fits, otherwise by a suffix.
+- A homogeneous variadic pack of Kind arguments is a slice (`kinds: &[Kind]`),
+  retaining the source's default-kind behavior for an empty slice
+  (`expr/algorithm/flatten` and `arith::flattenAndCollectSum`). Overloads on
+  the first parameter's type follow the method convention below: the two
+  flatten overloads are methods of TNode and NodeManager, in flatten.rs.
 - A free function overloaded on the type of its first parameter becomes a
   method of that type: `kind::toString(k)` is `k.toString()`.
 - A constructor call `T(args)` is `T::new(args)`; a constructor overloaded on

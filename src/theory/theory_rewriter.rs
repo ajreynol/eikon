@@ -3,7 +3,8 @@
 //! The theory rewriter interface, without proof production. Not yet ported:
 //! TrustRewriteResponse and the WithProof methods, which wait for proof
 //! generators. Named rewrite dispatch and registration are ported for UF,
-//! BV and independent Boolean rules; the remaining implementations wait.
+//! BV, core integer arithmetic and independent Boolean rules; the remaining
+//! implementations wait.
 //! The class and its data follow the inheritance convention in docs/porting.md.
 
 use std::cell::RefCell;

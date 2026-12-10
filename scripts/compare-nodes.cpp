@@ -3,6 +3,11 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   RI arith                 enable arithmetic, UF, BV, Boolean and builtin rewriting
+//   RA p|q i                 arithmetic pre/post response, without retaining it
+//   AX eq|bv i               extended equality / inequality-to-BV rewriting; push
+//   AF can|flat|collect i K... flatten predicate, ordered leaves/coefficient pairs
+//   AF node i K...           flatten node constructor; push
 //   AR eval|reflexive K a b   tryEvaluateRelation[Reflexive]
 //   AR build K a b negate    buildRelation; push
 //   AR integer|real s K      build an inequality from a copy of Sum; push
@@ -164,7 +169,7 @@
 //   GI <kind> <i>         getIndicesForOperator, prints indices' ids
 //   GC <i>                getConcreteApp(live[i]), pushed
 //
-//   RI [uf|bv]            initialize Boolean/builtin (optionally UF, or UF/BV); other
+//   RI [uf|bv|arith]            initialize Boolean/builtin (optionally UF, or UF/BV); other
 //                         theories use builtin's identity cases on both sides
 //   RW <i>                rewrite, push and print result id and text
 //   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
@@ -176,8 +181,8 @@
 //   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
 //   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
-//   UR <d|b|v|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
-//   RF <d|b|v|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
+//   UR <d|b|v|a|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
+//   RF <d|b|v|a|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
 //   EVR ...               EV with the configured rewriter
 //   NC <i>                identity NodeConverter, pushed
 //   CS <i>                SubtypeElimNodeConverter, pushed
@@ -266,6 +271,13 @@
 #include "theory/arith/rewriter/ordering.h"
 #include "theory/arith/rewriter/node_utils.h"
 #include "theory/arith/rewriter/addition.h"
+#include "expr/algorithm/flatten.h"
+#include "smt/env.h"
+#include "theory/arith/operator_elim.h"
+#include "theory/arith/arith_rewriter.h"
+// Compile the pinned definition here so its variadic helper templates are
+// visible for direct tests as well as the rewriter methods.
+#include "theory/arith/arith_rewriter.cpp"
 #include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
@@ -1003,6 +1015,8 @@ static void destroyAll(ContextState& cs)
 
 static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
 {
+  if (s == "MACRO_ARITH_INT_EQ_CONFLICT") return cvc5::ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT;
+  if (s == "MACRO_ARITH_INT_GEQ_TIGHTEN") return cvc5::ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN;
   if (s == "MACRO_BOOL_NNF_NORM") return cvc5::ProofRewriteRule::MACRO_BOOL_NNF_NORM;
   if (s == "MACRO_BOOL_EQ_CONST_EQ") return cvc5::ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ;
   if (s == "NONE") return cvc5::ProofRewriteRule::NONE;
@@ -1211,6 +1225,9 @@ int main()
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
   std::unique_ptr<theory::uf::TheoryUfRewriter> uf;
   std::unique_ptr<theory::bv::TheoryBVRewriter> bv;
+  std::unique_ptr<Env> arithEnv;
+  std::unique_ptr<theory::arith::OperatorElim> opElim;
+  std::unique_ptr<theory::arith::ArithRewriter> arith;
   theory::Rewriter rr(&nm);
   std::string line;
   while (std::getline(std::cin, line))
@@ -1223,6 +1240,25 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
+    if (op == "AF") {
+      std::string action; size_t i; in >> action >> i;
+      std::vector<Kind> kinds; std::string k; while (in >> k) kinds.push_back(kindOf(k));
+      // The reference templates need compile-time arities; the script covers
+      // default, singleton and the two multi-kind sequences used by arithmetic.
+      auto run = [&](auto... ks) {
+        if (action == "can") { std::cout << "af= " << (expr::algorithm::canFlatten(live[i],ks...) ? "t" : "f") << "\n"; }
+        else if (action == "node") { Node n = expr::algorithm::flatten(&nm,live[i],ks...); std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); }
+        else if (action == "flat") { std::vector<TNode> children; expr::algorithm::flatten(live[i],children,ks...); std::cout << "af= len:" << children.size(); for (TNode c : children) std::cout << " " << c.getId(); std::cout << "\n"; }
+        else { std::vector<std::pair<TNode,Rational>> children; bool ok = theory::arith::flattenAndCollectSum(live[i],children,ks...); std::cout << "af= ok:" << (ok ? "t" : "f") << " len:" << children.size(); for (const auto& [n,c] : children) std::cout << " " << n.getId() << " c:" << c; std::cout << "\n"; }
+      };
+      if (kinds.empty()) run();
+      else if (kinds.size() == 1) run(kinds[0]);
+      else if (kinds.size() == 2) run(kinds[0],kinds[1]);
+      else if (kinds.size() == 3) run(kinds[0],kinds[1],kinds[2]);
+      else throw std::runtime_error("unsupported flatten kind arity");
+      continue;
+    }
+    if (op == "AX") { std::string mode; size_t i; in >> mode >> i; Node n = mode == "eq" ? arith->rewriteEqualityExt(live[i]) : arith->rewriteIneqToBv(live[i]); std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue; }
     if (op == "AR")
     {
       namespace ar = theory::arith::rewriter;
@@ -1501,15 +1537,19 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && (mode == "uf" || mode == "bv"))
+      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
       }
-      if (mode == "bv")
+      if (mode == "bv" || mode == "arith")
       {
         if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
+      }
+      if (mode == "arith") {
+        if (!arith) { arithEnv.reset(new Env(&nm,nullptr)); opElim.reset(new theory::arith::OperatorElim(*arithEnv)); arith.reset(new theory::arith::ArithRewriter(&nm,*opElim,false)); }
+        rr.registerTheoryRewriter(theory::THEORY_ARITH,arith.get());
       }
       std::cout << "-\n";
       continue;
@@ -1521,16 +1561,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU" || op == "RV")
+    if (op == "RB" || op == "RU" || op == "RV" || op == "RA")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
+      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -2004,7 +2044,7 @@ int main()
       size_t i;
       in >> mode >> rule >> i;
       auto id = rewriteRuleOf(rule);
-      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
     {

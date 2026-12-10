@@ -3,6 +3,7 @@
 //! Items of cvc5's namespace `cvc5::internal::expr` are re-exported here;
 //! those of `cvc5::internal` are re-exported by the crate root.
 
+pub mod algorithm;
 pub mod array_store_all;
 pub mod ascription_type;
 pub mod attribute;

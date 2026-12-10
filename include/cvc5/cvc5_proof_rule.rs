@@ -1,5 +1,5 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRewriteRule identifiers
-//! used by the ported UF, Boolean and BV named rules, in the header's order.
+//! used by the ported UF, Boolean, arithmetic and BV named rules, in header order.
 //!
 //! This is an incremental port: the other custom and RARE rewrite identifiers,
 //! ProofRule and AnnotationId wait for their users and the rewrite generator.
@@ -15,6 +15,8 @@ pub enum ProofRewriteRule {
     INT_TO_BV_ELIM,
     MACRO_BOOL_NNF_NORM,
     MACRO_BOOL_EQ_CONST_EQ,
+    MACRO_ARITH_INT_EQ_CONFLICT,
+    MACRO_ARITH_INT_GEQ_TIGHTEN,
     DISTINCT_FALSE,
     DISTINCT_TRUE,
     BETA_REDUCE,
