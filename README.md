@@ -20,7 +20,8 @@ print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin, UF and BV rewriting, Boolean NNF normalization,
 the node converters they use, and the BV rules and strategies; and
-arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`).
+arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
+and arithmetic monomial-sum helpers (`src/theory/arith/arith_msum`).
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -135,6 +136,10 @@ Proof production and arithmetic rewriting remain ahead.
 normal forms for Int, Real and BV terms, relation scaling, premises and
 attribute caches. This mode also supports `--assertions --self-check`;
 `--count 100000` includes temporary-monomial garbage-collection stress.
+`scripts/compare-nodes --arith-msum` compares monomial extraction,
+construction, decomposition, equation/inequality isolation and failure
+outputs. It also supports `--assertions --self-check`; it expects the
+documented rejection of an upstream equality-isolation bug.
 
 ## The name
 

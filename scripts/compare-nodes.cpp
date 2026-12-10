@@ -3,6 +3,17 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AS new|clear [m]      create or clear a monomial sum
+//   AS mono|sum|lit m i   add a term/sum/literal, dump status and map ids
+//   AS split i c v       getMonomial with initial outputs c,v
+//   AS isolate m v k c r isolate with initial coefficient c (null) and side r; push both
+//   AS decompose i v - c r decompose with initial outputs c,r; push both
+//   AS literal m v k doCoeff init isolate as a literal; push it
+//   AS mixed m v EQUAL doCoeff init documented mixed-equality rejection; no node output
+//   AS build m           mkNode; push it
+//   AS coeff c|- v       mkCoeffTerm with null or constant coefficient; push
+//   AS cast i            castToReal; push
+//   AS solve i v         solveEqualityFor; push (possibly null)
 //   PN make <i>          mkPolyNorm(live[i]); push a polynomial
 //   PN raw|get <i>       mkPolyNorm(...).toNode(type) or getPolyNorm; push node
 //   PN node <p> <sort>   polynomial p.toNode(sort); push node
@@ -227,6 +238,8 @@
 #include "theory/type_enumerator.h"
 #include "theory/evaluator.h"
 #include "theory/arith/arith_poly_norm.h"
+#include "theory/arith/arith_msum.h"
+#include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewriter.h"
@@ -1163,6 +1176,7 @@ int main()
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
   std::vector<theory::arith::PolyNorm> polys;
+  std::vector<std::map<Node,Node>> msums;
   ContextState cs;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
@@ -1178,6 +1192,57 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "AS")
+    {
+      using theory::ArithMSum;
+      std::string action; in >> action;
+      auto tf = [](bool b) { return b ? "t" : "f"; };
+      if (action == "new") { msums.emplace_back(); std::cout << "-\n"; }
+      else if (action == "clear") { size_t m; in >> m; msums[m].clear(); std::cout << "-\n"; }
+      else if (action == "mono" || action == "sum" || action == "lit")
+      {
+        size_t m,i; in >> m >> i;
+        bool ok = action == "mono" ? ArithMSum::getMonomial(live[i],msums[m]) : action == "sum" ? ArithMSum::getMonomialSum(live[i],msums[m]) : ArithMSum::getMonomialSumLit(live[i],msums[m]);
+        std::cout << "as= ok:" << tf(ok) << " len:" << msums[m].size();
+        for (auto& [v,c] : msums[m]) std::cout << " " << v.getId() << " " << c.getId();
+        std::cout << "\n";
+      }
+      else if (action == "split")
+      {
+        size_t i,ci,vi; in >> i >> ci >> vi;
+        Node c = live[ci], v = live[vi];
+        bool ok = ArithMSum::getMonomial(live[i],c,v);
+        std::cout << "as= ok:" << tf(ok) << " " << c.getId() << " " << v.getId() << "\n";
+      }
+      else if (action == "isolate" || action == "decompose")
+      {
+        size_t m,v,ci,ri; std::string k; in >> m >> v >> k >> ci >> ri;
+        Node c = live[ci], val = live[ri];
+        int status = action == "isolate" ? ArithMSum::isolate(live[v],msums[m],c,val,kindOf(k)) : ArithMSum::decompose(live[m],live[v],c,val);
+        std::cout << "as= res:" << status << " " << c.getId() << " " << val.getId() << " p= " << c << " | " << val << "\n";
+        live.push_back(c); live.push_back(val);
+      }
+      else if (action == "literal" || action == "mixed")
+      {
+        size_t m,v,initial; std::string k; bool doCoeff; in >> m >> v >> k >> doCoeff >> initial;
+        Node veq = live[initial];
+        int status = ArithMSum::isolate(live[v],msums[m],veq,kindOf(k),doCoeff);
+        if (action == "mixed")
+          std::cout << "asguard= res:" << status << " floor:" << tf(status != 0 && veq.getKind() == Kind::EQUAL && veq[1].getKind() == Kind::TO_INTEGER) << "\n";
+        else { std::cout << "as= res:" << status << " " << veq.getId() << " p= " << veq << "\n"; live.push_back(veq); }
+      }
+      else
+      {
+        Node n;
+        if (action == "build") { size_t m; in >> m; n = ArithMSum::mkNode(&nm,msums[m]); }
+        else if (action == "coeff") { std::string c; size_t v; in >> c >> v; n = ArithMSum::mkCoeffTerm(c == "-" ? Node::null() : live[std::stoull(c)], live[v]); }
+        else if (action == "cast") { size_t i; in >> i; n = theory::arith::castToReal(&nm,live[i]); }
+        else if (action == "solve") { size_t i,v; in >> i >> v; n = ArithMSum::solveEqualityFor(live[i],live[v]); }
+        else { std::cerr << "unknown monomial-sum action " << action << "\n"; return 2; }
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "PN")

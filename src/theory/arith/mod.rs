@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/arith/`, and its namespace
 //! `cvc5::internal::theory::arith`.
 
+pub mod arith_msum;
 pub mod arith_poly_norm;
 pub mod arith_utilities;
 pub mod theory_arith_type_rules;

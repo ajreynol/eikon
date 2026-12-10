@@ -1020,6 +1020,42 @@ does so; its assertion and semantic regressions retain the mixed case.
 The release-reference comparison remains exact because only the assertion
 changes. This does not change safe-build normal forms or solver answers.
 
+## Integer isolation floors a Real expression and weakens an equality
+
+The literal-producing overload of `ArithMSum::isolate` converts a Real
+right side to `TO_INTEGER` when its left side has Int type
+([arith_msum.cpp:263-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_msum.cpp#L263-L279)).
+This is not an equivalence unless the Real side is integral. The helper's
+contract promises an equivalent literal, but it adds no integrality condition.
+
+We linked a program against the pinned safe build's objects. It creates an
+Int bound variable `x`, makes the equality `(+ x (/ 1 2)) = 0.0`, calls
+`getMonomialSumLit`, and passes the resulting map and `x` to the
+literal-producing `isolate` overload. The input and output both pass
+`getType(true)`. The program prints:
+
+```text
+(= (+ x (/ 1 2)) 0.0) : Bool
+1
+1
+(= x (to_int (* (- 1.0) (/ 1 2)))) : Bool
+at x=-1: original=false isolated=true
+```
+
+The final line evaluates both literals with cvc5's own `Evaluator`, under
+the substitution `x = -1`. Flooring `-1/2` gives `-1`, introducing a
+solution to an equality that has no integer solution. This reproduces the
+helper error; it is not a claim about a demonstrated solver verdict.
+
+**Suggested change:** return failure when constructing an equality would
+require rounding a Real right side to Int, or retain the required
+integrality condition in a richer result. eikon conservatively returns 0
+and leaves the output literal unchanged. The coefficient/value overload
+still returns the exact Real side. Native regressions check the rejection
+and exact result, and the differential harness expects twelve documented
+rejections after its exact node-id comparisons; the reference alone
+allocates the invalid floor/equality nodes.
+
 ## Code that nothing reaches
 
 - The `SEQ_NTH` arm of `Evaluator::evalInternal`

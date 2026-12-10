@@ -283,6 +283,11 @@ how the comparisons treat them:
   this valid arithmetic promotion ("Polynomial normalization rejects Int
   monomials in Real polynomials"). The normal forms still match the safe
   build; the comparison retains the mixed case.
+- `ArithMSum::isolate` returns failure when constructing an equality would
+  round a Real right side to Int, where cvc5 floors it and can introduce
+  solutions ("Integer isolation floors a Real expression and weakens an
+  equality"). The coefficient/value overload retains the exact side. The
+  comparison explicitly expects these rejections after its exact id checks.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -555,6 +560,24 @@ compare. Meanwhile:
   wrap on reconstruction as in cvc5; `isArithPolyNorm` and BV relation
   checking explicitly reduce coefficients modulo 2^width. This is a
   standalone utility; arithmetic rewriting and proof production still wait.
+  `scripts/compare-nodes --arith-msum` compares
+  `src/theory/arith/arith_msum.{h,cpp}` and `castToReal`: monomial extraction,
+  ordered maps (including partial maps on duplicate failure), typed
+  coefficient construction, decomposition, isolation's coefficient/value
+  and literal overloads, equality solving, and unchanged output parameters
+  on failure. Null coefficients denote one, and a null key denotes a
+  constant term. Reconstruction of an empty map returns Int zero, including
+  when its source had Real type, as in cvc5. The class is re-exported in
+  `theory`, its actual C++ namespace. Rust distinguishes the overloads as
+  `getMonomial_msum` and `isolate_literal`, following the suffix convention.
+  The trace-only `debugPrintMonomialSum` and its no-op calls are omitted.
+  Native tests check exact values under substitutions, mixed Int/Real
+  coefficients and casts, coefficient restrictions, relation orientation,
+  zero coefficients, duplicate/failure state and the unsafe mixed-equality
+  rejection recorded above. The twelve documented rejections run last in
+  the comparison: no later id can depend on the invalid nodes allocated
+  only by cvc5. Other results, construction order and ids match exactly.
+  This mode has the same assertion-only self-check option.
 
 ## Where a cvc5 file is in eikon
 

@@ -30,8 +30,8 @@ use eikon::options::io_utils;
 use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
-use eikon::theory::TypeEnumerator;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
+use eikon::theory::arith::arith_utilities::castToReal;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
@@ -43,6 +43,7 @@ use eikon::theory::rewriter::Rewriter;
 use eikon::theory::theory_id::{THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId};
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::theory::{ArithMSum, TypeEnumerator};
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorBit, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft,
@@ -945,6 +946,7 @@ fn main() {
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
+    let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
     let mut cs = ContextState::default();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
@@ -959,6 +961,115 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AS" {
+            let tf = |b| if b { "t" } else { "f" };
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            match f[1] {
+                "new" => {
+                    msums.push(BTreeMap::new());
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    msums[idx(2)].clear();
+                    writeln!(out, "-").unwrap();
+                }
+                "mono" | "sum" | "lit" => {
+                    let (m, n) = (idx(2), idx(3));
+                    let ok = match f[1] {
+                        "mono" => ArithMSum::getMonomial_msum(&live[n], &mut msums[m]),
+                        "sum" => ArithMSum::getMonomialSum(&live[n], &mut msums[m]),
+                        _ => ArithMSum::getMonomialSumLit(&live[n], &mut msums[m]),
+                    };
+                    write!(out, "as= ok:{} len:{}", tf(ok), msums[m].len()).unwrap();
+                    for (v, c) in &msums[m] {
+                        write!(out, " {} {}", v.getId(), c.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "split" => {
+                    let (mut c, mut v) = (live[idx(3)].clone(), live[idx(4)].clone());
+                    let ok = ArithMSum::getMonomial(&live[idx(2)], &mut c, &mut v);
+                    writeln!(out, "as= ok:{} {} {}", tf(ok), c.getId(), v.getId()).unwrap();
+                }
+                "isolate" | "decompose" => {
+                    let (mut c, mut val) = (live[idx(5)].clone(), live[idx(6)].clone());
+                    let status = if f[1] == "isolate" {
+                        ArithMSum::isolate(
+                            &live[idx(3)],
+                            &msums[idx(2)],
+                            &mut c,
+                            &mut val,
+                            kindOf(f[4]),
+                        )
+                    } else {
+                        i32::from(ArithMSum::decompose(
+                            &live[idx(2)],
+                            &live[idx(3)],
+                            &mut c,
+                            &mut val,
+                        ))
+                    };
+                    writeln!(
+                        out,
+                        "as= res:{status} {} {} p= {} | {}",
+                        c.getId(),
+                        val.getId(),
+                        c.toString(),
+                        val.toString()
+                    )
+                    .unwrap();
+                    live.push(c);
+                    live.push(val);
+                }
+                "literal" | "mixed" => {
+                    let initial = &live[idx(6)];
+                    let mut veq = initial.clone();
+                    let status = ArithMSum::isolate_literal(
+                        &live[idx(3)],
+                        &msums[idx(2)],
+                        &mut veq,
+                        kindOf(f[4]),
+                        Some(f[5] == "1"),
+                    );
+                    if f[1] == "mixed" {
+                        writeln!(
+                            out,
+                            "asguard= res:{status} unchanged:{}",
+                            tf(veq == *initial)
+                        )
+                        .unwrap();
+                    } else {
+                        writeln!(
+                            out,
+                            "as= res:{status} {} p= {}",
+                            veq.getId(),
+                            veq.toString()
+                        )
+                        .unwrap();
+                        live.push(veq);
+                    }
+                }
+                "build" | "coeff" | "cast" | "solve" => {
+                    let n = match f[1] {
+                        "build" => ArithMSum::mkNode(&nm, &msums[idx(2)]),
+                        "coeff" => ArithMSum::mkCoeffTerm(
+                            &if f[2] == "-" {
+                                Node::null()
+                            } else {
+                                live[idx(2)].clone()
+                            },
+                            &live[idx(3)],
+                        ),
+                        "cast" => castToReal(&nm, &live[idx(2)]),
+                        _ => ArithMSum::solveEqualityFor(&live[idx(2)], &live[idx(3)]),
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                _ => panic!("unknown monomial-sum action {}", f[1]),
+            }
             continue;
         }
         if f[0] == "PN" {

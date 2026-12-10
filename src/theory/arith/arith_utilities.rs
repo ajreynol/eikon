@@ -1,10 +1,19 @@
-//! Port of src/theory/arith/arith_utilities.{h,cpp}: eliminateBv2Nat and
-//! eliminateInt2Bv, used by UF's named rewrite rules. The other utilities wait.
+//! Port of src/theory/arith/arith_utilities.{h,cpp}: castToReal and the
+//! BV/integer conversion eliminations. The other utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
+use crate::expr::node_manager::NodeManager;
 use crate::theory::bv::utils;
 use crate::{BitVectorExtract, IntToBitVector, Integer, Kind, Rational};
+
+pub fn castToReal(nm: &NodeManager, n: &Node) -> Node {
+    if n.isConst() {
+        nm.mkConstReal(&n.getConst::<Rational>())
+    } else {
+        nm.mkNode(Kind::TO_REAL, n)
+    }
+}
 
 pub fn eliminateBv2Nat(node: &TNode) -> Node {
     let size = utils::getSize(&node[0]);
