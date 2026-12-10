@@ -21,6 +21,7 @@ mod context {
 }
 
 mod node {
+    mod aci_norm_white;
     mod attribute_black;
     mod attribute_white;
     mod kind_map_black;

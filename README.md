@@ -19,7 +19,7 @@ cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin, UF, BV and arithmetic pre/post rewriting, Boolean
-NNF normalization, the node converters they use, and the BV rules and
+NNF and ACI normalization, the node converters they use, and the BV rules and
 strategies; and arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
 and arithmetic monomial-sum helpers (`src/theory/arith/arith_msum`) and
 factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
@@ -166,6 +166,11 @@ and full rewriting, caches, evaluation with rewriting, two core integer
 named rules, extended equality normalization and inequality conversion to
 bit-vectors. It also compares flattening and shared-DAG coefficient
 collection. It supports `--assertions --self-check`.
+
+`scripts/compare-nodes --aci-norm` compares associative/commutative/idempotent
+normal forms, neutral and absorbing elements, structural equivalence and
+their caches. It includes Boolean, bit-vector, regexp, string and sequence
+terms, and supports `--assertions --self-check`.
 
 ## The name
 

@@ -3,6 +3,11 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AC pred K               associativity/idempotence predicates
+//   AC norm i               cached ACI normal form; push
+//   AC same a b             isACINorm
+//   AC identity|zero K type neutral/absorbing element; push, possibly null
+//   AC absorb i             isAbsorb with its operator's actual zero element
 //   RI arith                 enable arithmetic, UF, BV, Boolean and builtin rewriting
 //   RA p|q i                 arithmetic pre/post response, without retaining it
 //   AX eq|bv i               extended equality / inequality-to-BV rewriting; push
@@ -272,6 +277,7 @@
 #include "theory/arith/rewriter/node_utils.h"
 #include "theory/arith/rewriter/addition.h"
 #include "expr/algorithm/flatten.h"
+#include "expr/aci_norm.h"
 #include "smt/env.h"
 #include "theory/arith/operator_elim.h"
 #include "theory/arith/arith_rewriter.h"
@@ -345,6 +351,7 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
       return it->second;
     }
     case 'G': return nm.stringType();
+    case 'Q': return nm.mkSequenceType(sortOf(nm,s.substr(1)));
     case 'E': return nm.regExpType();
     case 'F':
     {
@@ -1238,6 +1245,19 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "AC") {
+      std::string action; in >> action;
+      auto tf = [](bool b) { return b ? "t" : "f"; };
+      if (action == "pred") { std::string k; in >> k; std::cout << "ac= assoc:" << tf(expr::isAssoc(kindOf(k))) << " aci:" << tf(expr::isAssocCommIdem(kindOf(k))) << "\n"; }
+      else if (action == "same") { size_t a,b; in >> a >> b; std::cout << "ac= " << tf(expr::isACINorm(live[a],live[b])) << "\n"; }
+      else if (action == "absorb") { size_t i; in >> i; Node zero = expr::getZeroElement(&nm,live[i].getKind(),live[i].getType()); std::cout << "ac= " << tf(expr::isAbsorb(live[i],zero)) << "\n"; }
+      else { Node n;
+        if (action == "norm") { size_t i; in >> i; n = expr::getACINormalForm(live[i]); }
+        else { std::string k,t; in >> k >> t; n = action == "identity" ? expr::getNullTerminator(&nm,kindOf(k),sortOf(nm,t)) : expr::getZeroElement(&nm,kindOf(k),sortOf(nm,t)); }
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "AF") {

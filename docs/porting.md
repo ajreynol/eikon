@@ -677,6 +677,25 @@ compare. Meanwhile:
   ordinary pre/post path implemented, while definition expansion and the
   remaining named rules are explicitly outside this incremental port.
 
+  `scripts/compare-nodes --aci-norm` compares `src/expr/aci_norm.{h,cpp}`:
+  cached associative/commutative/idempotent normal forms, neutral elements,
+  structural equivalence, absorbing elements and cached absorption traversal.
+  It exercises Boolean, BV, regexp, string and sequence terms, nested/repeated
+  factors, same- and cross-kind comparisons, unsupported kinds and BV type
+  guards. The harness's sort codec now accepts QI/QG for sequences of integers
+  or strings. Arithmetic operators retain the source's limited treatment:
+  identities/zeros are constructible, but isAssoc does not classify ADD/MULT
+  as associative. XOR normalization is AC without duplicate removal; isAssoc
+  itself does not include this AC-only case. Cross-kind equivalence preserves
+  the source's comparison with original operands, rather than comparing only
+  normal forms, which could depend on the chosen sort order. Absorption tests
+  pass the operator's actual zero element: its cache is per node, not keyed
+  by arbitrary candidate zeros. Native tests check truth tables, factor order,
+  XOR multiplicity, cache reuse, cross-kind behavior and absorption boundaries.
+  Finite-field and separation-logic branches are excluded. These helpers
+  support the pending ArithEntail port; no proof-rule checker is implemented
+  by this utility port. This mode has the same assertion-only self-check option.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,

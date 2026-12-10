@@ -19,6 +19,7 @@ use eikon::context::cdo::CDO;
 use eikon::context::cdqueue::CDQueue;
 use eikon::context::context::Context;
 use eikon::expr::VarNameAttr;
+use eikon::expr::aci_norm as ac;
 use eikon::expr::algorithm::flatten::canFlatten;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
@@ -122,6 +123,7 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
             })
         }
         "G" => nm.stringType(),
+        "Q" => nm.mkSequenceType(&sortOf(nm, datatypes, &s[1..])),
         "E" => nm.regExpType(),
         "F" => {
             // F, then the sorts of the arguments and of the range, a letter
@@ -973,6 +975,43 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AC" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "pred" {
+                let k = kindOf(f[2]);
+                writeln!(
+                    out,
+                    "ac= assoc:{} aci:{}",
+                    tf(ac::isAssoc(k)),
+                    tf(ac::isAssocCommIdem(k))
+                )
+                .unwrap();
+            } else if f[1] == "same" {
+                writeln!(
+                    out,
+                    "ac= {}",
+                    tf(ac::isACINorm(&live[idx(2)], &live[idx(3)]))
+                )
+                .unwrap();
+            } else if f[1] == "absorb" {
+                let n = &live[idx(2)];
+                let zero = ac::getZeroElement(&nm, n.getKind(), &n.getType(None));
+                writeln!(out, "ac= {}", tf(n.isAbsorb(&zero))).unwrap();
+            } else {
+                let n = match f[1] {
+                    "norm" => ac::getACINormalForm(&live[idx(2)]),
+                    "identity" => {
+                        ac::getNullTerminator(&nm, kindOf(f[2]), &sortOf(&nm, &datatypes, f[3]))
+                    }
+                    "zero" => ac::getZeroElement(&nm, kindOf(f[2]), &sortOf(&nm, &datatypes, f[3])),
+                    _ => panic!("unknown ACI helper"),
+                };
+                writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                live.push(n);
+            }
             continue;
         }
         if f[0] == "AF" {
