@@ -3,6 +3,14 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   SS new|drop|clear [s]  manage ordered substitution objects
+//   SS add s v r|-        add mapping or fresh skolem; null adds explicit null
+//   SS fresh s i...       fresh skolems for a vector; pairs s v r... adds pairs
+//   SS eq s i             addEquality
+//   SS append|range|rrange s t append/apply/reverse-apply, including self aliases
+//   SS state|map|print s  dump ordered entries/map/printed representation
+//   SS contains|get|find|apply|reverse s i  query or apply; retain node results
+//   SS equality s i      getEquality by entry index; retain
 //   AC pred K               associativity/idempotence predicates
 //   AC norm i               cached ACI normal form; push
 //   AC same a b             isACINorm
@@ -278,6 +286,7 @@
 #include "theory/arith/rewriter/addition.h"
 #include "expr/algorithm/flatten.h"
 #include "expr/aci_norm.h"
+#include "expr/subs.h"
 #include "smt/env.h"
 #include "theory/arith/operator_elim.h"
 #include "theory/arith/arith_rewriter.h"
@@ -1224,6 +1233,7 @@ int main()
   NodeManager nm;
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
+  std::vector<std::unique_ptr<Subs>> substitutions;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
   std::vector<theory::arith::rewriter::Sum> sums;
@@ -1245,6 +1255,33 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "SS") {
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "new") {substitutions.emplace_back(new Subs()); std::cout << "-\n"; continue;}
+      size_t si; in >> si;
+      if (action == "drop") {substitutions[si].reset(); std::cout << "-\n"; continue;}
+      Subs& s = *substitutions[si];
+      if (action == "add" || action == "null") {size_t v; in >> v; if (action == "null") s.add(live[v],Node::null()); else {std::string r; in >> r; if (r == "-") s.add(live[v]); else s.add(live[v],live[std::stoull(r)]);} std::cout << "-\n";}
+      else if (action == "fresh" || action == "pairs") {std::vector<Node> vs,rs; size_t i,j; while (in >> i) {vs.push_back(live[i]); if (action == "pairs") {in >> j; rs.push_back(live[j]);}} if (action == "fresh") s.add(vs); else s.add(vs,rs); std::cout << "-\n";}
+      else if (action == "eq") {size_t i; in >> i; s.addEquality(live[i]); std::cout << "-\n";}
+      else if (action == "append" || action == "range" || action == "rrange") {size_t t; in >> t; if (action == "append") s.append(*substitutions[t]); else if (action == "range") s.applyToRange(*substitutions[t]); else s.rapplyToRange(*substitutions[t]); std::cout << "-\n";}
+      else if (action == "clear") {s.clear(); std::cout << "-\n";}
+      else if (action == "contains") {size_t i; in >> i; std::cout << "ss= " << tf(s.contains(live[i])) << "\n";}
+      else if (action == "state") {std::cout << "ss= empty:" << tf(s.empty()) << " len:" << s.size(); for (size_t i=0;i<s.size();i++) std::cout << " " << s.d_vars[i].getId() << " " << s.d_subs[i].getId(); std::cout << "\n";}
+      else if (action == "map") {auto m=s.toMap(); std::cout << "ss= len:" << m.size(); for (const auto& [v,r] : m) std::cout << " " << v.getId() << " " << r.getId(); std::cout << "\n";}
+      else if (action == "print") {std::ostringstream ss; ss << s; std::cout << "p= " << ss.str() << "\n";}
+      else {size_t i; in >> i; Node n;
+        if (action == "get") n=s.getSubs(live[i]);
+        else if (action == "find") {auto r=s.find(live[i]); std::cout << "ss= found:" << tf(r.has_value()) << " "; n=r.value_or(Node::null());}
+        else if (action == "apply") n=s.apply(live[i]);
+        else if (action == "reverse") n=s.rapply(live[i]);
+        else if (action == "equality") n=s.getEquality(i);
+        else throw std::runtime_error("unknown substitution command");
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "AC") {

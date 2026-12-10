@@ -957,6 +957,7 @@ fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
+    let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
     let mut sums: Vec<aa::Sum> = Vec::new();
@@ -975,6 +976,115 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "SS" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "new" {
+                substitutions.push(Some(eikon::Subs::default()));
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            if f[1] == "drop" {
+                substitutions[idx(2)] = None;
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            let s = substitutions[idx(2)].as_ref().unwrap();
+            match f[1] {
+                "add" => {
+                    s.add(
+                        &live[idx(3)],
+                        if f[4] == "-" {
+                            None
+                        } else {
+                            Some(&live[idx(4)])
+                        },
+                    );
+                    writeln!(out, "-").unwrap();
+                }
+                "null" => {
+                    s.add(&live[idx(3)], Some(&Node::null()));
+                    writeln!(out, "-").unwrap();
+                }
+                "fresh" => {
+                    s.add_vectors(
+                        &f[3..]
+                            .iter()
+                            .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                            .collect::<Vec<_>>(),
+                        None,
+                    );
+                    writeln!(out, "-").unwrap();
+                }
+                "pairs" => {
+                    let ns: Vec<_> = f[3..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    let vs: Vec<_> = ns.iter().step_by(2).cloned().collect();
+                    let rs: Vec<_> = ns.iter().skip(1).step_by(2).cloned().collect();
+                    s.add_vectors(&vs, Some(&rs));
+                    writeln!(out, "-").unwrap();
+                }
+                "eq" => {
+                    s.addEquality(&live[idx(3)]);
+                    writeln!(out, "-").unwrap();
+                }
+                "append" | "range" | "rrange" => {
+                    let other = substitutions[idx(3)].as_ref().unwrap();
+                    if f[1] == "append" {
+                        s.append(other);
+                    } else if f[1] == "range" {
+                        s.applyToRange(other);
+                    } else {
+                        s.rapplyToRange(other);
+                    }
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    s.clear();
+                    writeln!(out, "-").unwrap();
+                }
+                "contains" => {
+                    writeln!(out, "ss= {}", tf(s.contains(&live[idx(3)]))).unwrap();
+                }
+                "state" => {
+                    write!(out, "ss= empty:{} len:{}", tf(s.empty()), s.size()).unwrap();
+                    for (v, r) in s.d_vars.borrow().iter().zip(s.d_subs.borrow().iter()) {
+                        write!(out, " {} {}", v.getId(), r.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "map" => {
+                    let m = s.toMap();
+                    write!(out, "ss= len:{}", m.len()).unwrap();
+                    for (v, r) in m {
+                        write!(out, " {} {}", v.getId(), r.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "print" => {
+                    writeln!(out, "p= {}", s.toString()).unwrap();
+                }
+                "get" | "find" | "apply" | "reverse" | "equality" => {
+                    let n = match f[1] {
+                        "get" => s.getSubs(&live[idx(3)]),
+                        "find" => {
+                            let n = s.find(&live[idx(3)]);
+                            write!(out, "ss= found:{} ", tf(n.is_some())).unwrap();
+                            n.unwrap_or_else(Node::null)
+                        }
+                        "apply" => s.apply(&live[idx(3)]),
+                        "reverse" => s.rapply(&live[idx(3)]),
+                        _ => s.getEquality(idx(3)),
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                _ => panic!("unknown substitution command"),
+            }
             continue;
         }
         if f[0] == "AC" {

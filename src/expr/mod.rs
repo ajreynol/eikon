@@ -53,6 +53,7 @@ pub mod node_value;
 pub mod sequence;
 pub mod skolem_manager;
 pub mod sort_to_term;
+pub mod subs;
 pub mod subtype_elim_node_converter;
 pub mod sygus_datatype;
 pub mod sygus_grammar;

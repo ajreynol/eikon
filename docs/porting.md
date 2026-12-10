@@ -696,6 +696,24 @@ compare. Meanwhile:
   support the pending ArithEntail port; no proof-rule checker is implemented
   by this utility port. This mode has the same assertion-only self-check option.
 
+  `scripts/compare-nodes --substitutions` compares `src/expr/subs.{h,cpp}`:
+  ordered mappings, lookup and optional lookup, fresh-skolem and vector add
+  overloads, equality insertion/construction, append, simultaneous forward
+  and reverse substitution, range updates, map conversion, printing and clear.
+  Duplicate lookup/application uses the first entry, while toMap keeps the
+  last. An explicit null replacement is distinguished from an absent mapping.
+  Append and both range-update methods accept the object itself; each range
+  assignment is visible to the next application, as in cvc5. Public vectors
+  are RefCells and mutation uses shared receivers, following the shared-state
+  convention; borrows end before range assignments. Clear releases variables
+  then replacements, and destruction releases replacements then variables,
+  each in reverse vector order. With `--count 100000`, range-only temporary
+  nodes cross collection thresholds and are recreated to compare ids. Native
+  tests cover duplicate semantics, simultaneous substitution including function
+  operators, null lookups, fresh skolems and dynamic self-aliasing. This mode
+  has the same assertion-only self-check option. Arithmetic traversal filtering
+  remains for the ArithSubs port.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,
@@ -1233,6 +1251,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   or a shared pointer (with `const_cast`, or in a `mutable` member, such as
   `DType::resolve` and the DType's caches) is in a `Cell` or a `RefCell`,
   and the methods that change it take `&self`.
+  This also covers self-aliasing bulk mutations: Subs's public parallel
+  vectors are RefCells, and methods borrow them only for each read or write.
+  In particular, applyToRange/rapplyToRange on the same object observe prior
+  replacements during the loop; taking a snapshot would change cvc5's result.
+  No borrow is held when a replaced node is destroyed.
 - A class's `friend`s reach its private members, which are `pub(crate)`.
 - A member keeps its type, however deeply its containers nest (`std::map<
   TypeNode, std::map<TypeNode, std::map<unsigned, Node>>>` is a `RefCell` of
