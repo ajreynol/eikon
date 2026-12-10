@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2198,6 +2198,116 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def arith_atom_script(seed, count):
+    """Relation evaluation, primitive coefficient scaling and orientation."""
+    rng = random.Random(seed)
+    lines, types = [], []
+    def push(line,t="A"):
+        lines.append(line)
+        i = len(types)
+        types.append(t)
+        return i
+    def node(k,*args):
+        t = "B" if k in ["EQUAL","DISTINCT"] else "R" if k == "TO_REAL" or any(types[a] == "R" for a in args) else "I"
+        return push(f"N {k} "+" ".join(map(str,args)),t)
+    def common(a,b):
+        if types[a] != types[b]:
+            if types[a] == "I": a = push(f"AN ensure {a}","R")
+            if types[b] == "I": b = push(f"AN ensure {b}","R")
+        return a,b
+    def equality(a,b):
+        a,b = common(a,b)
+        n = node("EQUAL",a,b)
+        lines.append(f"G {n} 1")
+        return n
+    def result(action,args):
+        n = push(f"AR {action} "+" ".join(map(str,args)))
+        lines.append(f"G {n} 1")
+        return n
+    def pair(action,args):
+        a = len(types)
+        push(f"AR {action} "+" ".join(map(str,args)))
+        types.append("A")
+        lines.extend([f"G {a} 1",f"G {a+1} 1"])
+        return a,a+1
+    def const(n,d=1,real=False): return push(f"Q {n} {d}" if real or d != 1 else f"Z {n}","R" if real or d != 1 else "I")
+    cs = [const(n,d) for n,d in [(0,1),(1,1),(-1,1),(2,1),(-3,1),(1,2),(-2,3),(7,6)]]
+    cs += [const(0,real=True),const(1,real=True),const(-2,real=True)]
+    zero,one,minus,two = cs[:4]
+    variables = {t:[push(f"B atom_{t}_{j} {t}",t) for j in range(4)] for t in ["I","R"]}
+    iv,rv = variables["I"],variables["R"]
+    casts = [node("TO_REAL",v) for v in iv]
+    rels = ["LT","LEQ","EQUAL","DISTINCT","GEQ","GT"]
+    for k in rels:
+        for a in cs+[iv[0],rv[0]]:
+            for b in cs+[a,iv[0]]:
+                for op in ["eval","reflexive"]: lines.append(f"AR {op} {k} {a} {b}")
+                l,r = common(a,b) if k in ["EQUAL","DISTINCT"] else (a,b)
+                for negate in [0,1]: result("build",[k,l,r,negate])
+    lines.append(f"AR reflexive ADD {iv[0]} {iv[0]}")
+    for _ in range(3): lines.append("AA new")
+    terms = {"I":iv[:]+cs[:],"R":rv[:]+casts+cs[:]}
+    mono = {"I":iv[:],"R":rv[:]+casts}
+    for t in ["I","R"]:
+        vs = iv if t == "I" else rv+iv
+        for ns in [[vs[0],vs[0]],[vs[0],vs[1]],[vs[0]]*3]:
+            mono[t].append(node("NONLINEAR_MULT",*ns))
+        for c in cs:
+            for m in mono[t]: terms[t].append(node("MULT",c,m))
+        terms[t] += [node("ADD",vs[0],cs[5]),node("ADD",vs[0],vs[1],cs[7]),
+                     node("ADD",vs[0],node("MULT",minus,vs[0]))]
+    for a,b in [(iv[0],iv[0]),(iv[0],one),(casts[0],cs[9]),
+                (node("ADD",iv[0],cs[5]),zero),
+                (node("ADD",iv[0],iv[1]),node("ADD",iv[1],iv[0])),
+                (node("MULT",cs[4],iv[0]),two),
+                (node("MULT",cs[6],rv[0]),node("ADD",iv[0],cs[7]))]:
+        atom = equality(a,b)
+        for flag in ["-",0,1]: result("normalize",[atom,flag])
+        pair("decompose-rel",[a,b])
+    for s in range(3):
+        for k in ["GEQ","GT"]:
+            result("integer" if s == 0 else "real",[s,k])
+        pair("decompose",[s,1,1])
+        pair("decompose-default",[s])
+    for t in ["I","R"]:
+        s = 0 if t == "I" else 1
+        for c in cs:
+            lines.append(f"AA clear {s}")
+            for n in [node("MULT",cs[6],mono[t][0]),node("MULT",cs[5],mono[t][1]),c]:
+                lines.append(f"AA add {s} {n} 0")
+            for k in ["GEQ","GT"]: result("integer" if t == "I" else "real",[s,k])
+            for follow in [0,1]: pair("decompose",[s,follow,1])
+            pair("decompose-default",[s])
+    while len(lines) < count:
+        t = rng.choice(["I","R"])
+        s = 0 if t == "I" else 1
+        choice = rng.randrange(7)
+        if choice < 2:
+            a,b = rng.choices(terms[t],k=2)
+            atom = equality(a,b)
+            result("normalize",[atom,rng.choice(["-",0,1])])
+            if choice == 0: pair("decompose-rel",[a,b])
+        elif choice == 2:
+            lines.append(f"AA clear {s}")
+            for _ in range(rng.randrange(1,6)):
+                c = const(rng.randrange(-17,18),rng.choice([1,2,3,5,7]))
+                n = node("MULT",c,rng.choice(mono[t]))
+                lines.append(f"AA add {s} {n} {rng.randrange(2)}")
+            lines.append(f"AA add {s} {rng.choice(cs)} 0")
+        elif choice == 3:
+            result("integer" if t == "I" else "real",[s,rng.choice(["GEQ","GT"])])
+        elif choice == 4:
+            pair("decompose",[s,rng.randrange(2),rng.randrange(2)])
+        elif choice == 5:
+            ns = rng.choices(terms[t],k=rng.randrange(2,5))
+            terms[t].append(node("ADD",*ns))
+            # Bound recursion and expression size while retaining nested sums.
+            if len(terms[t]) > 200: terms[t] = terms[t][:150]
+        else:
+            pair("decompose-rel",rng.choices(terms[t],k=2))
+    return "\n".join(lines)+"\n"
+
+
 def arith_addition_script(seed, count):
     """Ordered Sum state, cancellation, cast removal and product expansion."""
     rng = random.Random(seed)
@@ -3033,6 +3143,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--arith-atom", action="store_true",
+                    help="compare arithmetic relation evaluation, normalization and decomposition")
     ap.add_argument("--arith-addition", action="store_true",
                     help="compare arithmetic sum accumulation, cancellation and product distribution")
     ap.add_argument("--arith-node-utils", action="store_true",
@@ -3046,13 +3158,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -3067,7 +3179,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (arith_addition_script(args.seed, args.count) if args.arith_addition else
+    data = (arith_atom_script(args.seed, args.count) if args.arith_atom else
+            arith_addition_script(args.seed, args.count) if args.arith_addition else
             arith_node_utils_script(args.seed, args.count) if args.arith_node_utils else
             arith_ordering_script(args.seed, args.count) if args.arith_ordering else
             arith_msum_script(args.seed, args.count) if args.arith_msum else
@@ -3089,9 +3202,10 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
+    made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
@@ -3114,7 +3228,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ")):
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -3128,7 +3242,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ")) and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -3184,6 +3298,7 @@ def main():
           f"{sum(line.startswith('AO ') for line in lines)} ordering operations, "
           f"{sum(line.startswith('AN ') for line in lines)} arithmetic node helpers, "
           f"{sum(line.startswith('AA ') for line in lines)} arithmetic sum helpers, "
+          f"{sum(line.startswith('AR ') for line in lines)} arithmetic atom helpers, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "

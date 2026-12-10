@@ -4,3 +4,4 @@
 pub mod addition;
 pub mod node_utils;
 pub mod ordering;
+pub mod rewrite_atom;

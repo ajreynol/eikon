@@ -623,6 +623,26 @@ compare. Meanwhile:
   node branches and tracing are omitted. This mode has the same assertion-only
   self-check option; the arithmetic theory rewriter itself still waits.
 
+  `scripts/compare-nodes --arith-atom` compares
+  `src/theory/arith/rewriter/rewrite_atom.{h,cpp}`: constant and reflexive
+  relation evaluation, construction with optional negation, primitive
+  coefficient scaling by denominator LCM and numerator GCD, GEQ/GT integer
+  bound tightening, Real leading-coefficient normalization, equality normal
+  forms and orientation flags, sum decomposition and cast-removing relation
+  decomposition. Equality normalization retains Real operand types, including
+  when stripping casts reveals a purely integer equation; non-integral
+  constants in primitive integer equations yield false. Empty, constant,
+  cancelled, nested, nonlinear and mixed Int/Real expressions are exercised.
+  Native tests check truth under exact substitutions, scaling signs, Real
+  operand types, integer rounding boundaries and optional output parameters.
+  The comparison checks printed results and relative node ids, and has the
+  same assertion-only self-check option. Irrational algebraic branches and
+  tracing are omitted. Map positions that survive removal are optional cloned
+  keys, so no reference into the map crosses a mutation. Sum rvalue parameters
+  take ownership; the two decomposeSum overloads use optional trailing
+  arguments, following the existing conventions. All arithmetic rewriter
+  helper files are now ported; `src/theory/arith/arith_rewriter.{h,cpp}` is next.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,

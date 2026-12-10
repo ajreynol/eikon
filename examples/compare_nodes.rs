@@ -35,6 +35,7 @@ use eikon::theory::arith::arith_utilities::castToReal;
 use eikon::theory::arith::rewriter::addition as aa;
 use eikon::theory::arith::rewriter::node_utils as an;
 use eikon::theory::arith::rewriter::ordering::{LeafNodeComparator, TermComparator};
+use eikon::theory::arith::rewriter::rewrite_atom as ar;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
@@ -965,6 +966,81 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AR" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "eval" || f[1] == "reflexive" {
+                let k = kindOf(f[2]);
+                let (a, b) = (&live[idx(3)], &live[idx(4)]);
+                let result = if f[1] == "eval" {
+                    ar::tryEvaluateRelation(k, a, b)
+                } else {
+                    ar::tryEvaluateRelationReflexive(k, a, b)
+                };
+                writeln!(out, "ar= eval:{}", result.map_or("none", tf)).unwrap();
+                continue;
+            }
+            if f[1] == "decompose" || f[1] == "decompose-default" || f[1] == "decompose-rel" {
+                let mut negated = f[1] == "decompose" && f[4] == "1";
+                let (a, b) = if f[1] == "decompose-rel" {
+                    ar::decomposeRelation(&nm, &live[idx(2)], &live[idx(3)])
+                } else if f[1] == "decompose-default" {
+                    ar::decomposeSum(&nm, sums[idx(2)].clone(), None, None)
+                } else {
+                    ar::decomposeSum(
+                        &nm,
+                        sums[idx(2)].clone(),
+                        Some(&mut negated),
+                        Some(f[3] == "1"),
+                    )
+                };
+                writeln!(
+                    out,
+                    "ar= neg:{} {} {} p= {} | {}",
+                    tf(negated),
+                    a.getId(),
+                    b.getId(),
+                    a.toString(),
+                    b.toString()
+                )
+                .unwrap();
+                live.push(a);
+                live.push(b);
+                continue;
+            }
+            let mut negated =
+                (f[1] == "build" && f[5] == "1") || (f[1] == "normalize" && f[3] == "1");
+            let n = match f[1] {
+                "build" => ar::buildRelation(
+                    kindOf(f[2]),
+                    live[idx(3)].clone(),
+                    live[idx(4)].clone(),
+                    Some(f[5] == "1"),
+                ),
+                "integer" => ar::buildIntegerInequality(&nm, sums[idx(2)].clone(), kindOf(f[3])),
+                "real" => ar::buildRealInequality(&nm, sums[idx(2)].clone(), kindOf(f[3])),
+                "normalize" => ar::normalizeEquality(
+                    &nm,
+                    &live[idx(2)],
+                    if f[3] == "-" {
+                        None
+                    } else {
+                        Some(&mut negated)
+                    },
+                ),
+                _ => panic!("unknown arithmetic atom helper"),
+            };
+            writeln!(
+                out,
+                "ar= neg:{} {} p= {}",
+                tf(negated),
+                n.getId(),
+                n.toString()
+            )
+            .unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "AA" {

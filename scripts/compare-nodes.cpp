@@ -3,6 +3,13 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AR eval|reflexive K a b   tryEvaluateRelation[Reflexive]
+//   AR build K a b negate    buildRelation; push
+//   AR integer|real s K      build an inequality from a copy of Sum; push
+//   AR normalize i flag|-   normalizeEquality with optional sign output; push
+//   AR decompose s follow init  decomposeSum with sign output; push both
+//   AR decompose-default s  decomposeSum overload without sign; push both
+//   AR decompose-rel a b    decomposeRelation; push both
 //   AA new|clear [s]     create/clear an arithmetic Sum
 //   AA add|nomixed s i negate  accumulate a term; dump keys and coefficients
 //   AA monomial s i c   accumulate monomial and dump the mutated coefficient
@@ -259,6 +266,7 @@
 #include "theory/arith/rewriter/ordering.h"
 #include "theory/arith/rewriter/node_utils.h"
 #include "theory/arith/rewriter/addition.h"
+#include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1214,6 +1222,34 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if (op == "AR")
+    {
+      namespace ar = theory::arith::rewriter;
+      std::string action; in >> action;
+      auto tf = [](bool b) { return b ? "t" : "f"; };
+      if (action == "eval" || action == "reflexive") {
+        std::string k; size_t a,b; in >> k >> a >> b;
+        auto result = action == "eval" ? ar::tryEvaluateRelation(kindOf(k),live[a],live[b]) : ar::tryEvaluateRelationReflexive(kindOf(k),live[a],live[b]);
+        std::cout << "ar= eval:" << (result ? tf(*result) : "none") << "\n"; continue;
+      }
+      if (action == "decompose" || action == "decompose-default" || action == "decompose-rel") {
+        size_t s; in >> s; bool negated = false;
+        std::pair<Node,Node> nodes;
+        if (action == "decompose-rel") { size_t b; in >> b; nodes = ar::decomposeRelation(&nm,live[s],live[b]); }
+        else { ar::Sum sum = sums[s];
+          if (action == "decompose-default") { nodes = ar::decomposeSum(&nm,std::move(sum)); }
+          else { bool follow; in >> follow >> negated; nodes = ar::decomposeSum(&nm,std::move(sum),negated,follow); }
+        }
+        std::cout << "ar= neg:" << tf(negated) << " " << nodes.first.getId() << " " << nodes.second.getId() << " p= " << nodes.first << " | " << nodes.second << "\n";
+        live.push_back(nodes.first); live.push_back(nodes.second); continue;
+      }
+      bool negated = false; Node n;
+      if (action == "build") { std::string k; size_t a,b; in >> k >> a >> b >> negated; n = ar::buildRelation(kindOf(k),live[a],live[b],negated); }
+      else if (action == "integer" || action == "real") { size_t s; std::string k; in >> s >> k; ar::Sum sum = sums[s]; n = action == "integer" ? ar::buildIntegerInequality(&nm,std::move(sum),kindOf(k)) : ar::buildRealInequality(&nm,std::move(sum),kindOf(k)); }
+      else if (action == "normalize") { size_t i; std::string flag; in >> i >> flag; negated = flag == "1"; n = ar::normalizeEquality(&nm,live[i],flag == "-" ? nullptr : &negated); }
+      else throw std::runtime_error("unknown arithmetic atom helper");
+      std::cout << "ar= neg:" << tf(negated) << " " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
     }
     if (op == "AA")
     {
