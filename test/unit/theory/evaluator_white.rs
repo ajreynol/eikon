@@ -2,8 +2,9 @@
 //!
 //! eikon: these tests use the evaluator without a rewriter and compare the
 //! expected constants directly. Variables are public bound variables, since
-//! mkVar is private; the evaluator treats both as variables. `loop`, whose
-//! lambda applications need the UF and bit-vector rewriters, waits for them.
+//! mkVar is private; the evaluator treats both as variables. `loop` uses the
+//! UF rewriter for beta reduction, then evaluates the residual BV operations;
+//! its rewrite-only assertion waits for the bit-vector rewriter.
 //! Additional regressions exercise the
 //! no-rewriter contract and symbolic indexed applications.
 
@@ -32,6 +33,47 @@ fn simple() {
         None,
     );
     assert_eq!(r, zero);
+}
+
+#[test]
+fn r#loop() {
+    use eikon::BitVectorExtract;
+    use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+    use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+    use eikon::theory::rewriter::Rewriter;
+    use eikon::theory::theory_id::*;
+    use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let uf = TheoryUfRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    for i in 0..THEORY_LAST.0 {
+        rr.registerTheoryRewriter(TheoryId(i), Some(&builtin));
+    }
+    rr.registerTheoryRewriter(THEORY_BOOL, Some(&boolean));
+    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    let bv64Type = nm.mkBitVectorType(64);
+    let w = NodeManager::mkBoundVar("w", &bv64Type);
+    let x = NodeManager::mkBoundVar("x", &bv64Type);
+    let zero = nm.mkConst(&BitVector::new(1, 0));
+    let one = nm.mkConst(&BitVector::new(64, 1));
+    let c = nm.mkConst(&BitVector::new(64, 0x5ee6c154u32));
+    let extract = nm.mkNode(&nm.mkConst(&BitVectorExtract::new(62, 0)), &w);
+    let lbody = nm.mkNode(Kind::BITVECTOR_CONCAT, (&extract, &zero));
+    let lambda = nm.mkNode(Kind::LAMBDA, (nm.mkNode(Kind::BOUND_VAR_LIST, w), lbody));
+    let t = nm.mkNode(
+        Kind::BITVECTOR_AND,
+        (
+            nm.mkNode(Kind::APPLY_UF, (&lambda, one)),
+            nm.mkNode(Kind::APPLY_UF, (&lambda, &x)),
+        ),
+    );
+    let r = Evaluator::new(Some(&rr), None).eval(&t, &[x], &[c], None);
+    assert_eq!(
+        Evaluator::new(None, None).eval(&r, &[], &[], None),
+        nm.mkConst(&BitVector::new(64, 0))
+    );
 }
 
 #[test]

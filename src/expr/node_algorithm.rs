@@ -8,10 +8,11 @@
 //! This file implements common algorithms applied to nodes, such as checking if
 //! a node contains a free or a bound variable.
 //!
-//! Also ported: hasSubterm, used by the builtin rewriter.
+//! Also ported: hasSubterm (including its vector overload, hasSubterm_nodes)
+//! and hasFreeVar, used by the builtin and UF rewriters.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `hasSubtermKind(s)`, `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
-//! `hasFreeVar`, `hasFreeOrShadowedVar`, `hasClosure`,
+//! `hasFreeOrShadowedVar`, `hasClosure`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
 //! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
 //! `hasAbstractSubterm`).
@@ -51,6 +52,39 @@ pub fn hasSubterm(n: &TNode, t: &TNode, strict: Option<bool>) -> bool {
                 break;
             };
             if child == *t {
+                return true;
+            }
+            if visited.insert(child.clone()) {
+                toProcess.push(child);
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether n contains any member of t, optionally excluding n itself.
+pub fn hasSubterm_nodes(n: &TNode, t: &[Node], strict: Option<bool>) -> bool {
+    if t.is_empty() {
+        return false;
+    }
+    if !strict.unwrap_or(false) && t.iter().any(|a| a == n) {
+        return true;
+    }
+    let mut visited = HashSet::default();
+    let mut toProcess = vec![n.clone()];
+    let mut i = 0;
+    while i < toProcess.len() {
+        let current = toProcess[i].clone();
+        for j in 0..=current.getNumChildren() {
+            let child = if j < current.getNumChildren() {
+                current[j].clone()
+            } else if current.hasOperator() {
+                TNode::from(&current.getOperator())
+            } else {
+                break;
+            };
+            if t.iter().any(|a| a == &child) {
                 return true;
             }
             if visited.insert(child.clone()) {
@@ -187,6 +221,16 @@ fn getVariablesInternal(
     let computeFv = computeFv.unwrap_or(true);
     let mut wasShadow = false;
     checkVariablesInternal(n, fvs, scope, &mut wasShadow, Some(computeFv), Some(false))
+}
+
+/// Whether n contains a bound variable that is free in n.
+pub fn hasFreeVar(n: &TNode) -> bool {
+    if n.getNumChildren() == 0 {
+        return n.getKind() == Kind::BOUND_VARIABLE;
+    }
+    let mut fvs = HashSet::default();
+    let mut scope = HashSet::default();
+    getVariablesInternal(n, &mut fvs, &mut scope, Some(false))
 }
 
 /// Get the free variables in n, that is, the subterms of n of kind

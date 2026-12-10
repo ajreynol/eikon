@@ -195,3 +195,210 @@ fn pre_rewrite_type_check_precedes_cache_writes() {
     let n = nm.mkNode(Kind::AND, (nm.mkConst(&true), nm.mkConst(&false)));
     crate::ASSERT_DEATH!(1, rr.rewrite(&n), "Pre-rewriting does not preserve type");
 }
+
+#[test]
+fn uf_beta_reduction_avoids_capture() {
+    use eikon::expr::node_algorithm::{getFreeVariables, hasSubterm_nodes};
+    use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+    use eikon::util::hash::HashSet;
+    let nm = NodeManager::new();
+    let builtin = TheoryBuiltinRewriter::new(&nm);
+    let boolean = TheoryBoolRewriter::new(&nm);
+    let uf = TheoryUfRewriter::new(&nm);
+    let mut rr = Rewriter::new(&nm);
+    register(&mut rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    let x = NodeManager::mkBoundVar("x", &nm.integerType());
+    let y = NodeManager::mkBoundVar("y", &nm.integerType());
+    let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, &x);
+    let body = nm.mkNode(Kind::SUB, (&x, &y));
+    let lambda = nm.mkNode(
+        Kind::LAMBDA,
+        (nm.mkNode(Kind::BOUND_VAR_LIST, (&x, &y)), body),
+    );
+    let app = nm.mkNode(Kind::APPLY_UF, (&lambda, &y, &x));
+    assert_eq!(rr.rewrite(&app), nm.mkNode(Kind::SUB, (&y, &x)));
+    let partial = rr.rewrite(&nm.mkNode(Kind::HO_APPLY, (&lambda, &y)));
+    assert_eq!(partial.getKind(), Kind::LAMBDA);
+    assert_ne!(partial[0][0], *y);
+    assert_eq!(partial[1][0], *y);
+    assert_eq!(partial[1][1], partial[0][0]);
+    let forall = nm.mkNode(
+        Kind::FORALL,
+        (nm.mkNode(Kind::BOUND_VAR_LIST, &y), x.eqNode(&y)),
+    );
+    let lambda = nm.mkNode(Kind::LAMBDA, (&bvl, &forall));
+    let result = rr.rewrite(&nm.mkNode(Kind::APPLY_UF, (&lambda, &y)));
+    assert_eq!(result.getKind(), Kind::FORALL);
+    assert_ne!(result[0][0], *y);
+    let mut free = HashSet::default();
+    assert!(getFreeVariables(&result, &mut free));
+    assert_eq!(free, HashSet::from_iter([y.clone()]));
+    assert!(hasSubterm_nodes(&result, &[y], None));
+    assert!(!hasSubterm_nodes(&result, &[x], None));
+    assert!(!hasSubterm_nodes(&result, &[], None));
+    assert!(!hasSubterm_nodes(
+        &result,
+        std::slice::from_ref(&result),
+        Some(true)
+    ));
+}
+
+#[test]
+fn uf_lambda_normalization_and_eta() {
+    use eikon::ProofRewriteRule;
+    use eikon::expr::node_algorithm::hasFreeVar;
+    use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+    let nm = NodeManager::new();
+    let uf = TheoryUfRewriter::new(&nm);
+    let ty = nm.integerType();
+    let x = NodeManager::mkBoundVar("x", &ty);
+    let y = NodeManager::mkBoundVar("y", &ty);
+    let f = nm.getSkolemManager().mkDummySkolem(
+        "f",
+        &nm.mkFunctionType_args(std::slice::from_ref(&ty), &ty),
+        None,
+    );
+    let eta = nm.mkNode(
+        Kind::LAMBDA,
+        (
+            nm.mkNode(Kind::BOUND_VAR_LIST, &x),
+            nm.mkNode(Kind::APPLY_UF, (&f, &x)),
+        ),
+    );
+    assert_eq!(uf.postRewrite(&eta).d_node, f);
+    let one = nm.mkConstInt(&Rational::from(1));
+    let lx = nm.mkNode(Kind::LAMBDA, (nm.mkNode(Kind::BOUND_VAR_LIST, &x), &one));
+    let ly = nm.mkNode(Kind::LAMBDA, (nm.mkNode(Kind::BOUND_VAR_LIST, &y), &one));
+    let value = uf.postRewrite(&lx).d_node;
+    assert_eq!(value.getKind(), Kind::FUNCTION_ARRAY_CONST);
+    assert_eq!(value, uf.postRewrite(&ly).d_node);
+    assert!(!hasFreeVar(&value));
+    assert!(!hasFreeVar(&lx));
+    assert!(hasFreeVar(&x));
+    // Eta elimination cannot drop a variable still used in an earlier argument.
+    let f2 = nm.getSkolemManager().mkDummySkolem(
+        "f2",
+        &nm.mkFunctionType_args(&[ty.clone(), ty.clone()], &ty),
+        None,
+    );
+    let body = nm.mkNode(Kind::APPLY_UF, (&f2, &x, &x));
+    let lambda = nm.mkNode(Kind::LAMBDA, (nm.mkNode(Kind::BOUND_VAR_LIST, &x), body));
+    assert!(
+        uf.rewriteViaRule(ProofRewriteRule::LAMBDA_ELIM, &lambda)
+            .isNull()
+    );
+}
+
+#[test]
+fn uf_conversion_elimination_preserves_values() {
+    use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+    use eikon::{BitVector, IntToBitVector, Integer, ProofRewriteRule};
+    let nm = NodeManager::new();
+    let uf = TheoryUfRewriter::new(&nm);
+    let eval = Evaluator::new(None, None);
+    let x = NodeManager::mkBoundVar("x", &nm.integerType());
+    for width in [1, 4, 8, 64] {
+        let v = NodeManager::mkBoundVar("v", &nm.mkBitVectorType(width));
+        let ubv = nm.mkNode(Kind::BITVECTOR_UBV_TO_INT, &v);
+        let ubvExpanded = uf.rewriteViaRule(ProofRewriteRule::UBV_TO_INT_ELIM, &ubv);
+        let i2b = nm.mkNode(&nm.mkConst(&IntToBitVector::new(width)), &x);
+        let i2bExpanded = uf.rewriteViaRule(ProofRewriteRule::INT_TO_BV_ELIM, &i2b);
+        for value in [-257, -1, 0, 1, 17, 256] {
+            let iv = nm.mkConstInt(&Rational::from(value));
+            let bv = nm.mkConst(&BitVector::new(width, Integer::from(value)));
+            assert_eq!(
+                eval.eval(
+                    &i2bExpanded,
+                    std::slice::from_ref(&x),
+                    std::slice::from_ref(&iv),
+                    None
+                ),
+                bv
+            );
+            assert_eq!(
+                eval.eval(
+                    &ubvExpanded,
+                    std::slice::from_ref(&v),
+                    std::slice::from_ref(&bv),
+                    None
+                ),
+                nm.mkConstInt(&Rational::from(bv.getConst::<BitVector>().toInteger()))
+            );
+        }
+    }
+}
+
+#[test]
+fn uf_distinct_and_named_rule_contexts() {
+    use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+    use eikon::{BitVector, ProofRewriteRule};
+    let nm = NodeManager::new();
+    let uf = TheoryUfRewriter::new(&nm);
+    let vars: Vec<Node> = (0..11)
+        .map(|_| NodeManager::mkBoundVar("x", &nm.integerType()))
+        .collect();
+    let n10 = nm.mkNode(Kind::DISTINCT, &vars[..10]);
+    let n11 = nm.mkNode(Kind::DISTINCT, &vars);
+    assert_eq!(uf.preRewrite(&n10).d_node.getKind(), Kind::AND);
+    assert_eq!(uf.preRewrite(&n11).d_node, n11);
+    let dupe = nm.mkNode(Kind::DISTINCT, (&vars[0], &vars[1], &vars[0]));
+    let f = nm.mkConst(&false);
+    assert_eq!(uf.preRewrite(&dupe).d_node, f);
+    assert_eq!(
+        uf.findRule(&dupe, &f, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::DISTINCT_FALSE
+    );
+    for ctx in [TheoryRewriteCtx::DSL_SUBCALL, TheoryRewriteCtx::POST_DSL] {
+        assert_eq!(uf.findRule(&dupe, &f, ctx), ProofRewriteRule::NONE);
+    }
+    let bvty = nm.mkBitVectorType(1);
+    let v = NodeManager::mkBoundVar("v", &bvty);
+    let impossible = nm.mkNode(
+        Kind::DISTINCT,
+        (
+            &v,
+            nm.mkConst(&BitVector::new(1, 0)),
+            nm.mkConst(&BitVector::new(1, 1)),
+        ),
+    );
+    assert_eq!(
+        uf.findRule(&impossible, &f, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::DISTINCT_CARD_CONFLICT
+    );
+    let mut rr = Rewriter::new(&nm);
+    assert!(
+        rr.rewriteViaRule(ProofRewriteRule::DISTINCT_FALSE, &dupe)
+            .isNull()
+    );
+    assert_eq!(
+        rr.findRule(&dupe, &f, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::NONE
+    );
+    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    assert_eq!(
+        rr.rewriteViaRule(ProofRewriteRule::DISTINCT_FALSE, &dupe),
+        f
+    );
+    assert_eq!(
+        rr.findRule(&dupe, &f, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::DISTINCT_FALSE
+    );
+}
+
+#[test]
+fn named_rule_subcalls_are_also_registered_before_dsl() {
+    use eikon::ProofRewriteRule;
+    let nm = NodeManager::new();
+    let tr = TheoryBuiltinRewriter::new(&nm);
+    let n = nm.mkConst(&true);
+    // Base rewriteViaRule is the identity; use it to test context registration.
+    tr.registerProofRewriteRule(ProofRewriteRule::LAMBDA_ELIM, TheoryRewriteCtx::DSL_SUBCALL);
+    for ctx in [TheoryRewriteCtx::PRE_DSL, TheoryRewriteCtx::DSL_SUBCALL] {
+        assert_eq!(tr.findRule(&n, &n, ctx), ProofRewriteRule::LAMBDA_ELIM);
+    }
+    assert_eq!(
+        tr.findRule(&n, &n, TheoryRewriteCtx::POST_DSL),
+        ProofRewriteRule::NONE
+    );
+}

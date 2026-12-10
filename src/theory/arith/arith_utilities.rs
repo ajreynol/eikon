@@ -1,0 +1,54 @@
+//! Port of src/theory/arith/arith_utilities.{h,cpp}: eliminateBv2Nat and
+//! eliminateInt2Bv, used by UF's named rewrite rules. The other utilities wait.
+
+use crate::expr::node::{Node, TNode};
+use crate::expr::node_builder::NodeBuilder;
+use crate::theory::bv::utils;
+use crate::{BitVectorExtract, IntToBitVector, Integer, Kind, Rational};
+
+pub fn eliminateBv2Nat(node: &TNode) -> Node {
+    let size = utils::getSize(&node[0]);
+    let nm = node.getNodeManager();
+    let z = nm.mkConstInt(&Rational::from(0));
+    let bvone = utils::mkOne(&nm, 1);
+    let mut i = Integer::from(1);
+    let mut children = Vec::new();
+    for bit in 0..size {
+        let extract = nm.mkNode(&nm.mkConst(&BitVectorExtract::new(bit, bit)), &node[0]);
+        let cond = nm.mkNode(Kind::EQUAL, (&extract, &bvone));
+        children.push(nm.mkNode(Kind::ITE, (&cond, &nm.mkConstInt(&Rational::from(&i)), &z)));
+        i *= Integer::from(2);
+    }
+    if children.len() == 1 {
+        children[0].clone()
+    } else {
+        nm.mkNode(Kind::ADD, children)
+    }
+}
+
+pub fn eliminateInt2Bv(node: &TNode) -> Node {
+    let size = node.getOperator().getConst::<IntToBitVector>().d_size;
+    let nm = node.getNodeManager();
+    let bvzero = utils::mkZero(&nm, 1);
+    let bvone = utils::mkOne(&nm, 1);
+    let mut v = Vec::new();
+    let mut i = Integer::from(2);
+    while v.len() < size as usize {
+        let modu = nm.mkNode(
+            Kind::INTS_MODULUS_TOTAL,
+            (&node[0], &nm.mkConstInt(&Rational::from(&i))),
+        );
+        let half = nm.mkConstInt(&Rational::new_frac(i.clone(), Integer::from(2)));
+        let cond = nm.mkNode(Kind::GEQ, (&modu, &half));
+        v.push(nm.mkNode(Kind::ITE, (&cond, &bvone, &bvzero)));
+        i *= Integer::from(2);
+    }
+    if v.len() == 1 {
+        return v[0].clone();
+    }
+    let mut result = NodeBuilder::new(&nm, Some(Kind::BITVECTOR_CONCAT));
+    for child in v.iter().rev() {
+        let _ = &mut result << child;
+    }
+    result.constructNode()
+}

@@ -590,6 +590,21 @@ def main():
                   re.findall(r"case (THEORY_\w+): return RewriteAttibute<(THEORY_\w+)>::(\w+)\(node(?:, cache)?\)", cpp),
                   also={"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT})
 
+    # The incremental custom rewrite-rule enum keeps the header's order and
+    # printed names. Other custom and RARE identifiers are not ported yet.
+    rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
+    cpp = read(os.path.join(ROOT, "deps", "cvc5", "include", "cvc5", "cvc5_proof_rule.h"))
+    rules = rust_enum(rs, "pub enum ProofRewriteRule")
+    theirs = re.findall(r"EVALUE\((\w+)\)", block(cpp, "enum ENUM(ProofRewriteRule)", "};"))
+    ok &= compare("ProofRewriteRule: ported identifiers, in order", rules,
+                  [r for r in theirs if r in rules], kinds=False)
+    rs = read(os.path.join(ROOT, "src", "api", "cpp", "cvc5_proof_rule.rs"))
+    cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "api", "cpp", "cvc5_proof_rule_template.cpp"))
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', rs))
+    theirs = dict(re.findall(r'case ProofRewriteRule::(\w+):\s*return "([^"]+)";', cpp))
+    ok &= compare("ProofRewriteRule: ported printed names", ours,
+                  {r: theirs[r] for r in rules if r in theirs}, kinds=False)
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 

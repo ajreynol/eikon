@@ -40,6 +40,7 @@ pub use crate::expr::sequence::{Sequence, SequenceHashFunction};
 pub use crate::expr::skolem_manager::SkolemManager;
 pub use crate::expr::sort_to_term::{SortToTerm, SortToTermHashFunction};
 pub use crate::expr::type_node::{TypeNode, TypeNodeHashFunction};
+pub use crate::include::cvc5::cvc5_proof_rule::ProofRewriteRule;
 pub use crate::include::cvc5::cvc5_skolem_id::{SkolemId, SkolemIdHashFunction};
 pub use crate::include::cvc5::cvc5_types::{UnknownExplanation, modes};
 pub use crate::options::language::{Language, language};

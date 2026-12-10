@@ -427,6 +427,24 @@ compare. Meanwhile:
   unit tests and `scripts/compare-nodes --rewriter --assertions --self-check`,
   which runs the randomized scenario with assertions and resource limits,
   explicitly without comparing it to the release reference.
+  `scripts/compare-nodes --uf-rewriter` additionally registers the UF
+  rewriter, comparing pre/post/full rewriting and named-rule dispatch and
+  lookup (directly and through the core). It covers simultaneous and partial
+  beta reduction, capture avoidance, nested and duplicate binders, eta
+  elimination, constant-lambda normalization, distinct's cardinality and
+  size thresholds, and signed/unsigned integer/bit-vector conversions.
+  Arithmetic and BV rewriters remain identity cases in this harness; their
+  generated terms are compared without further normalization. This mode has
+  the same assertion-only self-check option. The evaluator's upstream `loop`
+  regression now uses UF beta reduction, followed by evaluation of the
+  residual BV operations; comparing the first result directly to a constant
+  waits for the BV rewriter.
+  The nine custom `ProofRewriteRule` identifiers used by UF, plus `NONE`,
+  are ported incrementally in the header's order, with their printed names
+  checked by `compare-generated`. Other custom/RARE identifiers and proof
+  generation wait for their users. No rule numbers are emitted into proof
+  terms yet. Boolean named rules also still wait; ordinary
+  Boolean/builtin rewriting was ported earlier.
 
 ## Where a cvc5 file is in eikon
 

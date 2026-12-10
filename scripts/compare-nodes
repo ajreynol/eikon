@@ -118,7 +118,7 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
-                             [--rewriter]
+                             [--rewriter | --uf-rewriter]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -1571,6 +1571,182 @@ def rewriter_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def uf_rewriter_script(seed, count):
+    """UF pre/post/full and named rewrites, with Boolean/builtin support.
+
+    All other theories use builtin's identity cases on both sides. Expansions
+    into arithmetic/BV terms are compared as terms, with exact relative ids.
+    Arguments with bound variables exercise capture avoidance independently of
+    beta reduction. Higher-order terms are retained because safe-mode internals
+    build them, even though safe mode refuses higher-order input.
+    """
+    rng = random.Random(seed)
+    lines = ["RI uf"]
+    live = 0
+
+    def push(line):
+        nonlocal live
+        lines.append(line)
+        live += 1
+        return live - 1
+
+    def node(k, *args):
+        return push(f"N {k} " + " ".join(map(str, args)))
+
+    def lam(vs, body):
+        return node("LAMBDA", node("BOUND_VAR_LIST", *vs), body)
+
+    def rewrite(n):
+        lines.extend([f"RU p {n}", f"RU q {n}"])
+        r = push(f"RW {n}")
+        push(f"RW {n}")
+        push(f"RW {r}")
+        return r
+
+    def rule(id, n, lookup=True):
+        r = push(f"UR d {id} {n}")
+        push(f"UR r {id} {n}")
+        if lookup:
+            for ctx in ["PRE_DSL", "DSL_SUBCALL", "POST_DSL"]:
+                lines.extend([f"RF d {ctx} {n} {r}", f"RF r {ctx} {n} {r}"])
+        return r
+
+    ints = [push(f"Z {i}") for i in [-17, -1, 0, 1, 2, 17, 255, 256]]
+    vs = [push(f"B x{i} I") for i in range(12)]
+    bs = [push(f"B b{i} B") for i in range(4)]
+    t, f = push("C 1"), push("C 0")
+    fi, fii, pi = [push(f"S f{i} {ty}") for i, ty in enumerate(["FII", "FIII", "FIB"])]
+    uv = [push(f"B u{i} N0") for i in range(12)]
+    ucs = [push(f"UV N0 {i}") for i in range(3)]
+    bv = {w: [push(f"B v{w}_{i} V{w}") for i in range(5)] for w in [1, 2, 4, 8, 16, 64]}
+    x, y, z = vs[:3]
+    # Simultaneous beta reduction, full and partial HO_APPLY, eta elimination,
+    # constant-lambda normalization and canonical function constants.
+    for l, args in [
+        (lam([x], x), [y]),
+        (lam([x, y], node("SUB", x, y)), [y, x]),
+        (lam([x], ints[3]), [z]),
+        (lam([x], node("APPLY_UF", fi, x)), [y]),
+        (lam([y], node("APPLY_UF", fii, x, y)), [z]),
+        (lam([y], node("APPLY_UF", fii, y, y)), [x]),
+        (lam([x], node("ITE", node("EQUAL", x, ints[3]), ints[4], ints[2])), [y]),
+        (lam([x], node("ITE", node("EQUAL", x, ints[3]), node("APPLY_UF", fi, x), ints[2])), [y]),
+    ]:
+        rewrite(l)
+        rule("LAMBDA_ELIM", l, False)
+        app = node("APPLY_UF", l, *args)
+        rule("BETA_REDUCE", app)
+        rule("MACRO_LAMBDA_CAPTURE_AVOID", app, False)
+        rewrite(app)
+        h = l
+        for a in args:
+            h = node("HO_APPLY", h, a)
+            rule("BETA_REDUCE", h, False)
+            rewrite(h)
+    # Lambda arguments can be captured by a nested quantifier or an unapplied
+    # argument in a partial beta reduction. Also exercise shadowed top binders.
+    for binders in [[y], [x], [y, z], [x, x]]:
+        body = node("FORALL", node("BOUND_VAR_LIST", *binders), node("EQUAL", x, y))
+        l = lam([x], body)
+        app = node("APPLY_UF", l, y)
+        rule("MACRO_LAMBDA_CAPTURE_AVOID", app)
+        rewrite(app)
+    l = lam([x, y], node("EQUAL", x, y))
+    app = node("HO_APPLY", l, y)
+    rule("MACRO_LAMBDA_CAPTURE_AVOID", app)
+    rewrite(app)
+    duplicate = lam([x, x], x)
+    rewrite(node("APPLY_UF", duplicate, y, z))
+    for app in [node("APPLY_UF", node("ITE", bs[0], fi, fi), x),
+                node("APPLY_UF", fii, x), node("HO_APPLY", fi, x)]:
+        rewrite(app)
+    fc = push("M F I I")
+    rewrite(node("APPLY_UF", fc, x))
+    rewrite(node("HO_APPLY", fc, y))
+    # UF-owned equalities, including distinct uninterpreted constants.
+    for a, b in [(uv[1], uv[0]), (uv[0], uv[0]), (ucs[0], ucs[1]), (fi, fi)]:
+        rewrite(node("EQUAL", a, b))
+    distincts = [node("DISTINCT", *cs) for cs in [
+        [x, y], [x, y, x], vs[:10], vs[:11], ints[:3],
+        bs[:3], [t, f], bv[1][:3], bv[2][:5], uv[:3], ucs,
+    ]]
+    for n in distincts:
+        for id in ["DISTINCT_CARD_CONFLICT", "DISTINCT_FALSE", "DISTINCT_TRUE", "DISTINCT_ELIM"]:
+            rule(id, n)
+        rewrite(n)
+    # Conversion constants and every width relation in int2bv(bv2nat(x)).
+    for w in bv:
+        op = push(f"U INT_TO_BITVECTOR {w}")
+        for i in ints:
+            n = node("INT_TO_BITVECTOR", op, i)
+            rewrite(n)
+        for value in [0, 1, (1 << min(w, 63)) - 1]:
+            v = push(f"U bv {w} {value}")
+            for k in ["BITVECTOR_UBV_TO_INT", "BITVECTOR_SBV_TO_INT"]:
+                n = node(k, v)
+                rewrite(n)
+                lines.append(f"EVR 196608 {n} 0")
+        ubv = node("BITVECTOR_UBV_TO_INT", bv[w][0])
+        rule("UBV_TO_INT_ELIM", ubv)
+        for width in bv:
+            op2 = push(f"U INT_TO_BITVECTOR {width}")
+            rewrite(node("INT_TO_BITVECTOR", op2, ubv))
+        i2b = node("INT_TO_BITVECTOR", op, x)
+        rule("INT_TO_BV_ELIM", i2b)
+        rewrite(node("BITVECTOR_UBV_TO_INT", i2b))
+    # Inapplicable named rules, including the default NONE case.
+    for id in ["NONE", "BETA_REDUCE", "LAMBDA_ELIM", "UBV_TO_INT_ELIM", "INT_TO_BV_ELIM",
+               "MACRO_LAMBDA_CAPTURE_AVOID", "DISTINCT_CARD_CONFLICT", "DISTINCT_FALSE",
+               "DISTINCT_TRUE", "DISTINCT_ELIM"]:
+        rule(id, node("APPLY_UF", fi, x), False)
+
+    while len(lines) < count:
+        kind = rng.randrange(6)
+        if kind < 3:
+            variables = rng.sample(vs[:4], rng.randint(1, 3))
+            a, b = rng.choices(vs[:4] + ints, k=2)
+            if kind == 0:
+                body = node(rng.choice(["ADD", "SUB", "MULT"]), a, b)
+            elif kind == 1:
+                body = node("FORALL", node("BOUND_VAR_LIST", rng.choice(vs[:4])), node("EQUAL", a, b))
+            else:
+                body = node("APPLY_UF", fii, a, b)
+            l = lam(variables, body)
+            args = rng.choices(vs[:4] + ints, k=len(variables))
+            if rng.random() < 0.55:
+                app = node("APPLY_UF", l, *args)
+            else:
+                app = node("HO_APPLY", rewrite(l) if kind == 1 else l, args[0])
+            rule("MACRO_LAMBDA_CAPTURE_AVOID" if kind == 1 else rng.choice(["BETA_REDUCE", "MACRO_LAMBDA_CAPTURE_AVOID"]), app, False)
+            rewrite(app)
+            if rng.random() < 0.3:
+                rewrite(l)
+        elif kind == 3:
+            pool = rng.choice([vs, uv, ucs, ints, bs, bv[1], bv[2], bv[8]])
+            n = node("DISTINCT", *rng.choices(pool, k=rng.randint(2, 12)))
+            rule(rng.choice(["DISTINCT_CARD_CONFLICT", "DISTINCT_FALSE", "DISTINCT_TRUE", "DISTINCT_ELIM"]), n)
+            rewrite(n)
+        elif kind == 4:
+            w = rng.choice(list(bv))
+            op = push(f"U INT_TO_BITVECTOR {w}")
+            i2b = node("INT_TO_BITVECTOR", op, rng.choice(vs + ints))
+            if rng.random() < 0.5:
+                rule("INT_TO_BV_ELIM", i2b)
+                rewrite(node("BITVECTOR_UBV_TO_INT", i2b))
+            else:
+                ubv = node("BITVECTOR_UBV_TO_INT", rng.choice(bv[rng.choice(list(bv))]))
+                rule("UBV_TO_INT_ELIM", ubv)
+                rewrite(node("INT_TO_BITVECTOR", op, ubv))
+        else:
+            w = rng.choice(list(bv))
+            v = rng.choice(bv[w])
+            n = node(rng.choice(["BITVECTOR_UBV_TO_INT", "BITVECTOR_SBV_TO_INT"]), v)
+            rewrite(n)
+            value = push(f"U bv {w} {rng.getrandbits(w)}")
+            lines.append(f"EVR 196608 {n} 1 {v} {value}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -1581,20 +1757,24 @@ def main():
                     help="compare evaluation, substitutions, caches and indexed operators")
     ap.add_argument("--rewriter", action="store_true",
                     help="compare Boolean/builtin rewriting, caches, evaluation and converters")
+    ap.add_argument("--uf-rewriter", action="store_true",
+                    help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--self-check", action="store_true",
-                    help="run --rewriter --assertions without comparing to the release reference")
+                    help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
                     help="stop a side that uses more than this many MB")
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if args.evaluator and args.rewriter:
-        ap.error("choose either --evaluator or --rewriter")
-    if args.self_check and not (args.rewriter and args.assertions):
-        ap.error("--self-check requires --rewriter --assertions")
-    if args.rewriter and args.assertions and not args.self_check:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter]) > 1:
+        ap.error("choose one of --evaluator, --rewriter or --uf-rewriter")
+    rewriting = args.rewriter or args.uf_rewriter
+    if args.self_check and not (rewriting and args.assertions):
+        ap.error("--self-check requires --rewriter or --uf-rewriter, with --assertions")
+    if rewriting and args.assertions and not args.self_check:
+        mode = "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
-                 "compare with --rewriter and run assertions with --rewriter --assertions --self-check")
+                 f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
     if subprocess.run([os.path.join(ROOT, "scripts", "check-pin"), "--reference"]).returncode:
         return 2
@@ -1607,7 +1787,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (rewriter_script(args.seed, args.count) if args.rewriter else
+    data = (uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
+            rewriter_script(args.seed, args.count) if args.rewriter else
             evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count))
     if args.self_check:
         ours = run_limited([eikon], data, args.max_memory, args.timeout)
@@ -1622,7 +1803,7 @@ def main():
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
     made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
@@ -1696,7 +1877,8 @@ def main():
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RB ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "

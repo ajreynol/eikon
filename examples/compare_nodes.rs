@@ -8,6 +8,7 @@ use std::hash::Hash;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
+use eikon::ProofRewriteRule;
 use eikon::base::exception::catch;
 use eikon::base::ostream::stringstream;
 use eikon::context::cdhashmap::CDHashMap;
@@ -36,8 +37,9 @@ use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
-use eikon::theory::theory_id::{THEORY_BOOL, THEORY_LAST, TheoryId};
-use eikon::theory::theory_rewriter::TheoryRewriter;
+use eikon::theory::theory_id::{THEORY_BOOL, THEORY_LAST, THEORY_UF, TheoryId};
+use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
+use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
@@ -45,6 +47,22 @@ use eikon::{
     Node, NodeManager, Rational, RegExpLoop, RegExpRepeat, SkolemId, SkolemManager, TypeNode,
     UninterpretedSortValue, UnsatCore, stream,
 };
+
+fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
+    match s {
+        "NONE" => ProofRewriteRule::NONE,
+        "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
+        "DISTINCT_CARD_CONFLICT" => ProofRewriteRule::DISTINCT_CARD_CONFLICT,
+        "UBV_TO_INT_ELIM" => ProofRewriteRule::UBV_TO_INT_ELIM,
+        "INT_TO_BV_ELIM" => ProofRewriteRule::INT_TO_BV_ELIM,
+        "DISTINCT_FALSE" => ProofRewriteRule::DISTINCT_FALSE,
+        "DISTINCT_TRUE" => ProofRewriteRule::DISTINCT_TRUE,
+        "BETA_REDUCE" => ProofRewriteRule::BETA_REDUCE,
+        "LAMBDA_ELIM" => ProofRewriteRule::LAMBDA_ELIM,
+        "MACRO_LAMBDA_CAPTURE_AVOID" => ProofRewriteRule::MACRO_LAMBDA_CAPTURE_AVOID,
+        _ => panic!("unknown rewrite rule {s}"),
+    }
+}
 
 /// `datatypes`: the datatypes declared so far (D<m>).
 fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
@@ -713,6 +731,7 @@ fn main() {
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
     let boolean = std::cell::OnceCell::new();
+    let uf = std::cell::OnceCell::new();
     let mut rr = Rewriter::new(&nm);
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -732,16 +751,40 @@ fn main() {
                 rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
             }
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
+            if f.get(1) == Some(&"uf") {
+                let uf = uf.get_or_init(|| TheoryUfRewriter::new(&nm));
+                rr.registerTheoryRewriter(THEORY_UF, Some(uf));
+            }
             writeln!(out, "-").unwrap();
             continue;
         }
-        if f[0] == "RB" {
-            let n = &live[f[2].parse::<usize>().unwrap()];
-            let boolean = boolean.get().unwrap();
-            let r = if f[1] == "p" {
-                boolean.preRewrite(n)
+        if f[0] == "RF" {
+            let ctx = match f[2] {
+                "PRE_DSL" => TheoryRewriteCtx::PRE_DSL,
+                "DSL_SUBCALL" => TheoryRewriteCtx::DSL_SUBCALL,
+                _ => TheoryRewriteCtx::POST_DSL,
+            };
+            let a = &live[f[3].parse::<usize>().unwrap()];
+            let b = &live[f[4].parse::<usize>().unwrap()];
+            let r = if f[1] == "d" {
+                uf.get().unwrap().findRule(a, b, ctx)
             } else {
-                boolean.postRewrite(n)
+                rr.findRule(a, b, ctx)
+            };
+            writeln!(out, "rule= {r}").unwrap();
+            continue;
+        }
+        if f[0] == "RB" || f[0] == "RU" {
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let theory: &dyn TheoryRewriter = if f[0] == "RB" {
+                boolean.get().unwrap()
+            } else {
+                uf.get().unwrap()
+            };
+            let r = if f[1] == "p" {
+                theory.preRewrite(n)
+            } else {
+                theory.postRewrite(n)
             };
             writeln!(
                 out,
@@ -1087,6 +1130,15 @@ fn main() {
         }
         let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "UR" => {
+                let rule = rewriteRuleOf(f[2]);
+                let n = &live[f[3].parse::<usize>().unwrap()];
+                if f[1] == "d" {
+                    uf.get().unwrap().rewriteViaRule(rule, n)
+                } else {
+                    rr.rewriteViaRule(rule, n)
+                }
+            }
             "RW" => rr.rewrite(&live[f[1].parse::<usize>().unwrap()]),
             "CS" => SubtypeElimNodeConverter::new(&nm)
                 .convert(&live[f[1].parse::<usize>().unwrap()], None),
@@ -1185,8 +1237,12 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
-        if matches!(f[0], "RW" | "CS" | "SH" | "NC") {
-            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR") {
+            if n.isNull() {
+                writeln!(out, "cv= null").unwrap();
+            } else {
+                writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            }
             live.push(n);
             continue;
         }

@@ -50,6 +50,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   `--rewriter --assertions --self-check` runs its randomized assertion checks;
   extra debug allocations can change term order, so it does not compare them
   with the release reference.
+- `scripts/compare-nodes --uf-rewriter` adds UF pre/post/full and named
+  rewriting: beta reduction, capture avoidance, lambda normalization,
+  distinct and integer/bit-vector conversions. Run it after changing the UF
+  rewriter or its helpers; also run `--uf-rewriter --assertions --self-check`.
 
 ## Rules
 

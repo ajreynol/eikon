@@ -18,7 +18,7 @@ AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
 cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
-caches, Boolean and builtin rewriting and the node converters they use.
+caches, Boolean, builtin and UF rewriting and the node converters they use.
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -114,6 +114,11 @@ evaluation with rewriting, and node conversion. It uses the builtin
 rewriter's identity cases for theories whose rewriters are not ported yet.
 Add `--assertions --self-check` to run its randomized assertions separately
 from the release-reference comparison.
+`scripts/compare-nodes --uf-rewriter` adds UF rewriting: beta reduction,
+capture avoidance, lambda normalization, distinct, integer/bit-vector
+conversions and named-rule dispatch and lookup. Arithmetic and BV rewriters
+still wait, so their generated terms are compared without further normalization.
+This mode also supports `--assertions --self-check`.
 
 ## The name
 
