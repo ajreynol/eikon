@@ -57,6 +57,7 @@ mod theory {
     mod arith_poly_norm_white;
     mod arith_rewrite_atom_white;
     mod arith_rewriter_white;
+    mod arith_subs_white;
     mod evaluator_white;
     mod rewriter_white;
     mod theory_sets_type_enumerator_white;

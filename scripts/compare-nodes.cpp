@@ -3,6 +3,14 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   SA new|clear [s]       arithmetic substitutions
+//   SA add|baseadd s v r  arithmetic or inherited generic insertion
+//   SA apply s i flag|-   filtered substitution; retain result
+//   SA baseapply s i      generic substitution; retain result
+//   SA state s            dump ordered entries
+//   SA traverse i flag|- shouldTraverse
+//   SA has i target flag|- hasArithSubterm
+//   SA context i flag|- value index  initial/child/operator context values
 //   SS new|drop|clear [s]  manage ordered substitution objects
 //   SS add s v r|-        add mapping or fresh skolem; null adds explicit null
 //   SS fresh s i...       fresh skolems for a vector; pairs s v r... adds pairs
@@ -287,6 +295,7 @@
 #include "expr/algorithm/flatten.h"
 #include "expr/aci_norm.h"
 #include "expr/subs.h"
+#include "theory/arith/arith_subs.h"
 #include "smt/env.h"
 #include "theory/arith/operator_elim.h"
 #include "theory/arith/arith_rewriter.h"
@@ -1233,6 +1242,7 @@ int main()
   NodeManager nm;
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
+  std::vector<theory::arith::ArithSubs> arithSubstitutions;
   std::vector<std::unique_ptr<Subs>> substitutions;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
@@ -1255,6 +1265,20 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "SA") {
+      using theory::arith::ArithSubs;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "new") {arithSubstitutions.emplace_back(); std::cout << "-\n";}
+      else if (action == "clear") {size_t s; in >> s; arithSubstitutions[s].clear(); std::cout << "-\n";}
+      else if (action == "add" || action == "baseadd") {size_t s,v,r; in >> s >> v >> r; if (action == "add") arithSubstitutions[s].addArith(live[v],live[r]); else arithSubstitutions[s].add(live[v],live[r]); std::cout << "-\n";}
+      else if (action == "state") {size_t s; in >> s; const auto& sub=arithSubstitutions[s]; std::cout << "sa= len:" << sub.size(); for (size_t i=0;i<sub.size();i++) std::cout << " " << sub.d_vars[i].getId() << " " << sub.d_subs[i].getId(); std::cout << "\n";}
+      else if (action == "traverse") {size_t i; std::string flag; in >> i >> flag; std::cout << "sa= " << tf(flag == "-" ? ArithSubs::shouldTraverse(live[i]) : ArithSubs::shouldTraverse(live[i],flag == "1")) << "\n";}
+      else if (action == "has") {size_t i,t; std::string flag; in >> i >> t >> flag; std::cout << "sa= " << tf(flag == "-" ? ArithSubs::hasArithSubterm(live[i],live[t]) : ArithSubs::hasArithSubterm(live[i],live[t],flag == "1")) << "\n";}
+      else if (action == "context") {size_t i,index; uint32_t val; std::string flag; in >> i >> flag >> val >> index; theory::arith::ArithSubsTermContext ctx(flag != "0"); std::cout << "sa= init:" << ctx.initialValue() << " child:" << ctx.computeValue(live[i],val,index) << " op:" << ctx.computeValueOp(live[i],val) << "\n";}
+      else {size_t s,i; in >> s >> i; Node n; if (action == "baseapply") n=arithSubstitutions[s].apply(live[i]); else {std::string flag; in >> flag; n=flag == "-" ? arithSubstitutions[s].applyArith(live[i]) : arithSubstitutions[s].applyArith(live[i],flag == "1");} std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);}
       continue;
     }
     if (op == "SS") {

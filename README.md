@@ -20,7 +20,7 @@ print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin, UF, BV and arithmetic pre/post rewriting, Boolean
 NNF and ACI normalization, the node converters they use, ordered substitution
-utilities (`src/expr/subs`), and the BV rules and
+utilities (`src/expr/subs`, `src/theory/arith/arith_subs`), and the BV rules and
 strategies; and arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
 and arithmetic monomial-sum helpers (`src/theory/arith/arith_msum`) and
 factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
@@ -177,6 +177,11 @@ terms, and supports `--assertions --self-check`.
 forward/reverse application, duplicate and null mappings, fresh skolems,
 range updates and self-aliasing. Use `--count 100000` for reclamation stress;
 it also supports `--assertions --self-check`.
+
+`scripts/compare-nodes --arith-substitutions` compares arithmetic substitution
+with foreign-theory and nonlinear traversal boundaries, mixed Int/Real
+replacements, subterm search and arithmetic term-context propagation. It also
+supports `--assertions --self-check`.
 
 ## The name
 

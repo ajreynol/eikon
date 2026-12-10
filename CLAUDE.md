@@ -86,6 +86,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   application, range updates and aliasing. Run it after changing
   `src/expr/subs.rs`; also run `--substitutions --assertions --self-check`.
   Use `--count 100000` for temporary range-node reclamation stress.
+- `scripts/compare-nodes --arith-substitutions` compares ArithSubs application,
+  traversal/search boundaries and ArithSubsTermContext. Run it after changing
+  `src/theory/arith/arith_subs.rs`, `isExtendedNonLinearKind` or the base
+  `TermContext` interface; also run
+  `--arith-substitutions --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

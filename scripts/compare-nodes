@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2198,6 +2198,105 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def arith_substitutions_script(seed,count):
+    """Filtered arithmetic substitution, traversal boundaries and term context."""
+    rng=random.Random(seed)
+    lines,types=[],[]
+    def push(line,t):
+        lines.append(line); i=len(types); types.append(t); return i
+    def node(k,*args,t=None):
+        n=push(f"N {k} "+" ".join(map(str,args)),t or types[args[0]])
+        lines.append(f"G {n} 1")
+        return n
+    def apply(s,n,flag="-"):
+        r=push(f"SA apply {s} {n} {flag}","A")
+        lines.append(f"G {r} 1")
+        return r
+    iv=[push(f"B arsub_i_{j} I","I") for j in range(4)]
+    rv=[push(f"B arsub_r_{j} R","R") for j in range(4)]
+    ints=[push(f"Z {i}","I") for i in [-1,0,1,3]]
+    reals=[push(f"Q {a} {b}","R") for a,b in [(-1,1),(0,1),(1,2),(3,2)]]
+    f=push("B arsub_f FII","FII")
+    string=push("B arsub_string G","G")
+    bv=push("B arsub_bv V8","V8")
+    arr=push("B arsub_arr AII","AII")
+    foreign=[node("APPLY_UF",f,iv[0],t="I"),node("STRING_LENGTH",string,t="I"),
+             node("BITVECTOR_UBV_TO_INT",bv,t="I"),node("SELECT",arr,iv[0],t="I")]
+    power=node("POW2",iv[0],t="I")
+    nl=node("NONLINEAR_MULT",iv[0],iv[1],t="I")
+    mult=node("MULT",iv[0],iv[1],t="I")
+    children=iv+rv+ints+reals+foreign+[power,nl,mult]
+    intterms=iv+ints+foreign+[power,nl,mult,
+        node("TO_INTEGER",rv[0],t="I"),node("INTS_ISPOW2",iv[0],t="B"),
+        node("INTS_LOG2",iv[0],t="I"),node("INTS_MODULUS_TOTAL",iv[0],ints[3],t="I"),
+        node("INTS_DIVISION_TOTAL",iv[1],iv[2],t="I")]
+    safe=iv+rv+ints+reals+foreign
+    for k in ["ADD","MULT","NONLINEAR_MULT"]:
+        intterms.append(node(k,iv[0],foreign[0],iv[1],t="I"))
+        safe.append(node(k,rv[0],iv[0],reals[2],t="R"))
+    safe += [node("ADD",iv[0],rv[0],t="R"),node("NEG",rv[0],t="R"),node("ABS",rv[1],t="R")]
+    gt=node("GEQ",iv[0],iv[1],t="B")
+    boolterm=node("AND",gt,node("IS_INTEGER",rv[0],t="B"),t="B")
+    intterms += [gt,boolterm,node("ITE",gt,iv[0],iv[1],t="I")]
+    op2=push(f"GO DIVISIBLE {ints[2]}","O")
+    op3=push(f"GO DIVISIBLE {ints[3]}","O")
+    divisible=node("DIVISIBLE",op2,iv[0],t="B")
+    intterms.append(divisible)
+    for _ in range(4): lines.append("SA new")
+    lines.extend([f"SA add 0 {iv[0]} {ints[3]}",f"SA add 0 {iv[1]} {iv[2]}",
+                  f"SA add 0 {iv[0]} {ints[2]}",f"SA baseadd 0 {op2} {op3}",
+                  f"SA add 1 {rv[0]} {reals[2]}",f"SA add 1 {rv[1]} {iv[1]}",
+                  f"SA add 2 {iv[0]} {reals[2]}"])
+    for n in intterms:
+        for flag in ["-",0,1]: apply(0,n,flag)
+        # Compare with unfiltered substitution on shallow, correctly typed terms.
+        if n != power: push(f"SA baseapply 0 {n}","A")
+    for s in [1,2]:
+        for n in safe:
+            for flag in ["-",0,1]: apply(s,n,flag)
+    for n in children+[boolterm,divisible,f,string,bv,arr]:
+        for flag in ["-",0,1]:
+            lines.append(f"SA traverse {n} {flag}")
+            for t in [iv[0],rv[0],n,op2]: lines.append(f"SA has {n} {t} {flag}")
+            for val in [0,1,17,4294967295]: lines.append(f"SA context {n} {flag} {val} 0")
+    # Whole opaque terms remain replaceable, regardless of the traversal flag.
+    for n in foreign+[power,nl]+ints[:1]:
+        lines.append("SA clear 3")
+        lines.append(f"SA add 3 {n} {iv[3]}")
+        for flag in ["-",0,1]: apply(3,n,flag)
+    lines.append("SA clear 3")
+    # A large shared DAG uses the iterative visited cache. Query traversal here;
+    # native tests also apply through a 3000-level chain without recursion.
+    shared=iv[0]
+    for _ in range(200): shared=node("ADD",shared,iv[1],t="I")
+    apply(0,shared)
+    lines.append(f"SA has {shared} {iv[0]} 1")
+    while len(lines)<count:
+        choice=rng.randrange(7)
+        s=rng.randrange(3)
+        pool=intterms if s == 0 else safe
+        if choice<3:
+            n=rng.choice(pool); apply(s,n,rng.choice(["-",0,1]))
+        elif choice==3:
+            n=rng.choice(children+pool)
+            lines.append(f"SA has {n} {rng.choice(children+[n])} {rng.randrange(2)}")
+        elif choice==4:
+            n=rng.choice(children+pool)
+            lines.append(f"SA context {n} {rng.randrange(2)} {rng.choice([0,1,2,17,4294967295])} 0")
+        elif choice==5:
+            lines.append(f"SA traverse {rng.choice(children+pool)} {rng.choice(['-',0,1])}")
+        else:
+            lines.append(f"SA clear {s}")
+            if s == 0:
+                for a,b in zip(rng.choices(iv,k=4),rng.choices(iv+ints,k=4)): lines.append(f"SA add {s} {a} {b}")
+            elif s == 1:
+                for a,b in zip(rng.choices(rv,k=4),rng.choices(rv+iv+ints+reals,k=4)): lines.append(f"SA add {s} {a} {b}")
+            else:
+                for a,b in zip(rng.choices(iv,k=4),rng.choices(rv+reals,k=4)): lines.append(f"SA add {s} {a} {b}")
+            lines.append(f"SA state {s}")
+    return "\n".join(lines)+"\n"
+
+
 def substitutions_script(seed,count):
     """Ordered mappings, simultaneous substitution and self-aliasing updates."""
     rng=random.Random(seed)
@@ -3474,6 +3573,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--arith-substitutions", action="store_true",
+                    help="compare filtered arithmetic substitution, boundaries and term context")
     ap.add_argument("--substitutions", action="store_true",
                     help="compare ordered substitutions, aliasing, range updates and garbage collection")
     ap.add_argument("--aci-norm", action="store_true",
@@ -3495,13 +3596,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -3516,7 +3617,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (substitutions_script(args.seed,args.count) if args.substitutions else
+    data = (arith_substitutions_script(args.seed,args.count) if args.arith_substitutions else
+            substitutions_script(args.seed,args.count) if args.substitutions else
             aci_norm_script(args.seed, args.count) if args.aci_norm else
             arith_rewriter_script(args.seed, args.count) if args.arith_rewriter else
             arith_atom_script(args.seed, args.count) if args.arith_atom else
@@ -3542,8 +3644,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
@@ -3641,6 +3743,7 @@ def main():
           f"{sum(line.startswith('AR ') for line in lines)} arithmetic atom helpers, "
           f"{sum(line.startswith('AC ') for line in lines)} ACI operations, "
           f"{sum(line.startswith('SS ') for line in lines)} substitution operations, "
+          f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "

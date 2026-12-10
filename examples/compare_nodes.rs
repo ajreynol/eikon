@@ -9,6 +9,7 @@ use std::io::{BufRead, Write};
 use std::rc::Rc;
 
 use eikon::ProofRewriteRule;
+use eikon::TermContext;
 use eikon::base::exception::catch;
 use eikon::base::ostream::stringstream;
 use eikon::context::cdhashmap::CDHashMap;
@@ -34,6 +35,7 @@ use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_rewriter::{ArithRewriter, flattenAndCollectSum};
+use eikon::theory::arith::arith_subs::{ArithSubs, ArithSubsTermContext};
 use eikon::theory::arith::arith_utilities::castToReal;
 use eikon::theory::arith::rewriter::addition as aa;
 use eikon::theory::arith::rewriter::node_utils as an;
@@ -957,6 +959,7 @@ fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
+    let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
     let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
@@ -976,6 +979,85 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "SA" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let flag = |s: &str| if s == "-" { None } else { Some(s == "1") };
+            let tf = |b| if b { "t" } else { "f" };
+            match f[1] {
+                "new" => {
+                    arith_substitutions.push(ArithSubs::default());
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    arith_substitutions[idx(2)].clear();
+                    writeln!(out, "-").unwrap();
+                }
+                "add" | "baseadd" => {
+                    let s = &arith_substitutions[idx(2)];
+                    let (v, r) = (&live[idx(3)], &live[idx(4)]);
+                    if f[1] == "add" {
+                        s.addArith(v, r);
+                    } else {
+                        s.add(v, Some(r));
+                    }
+                    writeln!(out, "-").unwrap();
+                }
+                "state" => {
+                    let s = &arith_substitutions[idx(2)];
+                    write!(out, "sa= len:{}", s.size()).unwrap();
+                    for (v, r) in s.d_vars.borrow().iter().zip(s.d_subs.borrow().iter()) {
+                        write!(out, " {} {}", v.getId(), r.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "traverse" => {
+                    writeln!(
+                        out,
+                        "sa= {}",
+                        tf(ArithSubs::shouldTraverse(&live[idx(2)], flag(f[3])))
+                    )
+                    .unwrap();
+                }
+                "has" => {
+                    writeln!(
+                        out,
+                        "sa= {}",
+                        tf(ArithSubs::hasArithSubterm(
+                            &live[idx(2)],
+                            &live[idx(3)],
+                            flag(f[4])
+                        ))
+                    )
+                    .unwrap();
+                }
+                "context" => {
+                    let ctx = ArithSubsTermContext::new(flag(f[3]));
+                    let val = f[4].parse::<u32>().unwrap();
+                    let n = &live[idx(2)];
+                    writeln!(
+                        out,
+                        "sa= init:{} child:{} op:{}",
+                        ctx.initialValue(),
+                        ctx.computeValue(n, val, idx(5)),
+                        ctx.computeValueOp(n, val)
+                    )
+                    .unwrap();
+                }
+                "apply" | "baseapply" => {
+                    let s = &arith_substitutions[idx(2)];
+                    let n = &live[idx(3)];
+                    let result = if f[1] == "apply" {
+                        s.applyArith(n, flag(f[4]))
+                    } else {
+                        s.apply(n)
+                    };
+                    writeln!(out, "cv= {} p= {}", result.getId(), result.toString()).unwrap();
+                    live.push(result);
+                }
+                _ => panic!("unknown arithmetic substitution command"),
+            }
             continue;
         }
         if f[0] == "SS" {

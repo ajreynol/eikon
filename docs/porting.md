@@ -712,7 +712,30 @@ compare. Meanwhile:
   tests cover duplicate semantics, simultaneous substitution including function
   operators, null lookups, fresh skolems and dynamic self-aliasing. This mode
   has the same assertion-only self-check option. Arithmetic traversal filtering
-  remains for the ArithSubs port.
+  is covered by the separate ArithSubs comparison below.
+
+  `scripts/compare-nodes --arith-substitutions` compares
+  `src/theory/arith/arith_subs.{h,cpp}`: arithmetic insertion, mixed Int/Real
+  application, optional NONLINEAR_MULT traversal, subterm search, inherited
+  Subs operations and ArithSubsTermContext. Foreign-theory applications and
+  POW2 are opaque, while an explicit replacement of the whole term still
+  applies. Ordinary MULT remains traversable even when NONLINEAR_MULT is
+  disabled. A parameterized term preserves its operator and excludes that
+  operator edge from substitution/search, unlike generic substitution. Tests
+  cover UF, string length, bit-vector conversion and array-select boundaries, Boolean/builtin parents,
+  direct and composite matches, context values including u32::MAX and
+  default flags. Native tests also apply through a 3000-level chain using
+  the iterative visited cache. ArithSubs holds its concrete Subs base and
+  exposes inherited operations via Deref/DerefMut. The visited cache's
+  outputs remain owned by the input, output or substitution, so unordered
+  destruction does not free them. Transcendental and removed extended kinds
+  are omitted; isExtendedNonLinearKind reduces to POW2 in safe mode.
+  The TermContext trait and its default operator propagation are ported from
+  `src/expr/term_context.{h,cpp}`; other term-context implementations wait for
+  their users. The arithmetic context maps a blocked child's state from zero
+  to one, preserves any nonzero state, and inherits unchanged operator state.
+  This mode has the same assertion-only self-check option. ArithEntail and
+  the remaining arithmetic named rules are the next users of these helpers.
 
 ## Where a cvc5 file is in eikon
 

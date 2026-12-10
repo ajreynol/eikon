@@ -1,5 +1,6 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: castToReal and the
-//! BV/integer conversion eliminations, and isRelationOperator. Other utilities wait.
+//! BV/integer conversion eliminations, isRelationOperator and the safe
+//! isExtendedNonLinearKind predicate. Other utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
@@ -17,6 +18,11 @@ pub fn castToReal(nm: &NodeManager, n: &Node) -> Node {
     } else {
         nm.mkNode(Kind::TO_REAL, n)
     }
+}
+
+/// POW and IAND are excluded; POW2 remains for internally generated terms.
+pub fn isExtendedNonLinearKind(k: Kind) -> bool {
+    k == Kind::POW2
 }
 
 pub fn eliminateBv2Nat(node: &TNode) -> Node {
