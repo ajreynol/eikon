@@ -216,6 +216,7 @@
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewrite_rules_core.h"
+#include "theory/bv/theory_bv_rewrite_rules_operator_elimination.h"
 #include "theory/bv/theory_bv_rewrite_rules_constant_evaluation.h"
 #include "theory/booleans/theory_bool_rewriter.h"
 #include "theory/builtin/theory_builtin_rewriter.h"
@@ -367,6 +368,21 @@ static Kind kindOf(const std::string& k)
       {"BITVECTOR_SLTBV", Kind::BITVECTOR_SLTBV},
       {"BITVECTOR_ITE", Kind::BITVECTOR_ITE},
       {"BITVECTOR_EAGER_ATOM", Kind::BITVECTOR_EAGER_ATOM},
+      {"BITVECTOR_NAND", Kind::BITVECTOR_NAND},
+      {"BITVECTOR_NOR", Kind::BITVECTOR_NOR},
+      {"BITVECTOR_XNOR", Kind::BITVECTOR_XNOR},
+      {"BITVECTOR_SDIV", Kind::BITVECTOR_SDIV},
+      {"BITVECTOR_SREM", Kind::BITVECTOR_SREM},
+      {"BITVECTOR_SMOD", Kind::BITVECTOR_SMOD},
+      {"BITVECTOR_REDAND", Kind::BITVECTOR_REDAND},
+      {"BITVECTOR_NEGO", Kind::BITVECTOR_NEGO},
+      {"BITVECTOR_UADDO", Kind::BITVECTOR_UADDO},
+      {"BITVECTOR_SADDO", Kind::BITVECTOR_SADDO},
+      {"BITVECTOR_UMULO", Kind::BITVECTOR_UMULO},
+      {"BITVECTOR_SMULO", Kind::BITVECTOR_SMULO},
+      {"BITVECTOR_USUBO", Kind::BITVECTOR_USUBO},
+      {"BITVECTOR_SSUBO", Kind::BITVECTOR_SSUBO},
+      {"BITVECTOR_SDIVO", Kind::BITVECTOR_SDIVO},
       {"BITVECTOR_ADD", Kind::BITVECTOR_ADD},
       {"BITVECTOR_AND", Kind::BITVECTOR_AND},
       {"BITVECTOR_NOT", Kind::BITVECTOR_NOT},
@@ -994,6 +1010,34 @@ static std::pair<bool, Node> bvRule(const std::string& rule, const std::string& 
   if (rule == "EvalComp") return bvRuleOp<EvalComp>(op, checked, kind, n);
   if (rule == "EvalConstBvSym") return bvRuleOp<EvalConstBvSym>(op, checked, kind, n);
   if (rule == "EvalEagerAtom") return bvRuleOp<EvalEagerAtom>(op, checked, kind, n);
+  if (rule == "SizeEliminate") return bvRuleOp<SizeEliminate>(op, checked, kind, n);
+  if (rule == "UgtEliminate") return bvRuleOp<UgtEliminate>(op, checked, kind, n);
+  if (rule == "UgeEliminate") return bvRuleOp<UgeEliminate>(op, checked, kind, n);
+  if (rule == "SgtEliminate") return bvRuleOp<SgtEliminate>(op, checked, kind, n);
+  if (rule == "SgeEliminate") return bvRuleOp<SgeEliminate>(op, checked, kind, n);
+  if (rule == "SleEliminate") return bvRuleOp<SleEliminate>(op, checked, kind, n);
+  if (rule == "UleEliminate") return bvRuleOp<UleEliminate>(op, checked, kind, n);
+  if (rule == "SubEliminate") return bvRuleOp<SubEliminate>(op, checked, kind, n);
+  if (rule == "RepeatEliminate") return bvRuleOp<RepeatEliminate>(op, checked, kind, n);
+  if (rule == "RotateLeftEliminate") return bvRuleOp<RotateLeftEliminate>(op, checked, kind, n);
+  if (rule == "RotateRightEliminate") return bvRuleOp<RotateRightEliminate>(op, checked, kind, n);
+  if (rule == "NandEliminate") return bvRuleOp<NandEliminate>(op, checked, kind, n);
+  if (rule == "NorEliminate") return bvRuleOp<NorEliminate>(op, checked, kind, n);
+  if (rule == "XnorEliminate") return bvRuleOp<XnorEliminate>(op, checked, kind, n);
+  if (rule == "SdivEliminate") return bvRuleOp<SdivEliminate>(op, checked, kind, n);
+  if (rule == "SremEliminate") return bvRuleOp<SremEliminate>(op, checked, kind, n);
+  if (rule == "SmodEliminate") return bvRuleOp<SmodEliminate>(op, checked, kind, n);
+  if (rule == "ZeroExtendEliminate") return bvRuleOp<ZeroExtendEliminate>(op, checked, kind, n);
+  if (rule == "RedorEliminate") return bvRuleOp<RedorEliminate>(op, checked, kind, n);
+  if (rule == "RedandEliminate") return bvRuleOp<RedandEliminate>(op, checked, kind, n);
+  if (rule == "NegoEliminate") return bvRuleOp<NegoEliminate>(op, checked, kind, n);
+  if (rule == "UaddoEliminate") return bvRuleOp<UaddoEliminate>(op, checked, kind, n);
+  if (rule == "SaddoEliminate") return bvRuleOp<SaddoEliminate>(op, checked, kind, n);
+  if (rule == "UmuloEliminate") return bvRuleOp<UmuloEliminate>(op, checked, kind, n);
+  if (rule == "SmuloEliminate") return bvRuleOp<SmuloEliminate>(op, checked, kind, n);
+  if (rule == "UsuboEliminate") return bvRuleOp<UsuboEliminate>(op, checked, kind, n);
+  if (rule == "SsuboEliminate") return bvRuleOp<SsuboEliminate>(op, checked, kind, n);
+  if (rule == "SdivoEliminate") return bvRuleOp<SdivoEliminate>(op, checked, kind, n);
   std::abort();
 }
 static Node bvLinear(const Node& n)

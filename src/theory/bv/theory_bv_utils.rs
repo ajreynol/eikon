@@ -60,6 +60,16 @@ pub mod utils {
         mkConst(nm, size, 1u32)
     }
 
+    pub fn mkOnes(nm: &NodeManager, size: u32) -> Node {
+        Assert!(size > 0);
+        mkConst_bv(nm, &BitVector::mkOnes(size))
+    }
+
+    pub fn mkMinSigned(nm: &NodeManager, size: u32) -> Node {
+        Assert!(size > 0);
+        mkConst_bv(nm, &BitVector::mkMinSigned(size))
+    }
+
     /// Create bit-vector constant of given size and value.
     pub fn mkConst(nm: &NodeManager, size: u32, value: impl Into<Integer>) -> Node {
         nm.mkConst(&BitVector::new(size, value))
@@ -73,6 +83,11 @@ pub mod utils {
         let nm = node.getNodeManager();
         let extractOp = nm.mkConst(&BitVectorExtract::new(high, low));
         nm.mkNode(&extractOp, node)
+    }
+
+    /// The two-node overload.
+    pub fn mkConcat_pair(t1: &TNode, t2: &TNode) -> Node {
+        t1.getNodeManager().mkNode(Kind::BITVECTOR_CONCAT, (t1, t2))
     }
 
     /// The vector overload, returning its only child for a singleton.

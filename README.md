@@ -19,8 +19,8 @@ cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin and UF rewriting, Boolean NNF normalization, and
-the node converters they use; and the BV core and constant-evaluation rules
-and rewrite strategies that the BV rewriter will use.
+the node converters they use; and the BV core, constant-evaluation and
+operator-elimination rules and rewrite strategies that the BV rewriter will use.
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -122,10 +122,11 @@ capture avoidance, lambda normalization, distinct, integer/bit-vector
 conversions and named-rule dispatch and lookup. Arithmetic and BV rewriters
 still wait, so their generated terms are compared without further normalization.
 This mode also supports `--assertions --self-check`.
-`scripts/compare-nodes --bv-rules` compares the BV core/constant rules and
-their child and linear rewrite strategies directly, including applicability
+`scripts/compare-nodes --bv-rules` compares the BV core, constant and
+operator-elimination rules and their child and linear rewrite strategies
+directly, including applicability
 checks and node ids. It also supports `--assertions --self-check`. The full
-BV rewriter still waits for operator elimination, simplification and normalization.
+BV rewriter still waits for simplification and normalization.
 
 ## The name
 

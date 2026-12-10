@@ -1764,7 +1764,7 @@ def uf_rewriter_script(seed, count):
 
 
 def bv_rules_script(seed, count):
-    """Direct core/constant BV rules and their template strategies.
+    """Direct core/constant/operator BV rules and their template strategies.
 
     No full BV rewriter is registered: individual predicates/results, checked
     and unchecked runs, child adapters and the 20-slot strategy are compared.
@@ -1811,7 +1811,7 @@ def bv_rules_script(seed, count):
     def concat(*children):
         return node("BITVECTOR_CONCAT", *children, width=sum(widths[c] for c in children), keep=True)
 
-    ws = [1, 2, 4, 8, 16, 32, 64, 65, 127]
+    ws = [1, 2, 3, 4, 8, 16, 32, 64, 65, 127]
     variables = {}
     for w in ws:
         variables[w] = [push(f"B v{w}_{i} V{w}", w, keep=True) for i in range(3)]
@@ -1876,8 +1876,45 @@ def bv_rules_script(seed, count):
     # Symbolic width predicate rejects negative and unsigned-overflow widths.
     for width in [-1, 1 << 32]:
         run("EvalConstBvSym", node("CONST_BITVECTOR_SYMBOLIC", push("Z 3"), push(f"Z {width}")))
+    # All active operator-elimination specializations, on variables and on
+    # constants, with signed corners at widths 1, 2, 3 and beyond 64.
+    operators = [("UgtEliminate", "BITVECTOR_UGT"), ("UgeEliminate", "BITVECTOR_UGE"),
+                 ("SgtEliminate", "BITVECTOR_SGT"), ("SgeEliminate", "BITVECTOR_SGE"),
+                 ("SleEliminate", "BITVECTOR_SLE"), ("UleEliminate", "BITVECTOR_ULE"),
+                 ("SubEliminate", "BITVECTOR_SUB"), ("NandEliminate", "BITVECTOR_NAND"),
+                 ("NorEliminate", "BITVECTOR_NOR"), ("XnorEliminate", "BITVECTOR_XNOR"),
+                 ("SdivEliminate", "BITVECTOR_SDIV"), ("SremEliminate", "BITVECTOR_SREM"),
+                 ("SmodEliminate", "BITVECTOR_SMOD"), ("UaddoEliminate", "BITVECTOR_UADDO"),
+                 ("SaddoEliminate", "BITVECTOR_SADDO"), ("UmuloEliminate", "BITVECTOR_UMULO"),
+                 ("SmuloEliminate", "BITVECTOR_SMULO"), ("UsuboEliminate", "BITVECTOR_USUBO"),
+                 ("SsuboEliminate", "BITVECTOR_SSUBO"), ("SdivoEliminate", "BITVECTOR_SDIVO")]
+    unary_ops = [("SizeEliminate", "BITVECTOR_SIZE"), ("RedorEliminate", "BITVECTOR_REDOR"),
+                 ("RedandEliminate", "BITVECTOR_REDAND"), ("NegoEliminate", "BITVECTOR_NEGO")]
+    indexed_ops = [("RepeatEliminate", "BITVECTOR_REPEAT"),
+                   ("RotateLeftEliminate", "BITVECTOR_ROTATE_LEFT"),
+                   ("RotateRightEliminate", "BITVECTOR_ROTATE_RIGHT"),
+                   ("ZeroExtendEliminate", "BITVECTOR_ZERO_EXTEND")]
+    for rule, _ in operators + unary_ops + indexed_ops:
+        run(rule, variables[8][0])
+    for w in ws:
+        x, y = variables[w][:2]
+        cs = constants[w]
+        for rule, kind in operators:
+            for a, b in [(x, y), (cs[0], cs[0]), (cs[3], cs[0]), (cs[1], cs[3]),
+                         (cs[3], cs[1]), (cs[3], cs[3])]:
+                r = run(rule, node(kind, a, b), True)
+                lines.append(f"G {r} 1")
+        for rule, kind in unary_ops:
+            for a in [x, cs[0], cs[3]]:
+                r = run(rule, node(kind, a), True)
+                lines.append(f"G {r} 1")
+        for rule, kind in indexed_ops:
+            for amount in ([1, 2, 3] if kind == "BITVECTOR_REPEAT" else [0, 1, w, w + 1, (1 << 32) - 1] if "ROTATE" in kind else [0, 1, 3]):
+                op = push(f"U {kind} {amount}")
+                r = run(rule, node(kind, op, x), True)
+                lines.append(f"G {r} 1")
     while len(lines) < count:
-        choice = rng.randrange(4)
+        choice = rng.randrange(5)
         w = rng.choice(ws)
         if choice == 0:
             ns = [rng.choice(pool[rng.choice(ws)]) for _ in range(rng.randint(2, 5))]
@@ -1896,6 +1933,12 @@ def bv_rules_script(seed, count):
             rule, kind = rng.choice(binary)
             width = None if kind in ["EQUAL", "BITVECTOR_ULT", "BITVECTOR_ULE", "BITVECTOR_SLT", "BITVECTOR_SLE"] else 1 if kind in ["BITVECTOR_ULTBV", "BITVECTOR_SLTBV", "BITVECTOR_COMP"] else w
             run(rule, node(kind, a, b, width=width), True)
+        elif choice == 3:
+            rule, kind = rng.choice(operators)
+            a, b = rng.choices(pool[w], k=2)
+            n = node(kind, a, b)
+            r = run(rule, n, True)
+            lines.append(f"G {r} 1")
         else:
             a, b = rng.choices(pool[w], k=2)
             n = node("EQUAL", a, b)
@@ -1917,7 +1960,7 @@ def main():
     ap.add_argument("--uf-rewriter", action="store_true",
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--bv-rules", action="store_true",
-                    help="compare direct BV core/constant rules and rewrite strategies")
+                    help="compare direct BV core/constant/operator rules and rewrite strategies")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,

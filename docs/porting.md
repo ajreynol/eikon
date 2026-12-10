@@ -278,10 +278,13 @@ how the comparisons treat them:
   cvc5's assertion also compares constants to nonconstant normal forms
   that can be equivalent ("The evaluator asserts equality of different
   equivalent rewrite results"). Returned values still match the safe build.
-- `RewriteRuleId::EvalUltBv` prints its name instead of aborting ("The BV
+- `RewriteRuleId::EvalUltBv`, `NegoEliminate` and `SdivoEliminate` print their
+  names instead of aborting ("The BV
   rewrite-rule printer omits EvalUltBv"). The safe build disables traces,
   so normal rewriting does not print it. `compare-generated` applies the
   documented correction to the internal enum's printer table.
+  `UsuboEliminate` also prints its own name, where cvc5 prints
+  `SsuboEliminate`; the same entry and comparison correction cover it.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -460,7 +463,8 @@ compare. Meanwhile:
   `scripts/compare-nodes --bv-rules` compares the BV rules directly: their
   applicability predicates, checked and unchecked `run`, child adapters,
   and a linear strategy using all 20 slots. It covers the ten core rules
-  and 23 active constant-evaluation rules, with the default `EmptyRule`.
+  and 23 active constant-evaluation rules, 28 operator-elimination rules,
+  and the default `EmptyRule`.
   Cases include width 1 and widths beyond 64, zero divisors, boundary and
   oversized shifts, n-ary operations, extracts crossing concat boundaries,
   nested extracts, adjacent constants/extracts and symbolic widths that
@@ -468,8 +472,15 @@ compare. Meanwhile:
   contract (e.g. `EvalEquals` receives BV equalities). This mode has the same
   assertion-only self-check option. Native regressions check semantic
   preservation under substitutions and the order of strategy application.
+  Operator cases include signed division/remainder/modulus, overflow,
+  reductions, repetition, zero extension and rotations with zero, exact-width
+  and maximum-u32 amounts. Output types are checked. Native regressions
+  exhaust every pair of operands at widths 1 through 4 for signed division,
+  remainder, modulus and all overflow predicates, and check rotations
+  independently. The tests eliminate the expansions' BV_SUB nodes before
+  evaluation because the BV rewriter is not registered yet.
   `compare-generated` checks the incremental BV rule enum's order and names.
-  The full BV rewriter still waits for operator elimination, simplification,
+  The full BV rewriter still waits for simplification,
   normalization and polynomial normalization. The unused `AllRewriteRules`
   aggregate and dead BV evaluation entries are omitted as recorded in
   [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).

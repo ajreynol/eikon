@@ -1105,8 +1105,13 @@ On the safe binary, simplifying `(bvand #x01 #x02)`, `(bvor #x01 #x02)`,
 `(bvxor #x01 #x02)` and `((_ rotate_left 1) #b10)` produces `#b00000000`,
 `#b00000011`, `#b00000011` and `#b01`, respectively, through the active rules.
 
+`UdivEliminate` is likewise declared only in the rule enum, with no
+specialization or callers anywhere in `src/`, `include/` or `test/`.
+eikon omits it when porting the active operator-elimination rules.
+
 **Suggested change:** remove the five dead identifiers, their printer and
-unused `AllRewriteRules` aggregate, and the three aborting specializations, along
+unused `AllRewriteRules` aggregate, the undefined `UdivEliminate`, and the
+three aborting specializations, along
 with the commented-out evaluation definitions. eikon omits them; its
 incremental rule enum contains only implementations already ported. These
 omissions change neither rule results nor answers on safe inputs.
@@ -1131,7 +1136,17 @@ Unreachable code reached
 This is observable when printing the internal enum; tracing is disabled in
 the safe build, so its normal rewrite execution does not print the rule.
 
-**Suggested change:** add `case EvalUltBv: out << "EvalUltBv"; return out;`.
-eikon prints that name and tests it. `compare-generated` applies this
+The same printer also omits `NegoEliminate` and `SdivoEliminate`, both of
+which have active specializations in the operator-elimination header.
+The equivalent program printing either identifier also exits with SIGABRT
+at that default case; both were checked against the safe build's objects.
+Its [`UsuboEliminate` case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L287)
+also prints `SsuboEliminate`, conflating unsigned
+and signed subtraction-overflow rules.
+
+**Suggested change:** add the three missing cases, e.g.
+`case EvalUltBv: out << "EvalUltBv"; return out;`.
+Correct the `UsuboEliminate` case to print its own name as well. eikon prints
+all four names and tests them. `compare-generated` applies this
 correction when comparing the printer table; direct rule comparisons do
 not print internal rule identifiers. No solver answer changes.

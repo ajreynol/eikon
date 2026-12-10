@@ -3,10 +3,11 @@
 //! Incremental rule identifiers and the RewriteRule, ApplyRuleToChildren and
 //! LinearRewriteStrategy templates, using the existing const-generic and
 //! static-member trait conventions. Only rules whose implementations have
-//! been ported are declared. Operator elimination, simplification and
-//! normalization rules wait. The unused AllRewriteRules aggregate is omitted.
-//! Dead EvalAnd/EvalOr/EvalXor and undefined EvalRotateLeft/EvalRotateRight
-//! are omitted; see "Dead BV constant-evaluation rules" in cvc5-changes.md.
+//! been ported are declared. Simplification and normalization rules wait.
+//! The unused AllRewriteRules aggregate is omitted.
+//! Dead EvalAnd/EvalOr/EvalXor, undefined EvalRotateLeft/EvalRotateRight
+//! and the undefined UdivEliminate are omitted; see
+//! "Dead BV constant-evaluation rules" in cvc5-changes.md.
 //! Tracing is omitted, as in the safe build.
 
 use crate::expr::node::{Node, TNode};
@@ -29,6 +30,34 @@ pub enum RewriteRuleId {
     FailEq,
     SimplifyEq,
     ReflexivityEq,
+    UgtEliminate,
+    UgeEliminate,
+    SgeEliminate,
+    SgtEliminate,
+    RedorEliminate,
+    RedandEliminate,
+    SubEliminate,
+    SleEliminate,
+    UleEliminate,
+    RepeatEliminate,
+    RotateLeftEliminate,
+    RotateRightEliminate,
+    NandEliminate,
+    NorEliminate,
+    XnorEliminate,
+    SdivEliminate,
+    SmodEliminate,
+    SremEliminate,
+    ZeroExtendEliminate,
+    NegoEliminate,
+    UaddoEliminate,
+    SaddoEliminate,
+    UmuloEliminate,
+    SmuloEliminate,
+    UsuboEliminate,
+    SsuboEliminate,
+    SdivoEliminate,
+    SizeEliminate,
     EvalEquals,
     EvalConcat,
     EvalNot,
@@ -69,6 +98,40 @@ impl fmt::Display for RewriteRuleId {
             Self::FailEq => "FailEq",
             Self::SimplifyEq => "SimplifyEq",
             Self::ReflexivityEq => "ReflexivityEq",
+            Self::UgtEliminate => "UgtEliminate",
+            Self::UgeEliminate => "UgeEliminate",
+            Self::SgeEliminate => "SgeEliminate",
+            Self::SgtEliminate => "SgtEliminate",
+            Self::RedorEliminate => "RedorEliminate",
+            Self::RedandEliminate => "RedandEliminate",
+            Self::SubEliminate => "SubEliminate",
+            Self::SleEliminate => "SleEliminate",
+            Self::UleEliminate => "UleEliminate",
+            Self::RepeatEliminate => "RepeatEliminate",
+            Self::RotateLeftEliminate => "RotateLeftEliminate",
+            Self::RotateRightEliminate => "RotateRightEliminate",
+            Self::NandEliminate => "NandEliminate",
+            Self::NorEliminate => "NorEliminate",
+            Self::XnorEliminate => "XnorEliminate",
+            Self::SdivEliminate => "SdivEliminate",
+            Self::SmodEliminate => "SmodEliminate",
+            Self::SremEliminate => "SremEliminate",
+            Self::ZeroExtendEliminate => "ZeroExtendEliminate",
+            // Upstream omits this printer case; see "The BV rewrite-rule
+            // printer omits EvalUltBv" in cvc5-changes.md.
+            Self::NegoEliminate => "NegoEliminate",
+            Self::UaddoEliminate => "UaddoEliminate",
+            Self::SaddoEliminate => "SaddoEliminate",
+            Self::UmuloEliminate => "UmuloEliminate",
+            Self::SmuloEliminate => "SmuloEliminate",
+            // cvc5 prints SsuboEliminate here; see "The BV rewrite-rule
+            // printer omits EvalUltBv" in cvc5-changes.md.
+            Self::UsuboEliminate => "UsuboEliminate",
+            Self::SsuboEliminate => "SsuboEliminate",
+            // Upstream omits this printer case; see "The BV rewrite-rule
+            // printer omits EvalUltBv" in cvc5-changes.md.
+            Self::SdivoEliminate => "SdivoEliminate",
+            Self::SizeEliminate => "SizeEliminate",
             Self::EvalEquals => "EvalEquals",
             Self::EvalConcat => "EvalConcat",
             Self::EvalNot => "EvalNot",
@@ -80,7 +143,7 @@ impl fmt::Display for RewriteRuleId {
             Self::EvalLshr => "EvalLshr",
             Self::EvalAshr => "EvalAshr",
             Self::EvalUlt => "EvalUlt",
-            // cvc5 omits this case and aborts; see "The BV rewrite-rule
+            // Upstream omits this printer case; see "The BV rewrite-rule
             // printer omits EvalUltBv" in cvc5-changes.md.
             Self::EvalUltBv => "EvalUltBv",
             Self::EvalUle => "EvalUle",

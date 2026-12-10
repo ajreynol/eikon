@@ -550,6 +550,9 @@ fn bv_rewrite_strategies_preserve_order_and_child_boundaries() {
     // The upstream printer misses this valid enum value and aborts; eikon
     // prints its name ("The BV rewrite-rule printer omits EvalUltBv").
     assert_eq!(EvalUltBv.to_string(), "EvalUltBv");
+    assert_eq!(NegoEliminate.to_string(), "NegoEliminate");
+    assert_eq!(SdivoEliminate.to_string(), "SdivoEliminate");
+    assert_eq!(UsuboEliminate.to_string(), "UsuboEliminate");
 }
 
 #[test]
@@ -662,5 +665,161 @@ fn bv_constant_rule_boundaries_and_symbolic_widths() {
         );
         assert!(!RewriteRule::<{ EvalConstBvSym as u32 }>::applies(&n));
         assert_eq!(RewriteRule::<{ EvalConstBvSym as u32 }>::run::<true>(&n), n);
+    }
+}
+
+#[test]
+fn bv_signed_elimination_and_overflow_exhaustive_small_widths() {
+    use eikon::expr::node_converter::{NodeConverter, NodeConverter_data};
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    use eikon::{BitVector, Integer};
+    struct EliminateSub {
+        base: NodeConverter_data,
+    }
+    impl NodeConverter for EliminateSub {
+        fn NodeConverter_data(&self) -> &NodeConverter_data {
+            &self.base
+        }
+        fn preConvert(&self, n: &Node) -> Node {
+            if n.getKind() == Kind::BITVECTOR_SUB {
+                RewriteRule::<{ SubEliminate as u32 }>::run::<false>(n)
+            } else {
+                n.clone()
+            }
+        }
+    }
+    let nm = NodeManager::new();
+    let eval = Evaluator::new(None, None);
+    for width in 1..=4 {
+        let m = 1i32 << width;
+        let min = -(m / 2);
+        let max = m / 2 - 1;
+        let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(width));
+        let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(width));
+        macro_rules! expand {
+            ($r:ident, $kind:ident) => {
+                RewriteRule::<{ $r as u32 }>::run::<false>(&nm.mkNode(Kind::$kind, (&x, &y)))
+            };
+        }
+        let signed = [
+            expand!(SdivEliminate, BITVECTOR_SDIV),
+            expand!(SremEliminate, BITVECTOR_SREM),
+            expand!(SmodEliminate, BITVECTOR_SMOD),
+        ];
+        let overflow = [
+            expand!(UaddoEliminate, BITVECTOR_UADDO),
+            expand!(SaddoEliminate, BITVECTOR_SADDO),
+            expand!(UmuloEliminate, BITVECTOR_UMULO),
+            expand!(SmuloEliminate, BITVECTOR_SMULO),
+            expand!(UsuboEliminate, BITVECTOR_USUBO),
+            expand!(SsuboEliminate, BITVECTOR_SSUBO),
+            expand!(SdivoEliminate, BITVECTOR_SDIVO),
+        ];
+        let converter = EliminateSub {
+            base: NodeConverter_data::new(&nm, None),
+        };
+        // Evaluator does not handle BV_SUB until its rewriter is present.
+        let overflow: Vec<Node> = overflow
+            .iter()
+            .map(|n| converter.convert(n, None))
+            .collect();
+        let nego = RewriteRule::<{ NegoEliminate as u32 }>::run::<false>(
+            &nm.mkNode(Kind::BITVECTOR_NEGO, &x),
+        );
+        for a in 0..m {
+            for b in 0..m {
+                let sa = if a >= m / 2 { a - m } else { a };
+                let sb = if b >= m / 2 { b - m } else { b };
+                let vals = [
+                    nm.mkConst(&BitVector::new(width, a)),
+                    nm.mkConst(&BitVector::new(width, b)),
+                ];
+                let args = [x.clone(), y.clone()];
+                let div = if sb == 0 {
+                    if sa < 0 { 1 } else { -1 }
+                } else {
+                    sa / sb
+                };
+                let rem = if sb == 0 { sa } else { sa % sb };
+                let modu = if rem != 0 && sb != 0 && (rem < 0) != (sb < 0) {
+                    rem + sb
+                } else {
+                    rem
+                };
+                for (n, expected) in signed.iter().zip([div, rem, modu]) {
+                    assert_eq!(
+                        eval.eval(n, &args, &vals, None),
+                        nm.mkConst(&BitVector::new(width, Integer::from(expected)))
+                    );
+                }
+                let outside = |v: i32| v < min || v > max;
+                let expected = [
+                    a + b >= m,
+                    outside(sa + sb),
+                    a * b >= m,
+                    outside(sa * sb),
+                    a < b,
+                    outside(sa - sb),
+                    sa == min && sb == -1,
+                ];
+                for (n, expected) in overflow.iter().zip(expected) {
+                    assert_eq!(eval.eval(n, &args, &vals, None), nm.mkConst(&expected));
+                }
+                assert_eq!(
+                    eval.eval(&nego, &args, &vals, None),
+                    nm.mkConst(&(sa == min))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bv_rotation_elimination_normalizes_amounts() {
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    use eikon::{BitVector, BitVectorRotateLeft, BitVectorRotateRight};
+    let nm = NodeManager::new();
+    let eval = Evaluator::new(None, None);
+    for width in [1, 2, 3, 8] {
+        let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(width));
+        let mask = (1u32 << width) - 1;
+        for amount in [0, 1, width - 1, width, width + 1, u32::MAX] {
+            let a = amount % width;
+            let l = nm.mkNode(&nm.mkConst(&BitVectorRotateLeft::new(amount)), &x);
+            let r = nm.mkNode(&nm.mkConst(&BitVectorRotateRight::new(amount)), &x);
+            let le = RewriteRule::<{ RotateLeftEliminate as u32 }>::run::<false>(&l);
+            let re = RewriteRule::<{ RotateRightEliminate as u32 }>::run::<false>(&r);
+            for value in [0, 1, mask / 2, mask] {
+                let val = nm.mkConst(&BitVector::new(width, value));
+                let left = if a == 0 {
+                    value
+                } else {
+                    ((value << a) | (value >> (width - a))) & mask
+                };
+                let right = if a == 0 {
+                    value
+                } else {
+                    ((value >> a) | (value << (width - a))) & mask
+                };
+                assert_eq!(
+                    eval.eval(
+                        &le,
+                        std::slice::from_ref(&x),
+                        std::slice::from_ref(&val),
+                        None
+                    ),
+                    nm.mkConst(&BitVector::new(width, left))
+                );
+                assert_eq!(
+                    eval.eval(
+                        &re,
+                        std::slice::from_ref(&x),
+                        std::slice::from_ref(&val),
+                        None
+                    ),
+                    nm.mkConst(&BitVector::new(width, right))
+                );
+            }
+        }
     }
 }

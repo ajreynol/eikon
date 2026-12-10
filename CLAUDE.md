@@ -55,7 +55,8 @@ must match, where a cvc5 file goes, and what is still undecided).
   rewriting: beta reduction, capture avoidance, lambda normalization,
   distinct and integer/bit-vector conversions. Run it after changing the UF
   rewriter or its helpers; also run `--uf-rewriter --assertions --self-check`.
-- `scripts/compare-nodes --bv-rules` compares the ported BV core/constant
+- `scripts/compare-nodes --bv-rules` compares the ported BV core, constant
+  and operator-elimination
   rule predicates and checked/unchecked execution, child adapters and linear
   strategies. Run it after changing these rules or their BV utilities; also
   run `--bv-rules --assertions --self-check`.
