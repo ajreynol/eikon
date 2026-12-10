@@ -2,11 +2,12 @@
 //!
 //! Utility functions for words.
 //!
-//! Not yet ported: all but `mkEmptyWord`, which `utils::mkConcat` uses. The
-//! rest serves the rewriter and the solver.
+//! Ported: mkEmptyWord and getLength. The other word utilities wait for
+//! their users in the rewriter and solver.
 
+use crate::Kind;
 use crate::Unimplemented;
-use crate::expr::node::Node;
+use crate::expr::node::{Node, TNode};
 use crate::expr::sequence::Sequence;
 use crate::expr::type_node::TypeNode;
 use crate::util::string::String;
@@ -27,5 +28,13 @@ impl Word {
                 .mkConst(&Sequence::new(&tn.getSequenceElementType(), &seq));
         }
         Unimplemented!();
+    }
+
+    pub fn getLength(x: &TNode) -> usize {
+        match x.getKind() {
+            Kind::CONST_STRING => x.getConst::<String>().size(),
+            Kind::CONST_SEQUENCE => x.getConst::<Sequence>().size(),
+            _ => Unimplemented!("Word::getLength on {:?}", x),
+        }
     }
 }

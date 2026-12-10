@@ -49,6 +49,7 @@ use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
+use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::theory_id::{
     THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
 };
@@ -68,6 +69,10 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "NONE" => ProofRewriteRule::NONE,
         "MACRO_ARITH_INT_EQ_CONFLICT" => ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT,
         "MACRO_ARITH_INT_GEQ_TIGHTEN" => ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN,
+        "MACRO_ARITH_STRING_PRED_ENTAIL" => ProofRewriteRule::MACRO_ARITH_STRING_PRED_ENTAIL,
+        "ARITH_STRING_PRED_ENTAIL" => ProofRewriteRule::ARITH_STRING_PRED_ENTAIL,
+        "ARITH_STRING_PRED_SAFE_APPROX" => ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX,
+
         "MACRO_BOOL_NNF_NORM" => ProofRewriteRule::MACRO_BOOL_NNF_NORM,
         "MACRO_BOOL_EQ_CONST_EQ" => ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
         "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
@@ -296,6 +301,8 @@ fn kindOf(k: &str) -> Kind {
         "INTS_ISPOW2" => Kind::INTS_ISPOW2,
         "INTS_LOG2" => Kind::INTS_LOG2,
         "CONST_STRING" => Kind::CONST_STRING,
+        "SEQ_UNIT" => Kind::SEQ_UNIT,
+        "STRING_UNIT" => Kind::STRING_UNIT,
         "SEQ_NTH" => Kind::SEQ_NTH,
         "CONST_BITVECTOR" => Kind::CONST_BITVECTOR,
         "BITVECTOR_NEG" => Kind::BITVECTOR_NEG,
@@ -960,6 +967,7 @@ fn main() {
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
     let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
+    let mut arith_entails: Vec<Option<ArithEntail<'_, '_>>> = Vec::new();
     let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
@@ -979,6 +987,126 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "SE" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let flag = |s: &str| if s == "-" { None } else { Some(s == "1") };
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "new" {
+                arith_entails.push(Some(ArithEntail::new(&nm, None, flag(f[2]))));
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            if f[1] == "drop" {
+                arith_entails[idx(2)] = None;
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            let fresh;
+            let ae = if f[2].starts_with('r') {
+                fresh = ArithEntail::new(&nm, Some(&rr), Some(f[2] == "r1"));
+                &fresh
+            } else {
+                arith_entails[idx(2)].as_ref().unwrap()
+            };
+            let a = &live[idx(3)];
+            match f[1] {
+                "safeguard" => {
+                    let result = arith
+                        .get()
+                        .unwrap()
+                        .rewriteViaRule(ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX, a);
+                    writeln!(
+                        out,
+                        "seguard= null:{} nullchild:{}",
+                        tf(result.isNull()),
+                        tf(!result.isNull() && result[0].isNull())
+                    )
+                    .unwrap();
+                }
+                "simple" => writeln!(out, "se= {}", tf(ArithEntail::checkSimple(a))).unwrap(),
+                "eq" => writeln!(out, "se= {}", tf(ae.checkEq(a, &live[idx(4)]))).unwrap(),
+                "check" => writeln!(
+                    out,
+                    "se= {}",
+                    tf(ae.check(a, &live[idx(4)], flag(f[5]), flag(f[6])))
+                )
+                .unwrap(),
+                "check0" => {
+                    writeln!(out, "se= {}", tf(ae.check_zero(a, flag(f[4]), flag(f[5])))).unwrap()
+                }
+                "eqassume" => writeln!(
+                    out,
+                    "se= {}",
+                    tf(ae.checkWithEqAssumption(a, &live[idx(4)], flag(f[5])))
+                )
+                .unwrap(),
+                "assume" => writeln!(
+                    out,
+                    "se= {}",
+                    tf(ae.checkWithAssumption(a, &live[idx(4)], &live[idx(5)], flag(f[6])))
+                )
+                .unwrap(),
+                "assumptions" => {
+                    let assumptions: Vec<_> = f[6..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    writeln!(
+                        out,
+                        "se= {}",
+                        tf(ae.checkWithAssumptions(&assumptions, a, &live[idx(4)], flag(f[5])))
+                    )
+                    .unwrap();
+                }
+                "zeros" => {
+                    let mut ys: Vec<_> = f[4..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    let mut zeros = Vec::new();
+                    let result = ae.inferZerosInSumGeq(a, &mut ys, &mut zeros);
+                    write!(out, "se= {} kept:{}", tf(result), ys.len()).unwrap();
+                    for n in &ys {
+                        write!(out, " {}", n.getId()).unwrap();
+                    }
+                    write!(out, " removed:{}", zeros.len()).unwrap();
+                    for n in &zeros {
+                        write!(out, " {}", n.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "predexp" => {
+                    let mut exp = live[idx(4)].clone();
+                    let result = ae.rewritePredViaEntailment_exp(a, &mut exp, flag(f[5]));
+                    writeln!(
+                        out,
+                        "se= {} {} p= {} | {}",
+                        result.getId(),
+                        exp.getId(),
+                        result.toString(),
+                        exp.toString()
+                    )
+                    .unwrap();
+                    live.push(result);
+                    live.push(exp);
+                }
+                action => {
+                    let n = match action {
+                        "arith" => ae.rewriteArith(a),
+                        "length" => ae.rewriteLengthIntro(a),
+                        "geq" => ae.normalizeGeq(a),
+                        "bound" => ae.getConstantBound(a, flag(f[4])),
+                        "lengthbound" => ae.getConstantBoundLength(a, flag(f[4])),
+                        "approx" => ae.findApprox(a, flag(f[4])),
+                        "pred" => ae.rewritePredViaEntailment(a, flag(f[4])),
+                        _ => panic!("unknown entailment action {action}"),
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+            }
             continue;
         }
         if f[0] == "SA" {

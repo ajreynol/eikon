@@ -288,6 +288,15 @@ how the comparisons treat them:
   solutions ("Integer isolation floors a Real expression and weakens an
   equality"). The coefficient/value overload retains the exact side. The
   comparison explicitly expects these rejections after its exact id checks.
+- The arithmetic safe-approximation named rule returns null when no
+  approximation exists, where cvc5 constructs a comparison with a null
+  operand and crashes ("Arithmetic safe approximation builds a null operand").
+  Recursive arithmetic entailment compares the rewritten approximation with
+  its input before recursing, avoiding cvc5's MULT/NONLINEAR_MULT cycle
+  ("Recursive arithmetic entailment loops between nonlinear product forms").
+  The entailment comparison reproduces both crashes in isolated processes
+  and checks that Rust returns failure; ordinary cases still compare ids
+  and terms exactly.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -670,12 +679,12 @@ compare. Meanwhile:
 
   Arithmetic `expandDefinition` and its OperatorElim member/constructor
   argument wait for Env and proof generators. The three string-entailment
-  named rules wait for ArithEntail and are not registered yet. Expert,
+  named rules are covered by the ArithEntail comparison below. Expert,
   irrational algebraic and normaliz branches are omitted; expertEnabled is
   fixed false. The trace-only Rewrite enum and returnRewrite's diagnostic
   enum argument are omitted with tracing. These omissions leave every safe
-  ordinary pre/post path implemented, while definition expansion and the
-  remaining named rules are explicitly outside this incremental port.
+  ordinary pre/post path and safe named rule implemented, while definition
+  expansion is explicitly outside this incremental port.
 
   `scripts/compare-nodes --aci-norm` compares `src/expr/aci_norm.{h,cpp}`:
   cached associative/commutative/idempotent normal forms, neutral elements,
@@ -693,7 +702,7 @@ compare. Meanwhile:
   by arbitrary candidate zeros. Native tests check truth tables, factor order,
   XOR multiplicity, cache reuse, cross-kind behavior and absorption boundaries.
   Finite-field and separation-logic branches are excluded. These helpers
-  support the pending ArithEntail port; no proof-rule checker is implemented
+  support ArithEntail; no proof-rule checker is implemented
   by this utility port. This mode has the same assertion-only self-check option.
 
   `scripts/compare-nodes --substitutions` compares `src/expr/subs.{h,cpp}`:
@@ -734,8 +743,40 @@ compare. Meanwhile:
   `src/expr/term_context.{h,cpp}`; other term-context implementations wait for
   their users. The arithmetic context maps a blocked child's state from zero
   to one, preserves any nonzero state, and inherits unchanged operator state.
-  This mode has the same assertion-only self-check option. ArithEntail and
-  the remaining arithmetic named rules are the next users of these helpers.
+  This mode has the same assertion-only self-check option.
+
+  `scripts/compare-nodes --arith-entail` compares
+  `src/theory/strings/arith_entail.{h,cpp}`: integer predicate entailment with
+  optional explanations, strict/non-strict checks, arithmetic normalization,
+  integer comparison normalization, length introduction, simple/recursive
+  approximation witnesses and their separate caches, equality/inequality
+  assumptions, constant arithmetic/length bounds and removal of redundant
+  sum operands. It covers substring, replacement, index-of, string-to-int
+  and int-to-string approximations, signed coefficients, competing choices,
+  cached null results and unchanged failure outputs. Word::getLength and
+  utils::getConcat are ported for these users; tests cover Unicode code
+  points, sequence constants/units, nested concatenation and operator
+  preservation. The three arithmetic string named rules include direct/core
+  dispatch and lookup; the macro is registered in DSL_SUBCALL (also PRE_DSL),
+  while the two primitive rules remain unregistered, as in cvc5. Their proof
+  rule identifiers and printed names are included in compare-generated.
+
+  Both drivers can supply the ported rewriter or no rewriter; string theory
+  rewriting still uses builtin identity cases. Long-lived no-rewriter engines
+  test cache reuse, while borrowed-rewriter engines are temporary so the
+  driver's mutable registration does not overlap a Rust borrow. Native tests
+  also keep a borrowed rewriter for an entire entailment engine. The class's
+  two lifetimes follow Evaluator's borrowed-rewriter convention, and the
+  caches use the shared-state RefCell convention. The source's first-monomial
+  greedy approximation choice is retained. Conversion-proof bookkeeping in
+  rewriteLengthIntro waits for proof generators; the complete term
+  transformation is ported, including intermediate flattened-length nodes.
+  Native tests port the two ArithEntail cases from sequences_rewriter_white
+  and check approximation witnesses under concrete substitutions. The mode
+  has the same assertion-only self-check option. It separately reproduces
+  the two documented reference crashes; it excludes recursive borrowed
+  rewriting of nonlinear products from ordinary id comparisons. The string
+  entailment helpers and sequence rewriter are the next consumers.
 
 ## Where a cvc5 file is in eikon
 

@@ -91,6 +91,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/theory/arith/arith_subs.rs`, `isExtendedNonLinearKind` or the base
   `TermContext` interface; also run
   `--arith-substitutions --assertions --self-check`.
+- `scripts/compare-nodes --arith-entail` compares string arithmetic entailment,
+  approximation witnesses, assumptions, bounds, explanations, caches and the
+  arithmetic string named rules. Run it after changing ArithEntail or its
+  Word/getConcat helpers; also run `--arith-entail --assertions --self-check`.
+  The release comparison isolates two documented reference crashes and checks
+  their corrected Rust results.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

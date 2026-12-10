@@ -7,7 +7,7 @@
 //!
 //! Not yet ported: all but `getDefaultAlphabetCardinality`, which the string
 //! enumerators use, and `mkConcat` and `mkConcatForConstSequence`, which the
-//! printer uses.
+//! printer uses. getConcat is ported for arithmetic entailment.
 
 pub mod utils {
     use crate::Assert;
@@ -24,6 +24,14 @@ pub mod utils {
         const _: () = assert!(String::smtlibNumCodes() == 196608);
         Assert!(String::smtlibNumCodes() <= String::num_codes());
         String::smtlibNumCodes()
+    }
+
+    pub fn getConcat(n: &Node, c: &mut Vec<Node>) {
+        if matches!(n.getKind(), Kind::STRING_CONCAT | Kind::REGEXP_CONCAT) {
+            c.extend(n.begin().map(Node::from));
+        } else {
+            c.push(n.clone());
+        }
     }
 
     /// Make the concatenation from vector c of (string-like or regular

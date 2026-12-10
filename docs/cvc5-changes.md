@@ -1242,3 +1242,82 @@ Correct the `UsuboEliminate` case to print its own name as well. eikon prints
 all six names and tests them. `compare-generated` applies this
 correction when comparing the printer table; direct rule comparisons do
 not print internal rule identifiers. No solver answer changes.
+
+## Arithmetic safe approximation builds a null operand
+
+The `ARITH_STRING_PRED_SAFE_APPROX` case of
+[arith_rewriter.cpp:182-209](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_rewriter.cpp#L182-L209)
+checks only whether `findApprox(n[0], true)` differs from `n[0]`. Failure is
+represented by a null node, which differs from every valid operand. For an
+unconstrained integer `x`, applying the rule to `(>= x 0)` therefore attempts
+to construct `GEQ(null, 0)` and the safe build's code crashes with SIGSEGV.
+It should report that the rule does not apply.
+
+`scripts/compare-nodes --arith-entail` builds the driver against the pinned
+safe build and reproduces this in an isolated process. Its minimal driver
+input is:
+
+```text
+RI arith
+B approx_x I
+Z 0
+N GEQ 0 1
+SE new -
+SE safeguard 0 2
+```
+
+The first five operations finish; the sixth exits on signal 11 without
+returning a node. This invokes the pinned `ArithRewriter::rewriteViaRule`
+itself, with no changes to cvc5. `findApprox(x, true)` returns null, as its
+failure contract requires
+([arith_entail.cpp:301-311](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L301-L311)).
+
+**Suggested change:** require `!approx.isNull() && approx != n[0]` before
+constructing the result. eikon does this. The comparison expects the
+reference process to crash and Rust to report `null:t nullchild:f`; native
+tests also cover failure, unchanged approximations and successful ones.
+
+## Recursive arithmetic entailment loops between nonlinear product forms
+
+With an arithmetic rewriter and `recApprox = true`, checking whether an
+unconstrained integer product is nonnegative can recurse until stack
+overflow. The arithmetic rewriter uses `NONLINEAR_MULT(x, y)`; PolyNorm
+reconstructs the same product with `MULT`. Consequently, the approximation
+loop treats the representation change as an approximation. Its progress
+check compares the polynomial form with the original rewritten form before
+calling `check`, which invokes the rewriter and restores the original
+`NONLINEAR_MULT`. The original cache entry is not installed until that
+recursive call returns.
+
+The relevant code is
+[findApprox and findApproxInternal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L301-L418),
+and the progress check and recursive call are at
+[arith_entail.cpp:576-592](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L576-L592).
+The guard explicitly intends to avoid an infinite loop, but misses the
+change made by the rewriter inside `check`.
+
+The same comparison driver reproduces this in an isolated process:
+
+```text
+RI arith
+B cycle_x I
+B cycle_y I
+N NONLINEAR_MULT 0 1
+Z 0
+N GEQ 2 3
+SE pred r1 4 -
+```
+
+Here `r1` supplies the registered arithmetic rewriter and enables recursive
+approximation. The first six operations finish; the last crashes with
+SIGSEGV in the pinned safe build. No string theory rewriter is required.
+Neither nonnegativity nor negativity follows for arbitrary `x` and `y`, so
+failure is the appropriate result.
+
+**Suggested change:** when recursive checking will use a rewriter, rewrite
+the candidate approximation before comparing it with the original term;
+return failure if rewriting restores the original. eikon does this before
+recursing. The comparison expects the reference crash and a null Rust
+predicate result. A native regression repeats the check to cover both the
+initial failure and the cached failure. Polynomial-only and simple checks
+retain their existing normalization.

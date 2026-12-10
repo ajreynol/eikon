@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/strings/`, and its namespace
 //! `cvc5::internal::theory::strings`.
 
+pub mod arith_entail;
 pub mod regexp_enumerator;
 pub mod theory_strings_type_rules;
 pub mod theory_strings_utils;

@@ -9,9 +9,10 @@
 //! a node contains a free or a bound variable.
 //!
 //! Also ported: hasSubterm (including its vector overload, hasSubterm_nodes)
-//! and hasFreeVar, used by the builtin and UF rewriters.
+//! and hasFreeVar, used by the builtin and UF rewriters; hasSubtermKind(s)
+//! (with hasSubtermKinds_visited), used by arithmetic string entailment.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `hasSubtermKind(s)`, `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
+//! `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
 //! `hasFreeOrShadowedVar`, `hasClosure`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
 //! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
@@ -94,6 +95,53 @@ pub fn hasSubterm_nodes(n: &TNode, t: &[Node], strict: Option<bool>) -> bool {
         i += 1;
     }
     false
+}
+
+pub fn hasSubtermKind(k: Kind, n: &Node) -> bool {
+    let mut visited = HashSet::default();
+    let mut visit = vec![TNode::from(n)];
+    while let Some(cur) = visit.pop() {
+        if visited.insert(cur.clone()) {
+            if cur.getKind() == k {
+                return true;
+            }
+            if cur.hasOperator() {
+                visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
+    false
+}
+
+pub fn hasSubtermKinds(ks: &HashSet<Kind>, n: &TNode) -> bool {
+    if ks.is_empty() {
+        return false;
+    }
+    hasSubtermKinds_visited(ks, n, &mut HashSet::default()) != Kind::UNDEFINED_KIND
+}
+
+pub fn hasSubtermKinds_visited(
+    ks: &HashSet<Kind>,
+    n: &TNode,
+    visited: &mut HashSet<TNode>,
+) -> Kind {
+    crate::Assert!(!ks.is_empty());
+    let mut visit = vec![n.clone()];
+    while let Some(cur) = visit.pop() {
+        if !visited.contains(&cur) {
+            let k = cur.getKind();
+            if ks.contains(&k) {
+                return k;
+            }
+            visited.insert(cur.clone());
+            if cur.hasOperator() {
+                visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
+    Kind::UNDEFINED_KIND
 }
 
 /// Returns true iff the node n contains a bound variable, that is a node of

@@ -27,8 +27,9 @@ factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
 node construction (`src/theory/arith/rewriter/node_utils`), sum accumulation
 and product distribution (`src/theory/arith/rewriter/addition`), and arithmetic
 atom normalization (`src/theory/arith/rewriter/rewrite_atom`).
-Arithmetic definition expansion and string-entailment named rules still wait
-for their dependencies. Proof production and the remaining theory rewriters
+String/sequence arithmetic entailment (`src/theory/strings/arith_entail`) and
+its arithmetic named rules are also ported. Arithmetic definition expansion
+still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
@@ -137,7 +138,7 @@ node ids. It also supports `--assertions --self-check`. Use
 `scripts/compare-nodes --bv-rewriter` adds BV pre/post/full rewriting,
 response statuses, named-rule dispatch/lookup, overflow expansion, caches and
 evaluation with rewriting. This mode also supports `--assertions --self-check`.
-Proof production and arithmetic rewriting remain ahead.
+Proof production and the remaining theory rewriters remain ahead.
 `scripts/compare-nodes --poly-norm` compares polynomial operations and
 normal forms for Int, Real and BV terms, relation scaling, premises and
 attribute caches. This mode also supports `--assertions --self-check`;
@@ -182,6 +183,12 @@ it also supports `--assertions --self-check`.
 with foreign-theory and nonlinear traversal boundaries, mixed Int/Real
 replacements, subterm search and arithmetic term-context propagation. It also
 supports `--assertions --self-check`.
+
+`scripts/compare-nodes --arith-entail` compares string/sequence length
+introduction, integer entailment, approximation witnesses, bounds, assumptions,
+explanations, caches and the three arithmetic string named rules. It also
+reproduces two documented C++ crashes in isolated processes and checks the
+corrected Rust results. It supports `--assertions --self-check`.
 
 ## The name
 

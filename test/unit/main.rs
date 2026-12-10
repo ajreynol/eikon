@@ -60,6 +60,8 @@ mod theory {
     mod arith_subs_white;
     mod evaluator_white;
     mod rewriter_white;
+    mod sequences_rewriter_white;
+    mod strings_arith_entail_white;
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;
     mod type_enumerator_white;

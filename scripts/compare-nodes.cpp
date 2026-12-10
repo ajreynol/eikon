@@ -3,6 +3,17 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   SE new rec|-; drop engine   manage no-rewriter ArithEntail caches
+//   SE action engine i ...     engine is an index or temporary r0/r1 (rewriter)
+//   SE arith|length|geq engine i normalize arithmetic/lengths/comparisons; push
+//   SE approx|bound|lengthbound|pred engine i flag|- query; push, possibly null
+//   SE predexp engine i initial simple|- predicate and explanation; push both
+//   SE check engine a b strict|- simple|-; check0 engine a strict|- simple|-
+//   SE simple|eq engine a [b]   simple nonnegative/equality checks
+//   SE eqassume engine assumption a strict|-; assume engine assumption a b strict|-
+//   SE assumptions engine a b strict|- assumption... check any assumption
+//   SE zeros engine x y...    inferZerosInSumGeq; print kept/removed operands
+//   SE safeguard engine i     isolated upstream safe-approximation crash
 //   SA new|clear [s]       arithmetic substitutions
 //   SA add|baseadd s v r  arithmetic or inherited generic insertion
 //   SA apply s i flag|-   filtered substitution; retain result
@@ -302,6 +313,7 @@
 // Compile the pinned definition here so its variadic helper templates are
 // visible for direct tests as well as the rewriter methods.
 #include "theory/arith/arith_rewriter.cpp"
+#include "theory/strings/arith_entail.h"
 #include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
@@ -574,6 +586,8 @@ static Kind kindOf(const std::string& k)
       {"INTS_ISPOW2", Kind::INTS_ISPOW2},
       {"INTS_LOG2", Kind::INTS_LOG2},
       {"CONST_STRING", Kind::CONST_STRING},
+      {"SEQ_UNIT", Kind::SEQ_UNIT},
+      {"STRING_UNIT", Kind::STRING_UNIT},
       {"SEQ_NTH", Kind::SEQ_NTH},
       {"CONST_BITVECTOR", Kind::CONST_BITVECTOR},
       {"BITVECTOR_NEG", Kind::BITVECTOR_NEG},
@@ -1042,6 +1056,10 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
 {
   if (s == "MACRO_ARITH_INT_EQ_CONFLICT") return cvc5::ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT;
   if (s == "MACRO_ARITH_INT_GEQ_TIGHTEN") return cvc5::ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN;
+  if (s == "MACRO_ARITH_STRING_PRED_ENTAIL") return cvc5::ProofRewriteRule::MACRO_ARITH_STRING_PRED_ENTAIL;
+  if (s == "ARITH_STRING_PRED_ENTAIL") return cvc5::ProofRewriteRule::ARITH_STRING_PRED_ENTAIL;
+  if (s == "ARITH_STRING_PRED_SAFE_APPROX") return cvc5::ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX;
+
   if (s == "MACRO_BOOL_NNF_NORM") return cvc5::ProofRewriteRule::MACRO_BOOL_NNF_NORM;
   if (s == "MACRO_BOOL_EQ_CONST_EQ") return cvc5::ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ;
   if (s == "NONE") return cvc5::ProofRewriteRule::NONE;
@@ -1243,6 +1261,7 @@ int main()
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
   std::vector<theory::arith::ArithSubs> arithSubstitutions;
+  std::vector<std::unique_ptr<theory::strings::ArithEntail>> arithEntails;
   std::vector<std::unique_ptr<Subs>> substitutions;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
@@ -1265,6 +1284,40 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "SE") {
+      using theory::strings::ArithEntail;
+      std::string action,engine; in >> action >> engine;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "new") {arithEntails.emplace_back(new ArithEntail(&nm,nullptr,engine == "1")); std::cout << "-\n"; continue;}
+      if (action == "drop") {arithEntails[std::stoul(engine)].reset(); std::cout << "-\n"; continue;}
+      std::unique_ptr<ArithEntail> fresh;
+      ArithEntail* ae;
+      if (engine[0] == 'r') {fresh.reset(new ArithEntail(&nm,&rr,engine == "r1")); ae=fresh.get();}
+      else ae=arithEntails[std::stoul(engine)].get();
+      size_t i; in >> i; Node a=live[i];
+      if (action == "safeguard") {Node result=arith->rewriteViaRule(cvc5::ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX,a); std::cout << "seguard= null:" << tf(result.isNull()) << " nullchild:" << tf(!result.isNull() && result[0].isNull()) << "\n";}
+      else if (action == "simple") std::cout << "se= " << tf(ArithEntail::checkSimple(a)) << "\n";
+      else if (action == "eq") {size_t j; in >> j; std::cout << "se= " << tf(ae->checkEq(a,live[j])) << "\n";}
+      else if (action == "check") {size_t j; std::string strict,simple; in >> j >> strict >> simple; std::cout << "se= " << tf(ae->check(a,live[j],strict == "1",simple == "1")) << "\n";}
+      else if (action == "check0") {std::string strict,simple; in >> strict >> simple; std::cout << "se= " << tf(ae->check(a,strict == "1",simple == "1")) << "\n";}
+      else if (action == "eqassume") {size_t j; std::string strict; in >> j >> strict; std::cout << "se= " << tf(ae->checkWithEqAssumption(a,live[j],strict == "1")) << "\n";}
+      else if (action == "assume") {size_t j,k; std::string strict; in >> j >> k >> strict; std::cout << "se= " << tf(ae->checkWithAssumption(a,live[j],live[k],strict == "1")) << "\n";}
+      else if (action == "assumptions") {size_t j,k; std::string strict; in >> j >> strict; std::vector<Node> assumptions; while(in >> k) assumptions.push_back(live[k]); std::cout << "se= " << tf(ae->checkWithAssumptions(assumptions,a,live[j],strict == "1")) << "\n";}
+      else if (action == "zeros") {size_t j; std::vector<Node> ys,zeros; while(in >> j) ys.push_back(live[j]); bool result=ae->inferZerosInSumGeq(a,ys,zeros); std::cout << "se= " << tf(result) << " kept:" << ys.size(); for (const Node& n:ys) std::cout << " " << n.getId(); std::cout << " removed:" << zeros.size(); for (const Node& n:zeros) std::cout << " " << n.getId(); std::cout << "\n";}
+      else if (action == "predexp") {size_t j; std::string simple; in >> j >> simple; Node exp=live[j]; Node result=ae->rewritePredViaEntailment(a,exp,simple == "1"); std::cout << "se= " << result.getId() << " " << exp.getId() << " p= " << result << " | " << exp << "\n"; live.push_back(result); live.push_back(exp);}
+      else {Node n; std::string flag; in >> flag;
+        if (action == "arith") n=ae->rewriteArith(a);
+        else if (action == "length") n=ae->rewriteLengthIntro(a);
+        else if (action == "geq") n=ae->normalizeGeq(a);
+        else if (action == "bound") n=ae->getConstantBound(a,flag != "0");
+        else if (action == "lengthbound") n=ae->getConstantBoundLength(a,flag != "0");
+        else if (action == "approx") n=ae->findApprox(a,flag == "1");
+        else if (action == "pred") n=ae->rewritePredViaEntailment(a,flag == "1");
+        else throw std::runtime_error("unknown entailment action");
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "SA") {

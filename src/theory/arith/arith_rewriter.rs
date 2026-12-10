@@ -1,8 +1,8 @@
 //! Port of src/theory/arith/arith_rewriter.{h,cpp}.
 //!
-//! Safe arithmetic pre/post rewriting and core integer named rules. Not yet
-//! ported: expandDefinition/d_opElim (Env and proof generators), and the three
-//! string-entailment named rules (ArithEntail). Expert rewrites (POW, IAND,
+//! Safe arithmetic pre/post rewriting, integer and string-entailment named
+//! rules. Not yet ported: expandDefinition/d_opElim (Env and proof generators).
+//! Expert rewrites (POW, IAND,
 //! transcendental functions), PIAND, STAR_CONTAINS and irrational algebraic
 //! nodes are excluded in the safe build. d_expertEnabled is always false.
 //! Tracing and its Rewrite enum arguments are omitted. Trait methods are
@@ -22,9 +22,11 @@ use super::rewriter::rewrite_atom::{
 };
 use crate::expr::algorithm::flatten::canFlatten;
 use crate::expr::node::{Node, TNode};
+use crate::expr::node_algorithm::hasSubtermKinds;
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::theory::evaluator::Evaluator;
+use crate::theory::strings::arith_entail::ArithEntail;
 use crate::theory::theory_rewriter::*;
 use crate::{
     Assert, Divisible, IntToBitVector, Integer, Kind, ProofRewriteRule, Rational,
@@ -76,6 +78,7 @@ impl ArithRewriter {
             base: TheoryRewriter_data::new(nm),
         };
         for rule in [
+            ProofRewriteRule::MACRO_ARITH_STRING_PRED_ENTAIL,
             ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT,
             ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN,
         ] {
@@ -93,6 +96,56 @@ impl TheoryRewriter for ArithRewriter {
     fn rewriteViaRule(&self, id: ProofRewriteRule, n: &Node) -> Node {
         let nm = self.nodeManager();
         match id {
+            ProofRewriteRule::MACRO_ARITH_STRING_PRED_ENTAIL => {
+                if !n.getType(None).isBoolean()
+                    || n.getNumChildren() != 2
+                    || n[0] == n[1]
+                    || !hasSubtermKinds(
+                        &crate::util::hash::HashSet::from_iter([
+                            Kind::STRING_LENGTH,
+                            Kind::STRING_INDEXOF,
+                            Kind::STRING_STOI,
+                        ]),
+                        n,
+                    )
+                {
+                    return Node::null();
+                }
+                let ae = ArithEntail::new(nm, None, None);
+                let tgt = if n.getKind() == Kind::EQUAL {
+                    n.clone()
+                } else {
+                    ae.normalizeGeq(n)
+                };
+                if tgt.isNull() || !tgt[0].getType(None).isInteger() {
+                    return Node::null();
+                }
+                let nexp = ae.rewriteLengthIntro(&tgt);
+                return ae.rewritePredViaEntailment(&nexp, Some(true));
+            }
+            ProofRewriteRule::ARITH_STRING_PRED_ENTAIL
+            | ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX => {
+                if n.getKind() != Kind::GEQ
+                    || !n[1].isConst()
+                    || n[1].getConst::<Rational>().sgn() != 0
+                {
+                    return Node::null();
+                }
+                if id == ProofRewriteRule::ARITH_STRING_PRED_ENTAIL {
+                    if ArithEntail::checkSimple(&Node::from(&n[0])) {
+                        return nm.mkConst(&true);
+                    }
+                } else {
+                    let ae = ArithEntail::new(nm, None, None);
+                    let approx = ae.findApprox(&Node::from(&n[0]), Some(true));
+                    // cvc5 builds GEQ with a null operand on failure. See
+                    // "Arithmetic safe approximation builds a null operand"
+                    // in cvc5-changes.md.
+                    if !approx.isNull() && approx != n[0] {
+                        return nm.mkNode(Kind::GEQ, (&approx, &n[1]));
+                    }
+                }
+            }
             ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT
             | ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN => {
                 let k = if id == ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT {

@@ -33,6 +33,114 @@ fn with_rewriter(f: impl FnOnce(&NodeManager, &ArithRewriter, &Rewriter<'_>)) {
 }
 
 #[test]
+fn string_entailment_named_rules_normalize_guard_and_dispatch() {
+    with_rewriter(|nm, arith, rr| {
+        use ProofRewriteRule::*;
+        let s = NodeManager::mkBoundVar("s", &nm.stringType());
+        let t = NodeManager::mkBoundVar("t", &nm.stringType());
+        let x = NodeManager::mkBoundVar("x", &nm.integerType());
+        let zero = nm.mkConstInt(&Rational::from(0));
+        let one = nm.mkConstInt(&Rational::from(1));
+        let minus = nm.mkConstInt(&Rational::from(-1));
+        let len = nm.mkNode(Kind::STRING_LENGTH, &s);
+        let cat = nm.mkNode(
+            Kind::STRING_LENGTH,
+            nm.mkNode(Kind::STRING_CONCAT, (&s, &t)),
+        );
+        let pred = nm.mkNode(Kind::GEQ, (&cat, &len));
+        assert_eq!(
+            arith.rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &pred),
+            nm.mkConst(&true)
+        );
+        assert_eq!(
+            rr.rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &pred),
+            nm.mkConst(&true)
+        );
+        for ctx in [
+            TheoryRewriteCtx::PRE_DSL,
+            TheoryRewriteCtx::DSL_SUBCALL,
+            TheoryRewriteCtx::POST_DSL,
+        ] {
+            let expected = if ctx != TheoryRewriteCtx::POST_DSL {
+                MACRO_ARITH_STRING_PRED_ENTAIL
+            } else {
+                NONE
+            };
+            assert_eq!(arith.findRule(&pred, &nm.mkConst(&true), ctx), expected);
+            assert_eq!(rr.findRule(&pred, &nm.mkConst(&true), ctx), expected);
+        }
+        let impossible = nm.mkNode(Kind::EQUAL, (&len, &minus));
+        assert_eq!(
+            arith.rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &impossible),
+            nm.mkConst(&false)
+        );
+        let strict = nm.mkNode(Kind::LT, (&minus, &len));
+        assert_eq!(
+            arith.rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &strict),
+            nm.mkConst(&true)
+        );
+        let same = nm.mkNode(Kind::EQUAL, (&len, &len));
+        assert!(
+            arith
+                .rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &same)
+                .isNull()
+        );
+        let simple = nm.mkNode(Kind::GEQ, (&len, &zero));
+        assert_eq!(
+            arith.rewriteViaRule(ARITH_STRING_PRED_ENTAIL, &simple),
+            nm.mkConst(&true)
+        );
+        assert!(
+            arith
+                .rewriteViaRule(ARITH_STRING_PRED_SAFE_APPROX, &simple)
+                .isNull()
+        );
+        let stoi = nm.mkNode(Kind::STRING_STOI, &s);
+        let approx = nm.mkNode(Kind::GEQ, (nm.mkNode(Kind::ADD, (&one, &stoi)), &zero));
+        assert_eq!(
+            arith.rewriteViaRule(ARITH_STRING_PRED_SAFE_APPROX, &approx),
+            nm.mkNode(Kind::GEQ, (nm.mkNode(Kind::ADD, (&one, &minus)), &zero))
+        );
+        for rule in [ARITH_STRING_PRED_ENTAIL, ARITH_STRING_PRED_SAFE_APPROX] {
+            assert!(
+                arith
+                    .rewriteViaRule(rule, &nm.mkNode(Kind::LEQ, (&len, &zero)))
+                    .isNull()
+            );
+            assert!(
+                arith
+                    .rewriteViaRule(rule, &nm.mkNode(Kind::GEQ, (&len, &one)))
+                    .isNull()
+            );
+        }
+        let unknown = nm.mkNode(Kind::GEQ, (&x, &zero));
+        assert!(
+            arith
+                .rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &unknown)
+                .isNull()
+        );
+        // The pinned C++ builds a malformed GEQ(null, 0) here.
+        assert!(
+            arith
+                .rewriteViaRule(ARITH_STRING_PRED_SAFE_APPROX, &unknown)
+                .isNull()
+        );
+        let real = nm.mkNode(
+            Kind::GEQ,
+            (
+                nm.mkNode(Kind::TO_REAL, &len),
+                nm.mkConstReal(&Rational::from(0)),
+            ),
+        );
+        assert!(
+            arith
+                .rewriteViaRule(MACRO_ARITH_STRING_PRED_ENTAIL, &real)
+                .isNull()
+        );
+    });
+}
+
+#[test]
 fn flattening_preserves_order_appends_and_counts_shared_dags() {
     with_rewriter(|nm, _, rr| {
         let x = NodeManager::mkBoundVar("x", &nm.integerType());
