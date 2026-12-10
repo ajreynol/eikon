@@ -32,6 +32,7 @@ use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_utilities::castToReal;
+use eikon::theory::arith::rewriter::addition as aa;
 use eikon::theory::arith::rewriter::node_utils as an;
 use eikon::theory::arith::rewriter::ordering::{LeafNodeComparator, TermComparator};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -949,6 +950,7 @@ fn main() {
     let mut live: Vec<Node> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
+    let mut sums: Vec<aa::Sum> = Vec::new();
     let mut cs = ContextState::default();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
@@ -963,6 +965,75 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AA" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            match f[1] {
+                "new" => {
+                    sums.push(aa::Sum::default());
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    sums[idx(2)].clear();
+                    writeln!(out, "-").unwrap();
+                }
+                "add" | "nomixed" | "monomial" => {
+                    let (s, n) = (idx(2), idx(3));
+                    if f[1] == "monomial" {
+                        let mut c =
+                            eikon::RealAlgebraicNumber::from(&*live[idx(4)].getConst::<Rational>());
+                        aa::addMonomialToSum(&mut sums[s], &live[n], &mut c);
+                        write!(out, "aa= c:{}", c.toString()).unwrap();
+                    } else {
+                        let negate = Some(f[4] == "1");
+                        if f[1] == "add" {
+                            aa::addToSum(&mut sums[s], &live[n], negate);
+                        } else {
+                            aa::addToSumNoMixed(&mut sums[s], &live[n], negate);
+                        }
+                        write!(out, "aa=").unwrap();
+                    }
+                    write!(out, " len:{}", sums[s].len()).unwrap();
+                    for (n, c) in sums[s].iter() {
+                        write!(out, " {} c:{}", n.getId(), c.toString()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "integral" => {
+                    writeln!(
+                        out,
+                        "aa= {}",
+                        if aa::isIntegral(&sums[idx(2)]) {
+                            "t"
+                        } else {
+                            "f"
+                        }
+                    )
+                    .unwrap();
+                }
+                "print" => {
+                    let mut s = stringstream::new();
+                    stream!(&mut s, &sums[idx(2)]);
+                    writeln!(out, "p= {}", s.str()).unwrap();
+                }
+                "collect" | "distribute" => {
+                    let n = if f[1] == "collect" {
+                        aa::collectSum(&nm, &sums[idx(2)])
+                    } else {
+                        aa::distributeMultiplication(
+                            &nm,
+                            &f[2..]
+                                .iter()
+                                .map(|i| eikon::TNode::from(&live[i.parse::<usize>().unwrap()]))
+                                .collect::<Vec<_>>(),
+                        )
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                _ => panic!("unknown arithmetic sum helper"),
+            }
             continue;
         }
         if f[0] == "AN" {

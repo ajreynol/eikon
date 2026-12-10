@@ -607,6 +607,22 @@ compare. Meanwhile:
   Irrational algebraic nodes and STAR_CONTAINS are excluded in the safe
   build. This mode has the same assertion-only self-check option.
 
+  `scripts/compare-nodes --arith-addition` compares
+  `src/theory/arith/rewriter/addition.{h,cpp}`: ordered sum buffers, recursive
+  addition/product flattening, coefficient merging and cancellation, optional
+  negation, TO_REAL removal, monomial insertion's mutated multiplicity,
+  denominator-scalable integrality, printing, reconstruction and distribution
+  over additions. Products are sorted during distribution, while accumulation
+  retains the input's factor order, as in cvc5. Empty buffers reconstruct to
+  Int zero. Fractional rational coefficients do not prevent integrality;
+  opaque Real leaves, including casts retained by ordinary accumulation, do.
+  Native tests compare exact evaluations under mixed Int/Real substitutions,
+  exercise cancellation and verify the distinct cast-removing path. With
+  `--count 100000`, cancelled and cleared temporary monomials are recreated
+  across garbage-collection boundaries to compare ids. Irrational algebraic
+  node branches and tracing are omitted. This mode has the same assertion-only
+  self-check option; the arithmetic theory rewriter itself still waits.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,
@@ -1105,6 +1121,14 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `BoundVarManager`'s cache), when ids no longer matter, or holds nodes that
   others keep (a `LetBinding`'s, which holds subterms of the term printed);
   elsewhere the order is to be written out as "Order of destruction" says.
+  A source map with a custom comparator wraps its key to supply that `Ord`
+  (`addition::SumKey` uses `LeafNodeComparator`, leaving Node's id order
+  unchanged). A printable map alias is a newtype around the map (`Sum`):
+  Rust rejects a `StreamOut` impl on BTreeMap alongside the blanket Display
+  implementation, since the standard library could later implement Display
+  for BTreeMap. Deref/DerefMut expose its existing map operations. Sum's
+  temporary-key destruction is checked by the cancellation/clearing stress
+  above, including reconstruction of reclaimed keys.
 - An `if` whose body is only another `if` without `else`
   (`if (check) { if (!c) { ... } }`) is one `if` on both conditions
   (`if check && !c { ... }`), and `if (a && errOut)` (or an `if (errOut)`

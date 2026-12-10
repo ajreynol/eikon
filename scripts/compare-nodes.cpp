@@ -3,6 +3,12 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AA new|clear [s]     create/clear an arithmetic Sum
+//   AA add|nomixed s i negate  accumulate a term; dump keys and coefficients
+//   AA monomial s i c   accumulate monomial and dump the mutated coefficient
+//   AA integral|print s test integrality/print the Sum
+//   AA collect s        collectSum; push
+//   AA distribute i... distributeMultiplication; push
 //   AN atom i            isAtom
 //   AN bool|int value    arithmetic mkConst overloads; push
 //   AN rational|ran i    mkConst from a Rational/RAN wrapper; push
@@ -252,6 +258,7 @@
 #include "theory/arith/arith_msum.h"
 #include "theory/arith/rewriter/ordering.h"
 #include "theory/arith/rewriter/node_utils.h"
+#include "theory/arith/rewriter/addition.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1190,6 +1197,7 @@ int main()
   std::vector<Node> live;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
+  std::vector<theory::arith::rewriter::Sum> sums;
   ContextState cs;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
@@ -1205,6 +1213,39 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "AA")
+    {
+      namespace aa = theory::arith::rewriter;
+      std::string action; in >> action;
+      if (action == "new") { sums.emplace_back(); std::cout << "-\n"; }
+      else if (action == "clear") { size_t s; in >> s; sums[s].clear(); std::cout << "-\n"; }
+      else if (action == "add" || action == "nomixed" || action == "monomial") {
+        size_t s,i; in >> s >> i;
+        if (action == "monomial") {
+          size_t c; in >> c; RealAlgebraicNumber coeff(live[c].getConst<Rational>());
+          aa::addMonomialToSum(sums[s],live[i],coeff);
+          std::cout << "aa= c:" << coeff;
+        } else {
+          bool negate; in >> negate;
+          if (action == "add") aa::addToSum(sums[s],live[i],negate);
+          else aa::addToSumNoMixed(sums[s],live[i],negate);
+          std::cout << "aa=";
+        }
+        std::cout << " len:" << sums[s].size();
+        for (const auto& [n,c] : sums[s]) std::cout << " " << n.getId() << " c:" << c;
+        std::cout << "\n";
+      }
+      else if (action == "integral") { size_t s; in >> s; std::cout << "aa= " << (aa::isIntegral(sums[s]) ? "t" : "f") << "\n"; }
+      else if (action == "print") { size_t s; in >> s; std::ostringstream ss; aa::operator<<(ss,sums[s]); std::cout << "p= " << ss.str() << "\n"; }
+      else {
+        Node n;
+        if (action == "collect") { size_t s; in >> s; n = aa::collectSum(&nm,sums[s]); }
+        else if (action == "distribute") { std::vector<TNode> factors; size_t i; while (in >> i) factors.push_back(live[i]); n = aa::distributeMultiplication(&nm,factors); }
+        else throw std::runtime_error("unknown arithmetic sum helper");
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "AN")

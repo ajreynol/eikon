@@ -83,6 +83,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   zero-child lookup and coercions. Run it after changing
   `src/theory/arith/rewriter/node_utils.rs`; also run
   `--arith-node-utils --assertions --self-check`.
+- `scripts/compare-nodes --arith-addition` compares arithmetic sum buffers and
+  multiplication distribution. Run it after changing
+  `src/theory/arith/rewriter/addition.rs`; also run
+  `--arith-addition --assertions --self-check`. Use `--count 100000` for
+  temporary-monomial garbage-collection stress.
 
 ## Rules
 

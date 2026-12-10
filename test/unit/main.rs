@@ -48,6 +48,7 @@ mod printer {
 }
 
 mod theory {
+    mod arith_addition_white;
     mod arith_msum_white;
     mod arith_node_utils_white;
     mod arith_ordering_white;
