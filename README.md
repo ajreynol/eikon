@@ -138,11 +138,9 @@ attribute caches. This mode also supports `--assertions --self-check`;
 ## The name
 
 From the Greek εἰκών, "likeness" or "image": the same solver rendered in
-another material, as a portrait is the same face in paint. The objection is
-recorded where the work was proposed, in
-[ynoia's register of tools](https://github.com/ajreynol/kanon/blob/main/tools/ynoia/docs/tools.md#eikon--a-faithful-port-of-cvc5-to-rust):
-in Platonic usage an εἰκών is an inferior copy, which is the risk of the
-project rather than its aim. In English it reads as *icon*.
+another material, as a portrait is the same face in paint. In Platonic
+usage an εἰκών is an inferior copy, which is the risk of the project rather
+than its aim. In English it reads as *icon*.
 
 ## Neighbours
 
@@ -165,7 +163,7 @@ notices.
 ## How this repository is maintained
 
 This repository is part of the **Eunoia ecosystem** and follows its
-[shared repository policy](https://github.com/ajreynol/kanon/blob/main/docs/policy.md).
+shared repository policy.
 CI checks it against policy contract `1`.
 
 The work is written by AI coding agents under the direction of a human

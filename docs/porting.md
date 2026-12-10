@@ -313,7 +313,7 @@ input in scope, eikon reports one, but its message, and for an input out of
 scope its point, may differ. The same holds for other minor details of
 output, which are decided as they come up and recorded here.
 
-**eikon reports itself, not cvc5** (decided by Claude with the maintainer's
+**eikon reports itself, not cvc5** (decided by an agent with the maintainer's
 leave, 2026-12-09). `--version`, `--copyright` and `--show-config` describe
 eikon's build ([src/base/configuration.rs](../src/base/configuration.rs)):
 the name `eikon`, its package's version, the release and commit of cvc5 it
@@ -700,7 +700,7 @@ the three crates, as pathos at `b0c45276`), and its `Cargo.lock` holds the
 same twelve crates as pathos's, at the same versions and checksums. So a
 binary that links pathos has one malachite, and pathos's account of its
 `unsafe` code,
-[docs/dependencies.md](https://github.com/daniel-larraz/pathos/blob/b0c45276fd7c916f06e7b67978bc57ea99dbd846/docs/dependencies.md),
+[Pathos's dependency account](https://github.com/daniel-larraz/pathos/blob/b0c45276fd7c916f06e7b67978bc57ea99dbd846/docs/dependencies.md),
 holds for eikon's too. That account (pathos's `scripts/unsafe-reach`,
 2026-11-14): only the FFT multiplication, which malachite uses for numbers
 of about 25,000 bits and more, reaches `unsafe` lines, 17 of them on x86-64
@@ -732,7 +732,7 @@ enumerators, [src/theory/type_enumerator.rs](../src/theory/type_enumerator.rs)).
 A class that declares virtual methods is a trait of its name. Its pure
 virtual methods are the trait's required methods, and its other methods are
 provided methods: a virtual method it defines is one that an implementation
-overrides where cvc5's does (among the conventions decided by Claude), and
+overrides where cvc5's does (among the conventions decided by an agent), and
 the rest are overridden by none. Its data members are in
 a struct `<Class>_data` (`TypeEnumeratorInterface_data`), whose `new` is the
 class's constructor; each derived class holds it as its first field, `base`,
@@ -754,7 +754,7 @@ does, in its order (both in
 [src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
 One case is still open (below).
 
-**Streams** (decided by Claude with the maintainer's leave, 2026-12-09;
+**Streams** (decided by an agent with the maintainer's leave, 2026-12-09;
 [src/base/ostream.rs](../src/base/ostream.rs)). cvc5 keeps the printer's
 settings in the stream: `options::ioutils` stores the output language,
 `--dag-thresh`, `--expr-depth` and five more in each `std::ostream`'s
@@ -801,7 +801,7 @@ restores them when it is dropped. It lends the stream it holds
 since Rust does not let the stream be used while `Scope` holds it. All of it
 is safe Rust: nothing writes through a C++ stream.
 
-**Context-dependent state** (decided by Claude with the maintainer's leave,
+**Context-dependent state** (decided by an agent with the maintainer's leave,
 2026-12-09; [src/context/context.rs](../src/context/context.rs)). In cvc5 a
 `Context` holds a stack of `Scope`s, each scope a list of the
 `ContextObj`s that changed in it, and each object the scope of its current
@@ -841,7 +841,7 @@ another, and a `Weak` is the pointer that may outlive what it points at.
 Ids and the order in which a pop frees what the objects hold are checked by
 compare-nodes (above, "How it is checked").
 
-**Order of destruction** (decided by Claude with the maintainer's leave,
+**Order of destruction** (decided by an agent with the maintainer's leave,
 2026-12-09). libc++ destroys a vector's elements from the back, an object's
 members in the reverse order of their declaration, and a pair's `second`
 before its `first`; Rust drops each from the front. Where destruction frees
@@ -909,7 +909,7 @@ for it yet.
   `_self`: `DType::getCardinality(t)` and `getCardinality_self()`,
   `isFinite(t, fmfEnabled)` and `isFinite_self(fmfEnabled)`. cvc5 declares
   the overload with `t` first, so this is the rule for suffixes (below,
-  among the conventions decided by Claude), with a suffix that says what the
+  among the conventions decided by an agent), with a suffix that says what the
   overload without `t` uses.
 
 - A reference member that a class binds to an object it owns (`const
@@ -926,8 +926,8 @@ for it yet.
   `Default`, written out with the initializers in the members' order.
   (This and the three above were decided with the options, 2026-12-09.)
 
-**Conventions decided by Claude.** These are applied in the term layer and
-the util payloads. The maintainer left the open proposals to Claude's
+**Conventions decided by an agent.** These are applied in the term layer and
+the util payloads. The maintainer left the open proposals to an agent's
 judgment (2026-12-09), so they stand until the maintainer reverses one:
 
 - Among overloads told apart by a suffix, the one cvc5 declares first keeps
@@ -1019,7 +1019,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `Smt2Printer` and `AstPrinter`; [src/printer/printer.rs](../src/printer/printer.rs)).
   An override that calls the version it overrides calls a function that
   holds that version's body (`Printer_toStream_model`; among the conventions
-  decided by Claude).
+  decided by an agent).
 - Overloads of a virtual method, and of a method of an implementing class,
   are told apart by a suffix that says what the overload takes, the first
   declared keeping the bare name: `toStream(out, n)`, `toStream_lbind(out,
@@ -1176,7 +1176,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
 - **A case of inheritance** that the rule above does not cover: a
   `dynamic_cast` to a derived class. (An override that calls the version of
   a class it derives from, concrete or the trait's own, is decided, among
-  the conventions decided by Claude.)
+  the conventions decided by an agent.)
 - **Templates** in general. One kind is decided (above): a template whose
   code calls static members of its type arguments.
 - **White tests' access to private members.** cvc5 compiles its white tests
