@@ -1,0 +1,477 @@
+//! Port of src/theory/strings/skolem_cache.{h,cpp}.
+//!
+//! A cache of skolems for theory of strings.
+//!
+//! Left out, as nothing in cvc5 reaches them (docs/cvc5-changes.md, "Code that
+//! nothing reaches"): the identifiers `SK_ID_V_SPT`, `SK_ID_V_SPT_REV`,
+//! `SK_ID_DC_SPT`, `SK_ID_DC_SPT_REM`, `SK_ID_DEQ_X` and `SK_ID_DEQ_Y`, which no
+//! inference asks for, and the dummy skolems of `mkTypedSkolemCached`.
+//! Tracing is omitted in the safe build.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use super::theory_strings_utils::utils;
+use crate::expr::bound_var_id::BoundVarId;
+use crate::expr::node::Node;
+use crate::expr::node_manager::NodeManager;
+use crate::expr::skolem_manager::SkolemManager;
+use crate::expr::type_node::TypeNode;
+use crate::include::cvc5::cvc5_skolem_id::SkolemId;
+use crate::theory::rewriter::Rewriter;
+use crate::util::hash::HashSet;
+use crate::{Assert, Kind, Rational, Unhandled};
+
+/// Identifiers for skolem types
+///
+/// The comments below document the properties of each skolem introduced by
+/// inference in the strings solver, where by skolem we mean the fresh
+/// string variable that witnesses each of "exists k".
+///
+/// The skolems with _REV suffixes are used for the reverse version of the
+/// preconditions below, e.g. where we are considering a' ++ a = b' ++ b.
+///
+/// All skolems assume a and b are strings unless otherwise stated.
+///
+/// Notice that these identifiers are each syntax sugar for constructing a
+/// purification skolem. It is required for the purposes of proof checking
+/// that this only results in calls to SkolemManager::mkPurifySkolem.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum StringSkolemId {
+    // exists k. k = a
+    SK_PURIFY,
+    // a != "" ^ b = "ccccd" ^ a ++ "d" ++ a' = b ++ b' =>
+    //    exists k. a = "cccc" ++ k
+    SK_ID_C_SPT,
+    SK_ID_C_SPT_REV,
+    // a != "" ^ b = "c" ^ len(a)!=len(b) ^ a ++ a' = b ++ b' =>
+    //    exists k. a = "c" ++ k
+    SK_ID_VC_SPT,
+    SK_ID_VC_SPT_REV,
+    // a != "" ^ b != "" ^ len(a)!=len(b) ^ a ++ a' = b ++ b' =>
+    //    exists k. len( k )>0 ^ ( a ++ k = b OR a = b ++ k )
+    SK_ID_V_UNIFIED_SPT,
+    SK_ID_V_UNIFIED_SPT_REV,
+    // contains( a, b ) =>
+    //    exists k_pre, k_post. a = k_pre ++ b ++ k_post ^
+    //                          ~contains(k_pre ++ substr( b, 0, len(b)-1 ), b)
+    //
+    // As an optimization, these skolems are reused for positive occurrences of
+    // contains, where they have the semantics:
+    //
+    //   contains( a, b ) =>
+    //      exists k_pre, k_post. a = k_pre ++ b ++ k_post
+    //
+    // We reuse them since it is sound to consider w.l.o.g. the first occurrence
+    // of b in a as the witness for contains( a, b ).
+    SK_FIRST_CTN_PRE,
+    SK_FIRST_CTN_POST,
+    // For integer b,
+    // len( a ) > b =>
+    //    exists k. a = k ++ a' ^ len( k ) = b
+    SK_PREFIX,
+    // For integer b,
+    // b > 0 =>
+    //    exists k. a = a' ++ k ^ len( k ) = ite( len(a)>b, len(a)-b, 0 )
+    SK_SUFFIX_REM,
+    /// The next three skolems are used to reason about the match of a regular
+    /// expression in string.
+    ///
+    /// For string a and regular expression ``R``, this skolem is the prefix of
+    /// string a before the first, shortest match of ``R`` in ``a``. Formally, if
+    /// ``(str.in_re a (re.++ (re.* re.allchar) R (re.* re.allchar)))``, then
+    /// there exists strings k_pre, k_match, k_post such that:
+    ///       ``(= a (str.++ k_pre k_match k_post))`` and
+    ///       ``(= (len k_pre) (indexof_re a R 0))`` and
+    ///       ``(forall ((l Int)) (=> (< 0 l (len k_match))
+    ///         (not (str.in_re (substr k_match 0 l) R))))`` and
+    ///       ``(str.in_re k_match R)``
+    /// This skolem is k_pre, and the proceeding two skolems are k_match and
+    /// k_post.
+    ///
+    /// - Number of skolem indices: ``2``
+    ///   - ``1:`` The string.
+    ///   - ``2:`` The regular expression to match.
+    /// - Sort: ``String``
+    RE_FIRST_MATCH_PRE,
+    /// For string a and regular expression ``R``, this skolem is the string that
+    /// the first, shortest match of ``R`` was matched to in ``a``.
+    ///
+    /// - Number of skolem indices: ``2``
+    ///   - ``1:`` The string.
+    ///   - ``2:`` The regular expression to match.
+    /// - Sort: ``String``
+    RE_FIRST_MATCH,
+    /// For string a and regular expression ``R``, this skolem is the remainder
+    /// of ``a`` after the first, shortest match of ``R`` in ``a``.
+    ///
+    /// - Number of skolem indices: ``2``
+    ///   - ``1:`` The string.
+    ///   - ``2:`` The regular expression to match.
+    /// - Sort: ``String``
+    RE_FIRST_MATCH_POST,
+}
+
+use StringSkolemId::*;
+
+/// map from node pairs and identifiers to skolems
+type SkolemCacheMap = BTreeMap<Node, BTreeMap<Node, BTreeMap<StringSkolemId, Node>>>;
+
+/// A cache of all string skolems generated by the TheoryStrings class. This
+/// cache is used to ensure that duplicate skolems are not generated when
+/// possible, and helps identify what skolems were allocated in the current run.
+///
+/// eikon: many parts of the strings solver hold the one cache, so its methods
+/// take `&self`.
+pub struct SkolemCache<'a, 'b> {
+    /// the associated node manager
+    d_nm: Rc<NodeManager>,
+    /// the optional rewriter
+    d_rr: Option<&'a Rewriter<'b>>,
+    /// string type
+    d_strType: TypeNode,
+    /// Constant node zero
+    d_zero: Node,
+    /// map from node pairs and identifiers to skolems
+    d_skolemCache: RefCell<SkolemCacheMap>,
+    /// the set of all skolems we have generated
+    d_allSkolems: RefCell<HashSet<Node>>,
+}
+
+impl<'a, 'b> SkolemCache<'a, 'b> {
+    /// Constructor.
+    ///
+    /// @param rr determines if we aggressively share Skolems based on rewriting or
+    /// return the constants they are entailed to be equal to. This argument is
+    /// optional.
+    pub fn new(nm: &NodeManager, rr: Option<&'a Rewriter<'b>>) -> Self {
+        Self {
+            d_nm: nm.this(),
+            d_rr: rr,
+            d_strType: nm.stringType(),
+            d_zero: nm.mkConstInt(&Rational::from(0)),
+            d_skolemCache: RefCell::default(),
+            d_allSkolems: RefCell::default(),
+        }
+    }
+
+    /// Returns a skolem of type string that is cached for (a,b,id) and has
+    /// name c.
+    pub fn mkSkolemCached(&self, a: &Node, b: &Node, id: StringSkolemId, c: &str) -> Node {
+        self.mkTypedSkolemCached(&self.d_strType, a, b, id, c)
+    }
+
+    /// Returns a skolem of type string that is cached for (a,[null],id) and has
+    /// name c.
+    pub fn mkSkolemCached_single(&self, a: &Node, id: StringSkolemId, c: &str) -> Node {
+        self.mkSkolemCached(a, &Node::null(), id, c)
+    }
+
+    /// Same as above, but the skolem to construct has a custom type tn
+    ///
+    /// eikon: the type and the name are only for skolems that are not
+    /// purification skolems, and normalizeStringSkolem makes every skolem one.
+    /// They stay so that calls are as in cvc5.
+    pub fn mkTypedSkolemCached(
+        &self,
+        _tn: &TypeNode,
+        a: &Node,
+        b: &Node,
+        id: StringSkolemId,
+        _c: &str,
+    ) -> Node {
+        let idOrig = id;
+        // do not rewrite beforehand if we are not using optimizations, this is so
+        // that the proof checker does not depend on the rewriter.
+        let a = self.rewrite(a);
+        let b = self.rewrite(b);
+        let (id, a, b) = self.normalizeStringSkolem(id, a, b);
+
+        // optimization: if we aren't asking for the purification skolem for constant
+        // a, and the skolem is equivalent to a, then we just return a.
+        if self.d_rr.is_some() && idOrig != SK_PURIFY && id == SK_PURIFY && a.isConst() {
+            return a;
+        }
+
+        let cached = |cache: &SkolemCacheMap| cache.get(&a)?.get(&b)?.get(&id).cloned();
+        if let Some(sk) = cached(&self.d_skolemCache.borrow()) {
+            // already cached
+            return sk;
+        }
+
+        let sk = match id {
+            // exists k. k = a
+            SK_PURIFY => SkolemManager::mkPurifySkolem(&a),
+            // these are eliminated by normalizeStringSkolem
+            _ => Unhandled!("Expected to eliminate Skolem ID {:?}", id),
+        };
+        self.d_allSkolems.borrow_mut().insert(sk.clone());
+        self.d_skolemCache
+            .borrow_mut()
+            .entry(a)
+            .or_default()
+            .entry(b)
+            .or_default()
+            .insert(id, sk.clone());
+        sk
+    }
+
+    /// Same as mkTypedSkolemCached above for (a,[null],id)
+    pub fn mkTypedSkolemCached_single(
+        &self,
+        tn: &TypeNode,
+        a: &Node,
+        id: StringSkolemId,
+        c: &str,
+    ) -> Node {
+        self.mkTypedSkolemCached(tn, a, &Node::null(), id, c)
+    }
+
+    /// Returns a (uncached) skolem of type string with name c
+    pub fn mkSkolem(&self, c: &str) -> Node {
+        // TODO: eliminate this
+        let n = self
+            .d_nm
+            .getSkolemManager()
+            .mkDummySkolem(c, &self.d_strType, None);
+        self.d_allSkolems.borrow_mut().insert(n.clone());
+        n
+    }
+
+    /// Returns true if n is a skolem allocated by this class
+    pub fn isSkolem(&self, n: &Node) -> bool {
+        self.d_allSkolems.borrow().contains(n)
+    }
+
+    /// Simplifies the arguments for a string skolem used for indexing into the
+    /// cache. In certain cases, we can share skolems with similar arguments e.g.
+    /// SK_FIRST_CTN(a, c) can be used instead of SK_FIRST_CTN((str.substr a 0 n),
+    /// c) because the first occurrence of "c" in "(str.substr a 0 n)" is also the
+    /// first occurrence of "c" in "a" (assuming that "c" appears in both and
+    /// otherwise the value of SK_FIRST_CTN does not matter).
+    ///
+    /// @param id The type of skolem
+    /// @param a The first argument used for indexing
+    /// @param b The second argument used for indexing
+    /// @return A tuple with the new skolem id, the new first, and the new second
+    /// argument
+    fn normalizeStringSkolem(
+        &self,
+        mut id: StringSkolemId,
+        mut a: Node,
+        mut b: Node,
+    ) -> (StringSkolemId, Node, Node) {
+        let nm = &self.d_nm;
+        // eliminate in terms of prefix/suffix_rem
+        if id == SK_FIRST_CTN_POST {
+            // SK_FIRST_CTN_POST(x, y) --->
+            //   SK_SUFFIX_REM(x, (+ (str.len SK_FIRST_CTN_PRE(x, y)) (str.len y)))
+            id = SK_SUFFIX_REM;
+            let pre = self.mkSkolemCached(&a, &b, SK_FIRST_CTN_PRE, "pre");
+            b = nm.mkNode(
+                Kind::ADD,
+                (
+                    nm.mkNode(Kind::STRING_LENGTH, &pre),
+                    nm.mkNode(Kind::STRING_LENGTH, &b),
+                ),
+            );
+        } else if id == SK_ID_C_SPT {
+            // SK_ID_C_SPT(x, y) ---> SK_SUFFIX_REM(x, (str.len y))
+            id = SK_SUFFIX_REM;
+            b = nm.mkNode(Kind::STRING_LENGTH, &b);
+        } else if id == SK_ID_C_SPT_REV {
+            // SK_ID_C_SPT_REV(x, y) ---> SK_PREFIX(x, (- (str.len x) (str.len y)))
+            id = SK_PREFIX;
+            b = nm.mkNode(
+                Kind::SUB,
+                (
+                    nm.mkNode(Kind::STRING_LENGTH, &a),
+                    nm.mkNode(Kind::STRING_LENGTH, &b),
+                ),
+            );
+        } else if id == SK_ID_VC_SPT {
+            // SK_ID_VC_SPT(x, y) ---> SK_SUFFIX_REM(x, 1)
+            id = SK_SUFFIX_REM;
+            b = nm.mkConstInt(&Rational::from(1));
+        } else if id == SK_ID_VC_SPT_REV {
+            // SK_ID_VC_SPT_REV(x, y) ---> SK_PREFIX(x, (- (str.len x) 1))
+            id = SK_PREFIX;
+            b = nm.mkNode(
+                Kind::SUB,
+                (
+                    nm.mkNode(Kind::STRING_LENGTH, &a),
+                    nm.mkConstInt(&Rational::from(1)),
+                ),
+            );
+        } else if id == SK_FIRST_CTN_PRE {
+            // SK_FIRST_CTN_PRE(x,y) ---> SK_PREFIX(x, indexof(x,y,0))
+            id = SK_PREFIX;
+            b = nm.mkNode(Kind::STRING_INDEXOF, (&a, &b, &self.d_zero));
+        }
+
+        if id == SK_ID_V_UNIFIED_SPT || id == SK_ID_V_UNIFIED_SPT_REV {
+            let isRev = id == SK_ID_V_UNIFIED_SPT_REV;
+            let la = nm.mkNode(Kind::STRING_LENGTH, &a);
+            let lb = nm.mkNode(Kind::STRING_LENGTH, &b);
+            let ta = if isRev {
+                utils::mkPrefix(&a, &nm.mkNode(Kind::SUB, (&la, &lb)))
+            } else {
+                utils::mkSuffix(&a, &lb)
+            };
+            let tb = if isRev {
+                utils::mkPrefix(&b, &nm.mkNode(Kind::SUB, (&lb, &la)))
+            } else {
+                utils::mkSuffix(&b, &la)
+            };
+            id = SK_PURIFY;
+            // SK_ID_V_UNIFIED_SPT(x,y) --->
+            //   ite(len(x) >= len(y),
+            //       substr(x,str.len(y),str.len(x)-str.len(y)),
+            //       substr(y,str.len(x),str.len(y)-str.len(x)))
+            a = nm.mkNode(Kind::ITE, (nm.mkNode(Kind::GEQ, (&la, &lb)), &ta, &tb));
+            b = Node::null();
+        }
+
+        // now, eliminate prefix/suffix_rem in terms of purify
+        if id == SK_PREFIX {
+            // SK_PREFIX(x,y) ---> SK_PURIFY(substr(x,0,y))
+            id = SK_PURIFY;
+            a = utils::mkPrefix(&a, &b);
+            b = Node::null();
+        } else if id == SK_SUFFIX_REM {
+            // SK_SUFFIX_REM(x,y) ---> SK_PURIFY(substr(x,y,str.len(x)-y))
+            id = SK_PURIFY;
+            a = utils::mkSuffix(&a, &b);
+            b = Node::null();
+        } else if id == RE_FIRST_MATCH_PRE {
+            id = SK_PURIFY;
+            let idof = nm.mkNode(Kind::STRING_INDEXOF_RE, (&a, &b, &self.d_zero));
+            a = utils::mkPrefix(&a, &idof);
+            b = Node::null();
+        } else if id == RE_FIRST_MATCH {
+            id = SK_PURIFY;
+            let idof = nm.mkNode(Kind::STRING_INDEXOF_RE, (&a, &b, &self.d_zero));
+            let occ = self.mkSkolemFun(
+                nm,
+                SkolemId::STRINGS_OCCUR_INDEX_RE,
+                Some(&a),
+                Some(&b),
+                None,
+            );
+            let one = nm.mkConstInt(&Rational::from(1));
+            let occ1 = nm.mkNode(Kind::APPLY_UF, (&occ, &one));
+            a = nm.mkNode(
+                Kind::STRING_SUBSTR,
+                (&a, &idof, nm.mkNode(Kind::SUB, (&occ1, &idof))),
+            );
+            b = Node::null();
+        } else if id == RE_FIRST_MATCH_POST {
+            id = SK_PURIFY;
+            let occ = self.mkSkolemFun(
+                nm,
+                SkolemId::STRINGS_OCCUR_INDEX_RE,
+                Some(&a),
+                Some(&b),
+                None,
+            );
+            let one = nm.mkConstInt(&Rational::from(1));
+            let occ1 = nm.mkNode(Kind::APPLY_UF, (&occ, &one));
+            a = utils::mkSuffix(&a, &occ1);
+            b = Node::null();
+        }
+
+        (id, self.rewrite(&a), self.rewrite(&b))
+    }
+
+    /// eikon: the rewritten form of a, which may be null, if there is a rewriter;
+    /// cvc5 writes this out for each of a and b.
+    fn rewrite(&self, a: &Node) -> Node {
+        match self.d_rr {
+            Some(rr) if !a.isNull() => rr.rewrite(a),
+            _ => a.clone(),
+        }
+    }
+
+    /// Make index variable
+    ///
+    /// This returns an integer variable of kind BOUND_VARIABLE that is used
+    /// for axiomatizing the behavior of a term or predicate t. Notice that this
+    /// index variable does *not* necessarily refer to indices in the term t
+    /// itself. Instead, it refers to indices in the relevant string in the
+    /// reduction of t. For example, the index variable for the term str.to_int(s)
+    /// is used to quantify over the positions in string term s.
+    pub fn mkIndexVar(nm: &NodeManager, t: &Node) -> Node {
+        let intType = nm.integerType();
+        let bvm = nm.getBoundVarManager();
+        // Note that proof rules may depend on the name of this variable.
+        bvm.mkBoundVar_name(BoundVarId::STRINGS_INDEX, t, "@var.str_index", &intType)
+    }
+
+    /// Make length variable
+    ///
+    /// This returns an integer variable of kind BOUND_VARIABLE that is used for
+    /// axiomatizing the behavior of a term or predicate t. It refers to lengths
+    /// of strings in the reduction of t. For example, the length variable for the
+    /// term str.indexof(s, r, n) is used to quantify over the lengths of strings
+    /// that could be matched by r.
+    pub fn mkLengthVar(nm: &NodeManager, t: &Node) -> Node {
+        let intType = nm.integerType();
+        let bvm = nm.getBoundVarManager();
+        bvm.mkBoundVar_name(BoundVarId::STRINGS_LENGTH, t, "@var.str_length", &intType)
+    }
+
+    /// Make RE equality variable
+    ///
+    /// This returns a string variable that is used for reducing regular
+    /// expression equality.
+    pub fn mkRegExpEqVar(nm: &NodeManager, eq: &Node) -> Node {
+        Assert!(eq.getKind() == Kind::EQUAL);
+        let stringType = nm.stringType();
+        let bvm = nm.getBoundVarManager();
+        bvm.mkBoundVar_name(
+            BoundVarId::STRINGS_REG_EXP_EQ,
+            eq,
+            "@var.re_eq",
+            &stringType,
+        )
+    }
+
+    /// Make skolem function, possibly normalizing based on the rewriter of this
+    /// class. This method should be used whenever it is not possible to define
+    /// a Skolem identifier that amounts to purification of a term.
+    ///
+    /// Notice that this method is not static or constant since it tracks the
+    /// Skolem we construct (in d_allSkolems), which is used for finite model
+    /// finding.
+    pub fn mkSkolemFun(
+        &self,
+        nm: &NodeManager,
+        id: SkolemId,
+        a: Option<&Node>,
+        b: Option<&Node>,
+        c: Option<&Node>,
+    ) -> Node {
+        let cacheVals = self.getSkolemCacheVals(a, b, c);
+        let sm = nm.getSkolemManager();
+        let k = sm.mkSkolemFunction_cacheVals(id, &cacheVals);
+        self.d_allSkolems.borrow_mut().insert(k.clone());
+        k
+    }
+
+    /// Get cache vals, which returns the vector of terms from (possibly null)
+    /// a, b, and c that should be passed to the skolem manager.
+    fn getSkolemCacheVals(
+        &self,
+        a: Option<&Node>,
+        b: Option<&Node>,
+        c: Option<&Node>,
+    ) -> Vec<Node> {
+        [a, b, c]
+            .into_iter()
+            .flatten()
+            .filter(|n| !n.isNull())
+            .map(|n| self.rewrite(n))
+            .collect()
+    }
+}

@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2540,6 +2540,135 @@ def regexp_entail_script(seed,count):
     return "\n".join(lines)+"\n"
 
 
+def strings_utils_script(seed,count):
+    """The utilities of the theory of strings and its cache of skolems: the
+    terms and lemmas they build, with and without a rewriter."""
+    rng=random.Random(seed)
+    lines,types=["RI arith","SU new -","SU new r"],[]
+    def push(line,t):
+        lines.append(line); i=len(types); types.append(t); return i
+    def node(k,*args,t="G"):
+        n=push(" ".join(["N",k]+[str(a) for a in args]),t)
+        lines.append(f"G {n} 1")
+        return n
+    def make(action,*args,t="G"):
+        """An SU operation that makes one term, whose type is asked for."""
+        n=push(" ".join(["SU",action]+[str(a) for a in args]),t)
+        if action not in ("component","endpoint"): lines.append(f"G {n} 1")  # those may be null
+        return n
+    def query(action,*args): lines.append(" ".join(["SU",action]+[str(a) for a in args]))
+    iv=[push(f"B su_i_{j} I","I") for j in range(3)]
+    z=[push(f"Z {i}","I") for i in [-1,0,1,2,5]]
+    zero,one=z[1],z[2]
+    # For strings and for sequences of integers: variables, constants (first the
+    # empty one) and the contents of the constants.
+    words=[(),(0,),(1,),(0,0),(0,1),(1,0),(0,1,0),(0,0,1),(0,1,0,1),(1,1,0,1,0)]
+    variables={t:[push(f"B su_{t}_{j} {t}",t) for j in range(4)] for t in ["G","QI"]}
+    constants={"G":[push("A "+(",".join(str([97,128578][c]) for c in w) or "-"),"G") for w in words],
+               "QI":[push("SW empty QI" if not w else "SW sequence I "+" ".join(str([zero,one][c]) for c in w),"QI") for w in words]}
+    terms={t:list(variables[t]) for t in variables}
+    ints=iv+z+[node("STRING_LENGTH",v,t="I") for t in terms for v in terms[t][:2]]
+    sigma=node("REGEXP_ALLCHAR",t="E")
+    res=[sigma,node("REGEXP_STAR",sigma,t="E"),node("REGEXP_RANGE",constants["G"][1],constants["G"][2],t="E"),
+         push("B su_re E","E")]+[node("STRING_TO_REGEXP",w,t="E") for w in constants["G"][:5]+variables["G"][:1]]
+    bools=[push("C 1","B"),push("C 0","B"),push("B su_b B","B")]
+    reductions,equalities,chains=[],[],[]
+    def word(t): return rng.choice(terms[t] if rng.randrange(4) else constants[t])
+    def keep(pool,n):
+        pool.append(n)
+        if len(pool) > 120: del pool[20]
+    def skolem(t,cache):
+        s="SK_PURIFY SK_ID_C_SPT SK_ID_C_SPT_REV SK_ID_VC_SPT SK_ID_VC_SPT_REV SK_ID_V_UNIFIED_SPT SK_ID_V_UNIFIED_SPT_REV SK_FIRST_CTN_PRE SK_FIRST_CTN_POST SK_PREFIX SK_SUFFIX_REM".split()
+        if t == "G": s += ["RE_FIRST_MATCH_PRE","RE_FIRST_MATCH","RE_FIRST_MATCH_POST"]
+        k=rng.choice(s); a=word(t)
+        if k in ("SK_PURIFY","SK_ID_VC_SPT","SK_ID_VC_SPT_REV"): b="-"
+        elif k.startswith("RE_"): b=rng.choice(res)
+        elif k in ("SK_PREFIX","SK_SUFFIX_REM"): b=rng.choice(ints)
+        else: b=word(t)
+        action=rng.choice(["cached","typed"])
+        n=make(action,cache,k,a,b,t=t)
+        make(action,rng.randrange(2),k,a,b,t=t)  # cached, or the other cache
+        lines.append(f"SU isskolem {rng.randrange(2)} {n}")
+        return n
+    while len(lines) < count:
+        t=rng.choice(["G","G","QI"]); cache=rng.randrange(2); choice=rng.randrange(20)
+        x,y,i=word(t),word(t),rng.choice(ints)
+        if choice < 4: keep(terms[t],skolem(t,cache))
+        elif choice == 4:
+            c=node("STRING_CONCAT",*[word(t) for _ in range(rng.randrange(2,4))],t=t)
+            keep(terms[t],c)
+            for rev in [0,1]: make("endpoint",c,rev,t=t)
+            query("like",c)
+        elif choice == 5:
+            n=make(rng.choice(["prefix","suffix","suflen"]),x,i,t=t)
+            keep(terms[t],n); chains.append(n)
+        elif choice == 6:
+            s=rng.choice(chains[-40:] or [x])
+            if types[s] == t: s=node("STRING_SUBSTR",s,rng.choice(ints),rng.choice(ints),t=t); chains.append(s)
+            query("decompose",s); query("decompose",x)
+        elif choice == 7:
+            keep(terms[t],make("unit",x,i,t=t)); query("like",terms[t][-1]); query("like",x)
+            keep(ints,node("STRING_LENGTH",x,t="I"))
+        elif choice == 8:
+            # comparisons with the empty word on either side, and others
+            pair=rng.choice([(x,constants[t][0]),(constants[t][0],x),(x,y)])
+            e=node("EQUAL",*pair,t="B"); keep(equalities,e); query("empties",e)
+            es=[rng.choice(equalities+bools[2:]) for _ in range(rng.randrange(2,6))]
+            conj=node("AND",*es,t="B"); query("empties",conj); keep(bools,conj)
+            make("and",*es,t="B"); make("and",*rng.sample(equalities,min(len(equalities),rng.randrange(2))),t="B")
+            query("flatten","AND",node("AND",conj,rng.choice(bools),conj,t="B"))
+            query("flatten","OR",conj); query("flatten","STRING_CONCAT",x)
+        elif choice in (9,10):
+            # every operator that has an eager reduction, and some without
+            g=lambda: word("G")
+            k,args=rng.choice([("STRING_TO_CODE",(g(),)),("STRING_INDEXOF",(x,y,i)),("STRING_INDEXOF_RE",(g(),rng.choice(res),i)),
+                               ("STRING_STOI",(g(),)),("STRING_CONTAINS",(x,y)),("STRING_IN_REGEXP",(g(),rng.choice(res))),
+                               ("STRING_FROM_CODE",(i,)),("STRING_LENGTH",(x,)),("STRING_ITOS",(i,)),("STRING_LEQ",(g(),g())),
+                               ("STRING_PREFIX",(x,y)),("STRING_REPLACE",(x,y,word(t)))]
+                              +([("SEQ_NTH",(x,i))] if t == "QI" else []))
+            result={"STRING_CONTAINS":"B","STRING_IN_REGEXP":"B","STRING_LEQ":"B","STRING_PREFIX":"B",
+                    "STRING_FROM_CODE":"G","STRING_ITOS":"G","STRING_REPLACE":t}.get(k,"I")
+            n=node(k,*args,t=result); keep(reductions,n)
+            query("owner",n)
+            r=push(f"SU eager {cache} {n} {rng.choice([196608,256,1])}","B")
+            if k == "STRING_IN_REGEXP":
+                for rev in [0,1]: make("endpoint",n,rev)
+            if result == "I": make("range",n,rng.choice([196608,256]),t="B"); keep(ints,n)
+            make("index",n,t="I"); make("length",n,t="I"); make("index",rng.choice(reductions),t="I")
+        elif choice == 11:
+            make("lenpos",x,t="B"); query("owner",x)
+            make("component",x,t=t); make("component",rng.choice(constants[t]),t=t); make("component",rng.choice(res))
+        elif choice in (12,13):
+            rev=rng.randrange(2); rule=rng.choice(["CONCAT_SPLIT","CONCAT_CSPLIT","CONCAT_LPROP","CONCAT_CPROP"])
+            c=rng.choice(constants[t][1:]); d=rng.choice(constants[t][1:])
+            if rule == "CONCAT_CSPLIT": y=c
+            elif rule == "CONCAT_CPROP": x,y=node("STRING_CONCAT",*((d,x) if rev else (x,d)),t=t),c
+            make("concat",cache,rule,x,y,rev,t="B")
+        elif choice == 14: make("decomp",cache,x,i,rng.randrange(2),t="B")
+        elif choice == 15:
+            make("ext",cache,x,y,t="B")
+            k,a,b=rng.choice([("STRINGS_DEQ_DIFF",x,y),("STRINGS_NUM_OCCUR",x,y),("STRINGS_OCCUR_INDEX",x,y),
+                              ("STRINGS_NUM_OCCUR_RE",word("G"),rng.choice(res)),("STRINGS_OCCUR_INDEX_RE",word("G"),rng.choice(res)),
+                              ("STRINGS_ITOS_RESULT",i,"-"),("STRINGS_STOI_RESULT",word("G"),"-"),("STRINGS_STOI_NON_DIGIT",word("G"),"-")])
+            f=make("fun",cache,k,a,b,t="-"); lines.append(f"SU isskolem {cache} {f}")
+        elif choice == 16:
+            c,d=rng.choice(constants[t][1:]),rng.choice(constants[t])
+            for rev in [0,1]: query("overlap",c,d,rev)
+        elif choice == 17:
+            b=node("BOUND_VAR_LIST",push(f"B su_q{len(types)} I","I"),t="-")
+            body=rng.choice(bools)
+            make("forall",b,body,t="B"); make("forall",b,body,t="B"); make("forall",b,rng.choice(bools),t="B")
+        elif choice == 18:
+            e=node("EQUAL",rng.choice(res),rng.choice(res),t="B")
+            make("reeq",e); make("reeq",e)
+            n=make("fresh",cache,f"w{rng.randrange(3)}"); lines.append(f"SU isskolem {cache} {n}"); lines.append(f"SU isskolem {1-cache} {n}")
+        else:
+            lo=rng.randrange(4); r=rng.choice(res)
+            query("repeat",node("REGEXP_REPEAT",push(f"U REGEXP_REPEAT {lo}","O"),r,t="E"))
+            query("loop",node("REGEXP_LOOP",push(f"U REGEXP_LOOP {lo} {lo+rng.randrange(3)}","O"),r,t="E"))
+    return "\n".join(lines)+"\n"
+
+
 def arith_entail_script(seed,count):
     """String arithmetic entailment, witnesses, bounds, assumptions and caches."""
     rng=random.Random(seed)
@@ -4067,6 +4196,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--strings-utils", action="store_true",
+                    help="compare the utilities of the theory of strings, its lemmas and its cache of skolems")
     ap.add_argument("--regexp-entail", action="store_true",
                     help="compare regular expression consumption, membership, lengths, generalization and inclusion")
     ap.add_argument("--words", action="store_true",
@@ -4096,13 +4227,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -4117,7 +4248,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (regexp_entail_script(args.seed,args.count) if args.regexp_entail else
+    data = (strings_utils_script(args.seed,args.count) if args.strings_utils else
+            regexp_entail_script(args.seed,args.count) if args.regexp_entail else
             words_script(args.seed,args.count) if args.words else
             arith_entail_script(args.seed,args.count) if args.arith_entail else
             arith_substitutions_script(args.seed,args.count) if args.arith_substitutions else
@@ -4147,10 +4279,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ")))
                or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
+    made += sum(line.startswith("SU ") and " p= " in x for line,x in zip(lines,r))
     made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
@@ -4174,7 +4307,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ")):
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -4189,7 +4322,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ")) and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -4271,6 +4404,7 @@ def main():
           f"{sum(line.startswith('SW ') for line in lines)} word operations, "
           f"{sum(line.startswith('SE ') for line in lines)} string arithmetic entailment operations, "
           f"{sum(line.startswith('SR ') for line in lines)} regular expression entailment operations, "
+          f"{sum(line.startswith('SU ') for line in lines)} string utility operations, "
           f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "

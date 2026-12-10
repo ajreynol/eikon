@@ -1,0 +1,66 @@
+//! Port of src/theory/quantifiers/fmf/bounded_integers.{h,cpp}.
+//!
+//! This class manages integer bounds for quantifiers.
+//!
+//! Not yet ported: all but the two static methods that mark a quantified
+//! formula as internal, which strings use.
+
+use crate::expr::node::Node;
+use crate::expr::node_manager::NodeManager;
+use crate::{Kind, attribute};
+
+pub struct BoundedIntegers;
+
+/// Attribute true for quantifiers that have been internally generated and
+/// should be processed with the bounded integers module, e.g. quantified
+/// formulas from reductions of string operators.
+///
+/// Currently, this attribute is used for indicating that E-matching should
+/// not be applied, as E-matching should not be applied to quantifiers
+/// generated internally.
+///
+/// This attribute can potentially be generalized to an identifier indicating
+/// the internal source of the quantified formula (of which strings reduction
+/// is one possibility).
+struct BoundedQuantAttributeId;
+attribute!(BoundedQuantAttribute = Attribute<BoundedQuantAttributeId, bool>);
+
+/// Mapping to a dummy node for marking an attribute on internal quantified
+/// formulas. This ensures that reductions are deterministic.
+struct QInternalVarAttributeId;
+attribute!(QInternalVarAttribute = Attribute<QInternalVarAttributeId, Node>);
+
+impl BoundedIntegers {
+    /// Make internal quantified formula with bound variable list bvl and body.
+    /// Internally, we get a node corresponding to marking a quantified formula as
+    /// a "bounded quantified formula". This node is provided as the third argument
+    /// of the FORALL returned by this method. This ensures that E-matching is not
+    /// applied to the quantified formula, and that this module is the one that
+    /// handles it.
+    pub fn mkBoundedForall(nm: &NodeManager, bvl: &Node, body: &Node) -> Node {
+        let qvar = if bvl.hasAttribute(QInternalVarAttribute) {
+            bvl.getAttribute(QInternalVarAttribute)
+        } else {
+            let qvar = nm
+                .getSkolemManager()
+                .mkDummySkolem("qinternal", &nm.booleanType(), None);
+            // this dummy variable marks that the quantified formula is internal
+            qvar.setAttribute(BoundedQuantAttribute, true);
+            // remember the dummy variable
+            bvl.setAttribute(QInternalVarAttribute, qvar.clone());
+            qvar
+        };
+        // make the internal attribute, and put it in a singleton list
+        let ip = nm.mkNode(Kind::INST_ATTRIBUTE, &qvar);
+        let ipl = nm.mkNode(Kind::INST_PATTERN_LIST, &ip);
+        // make the overall formula
+        nm.mkNode(Kind::FORALL, (bvl, body, &ipl))
+    }
+
+    /// Has this node been marked as an annotation for a bounded quantified
+    /// formula? This is true for the annotation in the formula returned by the
+    /// above method.
+    pub fn isBoundedForallAttribute(var: &Node) -> bool {
+        var.getAttribute(BoundedQuantAttribute)
+    }
+}

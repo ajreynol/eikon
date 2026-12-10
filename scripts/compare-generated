@@ -600,9 +600,21 @@ def main():
                   [r for r in theirs if r in rules], kinds=False)
     rs = read(os.path.join(ROOT, "src", "api", "cpp", "cvc5_proof_rule.rs"))
     cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "api", "cpp", "cvc5_proof_rule_template.cpp"))
-    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', rs))
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(rs, "impl ProofRewriteRule ", "\n}")))
     theirs = dict(re.findall(r'case ProofRewriteRule::(\w+):\s*return "([^"]+)";', cpp))
     ok &= compare("ProofRewriteRule: ported printed names", ours,
+                  {r: theirs[r] for r in rules if r in theirs}, kinds=False)
+
+    rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
+    hdr = read(os.path.join(ROOT, "deps", "cvc5", "include", "cvc5", "cvc5_proof_rule.h"))
+    rules = rust_enum(rs, "pub enum ProofRule ")
+    theirs = re.findall(r"EVALUE\((\w+)\)", block(hdr, "enum ENUM(ProofRule)", "};"))
+    ok &= compare("ProofRule: ported identifiers, in order", rules,
+                  [r for r in theirs if r in rules], kinds=False)
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(
+        read(os.path.join(ROOT, "src", "api", "cpp", "cvc5_proof_rule.rs")), "impl ProofRule ", "\n}")))
+    theirs = dict(re.findall(r'case ProofRule::(\w+):\s*return "([^"]+)";', cpp))
+    ok &= compare("ProofRule: ported printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)
 
     rs = read(os.path.join(ROOT, "src", "theory", "bv", "theory_bv_rewrite_rules.rs"))

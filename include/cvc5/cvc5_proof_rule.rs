@@ -1,10 +1,21 @@
-//! Port of include/cvc5/cvc5_proof_rule.h: the ProofRewriteRule identifiers
+//! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
+//! ported conclusions of string rules ask for, and the ProofRewriteRule ones
 //! used by the ported UF, Boolean, arithmetic and BV named rules, in header order.
 //!
-//! This is an incremental port: the other custom and RARE rewrite identifiers,
-//! ProofRule and AnnotationId wait for their users and the rewrite generator.
+//! This is an incremental port: the other proof rules, the other custom and RARE
+//! rewrite identifiers and AnnotationId wait for their users and the rewrite
+//! generator.
 //! The values are not yet used as integers in proofs. The C API and LAST are
 //! omitted with the other C bindings. Printing is in api/cpp/cvc5_proof_rule.
+
+/// An enumeration for proof rules.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum ProofRule {
+    CONCAT_SPLIT,
+    CONCAT_CSPLIT,
+    CONCAT_LPROP,
+    CONCAT_CPROP,
+}
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum ProofRewriteRule {

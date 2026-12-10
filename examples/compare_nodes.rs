@@ -8,7 +8,6 @@ use std::hash::Hash;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
-use eikon::ProofRewriteRule;
 use eikon::TermContext;
 use eikon::base::exception::catch;
 use eikon::base::ostream::stringstream;
@@ -51,6 +50,8 @@ use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::strings::regexp_entail::RegExpEntail;
+use eikon::theory::strings::skolem_cache::{SkolemCache, StringSkolemId};
+use eikon::theory::strings::utils as su;
 use eikon::theory::strings::word::Word;
 use eikon::theory::theory_id::{
     THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
@@ -65,6 +66,7 @@ use eikon::{
     InternalSkolemId, Kind, Node, NodeManager, Rational, RegExpLoop, RegExpRepeat, SkolemId,
     SkolemManager, TypeNode, UninterpretedSortValue, UnsatCore, stream,
 };
+use eikon::{ProofRewriteRule, ProofRule};
 
 fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
     match s {
@@ -964,6 +966,36 @@ fn bvLinear(n: &Node) -> Node {
     >::apply(n)
 }
 
+fn stringSkolemIdOf(name: &str) -> StringSkolemId {
+    match name {
+        "SK_PURIFY" => StringSkolemId::SK_PURIFY,
+        "SK_ID_C_SPT" => StringSkolemId::SK_ID_C_SPT,
+        "SK_ID_C_SPT_REV" => StringSkolemId::SK_ID_C_SPT_REV,
+        "SK_ID_VC_SPT" => StringSkolemId::SK_ID_VC_SPT,
+        "SK_ID_VC_SPT_REV" => StringSkolemId::SK_ID_VC_SPT_REV,
+        "SK_ID_V_UNIFIED_SPT" => StringSkolemId::SK_ID_V_UNIFIED_SPT,
+        "SK_ID_V_UNIFIED_SPT_REV" => StringSkolemId::SK_ID_V_UNIFIED_SPT_REV,
+        "SK_FIRST_CTN_PRE" => StringSkolemId::SK_FIRST_CTN_PRE,
+        "SK_FIRST_CTN_POST" => StringSkolemId::SK_FIRST_CTN_POST,
+        "SK_PREFIX" => StringSkolemId::SK_PREFIX,
+        "SK_SUFFIX_REM" => StringSkolemId::SK_SUFFIX_REM,
+        "RE_FIRST_MATCH_PRE" => StringSkolemId::RE_FIRST_MATCH_PRE,
+        "RE_FIRST_MATCH" => StringSkolemId::RE_FIRST_MATCH,
+        "RE_FIRST_MATCH_POST" => StringSkolemId::RE_FIRST_MATCH_POST,
+        _ => panic!("unknown StringSkolemId {name}"),
+    }
+}
+
+fn proofRuleOf(name: &str) -> ProofRule {
+    match name {
+        "CONCAT_SPLIT" => ProofRule::CONCAT_SPLIT,
+        "CONCAT_CSPLIT" => ProofRule::CONCAT_CSPLIT,
+        "CONCAT_LPROP" => ProofRule::CONCAT_LPROP,
+        "CONCAT_CPROP" => ProofRule::CONCAT_CPROP,
+        _ => panic!("unknown ProofRule {name}"),
+    }
+}
+
 fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
@@ -983,6 +1015,10 @@ fn main() {
     let bv = std::cell::OnceCell::new();
     let arith: std::cell::OnceCell<ArithRewriter> = std::cell::OnceCell::new();
     let mut rr = Rewriter::new(&nm);
+    // RI changes rr, so the skolem caches that live on use this one, which
+    // has the same theory rewriters.
+    let lent_rr: std::cell::OnceCell<Rewriter> = std::cell::OnceCell::new();
+    let mut skolem_caches: Vec<SkolemCache<'_, '_>> = Vec::new();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -1097,6 +1133,131 @@ fn main() {
             };
             writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
             live.push(n);
+            continue;
+        }
+        if f[0] == "SU" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let node = |j: usize| &live[idx(j)];
+            let tf = |b| if b { "t" } else { "f" };
+            let ids = |name: &str, v: &[Node]| {
+                let v: Vec<_> = v.iter().map(|n| format!(" {}", n.getId())).collect();
+                format!(" {name}:{}{}", v.len(), v.concat())
+            };
+            let mut newSkolems: Vec<Node> = Vec::new();
+            let text = match f[1] {
+                "new" => {
+                    let r = (f[2] == "r").then(|| {
+                        lent_rr.get_or_init(|| {
+                            let mut rr = Rewriter::new(&nm);
+                            for i in 0..THEORY_LAST.0 {
+                                let builtin = builtin.get().unwrap();
+                                rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
+                            }
+                            rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.get().unwrap()));
+                            rr.registerTheoryRewriter(THEORY_UF, Some(uf.get().unwrap()));
+                            rr.registerTheoryRewriter(THEORY_BV, Some(bv.get().unwrap()));
+                            rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.get().unwrap()));
+                            rr
+                        })
+                    });
+                    skolem_caches.push(SkolemCache::new(&nm, r));
+                    "-".to_string()
+                }
+                "isskolem" => format!("su= {}", tf(skolem_caches[idx(2)].isSkolem(node(3)))),
+                "flatten" => {
+                    let mut conj = Vec::new();
+                    su::flattenOp(kindOf(f[2]), node(3), &mut conj);
+                    format!("su={}", ids("nodes", &conj))
+                }
+                "decompose" => {
+                    let (mut ss, mut ls) = (Vec::new(), Vec::new());
+                    let base = su::decomposeSubstrChain(node(2), &mut ss, &mut ls);
+                    let lists = ids("starts", &ss) + &ids("lengths", &ls);
+                    format!("su= {}{lists}", base.getId())
+                }
+                "empties" => {
+                    let (all, v) = su::collectEmptyEqs(node(2));
+                    format!("su= {}{}", tf(all), ids("nodes", &v))
+                }
+                "like" => format!("su= {}", tf(su::isConstantLike(node(2)))),
+                "owner" => format!("p= {}", su::getOwnerStringType(node(2)).toString()),
+                "repeat" => format!("su= amount:{}", su::getRepeatAmount(node(2))),
+                "loop" => format!(
+                    "su= min:{} max:{}",
+                    su::getLoopMinOccurrences(node(2)),
+                    su::getLoopMaxOccurrences(node(2))
+                ),
+                "overlap" => format!(
+                    "su= length:{}",
+                    su::getSufficientNonEmptyOverlap(node(2), node(3), f[4] == "1")
+                ),
+                action => {
+                    let sc = |j: usize| &skolem_caches[idx(j)];
+                    let opt = |j: usize| (f[j] != "-").then(|| node(j));
+                    let n = match action {
+                        "cached" => {
+                            let id = stringSkolemIdOf(f[3]);
+                            match opt(5) {
+                                Some(b) => sc(2).mkSkolemCached(node(4), b, id, "c"),
+                                None => sc(2).mkSkolemCached_single(node(4), id, "c"),
+                            }
+                        }
+                        "typed" => {
+                            let id = stringSkolemIdOf(f[3]);
+                            let tn = node(4).getType(None);
+                            match opt(5) {
+                                Some(b) => sc(2).mkTypedSkolemCached(&tn, node(4), b, id, "c"),
+                                None => sc(2).mkTypedSkolemCached_single(&tn, node(4), id, "c"),
+                            }
+                        }
+                        "fun" => {
+                            sc(2).mkSkolemFun(&nm, skolemIdOf(f[3]), Some(node(4)), opt(5), None)
+                        }
+                        "fresh" => sc(2).mkSkolem(f[3]),
+                        "and" => {
+                            let v: Vec<Node> = (2..f.len()).map(|j| node(j).clone()).collect();
+                            su::mkAnd(&nm, &v)
+                        }
+                        "eager" => su::eagerReduce(node(3), sc(2), idx(4) as u32),
+                        "concat" => su::getConcatConclusion(
+                            &nm,
+                            node(4),
+                            node(5),
+                            proofRuleOf(f[3]),
+                            f[6] == "1",
+                            sc(2),
+                            &mut newSkolems,
+                        ),
+                        "decomp" => su::getDecomposeConclusion(
+                            &nm,
+                            node(3),
+                            node(4),
+                            f[5] == "1",
+                            sc(2),
+                            &mut newSkolems,
+                        ),
+                        "ext" => su::getExtensionalityConclusion(&nm, node(3), node(4), sc(2)),
+                        "index" => SkolemCache::mkIndexVar(&nm, node(2)),
+                        "length" => SkolemCache::mkLengthVar(&nm, node(2)),
+                        "reeq" => SkolemCache::mkRegExpEqVar(&nm, node(2)),
+                        "component" => su::getConstantComponent(node(2)),
+                        "lenpos" => su::lengthPositive(node(2)),
+                        "prefix" => su::mkPrefix(node(2), node(3)),
+                        "suffix" => su::mkSuffix(node(2), node(3)),
+                        "suflen" => su::mkSuffixOfLen(node(2), node(3)),
+                        "unit" => su::mkUnit(&node(2).getType(None), node(3)),
+                        "endpoint" => su::getConstantEndpoint(node(2), f[3] == "1"),
+                        "forall" => su::mkForallInternal(&nm, node(2), node(3)),
+                        "range" => su::mkCodeRange(node(2), idx(3) as u32),
+                        _ => panic!("unknown string utility {action}"),
+                    };
+                    let line = format!("su= {}{}", n.getId(), ids("new", &newSkolems));
+                    let line = format!("{line} p= {}", n.toString());
+                    live.push(n);
+                    line
+                }
+            };
+            writeln!(out, "{text}").unwrap();
             continue;
         }
         if f[0] == "SR" {

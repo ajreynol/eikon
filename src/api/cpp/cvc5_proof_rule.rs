@@ -1,10 +1,28 @@
 //! Port of src/api/cpp/cvc5_proof_rule_template.cpp: the printing of the
-//! ProofRewriteRule identifiers ported in include/cvc5/cvc5_proof_rule.rs.
+//! ProofRule and ProofRewriteRule identifiers ported in
+//! include/cvc5/cvc5_proof_rule.rs.
 //! The other identifiers and generated RARE cases wait for their ports.
 
 use std::fmt;
 
-use crate::include::cvc5::cvc5_proof_rule::ProofRewriteRule;
+use crate::include::cvc5::cvc5_proof_rule::{ProofRewriteRule, ProofRule};
+
+impl ProofRule {
+    pub fn toString(self) -> &'static str {
+        match self {
+            Self::CONCAT_SPLIT => "CONCAT_SPLIT",
+            Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
+            Self::CONCAT_LPROP => "CONCAT_LPROP",
+            Self::CONCAT_CPROP => "CONCAT_CPROP",
+        }
+    }
+}
+
+impl fmt::Display for ProofRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.toString())
+    }
+}
 
 impl ProofRewriteRule {
     pub fn toString(self) -> &'static str {

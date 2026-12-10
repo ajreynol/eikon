@@ -1158,6 +1158,27 @@ allocates the invalid floor/equality nodes.
   the method works on what passes this check
   ([regexp_entail.h:143-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.h#L143-L144)); it now takes
   any rewritten regular expression.
+- `utils::mkPrefixExceptLen`
+  ([theory_strings_utils.cpp:168-175](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L168-L175))
+  and `utils::mkSubstrChain`
+  ([theory_strings_utils.cpp:233-242](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L233-L242)):
+  never called.
+- The `SEQ_NTH` case of `utils::eagerReduce`
+  ([theory_strings_utils.cpp:515-535](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L515-L535)):
+  it makes a lemma only if the first argument is a string, which the type rule
+  of `SEQ_NTH` rejects, as in the evaluator (above).
+- In `SkolemCache`, the identifiers `SK_ID_V_SPT`, `SK_ID_V_SPT_REV`,
+  `SK_ID_DC_SPT`, `SK_ID_DC_SPT_REM`, `SK_ID_DEQ_X` and `SK_ID_DEQ_Y`, which no
+  inference asks for, and, for every identifier, all of the switch in
+  `mkTypedSkolemCached` but `SK_PURIFY`
+  ([skolem_cache.cpp:83-115](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/skolem_cache.cpp#L83-L115)):
+  `normalizeStringSkolem` turns each one into `SK_PURIFY`. So nothing uses the
+  name and the type that callers pass to `mkSkolemCached` and
+  `mkTypedSkolemCached`, nor the identifier as a key of `d_skolemCache`. The
+  comment on `SK_ID_V_UNIFIED_SPT` there
+  ([skolem_cache.cpp:227-228](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/skolem_cache.cpp#L227-L228))
+  also says that it purifies prefixes of `x` and `y`, where the code rightly
+  takes what follows them.
 - Twelve identifiers of the string rewriter's `Rewrite`
   ([rewrites.h:27-235](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/rewrites.h#L27-L235)):
   `CTN_SPLIT_ONES`, `IDOF_PULL_ENDPT`, `INDEXOF_RE_MAX_INDEX`,
@@ -1185,7 +1206,9 @@ eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
 three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 `Rewriter::callRewriteEquality`,
-the `REGEXP_LOOP` case, `isSimpleRegExp`, the twelve `Rewrite` identifiers,
+the `REGEXP_LOOP` case, `isSimpleRegExp`, `mkPrefixExceptLen`, `mkSubstrChain`,
+the `SEQ_NTH` case of `eagerReduce`, the six identifiers and the rest of the
+switch of `SkolemCache`, the twelve `Rewrite` identifiers,
 options_listener.h, `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the

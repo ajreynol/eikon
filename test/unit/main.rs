@@ -65,6 +65,8 @@ mod theory {
     mod strings_arith_entail_white;
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;
+    mod theory_strings_skolem_cache_black;
+    mod theory_strings_utils_white;
     mod theory_strings_word_white;
     mod type_enumerator_white;
 }

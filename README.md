@@ -30,8 +30,9 @@ atom normalization (`src/theory/arith/rewriter/rewrite_atom`).
 Constant-word utilities (`src/theory/strings/word`), string/sequence
 arithmetic entailment (`src/theory/strings/arith_entail`) and
 its arithmetic named rules, and regular expression entailment and evaluation
-(`src/theory/strings/regexp_entail`, `src/theory/strings/regexp_eval`) are
-also ported. Arithmetic definition expansion
+(`src/theory/strings/regexp_entail`, `src/theory/strings/regexp_eval`), and
+the utilities of the theory of strings (`src/theory/strings/theory_strings_utils`)
+and its cache of skolems (`src/theory/strings/skolem_cache`) are also ported. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -203,6 +204,10 @@ consumption, constness, nullability, membership of constant strings, length
 bounds, generalization of strings and inclusion. cvc5's side is compiled with
 one documented correction, and inclusion is also compared with the code at the
 pin. It supports `--assertions --self-check`.
+
+`scripts/compare-nodes --strings-utils` compares the cached skolems, lemmas and
+rule conclusions of the theory of strings, and the terms its utilities build,
+with and without a rewriter. It supports `--assertions --self-check`.
 
 ## The name
 

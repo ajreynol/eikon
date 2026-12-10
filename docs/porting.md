@@ -202,6 +202,8 @@ pathos), statistics, timing, and trace and debug output.
 
 Same models means the same search, so the SAT solver has to make the same
 decisions. CaDiCaL is ported as well (the version cvc5 pins), not replaced.
+The maintainer expects to take it from a port made outside eikon (2026-12-10,
+not settled yet), so nothing here ports it for now.
 
 **Terms are created in cvc5's order.** A term's id is the number of terms
 created before it, cvc5 orders terms by id, and that order decides, for
@@ -821,6 +823,21 @@ compare. Meanwhile:
   up to length 3, computed from the meaning of each operator. This mode has
   the same assertion-only self-check option. `compare-generated` checks the
   identifiers and names of `rewrites.{h,cpp}`.
+
+  `scripts/compare-nodes --strings-utils` compares
+  `src/theory/strings/skolem_cache.{h,cpp}` and what is ported of
+  `theory_strings_utils.{h,cpp}`: every kind of cached skolem, with and
+  without a rewriter, and which skolems each cache has allocated; the bound
+  variables of reductions; substrings, units and constant endpoints;
+  collected equalities with the empty word; internal quantified formulas;
+  eager reductions and length lemmas; and the conclusions of the concatenation,
+  decomposition and extensionality rules in both directions. Strings and
+  sequences of integers both take part, and every term made is compared by id.
+  Native tests port theory_strings_utils_white.cpp and
+  theory_strings_skolem_cache_black.cpp, and evaluate the lemmas and
+  conclusions on all short strings that satisfy their premises, with each
+  skolem replaced by the term it purifies. This mode has the same
+  assertion-only self-check option.
 
 ## Where a cvc5 file is in eikon
 

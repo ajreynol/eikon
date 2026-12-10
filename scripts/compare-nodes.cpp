@@ -10,6 +10,27 @@
 //   SW split i j reverse initial-index retain remainder, print updated index
 //   SW length|isempty|repeated i; find|rfind i j offset|-; overlap|roverlap i j
 //   SW strncmp|rstrncmp i j n; hasprefix|hassuffix|bidirectional i j; hasoverlap i j rev
+//   SU new r|-                  a SkolemCache, with or without the rewriter
+//   SU cached k id a b|-        mkSkolemCached; push, possibly a's constant
+//   SU typed k id a b|-         mkTypedSkolemCached, with a's type; push
+//   SU fun k id a b|-           mkSkolemFun; push
+//   SU fresh k name             mkSkolem; push
+//   SU isskolem k i             isSkolem
+//   SU index|length|reeq i      mkIndexVar, mkLengthVar, mkRegExpEqVar; push
+//   SU and i...                 mkAnd; push
+//   SU flatten kind i           flattenOp; print its nodes
+//   SU prefix|suffix|suflen t n; unit i n (of i's type); push
+//   SU component i; endpoint i rev     push, possibly null
+//   SU decompose i              decomposeSubstrChain; print the base and both lists
+//   SU empties i                collectEmptyEqs; print both results
+//   SU like i; owner i          isConstantLike; print getOwnerStringType
+//   SU repeat|loop i            getRepeatAmount; both bounds of a loop
+//   SU forall bvl body; range t card; lenpos t       push
+//   SU eager k t card           eagerReduce; push, possibly null
+//   SU concat k rule x y rev; decomp k x l rev       push the conclusion, and
+//                               print the new skolems
+//   SU overlap c d rev          getSufficientNonEmptyOverlap
+//   SU ext k a b                getExtensionalityConclusion; push
 //   SR new                      a RegExpEntail without a rewriter
 //   SR action engine i          engine is an index or r (temporary, with rewriter)
 //   SR lower|upper engine i     getConstantBoundLengthForRegexp; push, possibly null
@@ -364,6 +385,8 @@
 #include "util/regexp.h"
 #include "util/string.h"
 #include "util/uninterpreted_sort_value.h"
+#include "theory/strings/skolem_cache.h"
+#include "theory/strings/theory_strings_utils.h"
 // compare-nodes links cvc5's regexp_entail.cpp twice: with one correction
 // under its own name, which is what everything else calls, and as it is under
 // this one.
@@ -1297,6 +1320,7 @@ int main()
   std::vector<theory::arith::ArithSubs> arithSubstitutions;
   std::vector<std::unique_ptr<theory::strings::ArithEntail>> arithEntails;
   std::vector<std::unique_ptr<theory::strings::RegExpEntail>> regexpEntails;
+  std::vector<std::unique_ptr<theory::strings::SkolemCache>> skolemCaches;
   std::vector<std::unique_ptr<Subs>> substitutions;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
@@ -1368,6 +1392,67 @@ int main()
         }
       }
       std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
+    }
+    if (op == "SU") {
+      using theory::strings::SkolemCache;
+      namespace su = theory::strings::utils;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      auto ids=[](const char* name,const std::vector<Node>& v) {std::cout << " " << name << ":" << v.size(); for (const Node& n:v) std::cout << " " << n.getId();};
+      static const std::map<std::string,SkolemCache::StringSkolemId> skolemIds = {
+        {"SK_PURIFY",SkolemCache::SK_PURIFY}, {"SK_ID_C_SPT",SkolemCache::SK_ID_C_SPT}, {"SK_ID_C_SPT_REV",SkolemCache::SK_ID_C_SPT_REV},
+        {"SK_ID_VC_SPT",SkolemCache::SK_ID_VC_SPT}, {"SK_ID_VC_SPT_REV",SkolemCache::SK_ID_VC_SPT_REV},
+        {"SK_ID_V_UNIFIED_SPT",SkolemCache::SK_ID_V_UNIFIED_SPT}, {"SK_ID_V_UNIFIED_SPT_REV",SkolemCache::SK_ID_V_UNIFIED_SPT_REV},
+        {"SK_FIRST_CTN_PRE",SkolemCache::SK_FIRST_CTN_PRE}, {"SK_FIRST_CTN_POST",SkolemCache::SK_FIRST_CTN_POST},
+        {"SK_PREFIX",SkolemCache::SK_PREFIX}, {"SK_SUFFIX_REM",SkolemCache::SK_SUFFIX_REM},
+        {"RE_FIRST_MATCH_PRE",SkolemCache::RE_FIRST_MATCH_PRE}, {"RE_FIRST_MATCH",SkolemCache::RE_FIRST_MATCH}, {"RE_FIRST_MATCH_POST",SkolemCache::RE_FIRST_MATCH_POST}};
+      static const std::map<std::string,cvc5::ProofRule> rules = {
+        {"CONCAT_SPLIT",cvc5::ProofRule::CONCAT_SPLIT}, {"CONCAT_CSPLIT",cvc5::ProofRule::CONCAT_CSPLIT},
+        {"CONCAT_LPROP",cvc5::ProofRule::CONCAT_LPROP}, {"CONCAT_CPROP",cvc5::ProofRule::CONCAT_CPROP}};
+      if (action == "new") {std::string r; in >> r; skolemCaches.emplace_back(new SkolemCache(&nm,r == "r" ? &rr : nullptr)); std::cout << "-\n"; continue;}
+      if (action == "isskolem") {size_t k,i; in >> k >> i; std::cout << "su= " << tf(skolemCaches[k]->isSkolem(live[i])) << "\n"; continue;}
+      if (action == "flatten") {std::string k; size_t i; in >> k >> i; std::vector<Node> conj; su::flattenOp(kindOf(k),live[i],conj); std::cout << "su="; ids("nodes",conj); std::cout << "\n"; continue;}
+      if (action == "decompose") {size_t i; in >> i; std::vector<Node> ss,ls; Node base=su::decomposeSubstrChain(live[i],ss,ls); std::cout << "su= " << base.getId(); ids("starts",ss); ids("lengths",ls); std::cout << "\n"; continue;}
+      if (action == "empties") {size_t i; in >> i; auto [all,v]=su::collectEmptyEqs(live[i]); std::cout << "su= " << tf(all); ids("nodes",v); std::cout << "\n"; continue;}
+      if (action == "like") {size_t i; in >> i; std::cout << "su= " << tf(su::isConstantLike(live[i])) << "\n"; continue;}
+      if (action == "owner") {size_t i; in >> i; std::cout << "p= " << su::getOwnerStringType(live[i]) << "\n"; continue;}
+      if (action == "repeat") {size_t i; in >> i; std::cout << "su= amount:" << su::getRepeatAmount(live[i]) << "\n"; continue;}
+      if (action == "loop") {size_t i; in >> i; std::cout << "su= min:" << su::getLoopMinOccurrences(live[i]) << " max:" << su::getLoopMaxOccurrences(live[i]) << "\n"; continue;}
+      if (action == "overlap") {size_t c,d; std::string rev; in >> c >> d >> rev; std::cout << "su= length:" << su::getSufficientNonEmptyOverlap(live[c],live[d],rev == "1") << "\n"; continue;}
+      Node n; std::vector<Node> newSkolems;
+      if (action == "cached" || action == "typed" || action == "fun") {
+        size_t k,a; std::string id,bs; in >> k >> id >> a >> bs; SkolemCache& sc=*skolemCaches[k];
+        bool one=bs == "-"; Node b=one ? Node::null() : live[std::stoul(bs)];
+        if (action == "fun") n=one ? sc.mkSkolemFun(&nm,skolemIdOf(id),live[a]) : sc.mkSkolemFun(&nm,skolemIdOf(id),live[a],b);
+        else if (action == "cached") n=one ? sc.mkSkolemCached(live[a],skolemIds.at(id),"c") : sc.mkSkolemCached(live[a],b,skolemIds.at(id),"c");
+        else n=one ? sc.mkTypedSkolemCached(live[a].getType(),live[a],skolemIds.at(id),"c") : sc.mkTypedSkolemCached(live[a].getType(),live[a],b,skolemIds.at(id),"c");
+      }
+      else if (action == "fresh") {size_t k; std::string name; in >> k >> name; n=skolemCaches[k]->mkSkolem(name.c_str());}
+      else if (action == "and") {std::vector<Node> v; size_t i; while (in >> i) v.push_back(live[i]); n=su::mkAnd(&nm,v);}
+      else if (action == "eager") {size_t k,t; uint32_t card; in >> k >> t >> card; n=su::eagerReduce(live[t],skolemCaches[k].get(),card);}
+      else if (action == "concat") {size_t k,x,y; std::string rule,rev; in >> k >> rule >> x >> y >> rev; n=su::getConcatConclusion(&nm,live[x],live[y],rules.at(rule),rev == "1",skolemCaches[k].get(),newSkolems);}
+      else if (action == "decomp") {size_t k,x,l; std::string rev; in >> k >> x >> l >> rev; n=su::getDecomposeConclusion(&nm,live[x],live[l],rev == "1",skolemCaches[k].get(),newSkolems);}
+      else if (action == "ext") {size_t k,a,b; in >> k >> a >> b; n=su::getExtensionalityConclusion(&nm,live[a],live[b],skolemCaches[k].get());}
+      else {
+        size_t i,j=0; in >> i;
+        if (action == "index") n=SkolemCache::mkIndexVar(&nm,live[i]);
+        else if (action == "length") n=SkolemCache::mkLengthVar(&nm,live[i]);
+        else if (action == "reeq") n=SkolemCache::mkRegExpEqVar(&nm,live[i]);
+        else if (action == "component") n=su::getConstantComponent(live[i]);
+        else if (action == "lenpos") n=su::lengthPositive(live[i]);
+        else {
+          in >> j;
+          if (action == "prefix") n=su::mkPrefix(live[i],live[j]);
+          else if (action == "suffix") n=su::mkSuffix(live[i],live[j]);
+          else if (action == "suflen") n=su::mkSuffixOfLen(live[i],live[j]);
+          else if (action == "unit") n=su::mkUnit(live[i].getType(),live[j]);
+          else if (action == "endpoint") n=su::getConstantEndpoint(live[i],j == 1);
+          else if (action == "forall") n=su::mkForallInternal(&nm,live[i],live[j]);
+          else if (action == "range") n=su::mkCodeRange(live[i],j);
+          else throw std::runtime_error("unknown string utility");
+        }
+      }
+      std::cout << "su= " << n.getId(); ids("new",newSkolems); std::cout << " p= " << n << "\n"; live.push_back(n); continue;
     }
     if (op == "SR") {
       using theory::strings::RegExpEntail;

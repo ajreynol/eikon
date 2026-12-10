@@ -108,6 +108,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp` is
   compiled with one documented correction, for every mode; this one also runs
   it as it is at the pin, and expects its missed inclusions.
+- `scripts/compare-nodes --strings-utils` compares the string utilities, their
+  lemmas and rule conclusions, and the skolem cache. Run it after changing
+  `src/theory/strings/theory_strings_utils.rs`,
+  `src/theory/strings/skolem_cache.rs` or
+  `src/theory/quantifiers/fmf/bounded_integers.rs`; also run
+  `--strings-utils --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing
