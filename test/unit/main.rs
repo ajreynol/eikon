@@ -59,6 +59,7 @@ mod theory {
     mod arith_rewriter_white;
     mod arith_subs_white;
     mod evaluator_white;
+    mod regexp_operation_black;
     mod rewriter_white;
     mod sequences_rewriter_white;
     mod strings_arith_entail_white;

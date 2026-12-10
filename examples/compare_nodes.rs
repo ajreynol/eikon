@@ -50,6 +50,7 @@ use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
+use eikon::theory::strings::regexp_entail::RegExpEntail;
 use eikon::theory::strings::word::Word;
 use eikon::theory::theory_id::{
     THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
@@ -969,6 +970,7 @@ fn main() {
     let mut live: Vec<Node> = Vec::new();
     let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
     let mut arith_entails: Vec<Option<ArithEntail<'_, '_>>> = Vec::new();
+    let mut regexp_entails: Vec<RegExpEntail<'_, '_>> = Vec::new();
     let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
@@ -1095,6 +1097,108 @@ fn main() {
             };
             writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
             live.push(n);
+            continue;
+        }
+        if f[0] == "SR" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            match f[1] {
+                "new" => {
+                    regexp_entails.push(RegExpEntail::new(&nm, None));
+                    writeln!(out, "-").unwrap();
+                }
+                "lower" | "upper" | "general" => {
+                    let fresh;
+                    let re = if f[2] == "r" {
+                        fresh = RegExpEntail::new(&nm, Some(&rr));
+                        &fresh
+                    } else {
+                        &regexp_entails[idx(2)]
+                    };
+                    let n = if f[1] == "general" {
+                        re.getGeneralizedConstRegExp(&live[idx(3)])
+                    } else {
+                        re.getConstantBoundLengthForRegexp(&live[idx(3)], f[1] == "lower")
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                "consume" => {
+                    let nodes: Vec<Node> = f[4..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    let (mchildren, children) = nodes.split_at(idx(3));
+                    let (mut mchildren, mut children) = (mchildren.to_vec(), children.to_vec());
+                    let dir = if f[2] == "-" {
+                        None
+                    } else {
+                        Some(f[2].parse().unwrap())
+                    };
+                    let result =
+                        RegExpEntail::simpleRegexpConsume(&nm, &mut mchildren, &mut children, dir);
+                    write!(out, "sr= {} strings:{}", result.getId(), mchildren.len()).unwrap();
+                    for c in &mchildren {
+                        write!(out, " {}", c.getId()).unwrap();
+                    }
+                    write!(out, " regexps:{}", children.len()).unwrap();
+                    for c in &children {
+                        write!(out, " {}", c.getId()).unwrap();
+                    }
+                    write!(out, " p= {}", result.toString()).unwrap();
+                    for c in &mchildren {
+                        write!(out, " {}", c.toString()).unwrap();
+                    }
+                    write!(out, " in").unwrap();
+                    for c in &children {
+                        write!(out, " {}", c.toString()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "const" => writeln!(
+                    out,
+                    "sr= {}",
+                    tf(RegExpEntail::isConstRegExp(&live[idx(2)]))
+                )
+                .unwrap(),
+                "epsilon" => writeln!(
+                    out,
+                    "sr= {}",
+                    tf(RegExpEntail::hasEpsilonNode(&live[idx(2)]))
+                )
+                .unwrap(),
+                "fixed" => {
+                    let n = RegExpEntail::getFixedLengthForRegexp(&live[idx(2)]);
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                "nullable" => {
+                    let mut res = f[2] == "1";
+                    let ok = RegExpEntail::isNullable(&live[idx(3)], &mut res);
+                    writeln!(out, "sr= known:{} res:{}", tf(ok), tf(res)).unwrap();
+                }
+                "member" => {
+                    let s = live[idx(2)].getConst::<eikon::String>().clone();
+                    let result = RegExpEntail::testConstStringInRegExp(&s, &live[idx(3)]);
+                    writeln!(out, "sr= {}", tf(result)).unwrap();
+                }
+                // eikon has the correction, so both are the same here
+                "includes" | "pinned" => {
+                    let result = RegExpEntail::regExpIncludes(&live[idx(2)], &live[idx(3)]);
+                    writeln!(out, "sr= {}", tf(result)).unwrap();
+                }
+                "cached" => {
+                    let mut cache = BTreeMap::new();
+                    write!(out, "sr=").unwrap();
+                    for j in (2..f.len()).step_by(2) {
+                        let (r1, r2) = (&live[idx(j)], &live[idx(j + 1)]);
+                        let result = RegExpEntail::regExpIncludes_cache(r1, r2, &mut cache);
+                        write!(out, " {}", tf(result)).unwrap();
+                    }
+                    writeln!(out, " len:{}", cache.len()).unwrap();
+                }
+                other => panic!("unknown regular expression action {other}"),
+            }
             continue;
         }
         if f[0] == "SE" {

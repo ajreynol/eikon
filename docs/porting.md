@@ -297,6 +297,13 @@ how the comparisons treat them:
   The entailment comparison reproduces both crashes in isolated processes
   and checks that Rust returns failure; ordinary cases still compare ids
   and terms exactly.
+- A star includes an intersection if it includes one of its operands, where
+  cvc5 looks only at the star's body and so misses some ("Regular expression
+  inclusion in a star forgets the intersection case"). eikon can then make a
+  rewrite or find a conflict that cvc5 misses, which can change how soon an
+  answer comes, and which model. compare-nodes links cvc5's side with the suggested change, and
+  `--regexp-entail` also runs the code at the pin and lets only it miss
+  inclusions.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -795,6 +802,25 @@ compare. Meanwhile:
   Optional substring lengths and search starts follow the existing String and
   Sequence overload convention. This mode has the same assertion-only
   self-check option. StringsEntail and SequencesRewriter remain ahead.
+
+  `scripts/compare-nodes --regexp-entail` compares
+  `src/theory/strings/regexp_entail.{h,cpp}` and, through it,
+  `regexp_eval.{h,cpp}`: consumption from either end and both, with what is
+  left of the strings and the regular expressions; constness, nullability and
+  its output parameter on failure; membership of constant strings, by NFA and
+  by the search that intersections and complements need; fixed lengths and
+  cached lower and upper bounds, with and without a rewriter; generalization
+  of strings; and inclusion, with and without a shared cache. Regular
+  expressions are random trees over every operator safe mode has, also with
+  variables, ranges that are not of characters, and characters beyond ASCII.
+  Inclusions come last, after every id is compared: cvc5 visits a hash set of
+  positions, whose order decides in which order nodes are made. cvc5's side is
+  compiled with one correction (above). Native tests port
+  regexp_operation_black.cpp, and compare membership, nullability, lengths,
+  inclusion and consumption on small regular expressions with their languages
+  up to length 3, computed from the meaning of each operator. This mode has
+  the same assertion-only self-check option. `compare-generated` checks the
+  identifiers and names of `rewrites.{h,cpp}`.
 
 ## Where a cvc5 file is in eikon
 
@@ -1440,6 +1466,13 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   which option values cvc5 accepts, keep their C++ names in
   [src/base/std_string.rs](../src/base/std_string.rs), as `strtoll` and
   `printf`'s `%f` compute them, and throw what libc++ throws.
+- A graph whose nodes point to one another, with cycles, and which one
+  vector owns, is that vector, and a pointer to a node is its index in it.
+  A method that follows pointers takes the vector, and the node as an index
+  instead of `this`
+  (`NfaState` in [src/theory/strings/regexp_eval.rs](../src/theory/strings/regexp_eval.rs)).
+  `Rc` would leak the cycles, and `Weak` would need a check at each step for
+  what the vector already guarantees.
 
 **Not yet decided**, and code that depends on one waits:
 

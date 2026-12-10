@@ -641,6 +641,22 @@ def main():
     theirs = re.findall(r"d_rewriteTable\[static_cast<uint32_t>\(Kind::(\w+)\)\]\s*=\s*(\w+);", cpp)
     ok &= compare("BV rewriter: kind dispatch table, in source order", ours, theirs, kinds=False)
 
+    # The string rewriter's identifiers, which nothing generates: all but those
+    # that nothing in cvc5 uses ("Code that nothing reaches" in cvc5-changes.md).
+    unused = {"CTN_SPLIT_ONES", "IDOF_PULL_ENDPT", "INDEXOF_RE_MAX_INDEX", "RE_INTER_CONST_RE_CONFLICT",
+              "SS_GEQ_ZERO_START_ENTAILS_EMP_S", "SS_NON_ZERO_LEN_ENTAILS_OOB", "SS_START_ENTAILS_ZERO_LEN",
+              "STR_EMP_REPL_EMP_R", "STR_EMP_SUBSTR_ELIM", "STR_REV_CONST", "SEQ_NTH_EVAL_OOB", "UNKNOWN"}
+    rs = read(os.path.join(ROOT, "src", "theory", "strings", "rewrites.rs"))
+    hdr = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "rewrites.h"))
+    cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "rewrites.cpp"))
+    rules = rust_enum(rs, "pub enum Rewrite")
+    theirs = cxx_enum(hdr, "enum class Rewrite")
+    ok &= compare("strings Rewrite: identifiers, in order", rules,
+                  [r for r in theirs if r not in unused], kinds=False)
+    ok &= compare("strings Rewrite: printed names", dict(re.findall(r'Self::(\w+) =>\s*"([^"]+)"', rs)),
+                  {r: n for r, n in re.findall(r'case Rewrite::(\w+):\s*return "([^"]+)";', cpp) if r not in unused},
+                  kinds=False)
+
     rs = read(os.path.join(ROOT, "src", "theory", "arith", "arith_msum.rs"))
     cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "arith", "arith_msum.cpp"))
     theirs = re.findall(r"^(?:bool|Node|int) ArithMSum::(\w+)\(", cpp, re.M)

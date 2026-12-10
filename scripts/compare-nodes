@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -165,20 +165,50 @@ def link_inputs():
     return inputs
 
 
+def corrected_regexp_entail():
+    """cvc5's regexp_entail.cpp with the change that docs/cvc5-changes.md
+    suggests in "Regular expression inclusion in a star forgets the
+    intersection case", which eikon has: what else is compared would otherwise
+    differ where a rewriter asks for an inclusion."""
+    with open(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "regexp_entail.cpp")) as f:
+        text = f.read()
+    pinned = """    if (r1[0].getKind() == Kind::REGEXP_ALLCHAR)
+    {
+      ret = true;
+    }
+    else
+    {
+      ret = regExpIncludes("""
+    if text.count(pinned) != 1:
+        raise SystemExit("compare-nodes: regexp_entail.cpp has changed where it is to be corrected")
+    return text.replace(pinned, pinned.replace("if (", "if (ret || ", 1))
+
+
 def build_driver():
     driver = os.path.join(OUT, "driver")
     source = os.path.join(ROOT, "scripts", "compare-nodes.cpp")
-    inputs = [i for i in link_inputs() if not i.endswith("/theory/arith/arith_rewriter.cpp.o")]
+    strings = os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "regexp_entail.cpp")
+    corrected = os.path.join(OUT, "regexp_entail_corrected.cpp")
+    inputs = [i for i in link_inputs() if not i.endswith(("/theory/arith/arith_rewriter.cpp.o", "/theory/strings/regexp_entail.cpp.o"))]
+    os.makedirs(OUT, exist_ok=True)
+    text = corrected_regexp_entail()
+    if not os.path.exists(corrected) or open(corrected).read() != text:
+        with open(corrected, "w") as f:
+            f.write(text)
     if os.path.exists(driver) and all(
-        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [source, os.path.join(ROOT,"deps","cvc5","src","theory","arith","arith_rewriter.cpp")]
+        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [source, strings, corrected, os.path.join(ROOT,"deps","cvc5","src","theory","arith","arith_rewriter.cpp")]
     ):
         return driver
-    os.makedirs(OUT, exist_ok=True)
-    obj = os.path.join(OUT, "driver.o")
-    subprocess.run(["c++"] + flags("CXX_DEFINES") + flags("CXX_INCLUDES")
-                   + ["-O2", "-std=c++17", "-w", "-c", source, "-o", obj], check=True)
+    # the corrected file under cvc5's name, and the pinned one under another
+    units = [(source, "driver.o", []), (corrected, "regexp_entail_corrected.o", []),
+             (strings, "regexp_entail_pinned.o", ["-DRegExpEntail=RegExpEntailPinned"])]
+    objs = []
+    for unit, name, defines in units:
+        objs.append(os.path.join(OUT, name))
+        subprocess.run(["c++"] + flags("CXX_DEFINES") + defines + flags("CXX_INCLUDES")
+                       + ["-O2", "-std=c++17", "-w", "-c", unit, "-o", objs[-1]], check=True)
     libdirs = sorted({os.path.dirname(i) for i in inputs if not i.endswith(".o")})
-    subprocess.run(["c++", "-o", driver, obj] + inputs
+    subprocess.run(["c++", "-o", driver] + objs + inputs
                    + [f"-Wl,-rpath,{d}" for d in libdirs], check=True)
     return driver
 
@@ -2296,6 +2326,220 @@ def words_script(seed,count):
     return "\n".join(lines)+"\n"
 
 
+def regexp_entail_script(seed,count):
+    """Regular expression entailment: consumption, constness, membership of
+    constant strings, lengths, generalization and inclusion.
+
+    A regular expression is drawn as a tree of tuples, so that the script
+    knows which are constant (membership asks for those only), and can put
+    those it asks inclusions of in the form that inclusion expects, which
+    rewriting gives: concatenations are flat, with no empty string and no two
+    (re.* re.allchar) in a row. All inclusions are last. They visit a hash
+    set of positions, whose order eikon does not reproduce, and that order
+    decides in which order nodes are made, so no ids are printed after them.
+    """
+    rng=random.Random(seed)
+    lines,types=["RI arith","SR new"],[]
+    def push(line,t):
+        lines.append(line); i=len(types); types.append(t); return i
+    def node(k,*args,t="E"):
+        n=push(" ".join(["N",k]+[str(a) for a in args]),t)
+        lines.append(f"G {n} 1")
+        return n
+    # Characters: letters, digits, zero, beyond ASCII and beyond the BMP.
+    chars=[97,98,99,100,48,57,0,233,128578,196607]
+    made={}
+    def string(codes):
+        key=("string",codes)
+        if key not in made: made[key]=push("A "+(",".join(map(str,codes)) or "-"),"G")
+        return made[key]
+    sv=[push(f"B re_s_{j} G","G") for j in range(3)]
+    iv=[push(f"B re_i_{j} I","I") for j in range(2)]
+    ev=push("B re_e E","E")
+    zero,one=push("Z 0","I"),push("Z 1","I")
+    itos=[node("STRING_ITOS",x,t="G") for x in [iv[0],zero,node("STRING_LENGTH",sv[0],t="I"),
+                                               node("ADD",one,iv[1],t="I"),node("ADD",one,node("STRING_LENGTH",sv[1],t="I"),t="I")]]
+    unit=node("STRING_UNIT",iv[0],t="G")
+    substr=node("STRING_SUBSTR",sv[0],zero,one,t="G")
+    replace=node("STRING_REPLACE",sv[0],sv[1],sv[2],t="G")
+    terms=sv+itos+[unit,substr,replace]
+    SIGMA=("REGEXP_ALLCHAR",); STAR=("REGEXP_STAR",SIGMA)
+    def lit(*codes): return ("lit",tuple(codes))
+    def cat(*rs):
+        out=[]
+        for r in rs:
+            for c in (r[1:] if r[0] == "REGEXP_CONCAT" else [r]):
+                if not (c == STAR and out and out[-1] == STAR): out.append(c)
+        return out[0] if len(out) == 1 else ("REGEXP_CONCAT",*out)
+    def build(r):
+        """The index of the node for the tree r."""
+        if r not in made:
+            k=r[0]
+            if k == "lit": n=node("STRING_TO_REGEXP",string(r[1]))
+            elif k == "term": n=node("STRING_TO_REGEXP",r[1])
+            elif k == "var": n=ev
+            elif k == "REGEXP_RANGE": n=node(k,*[string(c) if isinstance(c,tuple) else c for c in r[1:]])
+            elif k in ("REGEXP_LOOP","REGEXP_REPEAT"):
+                op=push(f"U {k} "+" ".join(map(str,r[2:])),"O")
+                n=node(k,op,build(r[1]))
+            else: n=node(k,*[build(c) for c in r[1:]])
+            made[r]=n
+        return made[r]
+    def rewritten(r):
+        if r[0] in ("lit","term","var","REGEXP_RANGE"): return r
+        if r[0] in ("REGEXP_LOOP","REGEXP_REPEAT"): return (r[0],rewritten(r[1]),*r[2:])
+        rs=[rewritten(c) for c in r[1:]]
+        if r[0] != "REGEXP_CONCAT": return (r[0],*rs)
+        return cat(*([c for c in rs if c != lit()] or [lit()]))
+    ELIMINATED={"REGEXP_ALL","REGEXP_DIFF","REGEXP_PLUS","REGEXP_OPT","REGEXP_LOOP","REGEXP_REPEAT","term","var"}
+    def const(r):
+        if r[0] == "lit": return True
+        if r[0] in ELIMINATED: return False
+        if r[0] == "REGEXP_RANGE": return all(isinstance(c,tuple) and len(c) == 1 for c in r[1:])
+        return all(const(c) for c in r[1:])
+    def codes(most=4): return tuple(rng.choice(chars[:3] if rng.randrange(3) else chars) for _ in range(rng.randrange(most+1)))
+    def leaf(constant):
+        c=rng.randrange(10 if constant else 14)
+        if c < 4: return ("lit",codes(3))
+        if c < 6: return SIGMA
+        if c == 6: return STAR
+        if c == 7: return rng.choice([("REGEXP_NONE",),("lit",())])
+        if c < 10:
+            a,b=rng.choice(chars),rng.choice(chars)
+            if rng.randrange(4): a,b=min(a,b),max(a,b)
+            return ("REGEXP_RANGE",(a,),(b,))
+        if c == 10: return ("REGEXP_RANGE",*rng.choice([((),(97,)),((97,98),(99,)),(sv[0],(98,)),((97,),sv[1])]))
+        if c == 11: return ("REGEXP_ALL",)
+        if c == 12: return ("term",rng.choice(terms))
+        return ("var",)
+    def draw(depth,constant):
+        if depth == 0 or not rng.randrange(5): return leaf(constant)
+        c=rng.randrange(10 if constant else 14)
+        sub=lambda: draw(depth-1,constant)
+        if c < 4: return cat(*[sub() for _ in range(rng.randrange(2,5))])
+        if c < 6: return ("REGEXP_UNION",*[sub() for _ in range(rng.randrange(2,4))])
+        if c == 6: return ("REGEXP_INTER",*[sub() for _ in range(rng.randrange(2,4))])
+        if c < 9: return ("REGEXP_STAR",sub())
+        if c == 9: return ("REGEXP_COMPLEMENT",sub())
+        if c == 10: return (rng.choice(["REGEXP_PLUS","REGEXP_OPT"]),sub())
+        if c == 11: return ("REGEXP_DIFF",sub(),sub())
+        if c == 12: return ("REGEXP_REPEAT",sub(),rng.randrange(4))
+        low=rng.randrange(3); return ("REGEXP_LOOP",sub(),low,low+rng.randrange(3))
+    def sample(r):
+        """A string that r, constant, is likely to contain."""
+        k=r[0]
+        if k == "lit": return r[1]
+        if k == "REGEXP_ALLCHAR": return (rng.choice(chars),)
+        if k == "REGEXP_RANGE":
+            inside=[c for c in chars if r[1][0] <= c <= r[2][0]]
+            return (rng.choice(inside or chars),)
+        if k == "REGEXP_CONCAT": return sum((sample(c) for c in r[1:]),())
+        if k in ("REGEXP_UNION","REGEXP_INTER"): return sample(rng.choice(r[1:]))
+        if k == "REGEXP_STAR": return sum((sample(r[1]) for _ in range(rng.randrange(3))),())
+        return codes()
+    def generalize(r):
+        """A regular expression likely to include r."""
+        c=rng.randrange(6)
+        if c == 0: return cat(*rng.choice([(STAR,r),(r,STAR),(STAR,r,STAR)]))
+        if c == 1: return ("REGEXP_UNION",*rng.sample([r,draw(1,True)],2))
+        if c == 2: return ("REGEXP_STAR",r[1] if r[0] == "REGEXP_STAR" else r)
+        if c == 3 and r[0] == "lit" and r[1]:
+            i=rng.randrange(len(r[1]))
+            return cat(*[rng.choice([SIGMA,("REGEXP_RANGE",(0,),(196607,))]) if j == i else lit(x) for j,x in enumerate(r[1])])
+        if r[0] in ("REGEXP_CONCAT","REGEXP_UNION","REGEXP_INTER"):
+            i=rng.randrange(1,len(r))
+            part=STAR if c == 4 else generalize(r[i])
+            rs=list(r[1:i])+[part]+list(r[i+1:])
+            return cat(*rs) if r[0] == "REGEXP_CONCAT" else (r[0],*rs)
+        return cat(r,STAR) if c == 4 else r
+    def query(r):
+        i=build(r)
+        lines.append(f"SR const {i}")
+        for init in [0,1]: lines.append(f"SR nullable {init} {i}")
+        lines.append(f"SR epsilon {i}")
+        push(f"SR fixed {i}","I")
+        for side in rng.sample(["lower","upper"],2):
+            for engine in rng.choice([[0,"r"],["r",0],[0,0]]): push(f"SR {side} {engine} {i}","I")
+        return i
+    def pieces(r):
+        return list(r[1:]) if r[0] == "REGEXP_CONCAT" else [r]
+    def consume(ss,rs,dirs=("-",-1,0,1)):
+        """ss: strings (codes) and terms, rs: regular expressions."""
+        a=[string(s) if isinstance(s,tuple) else s for s in ss]
+        b=[build(r) for r in rs]
+        for d in dirs: lines.append(" ".join(map(str,["SR consume",d,len(a),*a,*b])))
+    a,b,c=97,98,99
+    x,y=sv[0],sv[1]
+    aStar=("REGEXP_STAR",lit(a))
+    # The examples of simpleRegexpConsume's documentation first.
+    consume([(a,b),x],[lit(a),("REGEXP_STAR",lit(c,100))])
+    consume([x,(a,b,b),x],[("term",x),("REGEXP_RANGE",(a,),(b,)),SIGMA,("term",y),("term",x)])
+    consume([(b,b),x],[lit(b),aStar])
+    consume([(c,b),x],[lit(b),aStar])
+    ab,ac=("REGEXP_UNION",lit(a,b),lit(a,c)),("REGEXP_INTER",cat(lit(a),SIGMA),lit(a,b))
+    for ss in [[(a,b)],[(a,b),x],[x,(b,)],[(a,c),(a,b)],[(),(a,b)],[(b,a),x,(a,b)],[(c,)],[]]:
+        for rs in [[ab],[ac],[ab,ac],[("REGEXP_STAR",ab)],[("REGEXP_STAR",ab),lit(a,b)],[aStar,lit(b)],
+                   [aStar,lit(a),SIGMA],[lit(),lit(a)],[("REGEXP_RANGE",x,(b,))],[("REGEXP_COMPLEMENT",lit(a))],
+                   [("REGEXP_NONE",)],[("REGEXP_UNION",lit(a),lit(b,a)),STAR],[("term",node("STRING_CONCAT",x,string((a,b)),t="G"))],[]]:
+            consume(ss,rs)
+    for s in terms+[string(()),string((a,)),string((a,b,0x1f642))]: push(f"SR general 0 {s}","E")
+    for k in range(2,5):
+        for _ in range(8):
+            parts=[rng.choice(terms+[string((a,)),string(())]) for _ in range(k)]
+            s=node("STRING_CONCAT",*parts,t="G")
+            for engine in [0,"r"]: push(f"SR general {engine} {s}","E")
+    for k in ["REGEXP_NONE","REGEXP_ALL","REGEXP_ALLCHAR"]: query((k,))
+    query(("var",))
+    for s in terms: query(("term",s))
+    pool=[]
+    limit=max(len(lines)+200,count*3//4)
+    while len(lines) < limit:
+        constant=rng.randrange(3) > 0
+        r=draw(rng.randrange(1,4),constant)
+        i=query(r); pool.append(r); del pool[:-200]
+        if const(r):
+            for _ in range(5):
+                s=sample(r) if rng.randrange(3) else codes()
+                # testing concatenations with an intersection or complement
+                # tries every way to split the string
+                if len(s) <= 8: lines.append(f"SR member {string(s)} {i}")
+        for _ in range(3):
+            rs=pieces(r)+(pieces(rng.choice(pool)) if rng.randrange(2) else [])
+            if const(r) and rng.randrange(2):
+                s=sample(r); j=rng.randrange(len(s)+1)
+                ss=rng.choice([[s],[s,x],[x,s],[s[:j],x,s[j:]],[s[:j],s[j:]]])
+            else: ss=[rng.choice([codes(),codes(),rng.choice(terms)]) for _ in range(rng.randrange(1,4))]
+            consume(ss,rs,[rng.choice(["-",-1]),0,1])
+    # Inclusions: see above for why they are last.
+    pairs=[]
+    abStar=("REGEXP_STAR",cat(aStar,lit(b)))
+    span=("REGEXP_RANGE",(a,),(c,))
+    # "Regular expression inclusion in a star forgets the intersection case"
+    pairs += [(abStar,("REGEXP_INTER",abStar,cat(span,("REGEXP_STAR",span)))),
+              (aStar,("REGEXP_INTER",SIGMA,aStar)),(("REGEXP_STAR",span),("REGEXP_INTER",SIGMA,STAR,aStar))]
+    simple=[lit(),lit(a),lit(a,b),SIGMA,STAR,span,("REGEXP_RANGE",(a,),(b,)),("REGEXP_RANGE",(b,),(a,)),aStar,abStar,
+            ("REGEXP_RANGE",x,(b,)),("term",x),("REGEXP_NONE",),("REGEXP_ALL",),("var",),("REGEXP_LOOP",SIGMA,1,2),
+            cat(STAR,lit(a),STAR),cat(STAR,lit(a),SIGMA,STAR),cat(SIGMA,SIGMA,STAR),cat(lit(a),SIGMA,lit(c)),
+            ("REGEXP_COMPLEMENT",lit(a)),ab,ac,cat(STAR,lit(a,b),STAR,lit(b),STAR)]
+    pairs += [(p,q) for p in simple for q in simple]
+    for p,q in pairs: build(p),build(q)
+    while len(lines)+2*len(pairs) < count:
+        r=rng.choice(pool) if rng.randrange(2) else draw(rng.randrange(1,4),rng.randrange(4) > 0)
+        g=r
+        for _ in range(rng.randrange(1,4)): g=generalize(g)
+        choice=rng.randrange(6)
+        if choice == 0: g=rng.choice(pool)
+        elif choice == 1: r=("REGEXP_INTER",*rng.sample([r,draw(1,True)],2))
+        elif choice == 2: g,r=r,g
+        g,r=rewritten(g),rewritten(r)
+        build(g); build(r); pairs.append((g,r))
+    for i in range(0,len(pairs)-7,8):
+        lines.append("SR cached "+" ".join(f"{build(p)} {build(q)}" for p,q in pairs[i:i+8]))
+    for p,q in pairs:
+        for action in ["includes","pinned"]: lines.append(f"SR {action} {build(p)} {build(q)}")
+    return "\n".join(lines)+"\n"
+
+
 def arith_entail_script(seed,count):
     """String arithmetic entailment, witnesses, bounds, assumptions and caches."""
     rng=random.Random(seed)
@@ -3823,6 +4067,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--regexp-entail", action="store_true",
+                    help="compare regular expression consumption, membership, lengths, generalization and inclusion")
     ap.add_argument("--words", action="store_true",
                     help="compare constant word construction, extraction, search, overlap, updates and splitting")
     ap.add_argument("--arith-entail", action="store_true",
@@ -3850,13 +4096,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -3871,7 +4117,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (words_script(args.seed,args.count) if args.words else
+    data = (regexp_entail_script(args.seed,args.count) if args.regexp_entail else
+            words_script(args.seed,args.count) if args.words else
             arith_entail_script(args.seed,args.count) if args.arith_entail else
             arith_substitutions_script(args.seed,args.count) if args.arith_substitutions else
             substitutions_script(args.seed,args.count) if args.substitutions else
@@ -3900,8 +4147,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
     made += 2*sum(line.startswith("AR decompose") for line in lines)
@@ -3927,7 +4174,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ")):
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -3942,7 +4189,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ")) and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -3971,6 +4218,12 @@ def main():
             if a == "asguard= res:1 floor:t" and b == "asguard= res:0 unchanged:t":
                 expected_differences += 1
                 continue
+        if lines[i].startswith("SR pinned ") and a == "sr= f" and b == "sr= t":
+            # See "Regular expression inclusion in a star forgets the
+            # intersection case" in cvc5-changes.md. The line before asks the
+            # corrected cvc5 the same, and there they must agree.
+            expected_differences += 1
+            continue
         if rel(a, base_r) != rel(b, base_o):
             print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b} "
                   f"(relative to {base_r} and {base_o})")
@@ -4017,6 +4270,7 @@ def main():
           f"{sum(line.startswith('SS ') for line in lines)} substitution operations, "
           f"{sum(line.startswith('SW ') for line in lines)} word operations, "
           f"{sum(line.startswith('SE ') for line in lines)} string arithmetic entailment operations, "
+          f"{sum(line.startswith('SR ') for line in lines)} regular expression entailment operations, "
           f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "

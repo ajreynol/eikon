@@ -10,6 +10,23 @@
 //   SW split i j reverse initial-index retain remainder, print updated index
 //   SW length|isempty|repeated i; find|rfind i j offset|-; overlap|roverlap i j
 //   SW strncmp|rstrncmp i j n; hasprefix|hassuffix|bidirectional i j; hasoverlap i j rev
+//   SR new                      a RegExpEntail without a rewriter
+//   SR action engine i          engine is an index or r (temporary, with rewriter)
+//   SR lower|upper engine i     getConstantBoundLengthForRegexp; push, possibly null
+//   SR general engine i         getGeneralizedConstRegExp; push, possibly null
+//   SR consume dir|- n i... j...  simpleRegexpConsume on the n strings i... and
+//                               the regular expressions j...; print the result
+//                               and what is left of both
+//   SR const|epsilon|fixed i    isConstRegExp, hasEpsilonNode, and
+//                               getFixedLengthForRegexp; push the last's result
+//   SR nullable init i          isNullable, with the output parameter's old value
+//   SR member s i               testConstStringInRegExp
+//   SR includes i j             regExpIncludes, with the correction of
+//                               "Regular expression inclusion in a star forgets
+//                               the intersection case" (docs/cvc5-changes.md)
+//   SR pinned i j               the same, as the pin has it
+//   SR cached i j ...           the same as includes on the pairs i j, with one
+//                               cache; print its size too
 //   SE new rec|-; drop engine   manage no-rewriter ArithEntail caches
 //   SE action engine i ...     engine is an index or temporary r0/r1 (rewriter)
 //   SE arith|length|geq engine i normalize arithmetic/lengths/comparisons; push
@@ -347,6 +364,14 @@
 #include "util/regexp.h"
 #include "util/string.h"
 #include "util/uninterpreted_sort_value.h"
+// compare-nodes links cvc5's regexp_entail.cpp twice: with one correction
+// under its own name, which is what everything else calls, and as it is under
+// this one.
+#include "theory/strings/regexp_entail.h"
+#undef CVC5__THEORY__STRINGS__REGEXP_ENTAIL_H
+#define RegExpEntail RegExpEntailPinned
+#include "theory/strings/regexp_entail.h"
+#undef RegExpEntail
 
 using namespace cvc5::internal;
 
@@ -1271,6 +1296,7 @@ int main()
   std::vector<Node> live;
   std::vector<theory::arith::ArithSubs> arithSubstitutions;
   std::vector<std::unique_ptr<theory::strings::ArithEntail>> arithEntails;
+  std::vector<std::unique_ptr<theory::strings::RegExpEntail>> regexpEntails;
   std::vector<std::unique_ptr<Subs>> substitutions;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
@@ -1342,6 +1368,49 @@ int main()
         }
       }
       std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
+    }
+    if (op == "SR") {
+      using theory::strings::RegExpEntail;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "new") {regexpEntails.emplace_back(new RegExpEntail(&nm,nullptr)); std::cout << "-\n"; continue;}
+      if (action == "lower" || action == "upper" || action == "general") {
+        std::string engine; size_t i; in >> engine >> i;
+        std::unique_ptr<RegExpEntail> fresh;
+        if (engine == "r") fresh.reset(new RegExpEntail(&nm,&rr));
+        RegExpEntail* re=fresh ? fresh.get() : regexpEntails[std::stoul(engine)].get();
+        Node n=action == "general" ? re->getGeneralizedConstRegExp(live[i]) : re->getConstantBoundLengthForRegexp(live[i],action == "lower");
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
+      else if (action == "consume") {
+        std::string dir; size_t n,i; in >> dir >> n;
+        std::vector<Node> mchildren,children;
+        while (in >> i) (mchildren.size() < n ? mchildren : children).push_back(live[i]);
+        Node result=dir == "-" ? RegExpEntail::simpleRegexpConsume(&nm,mchildren,children) : RegExpEntail::simpleRegexpConsume(&nm,mchildren,children,std::stoi(dir));
+        std::cout << "sr= " << result.getId() << " strings:" << mchildren.size();
+        for (const Node& c:mchildren) std::cout << " " << c.getId();
+        std::cout << " regexps:" << children.size();
+        for (const Node& c:children) std::cout << " " << c.getId();
+        std::cout << " p= " << result;
+        for (const Node& c:mchildren) std::cout << " " << c;
+        std::cout << " in";
+        for (const Node& c:children) std::cout << " " << c;
+        std::cout << "\n";
+      }
+      else if (action == "const") {size_t i; in >> i; std::cout << "sr= " << tf(RegExpEntail::isConstRegExp(live[i])) << "\n";}
+      else if (action == "epsilon") {size_t i; in >> i; std::cout << "sr= " << tf(RegExpEntail::hasEpsilonNode(live[i])) << "\n";}
+      else if (action == "fixed") {size_t i; in >> i; Node n=RegExpEntail::getFixedLengthForRegexp(live[i]); std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);}
+      else if (action == "nullable") {std::string init; size_t i; in >> init >> i; bool res=init == "1"; bool ok=RegExpEntail::isNullable(live[i],res); std::cout << "sr= known:" << tf(ok) << " res:" << tf(res) << "\n";}
+      else if (action == "member") {size_t s,i; in >> s >> i; String str=live[s].getConst<String>(); std::cout << "sr= " << tf(RegExpEntail::testConstStringInRegExp(str,live[i])) << "\n";}
+      else if (action == "includes") {size_t i,j; in >> i >> j; std::cout << "sr= " << tf(RegExpEntail::regExpIncludes(live[i],live[j])) << "\n";}
+      else if (action == "pinned") {size_t i,j; in >> i >> j; std::cout << "sr= " << tf(theory::strings::RegExpEntailPinned::regExpIncludes(live[i],live[j])) << "\n";}
+      else if (action == "cached") {
+        std::map<std::pair<Node,Node>,bool> cache; size_t i,j; std::cout << "sr=";
+        while (in >> i >> j) std::cout << " " << tf(RegExpEntail::regExpIncludes(live[i],live[j],cache));
+        std::cout << " len:" << cache.size() << "\n";
+      }
+      else throw std::runtime_error("unknown regular expression action");
+      continue;
     }
     if (op == "SE") {
       using theory::strings::ArithEntail;

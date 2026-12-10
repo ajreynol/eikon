@@ -29,7 +29,9 @@ and product distribution (`src/theory/arith/rewriter/addition`), and arithmetic
 atom normalization (`src/theory/arith/rewriter/rewrite_atom`).
 Constant-word utilities (`src/theory/strings/word`), string/sequence
 arithmetic entailment (`src/theory/strings/arith_entail`) and
-its arithmetic named rules are also ported. Arithmetic definition expansion
+its arithmetic named rules, and regular expression entailment and evaluation
+(`src/theory/strings/regexp_entail`, `src/theory/strings/regexp_eval`) are
+also ported. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -195,6 +197,12 @@ corrected Rust results. It supports `--assertions --self-check`.
 character and element extraction, search, overlap, updates, splitting and
 reversal, including output parameters and node ids. It supports
 `--assertions --self-check`.
+
+`scripts/compare-nodes --regexp-entail` compares regular expression
+consumption, constness, nullability, membership of constant strings, length
+bounds, generalization of strings and inclusion. cvc5's side is compiled with
+one documented correction, and inclusion is also compared with the code at the
+pin. It supports `--assertions --self-check`.
 
 ## The name
 

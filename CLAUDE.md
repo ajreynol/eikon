@@ -100,6 +100,14 @@ must match, where a cvc5 file goes, and what is still undecided).
 - `scripts/compare-nodes --words` compares the constant string/sequence Word
   utilities, including output parameters and node ids. Run it after changing
   `src/theory/strings/word.rs`; also run `--words --assertions --self-check`.
+- `scripts/compare-nodes --regexp-entail` compares regular expression
+  consumption, constness, nullability, constant membership, length bounds,
+  generalization and inclusion. Run it after changing
+  `src/theory/strings/regexp_entail.rs`, `src/theory/strings/regexp_eval.rs`
+  or the regular expression helpers in `theory_strings_utils.rs`; also run
+  `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp` is
+  compiled with one documented correction, for every mode; this one also runs
+  it as it is at the pin, and expects its missed inclusions.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

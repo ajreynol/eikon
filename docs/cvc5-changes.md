@@ -1144,6 +1144,29 @@ allocates the invalid floor/equality nodes.
   ([theory_bv_rewriter.h:96-97](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewriter.h#L96-L97)),
   with no definitions, callers or table entries. There is no input reaching
   any of these functions; eikon omits them when porting the BV rewriter.
+- The `REGEXP_LOOP` case of `RegExpEntail::testConstStringInRegExpInternal`
+  ([regexp_entail.cpp:666-740](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L666-L740)):
+  every caller first checks that the regular expression is constant, and
+  `isConstRegExp` rejects loops
+  ([regexp_entail.cpp:394-402](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L394-L402)).
+  Reached, the case would be wrong: it reads the bounds from `r[1]` and
+  `r[2]`, but a loop has one child and keeps its bounds in its operator,
+  `RegExpLoop`.
+- `utils::isSimpleRegExp`
+  ([theory_strings_utils.cpp:346-369](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L346-L369)):
+  never called. The comment of `RegExpEntail::regExpIncludes` still says that
+  the method works on what passes this check
+  ([regexp_entail.h:143-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.h#L143-L144)); it now takes
+  any rewritten regular expression.
+- Twelve identifiers of the string rewriter's `Rewrite`
+  ([rewrites.h:27-235](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/rewrites.h#L27-L235)):
+  `CTN_SPLIT_ONES`, `IDOF_PULL_ENDPT`, `INDEXOF_RE_MAX_INDEX`,
+  `RE_INTER_CONST_RE_CONFLICT`, `SS_GEQ_ZERO_START_ENTAILS_EMP_S`,
+  `SS_NON_ZERO_LEN_ENTAILS_OOB`, `SS_START_ENTAILS_ZERO_LEN`,
+  `STR_EMP_REPL_EMP_R`, `STR_EMP_SUBSTR_ELIM`, `STR_REV_CONST`,
+  `SEQ_NTH_EVAL_OOB` and `UNKNOWN`. Only `toString` mentions them, and
+  `print_enums.cpp` takes `UNKNOWN` as the end of the range it prints. The
+  extended rewriter names three of them, but in strings of its own.
 - `OptionsListener`
   ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
   nothing derives from it or holds one. Only its forward declaration in
@@ -1162,6 +1185,7 @@ eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
 three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 `Rewriter::callRewriteEquality`,
+the `REGEXP_LOOP` case, `isSimpleRegExp`, the twelve `Rewrite` identifiers,
 options_listener.h, `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
@@ -1321,3 +1345,54 @@ recursing. The comparison expects the reference crash and a null Rust
 predicate result. A native regression repeats the check to cover both the
 initial failure and the cached failure. Polynomial-only and simple checks
 retain their existing normalization.
+
+## Regular expression inclusion in a star forgets the intersection case
+
+`RegExpEntail::regExpIncludes(r1, r2)` shows that `r1` includes an
+intersection `r2` when `r1` includes one of its operands
+([regexp_entail.cpp:941-953](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L941-L953)).
+If `r1` is a star, the next branch assigns `ret` again without looking at
+what the first one found
+([regexp_entail.cpp:954-967](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L954-L967)).
+It tests whether the body of `r1` includes `r2`, which usually fails, so
+the inclusion is lost: `R*` is not shown to include `(re.inter R* S)`.
+
+The rewriter asks for such an inclusion to find that an intersection with a
+complement is empty. Here `x R y` includes `x (R ∩ S) y`, first with a
+star for `R` and then with a union:
+
+```smt2
+(set-logic ALL)
+(simplify (re.inter
+  (re.comp (re.++ (str.to_re "x") (re.* (str.to_re "ab")) (str.to_re "y")))
+  (re.++ (str.to_re "x")
+         (re.inter (re.* (str.to_re "ab")) (re.++ (re.range "a" "c") (re.* (re.range "a" "c"))))
+         (str.to_re "y"))))
+(simplify (re.inter
+  (re.comp (re.++ (str.to_re "x") (re.union (str.to_re "ab") (re.range "d" "e")) (str.to_re "y")))
+  (re.++ (str.to_re "x")
+         (re.inter (re.union (str.to_re "ab") (re.range "d" "e")) (re.++ (re.range "a" "c") (re.* (re.range "a" "c"))))
+         (str.to_re "y"))))
+```
+
+The safe build returns the first intersection as it is, and rewrites the
+second to `re.none`:
+
+```text
+(let ((_let_1 (str.to_re "y"))) (let ((_let_2 (re.range "a" "c"))) (let ((_let_3 (re.* (str.to_re "ab")))) (let ((_let_4 (str.to_re "x"))) (re.inter (re.comp (re.++ _let_4 _let_3 _let_1)) (re.++ _let_4 (re.inter _let_3 (re.++ _let_2 (re.* _let_2))) _let_1))))))
+re.none
+```
+
+No answer is wrong, since `false` only means that the inclusion was not
+shown; the rewriter and the regular expression solver miss a
+simplification or a conflict. The union branch before has no such problem:
+the intersection branch runs only if the union's has found nothing. The
+proof checker needs no change, as `$str_re_includes_base` accepts the
+inclusion if any of the cases holds.
+
+**Suggested change:** keep what was found, by making the test of the star's
+body `if (ret || r1[0].getKind() == Kind::REGEXP_ALLCHAR)`. eikon tries the
+star only if nothing was found, which is the same.
+`scripts/compare-nodes --regexp-entail` compares eikon both with cvc5's file
+so changed, where every inclusion agrees, and with the file at the pin,
+where eikon may show inclusions that cvc5 does not, but none the other way.
