@@ -508,3 +508,159 @@ fn boolean_named_rules_and_nnf_depth() {
     );
     assert!(tr.rewriteViaRule(ProofRewriteRule::NONE, &p).isNull());
 }
+
+#[test]
+fn bv_rewrite_strategies_preserve_order_and_child_boundaries() {
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    use eikon::theory::bv::utils;
+    let nm = NodeManager::new();
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
+    let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(8));
+    let whole = utils::mkExtract(&x, 7, 0);
+    assert_eq!(RewriteRule::<{ ExtractWhole as u32 }>::run::<true>(&x), x);
+    assert_eq!(
+        RewriteRule::<{ ExtractWhole as u32 }>::run::<false>(&whole),
+        x
+    );
+    assert_eq!(
+        RewriteRule::<{ EmptyRule as u32 }>::run::<true>(&whole),
+        whole
+    );
+    let high = utils::mkExtract(&x, 7, 4);
+    let low = utils::mkExtract(&x, 3, 0);
+    let concat = utils::mkConcat(&[high, low]);
+    type MergeFirst = LinearRewriteStrategy<
+        RewriteRule<{ ConcatExtractMerge as u32 }>,
+        RewriteRule<{ ExtractWhole as u32 }>,
+    >;
+    type ExtractFirst = LinearRewriteStrategy<
+        RewriteRule<{ ExtractWhole as u32 }>,
+        RewriteRule<{ ConcatExtractMerge as u32 }>,
+    >;
+    assert_eq!(MergeFirst::apply(&concat), x);
+    assert_eq!(ExtractFirst::apply(&concat), whole);
+    type Children = ApplyRuleToChildren<{ Kind::BITVECTOR_CONCAT as i32 }, { ExtractWhole as u32 }>;
+    let wy = utils::mkExtract(&y, 7, 0);
+    assert_eq!(
+        Children::run::<true>(&utils::mkConcat(&[whole.clone(), wy])),
+        utils::mkConcat(&[x.clone(), y])
+    );
+    assert_eq!(Children::run::<true>(&whole), x);
+    assert_eq!(utils::mkConcat(std::slice::from_ref(&whole)), whole);
+    // The upstream printer misses this valid enum value and aborts; eikon
+    // prints its name ("The BV rewrite-rule printer omits EvalUltBv").
+    assert_eq!(EvalUltBv.to_string(), "EvalUltBv");
+}
+
+#[test]
+fn bv_core_rewrites_preserve_evaluation() {
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    use eikon::theory::bv::utils;
+    use eikon::{BitVector, BitVectorExtract};
+    fn check<const RULE: u32>(n: &Node, args: &[Node], vals: &[Node])
+    where
+        RewriteRule<RULE>: RewriteRuleImplementation,
+    {
+        let r = RewriteRule::<RULE>::run::<true>(n);
+        let eval = Evaluator::new(None, None);
+        let a = eval.eval(n, args, vals, None);
+        let b = eval.eval(&r, args, vals, None);
+        assert!(!a.isNull());
+        assert_eq!(a, b);
+        assert_eq!(n.getType(Some(true)), r.getType(Some(true)));
+    }
+    let nm = NodeManager::new();
+    let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
+    let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(8));
+    let c0 = nm.mkConst(&BitVector::new(8, 0));
+    let c1 = nm.mkConst(&BitVector::new(8, 1));
+    let nested = utils::mkConcat(&[
+        utils::mkConcat(&[x.clone(), c0.clone()]),
+        utils::mkConcat(&[c1.clone(), y.clone()]),
+    ]);
+    let merge = utils::mkConcat(&[
+        utils::mkExtract(&x, 7, 5),
+        utils::mkExtract(&x, 4, 2),
+        utils::mkExtract(&x, 1, 0),
+        y.clone(),
+    ]);
+    let consts = utils::mkConcat(&[c0.clone(), c1.clone(), x.clone(), c1.clone(), c0]);
+    let cross = utils::mkExtract(&nested, 25, 3);
+    let extracts = utils::mkExtract(&utils::mkExtract(&utils::mkExtract(&x, 7, 1), 5, 2), 2, 1);
+    for va in [0, 1, 0xa5, 0xff] {
+        for vb in [0, 1, 0x5a, 0xff] {
+            let args = [x.clone(), y.clone()];
+            let vals = [
+                nm.mkConst(&BitVector::new(8, va)),
+                nm.mkConst(&BitVector::new(8, vb)),
+            ];
+            check::<{ ConcatFlatten as u32 }>(&nested, &args, &vals);
+            check::<{ ConcatExtractMerge as u32 }>(&merge, &args, &vals);
+            check::<{ ConcatConstantMerge as u32 }>(&consts, &args, &vals);
+            check::<{ ExtractConcat as u32 }>(&cross, &args, &vals);
+            check::<{ ExtractExtract as u32 }>(&extracts, &args, &vals);
+        }
+    }
+    // ExtractConcat deliberately leaves whole-child extracts to later rules.
+    let simple = utils::mkExtract(&utils::mkConcat(&[x.clone(), y]), 15, 8);
+    let r = RewriteRule::<{ ExtractConcat as u32 }>::run::<false>(&simple);
+    assert_eq!(r.getKind(), Kind::BITVECTOR_EXTRACT);
+    assert_eq!(
+        *r.getOperator().getConst::<BitVectorExtract>(),
+        BitVectorExtract::new(7, 0)
+    );
+    assert_eq!(r[0], *x);
+}
+
+#[test]
+fn bv_constant_rule_boundaries_and_symbolic_widths() {
+    use eikon::theory::bv::theory_bv_rewrite_rules::*;
+    use eikon::{BitVector, Integer};
+    let nm = NodeManager::new();
+    for width in [1, 8, 65, 127] {
+        let zero = nm.mkConst(&BitVector::new(width, 0));
+        let one = nm.mkConst(&BitVector::new(width, 1));
+        let ones = nm.mkConst(&BitVector::mkOnes(width));
+        let div = nm.mkNode(Kind::BITVECTOR_UDIV, (&one, &zero));
+        let rem = nm.mkNode(Kind::BITVECTOR_UREM, (&ones, &zero));
+        assert_eq!(RewriteRule::<{ EvalUdiv as u32 }>::run::<false>(&div), ones);
+        assert_eq!(RewriteRule::<{ EvalUrem as u32 }>::run::<false>(&rem), ones);
+        let shift = nm.mkConst(&BitVector::new(width, width));
+        for kind in [Kind::BITVECTOR_SHL, Kind::BITVECTOR_LSHR] {
+            let n = nm.mkNode(kind, (&one, &shift));
+            let r = if kind == Kind::BITVECTOR_SHL {
+                RewriteRule::<{ EvalShl as u32 }>::run::<false>(&n)
+            } else {
+                RewriteRule::<{ EvalLshr as u32 }>::run::<false>(&n)
+            };
+            assert_eq!(r, zero);
+        }
+        let ashr = nm.mkNode(Kind::BITVECTOR_ASHR, (&ones, &shift));
+        assert_eq!(
+            RewriteRule::<{ EvalAshr as u32 }>::run::<false>(&ashr),
+            ones
+        );
+        let symbolic = nm.mkNode(
+            Kind::CONST_BITVECTOR_SYMBOLIC,
+            (
+                nm.mkConstInt(&Rational::from(-1)),
+                nm.mkConstInt(&Rational::from(width)),
+            ),
+        );
+        assert_eq!(
+            RewriteRule::<{ EvalConstBvSym as u32 }>::run::<false>(&symbolic),
+            ones
+        );
+        let nary = nm.mkNode(Kind::BITVECTOR_ADD, (&ones, &one, &one));
+        assert_eq!(RewriteRule::<{ EvalAdd as u32 }>::run::<false>(&nary), one);
+    }
+    let value = nm.mkConstInt(&Rational::from(3));
+    for width in [Integer::from(-1), Integer::from(2).pow(32)] {
+        let n = nm.mkNode(
+            Kind::CONST_BITVECTOR_SYMBOLIC,
+            (&value, nm.mkConstInt(&Rational::from(width))),
+        );
+        assert!(!RewriteRule::<{ EvalConstBvSym as u32 }>::applies(&n));
+        assert_eq!(RewriteRule::<{ EvalConstBvSym as u32 }>::run::<true>(&n), n);
+    }
+}

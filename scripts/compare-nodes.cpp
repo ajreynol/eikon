@@ -123,6 +123,10 @@
 //   RW <i>                rewrite, push and print result id and text
 //   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
 //   RU <p|q> <i>          UF pre/postRewrite
+//   BA <rule> <i>         BV rule applies (no node retained)
+//   BR <rule> <check> <i> BV rule run, with/without applicability check
+//   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
+//   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
 //   UR <d|b|r> <rule> <i>    named rule, directly (UF/Boolean) or via core; retain result
 //   RF <d|b|r> <ctx> <a> <b> find named rule, directly (UF/Boolean) or via core
@@ -210,6 +214,9 @@
 #include "theory/type_enumerator.h"
 #include "theory/evaluator.h"
 #include "theory/rewriter.h"
+#include "theory/bv/theory_bv_rewrite_rules.h"
+#include "theory/bv/theory_bv_rewrite_rules_core.h"
+#include "theory/bv/theory_bv_rewrite_rules_constant_evaluation.h"
 #include "theory/booleans/theory_bool_rewriter.h"
 #include "theory/builtin/theory_builtin_rewriter.h"
 #include "theory/uf/theory_uf_rewriter.h"
@@ -355,6 +362,11 @@ static Kind kindOf(const std::string& k)
       {"NEG", Kind::NEG},
       {"LT", Kind::LT},
       {"LEQ", Kind::LEQ},
+      {"BITVECTOR_ULTBV", Kind::BITVECTOR_ULTBV},
+      {"BITVECTOR_COMP", Kind::BITVECTOR_COMP},
+      {"BITVECTOR_SLTBV", Kind::BITVECTOR_SLTBV},
+      {"BITVECTOR_ITE", Kind::BITVECTOR_ITE},
+      {"BITVECTOR_EAGER_ATOM", Kind::BITVECTOR_EAGER_ATOM},
       {"BITVECTOR_ADD", Kind::BITVECTOR_ADD},
       {"BITVECTOR_AND", Kind::BITVECTOR_AND},
       {"BITVECTOR_NOT", Kind::BITVECTOR_NOT},
@@ -932,6 +944,84 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   std::abort();
 }
 
+template <theory::bv::RewriteRuleId RULE>
+static std::pair<bool, Node> bvRuleOp(const std::string& op, bool checked, Kind kind, const Node& n)
+{
+  using namespace theory::bv;
+  if (op == "BA") return {RewriteRule<RULE>::applies(n), Node::null()};
+  if (op == "BC")
+  {
+    if (kind == Kind::AND) return {false, ApplyRuleToChildren<Kind::AND, RULE>::template run<true>(n)};
+    if (kind == Kind::BITVECTOR_CONCAT) return {false, ApplyRuleToChildren<Kind::BITVECTOR_CONCAT, RULE>::template run<true>(n)};
+    std::abort();
+  }
+  return {false, checked ? RewriteRule<RULE>::template run<true>(n) : RewriteRule<RULE>::template run<false>(n)};
+}
+static std::pair<bool, Node> bvRule(const std::string& rule, const std::string& op, bool checked, Kind kind, const Node& n)
+{
+  using namespace theory::bv;
+  if (rule == "EmptyRule") return bvRuleOp<EmptyRule>(op, checked, kind, n);
+  if (rule == "ConcatFlatten") return bvRuleOp<ConcatFlatten>(op, checked, kind, n);
+  if (rule == "ConcatExtractMerge") return bvRuleOp<ConcatExtractMerge>(op, checked, kind, n);
+  if (rule == "ConcatConstantMerge") return bvRuleOp<ConcatConstantMerge>(op, checked, kind, n);
+  if (rule == "ExtractExtract") return bvRuleOp<ExtractExtract>(op, checked, kind, n);
+  if (rule == "ExtractWhole") return bvRuleOp<ExtractWhole>(op, checked, kind, n);
+  if (rule == "ExtractConcat") return bvRuleOp<ExtractConcat>(op, checked, kind, n);
+  if (rule == "ExtractConstant") return bvRuleOp<ExtractConstant>(op, checked, kind, n);
+  if (rule == "FailEq") return bvRuleOp<FailEq>(op, checked, kind, n);
+  if (rule == "SimplifyEq") return bvRuleOp<SimplifyEq>(op, checked, kind, n);
+  if (rule == "ReflexivityEq") return bvRuleOp<ReflexivityEq>(op, checked, kind, n);
+  if (rule == "EvalEquals") return bvRuleOp<EvalEquals>(op, checked, kind, n);
+  if (rule == "EvalConcat") return bvRuleOp<EvalConcat>(op, checked, kind, n);
+  if (rule == "EvalNot") return bvRuleOp<EvalNot>(op, checked, kind, n);
+  if (rule == "EvalMult") return bvRuleOp<EvalMult>(op, checked, kind, n);
+  if (rule == "EvalAdd") return bvRuleOp<EvalAdd>(op, checked, kind, n);
+  if (rule == "EvalUdiv") return bvRuleOp<EvalUdiv>(op, checked, kind, n);
+  if (rule == "EvalUrem") return bvRuleOp<EvalUrem>(op, checked, kind, n);
+  if (rule == "EvalShl") return bvRuleOp<EvalShl>(op, checked, kind, n);
+  if (rule == "EvalLshr") return bvRuleOp<EvalLshr>(op, checked, kind, n);
+  if (rule == "EvalAshr") return bvRuleOp<EvalAshr>(op, checked, kind, n);
+  if (rule == "EvalUlt") return bvRuleOp<EvalUlt>(op, checked, kind, n);
+  if (rule == "EvalUltBv") return bvRuleOp<EvalUltBv>(op, checked, kind, n);
+  if (rule == "EvalUle") return bvRuleOp<EvalUle>(op, checked, kind, n);
+  if (rule == "EvalExtract") return bvRuleOp<EvalExtract>(op, checked, kind, n);
+  if (rule == "EvalSignExtend") return bvRuleOp<EvalSignExtend>(op, checked, kind, n);
+  if (rule == "EvalNeg") return bvRuleOp<EvalNeg>(op, checked, kind, n);
+  if (rule == "EvalSlt") return bvRuleOp<EvalSlt>(op, checked, kind, n);
+  if (rule == "EvalSltBv") return bvRuleOp<EvalSltBv>(op, checked, kind, n);
+  if (rule == "EvalSle") return bvRuleOp<EvalSle>(op, checked, kind, n);
+  if (rule == "EvalITEBv") return bvRuleOp<EvalITEBv>(op, checked, kind, n);
+  if (rule == "EvalComp") return bvRuleOp<EvalComp>(op, checked, kind, n);
+  if (rule == "EvalConstBvSym") return bvRuleOp<EvalConstBvSym>(op, checked, kind, n);
+  if (rule == "EvalEagerAtom") return bvRuleOp<EvalEagerAtom>(op, checked, kind, n);
+  std::abort();
+}
+static Node bvLinear(const Node& n)
+{
+  using namespace theory::bv;
+  return LinearRewriteStrategy<
+    RewriteRule<ConcatFlatten>,
+    RewriteRule<ConcatExtractMerge>,
+    RewriteRule<ConcatConstantMerge>,
+    RewriteRule<ExtractExtract>,
+    RewriteRule<ExtractWhole>,
+    RewriteRule<ExtractConcat>,
+    RewriteRule<ExtractConstant>,
+    RewriteRule<FailEq>,
+    RewriteRule<SimplifyEq>,
+    RewriteRule<ReflexivityEq>,
+    RewriteRule<EvalConcat>,
+    RewriteRule<EvalNot>,
+    RewriteRule<EvalAdd>,
+    RewriteRule<EvalMult>,
+    RewriteRule<EvalNeg>,
+    RewriteRule<EvalUdiv>,
+    RewriteRule<EvalUrem>,
+    RewriteRule<EvalUlt>,
+    RewriteRule<EvalEquals>,
+    RewriteRule<EmptyRule>  >::apply(n);
+}
+
 int main()
 {
   NodeManager nm;
@@ -951,6 +1041,28 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "BA" || op == "BR" || op == "BC" || op == "BL")
+    {
+      Node n;
+      if (op == "BL") { size_t i; in >> i; n = bvLinear(live[i]); }
+      else
+      {
+        std::string rule, k;
+        int checked = 1;
+        size_t i;
+        Kind kind = Kind::UNDEFINED_KIND;
+        in >> rule;
+        if (op == "BR") in >> checked;
+        if (op == "BC") { in >> k; kind = kindOf(k); }
+        in >> i;
+        auto result = bvRule(rule, op, checked != 0, kind, live[i]);
+        if (op == "BA") { std::cout << "ba= " << (result.first ? "t" : "f") << "\n"; continue; }
+        n = result.second;
+      }
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n";
+      live.push_back(n);
       continue;
     }
     if (op == "RI")

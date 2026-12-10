@@ -278,6 +278,10 @@ how the comparisons treat them:
   cvc5's assertion also compares constants to nonconstant normal forms
   that can be equivalent ("The evaluator asserts equality of different
   equivalent rewrite results"). Returned values still match the safe build.
+- `RewriteRuleId::EvalUltBv` prints its name instead of aborting ("The BV
+  rewrite-rule printer omits EvalUltBv"). The safe build disables traces,
+  so normal rewriting does not print it. `compare-generated` applies the
+  documented correction to the internal enum's printer table.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -453,6 +457,22 @@ compare. Meanwhile:
   wait for the bit-vector inverter; the Boolean lookup comparison therefore
   covers PRE_DSL and DSL_SUBCALL. Proof-producing normalization still waits
   for its proof generators.
+  `scripts/compare-nodes --bv-rules` compares the BV rules directly: their
+  applicability predicates, checked and unchecked `run`, child adapters,
+  and a linear strategy using all 20 slots. It covers the ten core rules
+  and 23 active constant-evaluation rules, with the default `EmptyRule`.
+  Cases include width 1 and widths beyond 64, zero divisors, boundary and
+  oversized shifts, n-ary operations, extracts crossing concat boundaries,
+  nested extracts, adjacent constants/extracts and symbolic widths that
+  fail the evaluation predicate. Rule inputs meet cvc5's theory-context
+  contract (e.g. `EvalEquals` receives BV equalities). This mode has the same
+  assertion-only self-check option. Native regressions check semantic
+  preservation under substitutions and the order of strategy application.
+  `compare-generated` checks the incremental BV rule enum's order and names.
+  The full BV rewriter still waits for operator elimination, simplification,
+  normalization and polynomial normalization. The unused `AllRewriteRules`
+  aggregate and dead BV evaluation entries are omitted as recorded in
+  [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
 
 ## Where a cvc5 file is in eikon
 
@@ -894,6 +914,12 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   associated constant. Generated code names it with a turbofish
   (`SimpleTypeRule::<RBool, AInteger>::computeType`), and Rust fills in the
   defaults ([src/expr/type_checker_util.rs](../src/expr/type_checker_util.rs)).
+  BV `RewriteRule` specializations likewise implement a trait for their
+  static operations (`RewriteRuleImplementation`). Their enum parameter is
+  its integer as a const generic, as for rewriter cache tags, and
+  `ApplyRuleToChildren` uses the integer of `Kind`. `LinearRewriteStrategy`
+  retains cvc5's 20 type parameters and defaults, with `PhantomData` and
+  calls to the trait methods in source order.
 - `std::ostream*` (a stream that may be null, such as a type rule's
   `errOut`) is `Option<&mut dyn ostream>`; `(*errOut) << a << b` is
   `stream!(errOut, a, b)`. A write's failure is ignored, as a C++ stream's

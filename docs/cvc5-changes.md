@@ -1085,3 +1085,53 @@ three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 options_listener.h and `getEliminateKind`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.
+
+## Dead BV constant-evaluation rules
+
+`EvalAnd`, `EvalOr` and `EvalXor` in
+[theory_bv_rewrite_rules_constant_evaluation.h:28-87](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h#L28-L87)
+start both `applies` and `apply` with `Unreachable()`. `EvalRotateLeft` and
+`EvalRotateRight` have identifiers, printer cases and empty objects in
+`AllRewriteRules`, but no specialization of either method. Their primary
+methods also abort. Searching `src/`, `include/` and `test/` finds no rule
+execution using these five identifiers. Their only non-printer references
+are empty members of `AllRewriteRules`, itself never used outside its
+declaration. Active bitwise rewriting uses
+`AndSimplify`, `OrSimplify` and `XorSimplify`; rotations use
+`RotateLeftEliminate`/`RotateRightEliminate` instead.
+
+There is no supported input that reaches these five rule implementations.
+On the safe binary, simplifying `(bvand #x01 #x02)`, `(bvor #x01 #x02)`,
+`(bvxor #x01 #x02)` and `((_ rotate_left 1) #b10)` produces `#b00000000`,
+`#b00000011`, `#b00000011` and `#b01`, respectively, through the active rules.
+
+**Suggested change:** remove the five dead identifiers, their printer and
+unused `AllRewriteRules` aggregate, and the three aborting specializations, along
+with the commented-out evaluation definitions. eikon omits them; its
+incremental rule enum contains only implementations already ported. These
+omissions change neither rule results nor answers on safe inputs.
+
+## The BV rewrite-rule printer omits EvalUltBv
+
+`EvalUltBv` is declared in
+[theory_bv_rewrite_rules.h:92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L92),
+and has active `applies`/`apply` specializations in
+[theory_bv_rewrite_rules_constant_evaluation.h:310-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h#L310-L330).
+But the enum's `operator<<` has no case for it and reaches
+[the default `Unreachable()`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L321).
+
+A program built against the pinned safe build, including that header and
+executing `std::cout << theory::bv::EvalUltBv`, exits with SIGABRT and prints:
+
+```text
+Fatal failure within ... operator<<(std::ostream &, RewriteRuleId) ...
+Unreachable code reached
+```
+
+This is observable when printing the internal enum; tracing is disabled in
+the safe build, so its normal rewrite execution does not print the rule.
+
+**Suggested change:** add `case EvalUltBv: out << "EvalUltBv"; return out;`.
+eikon prints that name and tests it. `compare-generated` applies this
+correction when comparing the printer table; direct rule comparisons do
+not print internal rule identifiers. No solver answer changes.

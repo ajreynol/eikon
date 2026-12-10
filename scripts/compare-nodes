@@ -118,7 +118,7 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
-                             [--rewriter | --uf-rewriter]
+                             [--rewriter | --uf-rewriter | --bv-rules]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -1763,6 +1763,147 @@ def uf_rewriter_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def bv_rules_script(seed, count):
+    """Direct core/constant BV rules and their template strategies.
+
+    No full BV rewriter is registered: individual predicates/results, checked
+    and unchecked runs, child adapters and the 20-slot strategy are compared.
+    All rule inputs meet their type-context contract (e.g. EvalEquals receives
+    BV equalities). Symbolic-width rejection is tested without asking its type.
+    """
+    rng = random.Random(seed)
+    lines, widths, depths, sizes = [], [], [], []
+    pool, constants = {}, {}
+
+    def push(line, width=None, children=(), keep=False):
+        lines.append(line)
+        i = len(widths)
+        widths.append(width)
+        depths.append(1 + max((depths[c] for c in children), default=0))
+        sizes.append(1 + sum(sizes[c] for c in children))
+        if keep and width and width <= 512 and depths[i] <= 5 and sizes[i] <= 100:
+            pool.setdefault(width, []).append(i)
+        return i
+
+    def node(kind, *args, width=None, keep=False):
+        return push(f"N {kind} " + " ".join(map(str, args)), width, args, keep)
+
+    def run(rule, n, unchecked=False):
+        lines.append(f"BA {rule} {n}")
+        r = push(f"BR {rule} {0 if unchecked else 1} {n}", widths[n], [n])
+        push(f"BR {rule} 1 {n}", widths[n], [n])
+        return r
+
+    def constant(width, value):
+        if value >= 0:
+            n = push(f"U bv {width} {value}", width, keep=True)
+        else:
+            v, w = push(f"Z {value}"), push(f"Z {width}")
+            n = run("EvalConstBvSym", node("CONST_BITVECTOR_SYMBOLIC", v, w, width=width), True)
+            pool.setdefault(width, []).append(n)
+        constants.setdefault(width, []).append(n)
+        return n
+
+    def extract(n, high, low):
+        op = push(f"U BITVECTOR_EXTRACT {high} {low}")
+        return node("BITVECTOR_EXTRACT", op, n, width=high-low+1, keep=True)
+
+    def concat(*children):
+        return node("BITVECTOR_CONCAT", *children, width=sum(widths[c] for c in children), keep=True)
+
+    ws = [1, 2, 4, 8, 16, 32, 64, 65, 127]
+    variables = {}
+    for w in ws:
+        variables[w] = [push(f"B v{w}_{i} V{w}", w, keep=True) for i in range(3)]
+        for v in [0, 1, (1 << min(w, 64)) - 1, -1]:
+            constant(w, v)
+    t, f, p = push("C 1"), push("C 0"), push("B p B")
+    binary = [("EvalUdiv", "BITVECTOR_UDIV"), ("EvalUrem", "BITVECTOR_UREM"),
+              ("EvalShl", "BITVECTOR_SHL"), ("EvalLshr", "BITVECTOR_LSHR"),
+              ("EvalAshr", "BITVECTOR_ASHR"), ("EvalUlt", "BITVECTOR_ULT"),
+              ("EvalUltBv", "BITVECTOR_ULTBV"), ("EvalUle", "BITVECTOR_ULE"),
+              ("EvalSlt", "BITVECTOR_SLT"), ("EvalSltBv", "BITVECTOR_SLTBV"),
+              ("EvalSle", "BITVECTOR_SLE"), ("EvalEquals", "EQUAL"), ("EvalComp", "BITVECTOR_COMP")]
+    core = ["EmptyRule", "ConcatFlatten", "ConcatExtractMerge", "ConcatConstantMerge", "ExtractExtract",
+            "ExtractWhole", "ExtractConcat", "ExtractConstant", "FailEq", "SimplifyEq", "ReflexivityEq"]
+    evals = [r for r, _ in binary] + ["EvalNot", "EvalNeg", "EvalAdd", "EvalMult", "EvalConcat",
+                                     "EvalExtract", "EvalSignExtend", "EvalITEBv", "EvalConstBvSym", "EvalEagerAtom"]
+    for rule in core + evals:
+        run(rule, variables[8][0])
+    for a in [t, f, p]:
+        run("EvalEagerAtom", node("BITVECTOR_EAGER_ATOM", a))
+    for w in ws:
+        cs = constants[w]
+        for rule, kind in binary:
+            width = None if kind in ["EQUAL", "BITVECTOR_ULT", "BITVECTOR_ULE", "BITVECTOR_SLT", "BITVECTOR_SLE"] else 1 if kind in ["BITVECTOR_ULTBV", "BITVECTOR_SLTBV", "BITVECTOR_COMP"] else w
+            for a, b in [(cs[0], cs[0]), (cs[3], cs[0]), (cs[1], cs[3]), (cs[3], cs[1])]:
+                run(rule, node(kind, a, b, width=width), True)
+        for rule, kind in [("EvalNot", "BITVECTOR_NOT"), ("EvalNeg", "BITVECTOR_NEG")]:
+            for c in cs: run(rule, node(kind, c, width=w), True)
+        for rule, kind in [("EvalAdd", "BITVECTOR_ADD"), ("EvalMult", "BITVECTOR_MULT")]:
+            run(rule, node(kind, cs[1], cs[3], cs[1], width=w), True)
+        run("EvalConcat", concat(cs[0], cs[1], cs[3]), True)
+        run("EvalExtract", extract(cs[3], w - 1, w // 2), True)
+        ext = push(f"U BITVECTOR_SIGN_EXTEND {w}")
+        run("EvalSignExtend", node("BITVECTOR_SIGN_EXTEND", ext, cs[3], width=2*w), True)
+        for cond in constants[1][:2]: run("EvalITEBv", node("BITVECTOR_ITE", cond, cs[1], cs[3], width=w), True)
+        for amount in [0, w - 1, w, w + 1]:
+            shift = constant(w, amount)
+            for rule, kind in binary[2:5]: run(rule, node(kind, cs[3], shift, width=w), True)
+        x, y, z = variables[w]
+        for a, b in [(x, x), (y, x), (cs[0], cs[3])]:
+            eq = node("EQUAL", a, b)
+            for rule in ["FailEq", "SimplifyEq", "ReflexivityEq"]: run(rule, eq)
+        nested = concat(concat(x, cs[0]), concat(cs[1], y), z)
+        for rule in core[1:4]: run(rule, nested, True)
+        push(f"BL {nested}", widths[nested], [nested])
+        adjacent = concat(extract(x, w-1, w//2), extract(x, w//2-1, 0)) if w > 1 else concat(x, y)
+        run("ConcatExtractMerge", adjacent, True)
+        mixed = concat(cs[0], cs[1], x, cs[3], cs[0], y)
+        run("ConcatConstantMerge", mixed, True)
+        whole = extract(x, w-1, 0)
+        run("ExtractWhole", whole, True)
+        run("ExtractExtract", extract(extract(whole, w-1, 0), w-1, 0), True)
+        for hi, lo in [(2*w-1, w), (w, w-1), (3*w-1, 0)]:
+            n = extract(concat(x, cs[0], y), hi, lo)
+            run("ExtractConcat", n, True)
+            push(f"BL {n}", widths[n], [n])
+        push(f"BC ExtractWhole BITVECTOR_CONCAT {concat(whole, whole)}", 2*w)
+        push(f"BC ExtractWhole BITVECTOR_CONCAT {whole}", w)
+        push(f"BC EvalNot BITVECTOR_CONCAT {concat(node('BITVECTOR_NOT', cs[0], width=w), node('BITVECTOR_NOT', cs[1], width=w))}", 2*w)
+    ea, eb = node("EQUAL", constants[8][0], constants[8][1]), node("EQUAL", constants[8][1], constants[8][1])
+    push(f"BC EvalEquals AND {node('AND', ea, eb)}")
+    # Symbolic width predicate rejects negative and unsigned-overflow widths.
+    for width in [-1, 1 << 32]:
+        run("EvalConstBvSym", node("CONST_BITVECTOR_SYMBOLIC", push("Z 3"), push(f"Z {width}")))
+    while len(lines) < count:
+        choice = rng.randrange(4)
+        w = rng.choice(ws)
+        if choice == 0:
+            ns = [rng.choice(pool[rng.choice(ws)]) for _ in range(rng.randint(2, 5))]
+            n = concat(*ns)
+            run(rng.choice(core[1:4]), n, True)
+            push(f"BL {n}", widths[n], [n])
+        elif choice == 1:
+            a = rng.choice(pool[w])
+            low = rng.randrange(w)
+            high = rng.randrange(low, w)
+            n = extract(a, high, low)
+            run(rng.choice(["ExtractWhole", "ExtractExtract", "ExtractConcat", "ExtractConstant", "EvalExtract"]), n)
+            push(f"BL {n}", widths[n], [n])
+        elif choice == 2:
+            a, b = [constant(w, rng.choice([-1, 0, 1, rng.getrandbits(min(w, 64))])) for _ in range(2)]
+            rule, kind = rng.choice(binary)
+            width = None if kind in ["EQUAL", "BITVECTOR_ULT", "BITVECTOR_ULE", "BITVECTOR_SLT", "BITVECTOR_SLE"] else 1 if kind in ["BITVECTOR_ULTBV", "BITVECTOR_SLTBV", "BITVECTOR_COMP"] else w
+            run(rule, node(kind, a, b, width=width), True)
+        else:
+            a, b = rng.choices(pool[w], k=2)
+            n = node("EQUAL", a, b)
+            run(rng.choice(["FailEq", "SimplifyEq", "ReflexivityEq", "EvalEquals"]), n)
+            push(f"BL {n}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -1775,6 +1916,8 @@ def main():
                     help="compare Boolean/builtin rewriting, NNF, named rules, evaluation and converters")
     ap.add_argument("--uf-rewriter", action="store_true",
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
+    ap.add_argument("--bv-rules", action="store_true",
+                    help="compare direct BV core/constant rules and rewrite strategies")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
@@ -1782,13 +1925,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter]) > 1:
-        ap.error("choose one of --evaluator, --rewriter or --uf-rewriter")
-    rewriting = args.rewriter or args.uf_rewriter
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules]) > 1:
+        ap.error("choose one of --evaluator, --rewriter, --uf-rewriter or --bv-rules")
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules
     if args.self_check and not (rewriting and args.assertions):
-        ap.error("--self-check requires --rewriter or --uf-rewriter, with --assertions")
+        ap.error("--self-check requires --rewriter, --uf-rewriter or --bv-rules, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -1803,7 +1946,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
+    data = (bv_rules_script(args.seed, args.count) if args.bv_rules else
+            uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
             rewriter_script(args.seed, args.count) if args.rewriter else
             evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count))
     if args.self_check:
@@ -1818,8 +1962,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
@@ -1893,7 +2037,7 @@ def main():
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ', 'BN ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "

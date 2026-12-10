@@ -34,6 +34,7 @@ use eikon::theory::TypeEnumerator;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::bv::theory_bv_rewrite_rules::*;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
@@ -149,6 +150,11 @@ fn kindOf(k: &str) -> Kind {
         "NEG" => Kind::NEG,
         "LT" => Kind::LT,
         "LEQ" => Kind::LEQ,
+        "BITVECTOR_ULTBV" => Kind::BITVECTOR_ULTBV,
+        "BITVECTOR_COMP" => Kind::BITVECTOR_COMP,
+        "BITVECTOR_SLTBV" => Kind::BITVECTOR_SLTBV,
+        "BITVECTOR_ITE" => Kind::BITVECTOR_ITE,
+        "BITVECTOR_EAGER_ATOM" => Kind::BITVECTOR_EAGER_ATOM,
         "BITVECTOR_ADD" => Kind::BITVECTOR_ADD,
         "BITVECTOR_AND" => Kind::BITVECTOR_AND,
         "BITVECTOR_NOT" => Kind::BITVECTOR_NOT,
@@ -725,6 +731,92 @@ impl NodeConverter for IdentityConverter {
     }
 }
 
+fn bvRuleOp<const RULE: u32>(op: &str, checked: bool, kind: Kind, n: &Node) -> (bool, Node)
+where
+    RewriteRule<RULE>: RewriteRuleImplementation,
+{
+    if op == "BA" {
+        return (RewriteRule::<RULE>::applies(n), Node::null());
+    }
+    let result = if op == "BC" {
+        match kind {
+            Kind::AND => ApplyRuleToChildren::<{ Kind::AND as i32 }, RULE>::run::<true>(n),
+            Kind::BITVECTOR_CONCAT => {
+                ApplyRuleToChildren::<{ Kind::BITVECTOR_CONCAT as i32 }, RULE>::run::<true>(n)
+            }
+            _ => panic!("unsupported child-rule kind"),
+        }
+    } else if checked {
+        RewriteRule::<RULE>::run::<true>(n)
+    } else {
+        RewriteRule::<RULE>::run::<false>(n)
+    };
+    (false, result)
+}
+fn bvRule(rule: &str, op: &str, checked: bool, kind: Kind, n: &Node) -> (bool, Node) {
+    match rule {
+        "EmptyRule" => bvRuleOp::<{ EmptyRule as u32 }>(op, checked, kind, n),
+        "ConcatFlatten" => bvRuleOp::<{ ConcatFlatten as u32 }>(op, checked, kind, n),
+        "ConcatExtractMerge" => bvRuleOp::<{ ConcatExtractMerge as u32 }>(op, checked, kind, n),
+        "ConcatConstantMerge" => bvRuleOp::<{ ConcatConstantMerge as u32 }>(op, checked, kind, n),
+        "ExtractExtract" => bvRuleOp::<{ ExtractExtract as u32 }>(op, checked, kind, n),
+        "ExtractWhole" => bvRuleOp::<{ ExtractWhole as u32 }>(op, checked, kind, n),
+        "ExtractConcat" => bvRuleOp::<{ ExtractConcat as u32 }>(op, checked, kind, n),
+        "ExtractConstant" => bvRuleOp::<{ ExtractConstant as u32 }>(op, checked, kind, n),
+        "FailEq" => bvRuleOp::<{ FailEq as u32 }>(op, checked, kind, n),
+        "SimplifyEq" => bvRuleOp::<{ SimplifyEq as u32 }>(op, checked, kind, n),
+        "ReflexivityEq" => bvRuleOp::<{ ReflexivityEq as u32 }>(op, checked, kind, n),
+        "EvalEquals" => bvRuleOp::<{ EvalEquals as u32 }>(op, checked, kind, n),
+        "EvalConcat" => bvRuleOp::<{ EvalConcat as u32 }>(op, checked, kind, n),
+        "EvalNot" => bvRuleOp::<{ EvalNot as u32 }>(op, checked, kind, n),
+        "EvalMult" => bvRuleOp::<{ EvalMult as u32 }>(op, checked, kind, n),
+        "EvalAdd" => bvRuleOp::<{ EvalAdd as u32 }>(op, checked, kind, n),
+        "EvalUdiv" => bvRuleOp::<{ EvalUdiv as u32 }>(op, checked, kind, n),
+        "EvalUrem" => bvRuleOp::<{ EvalUrem as u32 }>(op, checked, kind, n),
+        "EvalShl" => bvRuleOp::<{ EvalShl as u32 }>(op, checked, kind, n),
+        "EvalLshr" => bvRuleOp::<{ EvalLshr as u32 }>(op, checked, kind, n),
+        "EvalAshr" => bvRuleOp::<{ EvalAshr as u32 }>(op, checked, kind, n),
+        "EvalUlt" => bvRuleOp::<{ EvalUlt as u32 }>(op, checked, kind, n),
+        "EvalUltBv" => bvRuleOp::<{ EvalUltBv as u32 }>(op, checked, kind, n),
+        "EvalUle" => bvRuleOp::<{ EvalUle as u32 }>(op, checked, kind, n),
+        "EvalExtract" => bvRuleOp::<{ EvalExtract as u32 }>(op, checked, kind, n),
+        "EvalSignExtend" => bvRuleOp::<{ EvalSignExtend as u32 }>(op, checked, kind, n),
+        "EvalNeg" => bvRuleOp::<{ EvalNeg as u32 }>(op, checked, kind, n),
+        "EvalSlt" => bvRuleOp::<{ EvalSlt as u32 }>(op, checked, kind, n),
+        "EvalSltBv" => bvRuleOp::<{ EvalSltBv as u32 }>(op, checked, kind, n),
+        "EvalSle" => bvRuleOp::<{ EvalSle as u32 }>(op, checked, kind, n),
+        "EvalITEBv" => bvRuleOp::<{ EvalITEBv as u32 }>(op, checked, kind, n),
+        "EvalComp" => bvRuleOp::<{ EvalComp as u32 }>(op, checked, kind, n),
+        "EvalConstBvSym" => bvRuleOp::<{ EvalConstBvSym as u32 }>(op, checked, kind, n),
+        "EvalEagerAtom" => bvRuleOp::<{ EvalEagerAtom as u32 }>(op, checked, kind, n),
+        _ => panic!("unknown BV rule {rule}"),
+    }
+}
+fn bvLinear(n: &Node) -> Node {
+    LinearRewriteStrategy::<
+        RewriteRule<{ ConcatFlatten as u32 }>,
+        RewriteRule<{ ConcatExtractMerge as u32 }>,
+        RewriteRule<{ ConcatConstantMerge as u32 }>,
+        RewriteRule<{ ExtractExtract as u32 }>,
+        RewriteRule<{ ExtractWhole as u32 }>,
+        RewriteRule<{ ExtractConcat as u32 }>,
+        RewriteRule<{ ExtractConstant as u32 }>,
+        RewriteRule<{ FailEq as u32 }>,
+        RewriteRule<{ SimplifyEq as u32 }>,
+        RewriteRule<{ ReflexivityEq as u32 }>,
+        RewriteRule<{ EvalConcat as u32 }>,
+        RewriteRule<{ EvalNot as u32 }>,
+        RewriteRule<{ EvalAdd as u32 }>,
+        RewriteRule<{ EvalMult as u32 }>,
+        RewriteRule<{ EvalNeg as u32 }>,
+        RewriteRule<{ EvalUdiv as u32 }>,
+        RewriteRule<{ EvalUrem as u32 }>,
+        RewriteRule<{ EvalUlt as u32 }>,
+        RewriteRule<{ EvalEquals as u32 }>,
+        RewriteRule<{ EmptyRule as u32 }>,
+    >::apply(n)
+}
+
 fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
@@ -742,6 +834,28 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if matches!(f[0], "BA" | "BR" | "BC" | "BL") {
+            let n = if f[0] == "BL" {
+                bvLinear(&live[f[1].parse::<usize>().unwrap()])
+            } else {
+                let i: usize = f.last().unwrap().parse().unwrap();
+                let k = if f[0] == "BC" {
+                    kindOf(f[2])
+                } else {
+                    Kind::UNDEFINED_KIND
+                };
+                let checked = f[0] != "BR" || f[2] != "0";
+                let (applies, result) = bvRule(f[1], f[0], checked, k, &live[i]);
+                if f[0] == "BA" {
+                    writeln!(out, "ba= {}", if applies { "t" } else { "f" }).unwrap();
+                    continue;
+                }
+                result
+            };
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "RI" {
