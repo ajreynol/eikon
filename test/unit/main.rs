@@ -26,6 +26,7 @@ mod node {
     mod kind_map_black;
     mod node_black;
     mod node_builder_black;
+    mod node_converter_white;
     mod node_manager_black;
     mod node_manager_white;
     mod node_traversal_black;
@@ -48,6 +49,7 @@ mod printer {
 
 mod theory {
     mod evaluator_white;
+    mod rewriter_white;
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;
     mod type_enumerator_white;

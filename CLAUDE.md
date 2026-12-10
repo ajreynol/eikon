@@ -44,6 +44,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   without a rewriter, substitutions, visited caches and indexed operators;
   run it after changing `src/theory/evaluator.rs`,
   `src/theory/builtin/generic_op.rs` or `rewriteApplyIndexedSymbolic`.
+- `scripts/compare-nodes --rewriter` compares Boolean/builtin pre/post and
+  full rewriting, caches, evaluation with rewriting and node conversion;
+  run it after changing the rewriter, its theory rewriters or node converters.
+  `--rewriter --assertions --self-check` runs its randomized assertion checks;
+  extra debug allocations can change term order, so it does not compare them
+  with the release reference.
 
 ## Rules
 

@@ -20,16 +20,24 @@ use eikon::context::context::Context;
 use eikon::expr::VarNameAttr;
 use eikon::expr::dtype::DType;
 use eikon::expr::dtype_cons::DTypeConstructor;
+use eikon::expr::elim_shadow_converter::ElimShadowNodeConverter;
 use eikon::expr::node::TypeCheckingExceptionPrivate;
+use eikon::expr::node_converter::{NodeConverter, NodeConverter_data};
+use eikon::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use eikon::expr::sygus_grammar::SygusGrammar;
 use eikon::options::io_utils;
 use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::TypeEnumerator;
+use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
+use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
+use eikon::theory::rewriter::Rewriter;
+use eikon::theory::theory_id::{THEORY_BOOL, THEORY_LAST, TheoryId};
+use eikon::theory::theory_rewriter::TheoryRewriter;
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
@@ -688,12 +696,24 @@ fn destroyAll(cs: &mut ContextState) {
     cs.d_context = None;
 }
 
+struct IdentityConverter {
+    base: NodeConverter_data,
+}
+impl NodeConverter for IdentityConverter {
+    fn NodeConverter_data(&self) -> &NodeConverter_data {
+        &self.base
+    }
+}
+
 fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
     let mut cs = ContextState::default();
     let mut datatypes: Vec<TypeNode> = Vec::new();
+    let builtin = std::cell::OnceCell::new();
+    let boolean = std::cell::OnceCell::new();
+    let mut rr = Rewriter::new(&nm);
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -703,7 +723,45 @@ fn main() {
             contextOp(&f, &live, &mut cs, &mut out);
             continue;
         }
-        if f[0] == "EV" {
+        if f[0] == "RI" {
+            let builtin = builtin.get_or_init(|| TheoryBuiltinRewriter::new(&nm));
+            let boolean = boolean.get_or_init(|| TheoryBoolRewriter::new(&nm));
+            // Other theory rewriters wait for their ports. Registering builtin
+            // there makes the comparison leave those terms unchanged on both sides.
+            for i in 0..THEORY_LAST.0 {
+                rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
+            }
+            rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
+            writeln!(out, "-").unwrap();
+            continue;
+        }
+        if f[0] == "RB" {
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let boolean = boolean.get().unwrap();
+            let r = if f[1] == "p" {
+                boolean.preRewrite(n)
+            } else {
+                boolean.postRewrite(n)
+            };
+            writeln!(
+                out,
+                "rb= {} s={} p= {}",
+                r.d_node.getId(),
+                r.d_status,
+                r.d_node.toString()
+            )
+            .unwrap();
+            continue;
+        }
+        if f[0] == "NT" {
+            let c = IdentityConverter {
+                base: NodeConverter_data::new(&nm, None),
+            };
+            let ty = live[f[1].parse::<usize>().unwrap()].getType(None);
+            writeln!(out, "nt= {}", c.convertType(&ty).getId()).unwrap();
+            continue;
+        }
+        if f[0] == "EV" || f[0] == "EVR" {
             let alpha = f[1].parse().unwrap();
             let i: usize = f[2].parse().unwrap();
             let count: usize = f[3].parse().unwrap();
@@ -720,7 +778,12 @@ fn main() {
                     live[pair[1].parse::<usize>().unwrap()].clone(),
                 );
             }
-            let r = Evaluator::new(Some(alpha)).eval(&live[i], &args, &vals, Some(&visited));
+            let r = Evaluator::new(if f[0] == "EVR" { Some(&rr) } else { None }, Some(alpha)).eval(
+                &live[i],
+                &args,
+                &vals,
+                Some(&visited),
+            );
             if r.isNull() {
                 writeln!(out, "ev= null").unwrap();
             } else {
@@ -1024,6 +1087,14 @@ fn main() {
         }
         let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "RW" => rr.rewrite(&live[f[1].parse::<usize>().unwrap()]),
+            "CS" => SubtypeElimNodeConverter::new(&nm)
+                .convert(&live[f[1].parse::<usize>().unwrap()], None),
+            "SH" => ElimShadowNodeConverter::eliminateShadow(&live[f[1].parse::<usize>().unwrap()]),
+            "NC" => IdentityConverter {
+                base: NodeConverter_data::new(&nm, None),
+            }
+            .convert(&live[f[1].parse::<usize>().unwrap()], None),
             "GP" => nm.mkConst(&GenericOp::new(kindOf(f[1]))),
             "GO" => {
                 let indices: Vec<Node> = f[2..]
@@ -1114,6 +1185,11 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
+        if matches!(f[0], "RW" | "CS" | "SH" | "NC") {
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
+            continue;
+        }
         write!(out, "{}", n.getId()).unwrap();
         if named {
             write!(out, " {}", n.getAttribute(VarNameAttr)).unwrap();

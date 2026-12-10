@@ -934,6 +934,56 @@ does not support proofs").
 lazy bit-blasting if there is one, and drop the condition on the mode.
 eikon leaves the check out, as safe mode never reaches it.
 
+## The evaluator asserts equality of different equivalent rewrite results
+
+With a rewriter, `Evaluator::eval` asserts that a constant result is the
+same node as rewriting after substitution
+([evaluator.cpp:188-191](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L188-L191)).
+Those methods can return different equivalent forms. On this input the safe
+binary's `simplify` prints `(or p (not p))`:
+
+```smt2
+(set-logic QF_UF)
+(declare-const p Bool)
+(simplify (ite p true (or (not p) (not p))))
+```
+
+The same term passed to `Evaluator(&rr).eval(n, {}, {})` returns `true`.
+We reproduced both with cvc5's own code in the node comparison driver.
+The rewriter simplifies the outer ITE before its children, producing the
+disjunction. Evaluation simplifies the repeated negation first, then
+rewrites `(ite p true (not p))` to `true`. Both results are correct, but
+the structural-equality assertion would fail in an assertion build. The
+safe reference build disables assertions and returns normally.
+
+**Suggested change:** compare the results only when they are both canonical
+constants of the same type, or use a check that establishes semantic
+equivalence rather than structural equality. eikon does the former and
+otherwise keeps cvc5's results. Its unit test exercises the two forms with
+and without assertions; the differential comparison retains this case.
+
+## The pre-rewrite type assertion compares the result with itself
+
+`Rewriter::rewriteTo` replaces `rewriteStackTop.d_node` with `newNode`
+before checking that their types are comparable
+([rewriter.cpp:279-285](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rewriter.cpp#L279-L285)):
+
+```cpp
+rewriteStackTop.d_node = newNode;
+Assert(newNode.getType().isComparableTo(rewriteStackTop.d_node.getType()));
+```
+
+The comparison is of a type with itself, so it cannot detect a type-changing
+pre-rewriter. The final assertion can catch a changed result later, after
+cache writes, but the pre-rewrite assertion cannot do its stated job. This
+is an assertion-build issue; the safe reference build disables assertions
+and emits no diagnostic for it.
+
+**Suggested change:** check before assigning `d_node`, as the post-rewrite
+check already does. eikon checks before assigning. Its assertion-enabled
+unit test supplies a Boolean pre-rewriter returning an integer and checks
+that the pre-rewrite diagnostic fires before traversal or caching.
+
 ## Code that nothing reaches
 
 - The `SEQ_NTH` arm of `Evaluator::evalInternal`
@@ -1007,6 +1057,10 @@ eikon leaves the check out, as safe mode never reaches it.
   declared, never defined or called; the SMT-LIB printer letifies in
   `toStream(out, n, toDepth, dag)`. The AST printer's method of that name is
   its own.
+- `Rewriter::callRewriteEquality`
+  ([rewriter.h:160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rewriter.h#L160)):
+  declared, never defined or called. The core calls the registered theory's
+  equality rewriter in `rewriteEqualityExt` instead. eikon leaves it out.
 - `theory::datatypes::utils::getEliminateKind`
   ([sygus_datatype_utils.h:82-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.h#L82-L86)):
   declared, never defined or called.
@@ -1027,6 +1081,7 @@ eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
 `getFixedCardinality`, the overloads of
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
 three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
+`Rewriter::callRewriteEquality`,
 options_listener.h and `getEliminateKind`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
 validator might let through one day, and passes it the file name.

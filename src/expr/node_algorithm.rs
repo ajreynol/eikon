@@ -8,7 +8,8 @@
 //! This file implements common algorithms applied to nodes, such as checking if
 //! a node contains a free or a bound variable.
 //!
-//! Not yet ported: the other functions (`hasSubterm`, `hasSubtermMulti`,
+//! Also ported: hasSubterm, used by the builtin rewriter.
+//! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `hasSubtermKind(s)`, `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
 //! `hasFreeVar`, `hasFreeOrShadowedVar`, `hasClosure`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
@@ -30,6 +31,36 @@ attribute!(
     HasBoundVarAttr = Attribute<HasBoundVarTag, bool>
 );
 attribute!(HasBoundVarComputedAttr = Attribute<HasBoundVarComputedTag, bool>);
+
+/// Whether n contains t, optionally excluding n itself.
+pub fn hasSubterm(n: &TNode, t: &TNode, strict: Option<bool>) -> bool {
+    if !strict.unwrap_or(false) && n == t {
+        return true;
+    }
+    let mut visited = HashSet::default();
+    let mut toProcess = vec![n.clone()];
+    let mut i = 0;
+    while i < toProcess.len() {
+        let current = toProcess[i].clone();
+        for j in 0..=current.getNumChildren() {
+            let child = if j < current.getNumChildren() {
+                current[j].clone()
+            } else if current.hasOperator() {
+                TNode::from(&current.getOperator())
+            } else {
+                break;
+            };
+            if child == *t {
+                return true;
+            }
+            if visited.insert(child.clone()) {
+                toProcess.push(child);
+            }
+        }
+        i += 1;
+    }
+    false
+}
 
 /// Returns true iff the node n contains a bound variable, that is a node of
 /// kind BOUND_VARIABLE. This bound variable may or may not be free.

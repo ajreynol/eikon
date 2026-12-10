@@ -8,9 +8,13 @@ pub mod bv;
 pub mod datatypes;
 pub mod evaluator;
 pub mod quantifiers;
+pub mod rewriter;
+pub mod rewriter_attributes;
 pub mod sets;
 pub mod strings;
+pub mod theory;
 pub mod theory_id;
+pub mod theory_rewriter;
 pub mod type_enumerator;
 pub mod uf;
 

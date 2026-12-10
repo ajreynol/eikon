@@ -582,6 +582,14 @@ def main():
 
     ok &= compare_options(out)
 
+    # mkrewriter.py: each theory selects its own pre/post cache attribute.
+    rs = read(os.path.join(out, "src", "theory", "rewriter_tables.rs"))
+    cpp = read(os.path.join(CVC5_GEN, "theory", "rewriter_tables.h"))
+    ok &= compare("Rewriter caches: theory, attribute and operation, in order",
+                  re.findall(r"(THEORY_\w+) => RewriteAttibute::<\{ (THEORY_\w+)\.0 \}>::(\w+)\(node(?:, cache)?\)", rs),
+                  re.findall(r"case (THEORY_\w+): return RewriteAttibute<(THEORY_\w+)>::(\w+)\(node(?:, cache)?\)", cpp),
+                  also={"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT})
+
     print("compare-generated: " + ("everything compared is the same" if ok else "differences found"))
     return 0 if ok else 1
 

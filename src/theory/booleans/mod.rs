@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/booleans/`, and its namespace
 //! `cvc5::internal::theory::boolean` (which `crate::theory::boolean` names).
 
+pub mod theory_bool_rewriter;
 pub mod theory_bool_type_rules;
 pub mod type_enumerator;
 

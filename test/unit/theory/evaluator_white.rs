@@ -3,7 +3,7 @@
 //! eikon: these tests use the evaluator without a rewriter and compare the
 //! expected constants directly. Variables are public bound variables, since
 //! mkVar is private; the evaluator treats both as variables. `loop`, whose
-//! lambda applications need the rewriter, waits for theory/rewriter.
+//! lambda applications need the UF and bit-vector rewriters, waits for them.
 //! Additional regressions exercise the
 //! no-rewriter contract and symbolic indexed applications.
 
@@ -25,7 +25,7 @@ fn simple() {
     // cvc5 explicitly casts this literal to unsigned int.
     let c1 = nm.mkConst(&BitVector::new(64, 0x2e75bce7u32));
     let t = nm.mkNode(Kind::ITE, (nm.mkNode(Kind::EQUAL, (&y, &one)), &x, &w));
-    let r = Evaluator::new(None).eval(
+    let r = Evaluator::new(None, None).eval(
         &t,
         &[w, x, y, z],
         &[c1.clone(), zero.clone(), one, c1],
@@ -41,7 +41,7 @@ fn strIdOf() {
     let empty = nm.mkConst(&String::new_str("", None));
     let one = nm.mkConstInt(&Rational::from(1));
     let two = nm.mkConstInt(&Rational::from(2));
-    let eval = Evaluator::new(None);
+    let eval = Evaluator::new(None, None);
     for (needle, start, expected) in [
         (&empty, &one, 1),
         (&a, &one, -1),
@@ -62,7 +62,7 @@ fn code() {
     for (s, expected) in [("A", 65), ("", -1)] {
         let n = nm.mkNode(Kind::STRING_TO_CODE, nm.mkConst(&String::new_str(s, None)));
         assert_eq!(
-            Evaluator::new(None).eval(&n, &[], &[], None),
+            Evaluator::new(None, None).eval(&n, &[], &[], None),
             nm.mkConstInt(&Rational::from(expected))
         );
     }
@@ -71,7 +71,7 @@ fn code() {
 #[test]
 fn visited_and_incomplete_evaluation() {
     let nm = NodeManager::new();
-    let eval = Evaluator::new(None);
+    let eval = Evaluator::new(None, None);
     let x = NodeManager::mkBoundVar("x", &nm.integerType());
     let one = nm.mkConstInt(&Rational::from(1));
     let two = nm.mkConstInt(&Rational::from(2));
@@ -111,7 +111,7 @@ fn symbolic_indices() {
     let concrete = GenericOp::getConcreteApp(&n);
     assert_eq!(concrete.getKind(), Kind::BITVECTOR_EXTRACT);
     assert_eq!(
-        Evaluator::new(None).eval(&n, &[], &[], None),
+        Evaluator::new(None, None).eval(&n, &[], &[], None),
         nm.mkConst(&BitVector::new(4, 0b1011))
     );
     for index in [-1i64, 1i64 << 32] {
@@ -125,7 +125,11 @@ fn symbolic_indices() {
             ],
         );
         assert_eq!(GenericOp::getConcreteApp(&invalid), invalid);
-        assert!(Evaluator::new(None).eval(&invalid, &[], &[], None).isNull());
+        assert!(
+            Evaluator::new(None, None)
+                .eval(&invalid, &[], &[], None)
+                .isNull()
+        );
     }
     // A concrete operator with an invalid extract range is also left symbolic.
     let invalid = nm.mkNode(Kind::APPLY_INDEXED_SYMBOLIC, vec![op, one, two, bv]);
@@ -137,7 +141,7 @@ fn real_constants_keep_their_type() {
     let nm = NodeManager::new();
     let one = nm.mkConstReal(&Rational::from(1));
     let sum = nm.mkNode(Kind::ADD, (&one, &one));
-    let r: Node = Evaluator::new(None).eval(&sum, &[], &[], None);
+    let r: Node = Evaluator::new(None, None).eval(&sum, &[], &[], None);
     assert_eq!(r, nm.mkConstReal(&Rational::from(2)));
     assert_eq!(r.getKind(), Kind::CONST_RATIONAL);
 }

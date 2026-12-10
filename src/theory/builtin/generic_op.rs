@@ -226,7 +226,7 @@ pub fn convertToNumeralList(indices: &[Node], numerals: &mut Vec<u32>) -> bool {
     for i in indices {
         let mut n = i.clone();
         if n.getKind() != Kind::CONST_INTEGER {
-            n = Evaluator::new(None).eval(&n, &[], &[], None);
+            n = Evaluator::new(None, None).eval(&n, &[], &[], None);
             if n.isNull() || n.getKind() != Kind::CONST_INTEGER {
                 return false;
             }

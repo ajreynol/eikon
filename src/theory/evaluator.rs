@@ -1,10 +1,7 @@
 //! Port of src/theory/evaluator.{h,cpp}.
 //!
-//! Evaluation under a substitution. Ported: the evaluator without a rewriter
-//! (`Evaluator(nullptr, alphaCard)` in cvc5). Not yet ported: the optional
-//! `Rewriter* d_rr` and the branches that use it, which wait for theory/rewriter.
-//! `new` therefore takes only the optional alphabet cardinality. The overloads
-//! of `eval` are one function with an optional visited map.
+//! Evaluation under a substitution, with an optional rewriter for terms that
+//! cannot be evaluated. The overloads of eval take one optional visited map.
 //!
 //! eikon: EvalResult's tagged union is an enum with the same tags. Accessors
 //! named for its fields borrow the active payload, which safe Rust requires.
@@ -18,6 +15,7 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
 use crate::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use crate::theory::bv::utils;
+use crate::theory::rewriter::Rewriter;
 use crate::theory::uf::function_const::FunctionConst;
 use crate::util::bitvector::*;
 use crate::util::hash::HashMap;
@@ -83,14 +81,15 @@ impl EvalResult {
 }
 
 /// Evaluate a term under a substitution, returning null if it cannot evaluate.
-pub struct Evaluator {
+pub struct Evaluator<'a, 'b> {
+    d_rr: Option<&'a Rewriter<'b>>,
     d_alphaCard: u32,
 }
 
-impl Evaluator {
-    /// cvc5's Evaluator(nullptr, alphaCard).
-    pub fn new(alphaCard: Option<u32>) -> Self {
+impl<'a, 'b> Evaluator<'a, 'b> {
+    pub fn new(rr: Option<&'a Rewriter<'b>>, alphaCard: Option<u32>) -> Self {
         Self {
+            d_rr: rr,
             d_alphaCard: alphaCard.unwrap_or(196608),
         }
     }
@@ -111,13 +110,41 @@ impl Evaluator {
                 let invalid = r == EvalResult::INVALID;
                 results.insert(TNode::from(key), r);
                 if invalid {
-                    let val = evalAsNode[&**value].clone();
+                    let mut val = evalAsNode[&**value].clone();
+                    if let Some(rr) = self.d_rr {
+                        val = rr.rewrite(&val);
+                    }
                     evalAsNode.insert(TNode::from(key), val);
                 }
             }
         }
-        self.evalInternal(n, args, vals, &mut evalAsNode, &mut results)
-            .toNode(&n.getType(None))
+        let mut ret = self
+            .evalInternal(n, args, vals, &mut evalAsNode, &mut results)
+            .toNode(&n.getType(None));
+        if let Some(rr) = self.d_rr {
+            if ret.isNull() {
+                ret = evalAsNode[n].clone();
+            }
+            ret = rr.rewrite(&ret);
+        }
+        // cvc5 compares the two normal forms structurally, but evaluation
+        // and pre-order rewriting can return different equivalent forms.
+        // See docs/cvc5-changes.md, "The evaluator asserts equality of
+        // different equivalent rewrite results". Compare canonical constants
+        // of the same type; a nonconstant result need not have the same shape.
+        #[cfg(feature = "assertions")]
+        if !ret.isNull()
+            && ret.isConst()
+            && let Some(rr) = self.d_rr
+        {
+            let expected = rr.rewrite(&n.substitute_iter(args, vals, None));
+            Assert!(
+                !expected.isConst()
+                    || expected.getType(None) != ret.getType(None)
+                    || ret == expected
+            );
+        }
+        ret
     }
 
     fn evalInternal(
@@ -181,7 +208,9 @@ impl Evaluator {
                     currNodeVal = vals[pos].clone();
                 } else {
                     currNodeVal = self.reconstruct(&currNodeVal, results, evalAsNode);
-                    if currNodeVal.getKind() == Kind::APPLY_INDEXED_SYMBOLIC {
+                    if let Some(rr) = self.d_rr {
+                        currNodeVal = rr.rewrite(&currNodeVal);
+                    } else if currNodeVal.getKind() == Kind::APPLY_INDEXED_SYMBOLIC {
                         let rr = TheoryBuiltinRewriter::rewriteApplyIndexedSymbolic(&currNodeVal);
                         if rr != currNodeVal {
                             let rre = self.eval(&rr, args, vals, None);

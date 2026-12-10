@@ -118,6 +118,16 @@
 //   GI <kind> <i>         getIndicesForOperator, prints indices' ids
 //   GC <i>                getConcreteApp(live[i]), pushed
 //
+//   RI                    initialize Boolean/builtin rewriting; other
+//                         theories use builtin's identity cases on both sides
+//   RW <i>                rewrite, push and print result id and text
+//   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
+//   EVR ...               EV with the configured rewriter
+//   NC <i>                identity NodeConverter, pushed
+//   CS <i>                SubtypeElimNodeConverter, pushed
+//   SH <i>                ElimShadowNodeConverter::eliminateShadow, pushed
+//   NT <i>                identity convertType of live[i]'s type; print its id
+//
 // F, L, P and I print the name of the skolem (its VarNameAttr) after its id.
 //
 // The operations whose name begins with c use context-dependent objects of
@@ -190,10 +200,17 @@
 #include "options/language.h"
 #include "options/printer_options.h"
 #include "proof/unsat_core.h"
+#include "proof/conv_proof_generator.h"
 #include "smt/model.h"
 #include "theory/datatypes/sygus_datatype_utils.h"
 #include "theory/type_enumerator.h"
 #include "theory/evaluator.h"
+#include "theory/rewriter.h"
+#include "theory/booleans/theory_bool_rewriter.h"
+#include "theory/builtin/theory_builtin_rewriter.h"
+#include "expr/node_converter.h"
+#include "expr/elim_shadow_converter.h"
+#include "expr/subtype_elim_node_converter.h"
 #include "theory/builtin/generic_op.h"
 #include "util/cardinality.h"
 #include "util/bitvector.h"
@@ -899,6 +916,9 @@ int main()
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
   ContextState cs;
+  std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
+  std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
+  theory::Rewriter rr(&nm);
   std::string line;
   while (std::getline(std::cin, line))
   {
@@ -910,7 +930,34 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
-    if (op == "EV")
+    if (op == "RI")
+    {
+      if (!builtin) builtin.reset(new theory::builtin::TheoryBuiltinRewriter(&nm));
+      if (!boolean) boolean.reset(new theory::booleans::TheoryBoolRewriter(&nm));
+      for (uint32_t i = 0; i < theory::THEORY_LAST; i++)
+        rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
+      rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
+      std::cout << "-\n";
+      continue;
+    }
+    if (op == "RB")
+    {
+      char phase;
+      size_t i;
+      in >> phase >> i;
+      auto r = phase == 'p' ? boolean->preRewrite(live[i]) : boolean->postRewrite(live[i]);
+      std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
+      continue;
+    }
+    if (op == "NT")
+    {
+      size_t i;
+      in >> i;
+      NodeConverter c(&nm);
+      std::cout << "nt= " << c.convertType(live[i].getType()).getId() << "\n";
+      continue;
+    }
+    if (op == "EV" || op == "EVR")
     {
       uint32_t alpha;
       size_t i, count, a, v;
@@ -924,7 +971,7 @@ int main()
       }
       std::unordered_map<Node, Node> visited;
       while (in >> a >> v) { visited[live[a]] = live[v]; }
-      Node r = theory::Evaluator(nullptr, alpha).eval(live[i], args, vals, visited);
+      Node r = theory::Evaluator(op == "EVR" ? &rr : nullptr, alpha).eval(live[i], args, vals, visited);
       if (r.isNull()) { std::cout << "ev= null\n"; }
       else { std::cout << "ev= " << r.getId() << " p= " << r << "\n"; }
       continue;
@@ -1353,6 +1400,15 @@ int main()
       n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
                     : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
     }
+    else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
+    {
+      size_t i;
+      in >> i;
+      if (op == "RW") n = rr.rewrite(live[i]);
+      else if (op == "CS") { SubtypeElimNodeConverter c(&nm); n = c.convert(live[i]); }
+      else if (op == "SH") n = ElimShadowNodeConverter::eliminateShadow(live[i]);
+      else { NodeConverter c(&nm); n = c.convert(live[i]); }
+    }
     else if (op == "GP")
     {
       std::string k;
@@ -1483,6 +1539,12 @@ int main()
         children.push_back(live[i]);
       }
       n = nm.mkNode(kindOf(k), children);
+    }
+    if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
+    {
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n";
+      live.push_back(n);
+      continue;
     }
     std::cout << n.getId();
     if (named)

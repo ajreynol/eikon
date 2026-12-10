@@ -269,6 +269,15 @@ how the comparisons treat them:
   them off ("A verbosity of 2^31 turns warnings off"). No regression sets
   such a verbosity; [options_public.rs](../test/unit/options/options_public.rs)
   tests eikon's.
+- With assertions, the pre-rewrite type check compares the input and result
+  before replacing the input, where cvc5 replaces it first and compares the
+  result with itself ("The pre-rewrite type assertion compares the result
+  with itself"). The safe build disables assertions, so answers are unchanged.
+- With assertions, the evaluator compares its result to rewriting after
+  substitution only when both results are constants of the same type.
+  cvc5's assertion also compares constants to nonconstant normal forms
+  that can be equivalent ("The evaluator asserts equality of different
+  equivalent rewrite results"). Returned values still match the safe build.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -396,10 +405,28 @@ compare. Meanwhile:
   lambda applications. It also compares `GenericOp`'s indices and operator
   conversions, including symbolic, evaluatable, negative and overflowing
   indices, and the resulting types. The visited maps have at most one entry
-  because their hash iteration order is not shared. The optional rewriter
-  and its branches wait for `theory/rewriter`; until then `Evaluator::new`
-  takes only the optional alphabet cardinality. Its `eval` overloads take
+  because their hash iteration order is not shared. `Evaluator::new` takes
+  the optional rewriter and alphabet cardinality; its `eval` overloads take
   one optional visited map, as for other trailing parameters.
+- **Rewriting against cvc5's.** `scripts/compare-nodes --rewriter` registers
+  the Boolean and builtin rewriters in the core rewriter on both sides.
+  Other theories use the builtin rewriter's identity cases, to isolate the
+  ported components while their rewriters wait. It compares individual
+  Boolean pre/post responses (status, result and id), full rewrites and
+  repeated rewrites through the caches, and evaluation with that rewriter.
+  It also compares generic node and type conversion, arithmetic subtype
+  elimination (including skolem caches), witnesses and shadow elimination,
+  including duplicate lambda variables. The core's upstream 4000-level
+  `deepFullRewrite` test uses a test-only rewriter for its two set-membership
+  rules until the set rewriter is ported. Proof production, resource
+  accounting and extended rewriting still wait for their dependencies.
+  Rewriter comparisons use the safe configuration and compare exact relative
+  node ids. Assertion checks create extra terms (a witness's bound-variable-
+  list type, or an alternative rewrite result), which can change term
+  ordering and equality orientation. Assertion builds are checked by the
+  unit tests and `scripts/compare-nodes --rewriter --assertions --self-check`,
+  which runs the randomized scenario with assertions and resource limits,
+  explicitly without comparing it to the release reference.
 
 ## Where a cvc5 file is in eikon
 
@@ -1009,6 +1036,14 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   constructor, assignment and destructor become `Clone`, moves and drop;
   reading its fields uses accessors named for them (`d_rat()`), since safe
   Rust cannot read an inactive union member.
+- A borrowed theory rewriter is a reference with its caller's lifetime.
+  `Rewriter::d_theoryRewriters` stores those references, or an index into
+  `d_nullTr` for a no-op rewriter that it owns, so it holds no reference into
+  itself. The theory engine's mutual references remain undecided. Rewriter
+  cache tags use const generic integers for `TheoryId`'s payload, since a
+  user-defined type cannot be a const generic on stable Rust. Their lazy
+  attribute ids are indexed by `(pre, theoryId)`: a static in a generic impl
+  is shared by all instantiations in Rust.
 - `std::stoll`, `std::stoull` and `std::to_string`, whose results decide
   which option values cvc5 accepts, keep their C++ names in
   [src/base/std_string.rs](../src/base/std_string.rs), as `strtoll` and

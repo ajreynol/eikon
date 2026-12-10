@@ -118,6 +118,8 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
+                             [--rewriter]
+                             [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
 Exit status: 0 same, 1 different, 2 could not run.
@@ -1436,6 +1438,139 @@ def evaluator_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def rewriter_script(seed, count):
+    """Boolean/builtin rewriting and converters; other theories stay unchanged.
+
+    RI registers the actual Boolean/builtin rewriters on both sides. All other
+    theory ids use builtin's identity cases, isolating the ported components.
+    Results are retained and printed, including ids; repeated RWs exercise caches.
+    """
+    rng = random.Random(seed)
+    lines = ["RI"]
+    sorts, depths, sizes, binders = [], [], [], []
+    pool = []
+
+    def push(line, sort, children=()):
+        lines.append(line)
+        i = len(sorts)
+        sorts.append(sort)
+        binders.append(line.startswith(("N FORALL ", "N EXISTS ", "N LAMBDA ", "N WITNESS "))
+                       or any(binders[c] for c in children))
+        depths.append(1 + max((depths[c] for c in children), default=0))
+        sizes.append(1 + sum(sizes[c] for c in children))
+        if sort == "B" and depths[-1] < 7 and sizes[-1] < 300:
+            pool.append(i)
+        return i
+
+    def node(kind, children, sort="B"):
+        return push(f"N {kind} " + " ".join(map(str, children)), sort, children)
+
+    def rewrite(n):
+        if sorts[n] == "B":
+            lines.extend([f"RB p {n}", f"RB q {n}"])
+        r = push(f"RW {n}", sorts[n], [n])
+        push(f"RW {n}", sorts[n], [n])
+        push(f"RW {r}", sorts[n], [n])
+        return r
+
+    vs = [push(f"B b{i} B", "B") for i in range(6)]
+    t, f = push("C 1", "B"), push("C 0", "B")
+    x, y, z = vs[:3]
+    nx, ny = node("NOT", [x]), node("NOT", [y])
+    samples = [node("NOT", [t]), node("NOT", [f]), node("NOT", [nx])]
+    for k, identity, absorbing in [("OR", f, t), ("AND", t, f)]:
+        nested = node(k, [x, y])
+        samples += [node(k, cs) for cs in
+                    [[x, identity], [x, absorbing], [nested, x, identity],
+                     [x, x, x], [x, y, x], [x, nx], [nested, nested]]]
+    for k in ("IMPLIES", "EQUAL", "XOR"):
+        samples += [node(k, cs) for cs in
+                    [[x, t], [t, x], [x, f], [f, x], [x, x], [x, nx], [nx, x], [y, x]]]
+    samples += [node("ITE", cs) for cs in
+                [[t, x, y], [f, x, y], [x, t, f], [x, f, t], [nx, y, z],
+                 [x, y, y], [x, y, ny], [x, ny, y], [x, x, z], [x, nx, z],
+                 [x, z, x], [x, z, nx], [x, t, y], [x, f, y], [x, y, t], [x, y, f],
+                 [x, node("ITE", [x, y, z]), z], [x, node("ITE", [nx, y, z]), z],
+                 [x, z, node("ITE", [x, y, z])], [x, z, node("ITE", [nx, y, z])]]]
+    i = push("B i I", "I")
+    ints = [push(f"Z {v}", "I") for v in range(4)]
+    eqs = [node("EQUAL", [i, c]) for c in ints]
+    samples += [node("EQUAL", [eqs[a], eqs[b]]) for a in range(4) for b in range(4)]
+    samples += [node("ITE", [x, ints[0], ints[1]], "I")]
+    for n in samples:
+        rewrite(n)
+        push(f"NC {n}", sorts[n], [n])
+        lines.append(f"NT {n}")
+
+    # Witness solving and capture-avoiding conversion, including duplicate
+    # lambda variables and cache keys that require arithmetic subtype elimination.
+    bvl = node("BOUND_VAR_LIST", [x], "op")
+    ibvl = node("BOUND_VAR_LIST", [i], "op")
+    for body, vl, sort in [(x, bvl, "B"), (nx, bvl, "B"),
+                           (node("EQUAL", [i, ints[2]]), ibvl, "I")]:
+        rewrite(node("WITNESS", [vl, body], sort))
+    inner = node("FORALL", [bvl, x])
+    outer = node("FORALL", [bvl, inner])
+    push(f"SH {outer}", "B", [outer])
+    rewrite(node("WITNESS", [bvl, inner]))
+    duplicate = node("LAMBDA", [node("BOUND_VAR_LIST", [x, x], "op"), x], "FBBB")
+    push(f"SH {duplicate}", "FBBB", [duplicate])
+    real = push("Q 1 2", "R")
+    for k in ("ADD", "SUB", "MULT", "GEQ", "DIVISION"):
+        n = node(k, [i, real], "B" if k == "GEQ" else "R")
+        push(f"CS {n}", sorts[n], [n])
+        sk = push(f"P {n}", sorts[n], [n])
+        push(f"CS {sk}", sorts[n], [sk])
+    cast = node("TO_REAL", [real], "R")
+    push(f"CS {cast}", "R", [cast])
+
+    while len(lines) < count:
+        if rng.random() < 0.15:
+            # Mixed arithmetic, redundant to_real, and conversions inside a
+            # purification skolem's cache. Repeat conversion for idempotency.
+            a = node("ADD", [i, rng.choice(ints)], "I")
+            b = node("ADD", [a, real], "R")
+            k = rng.choice(["ADD", "SUB", "MULT", "NONLINEAR_MULT", "DIVISION", "DIVISION_TOTAL",
+                            "GEQ", "GT", "LEQ", "LT", "TO_REAL", "TO_INTEGER", "IS_INTEGER"])
+            sort = "B" if k in ("GEQ", "GT", "LEQ", "LT", "IS_INTEGER") else "I" if k == "TO_INTEGER" else "R"
+            args = [rng.choice([a, b])] if k in ("TO_REAL", "TO_INTEGER", "IS_INTEGER") else [a, b]
+            n = node(k, args, sort)
+            if rng.random() < 0.5:
+                n = push(f"P {n}", sort, [n])
+            c = push(f"CS {n}", sort, [n])
+            push(f"CS {c}", sort, [c])
+            continue
+        if rng.random() < 0.12:
+            # Reusing the same bound-variable nodes in nested closures forces
+            # alpha-renaming; duplicates in the prefix must preserve arity.
+            body = node("OR", [rng.choice(vs), rng.choice(vs)])
+            for _ in range(rng.randint(2, 5)):
+                variables = [rng.choice(vs[:3]) for _ in range(rng.randint(1, 3))]
+                vl = node("BOUND_VAR_LIST", variables, "op")
+                body = node(rng.choice(["FORALL", "EXISTS"]), [vl, body])
+            c = push(f"SH {body}", "B", [body])
+            push(f"SH {c}", "B", [c])
+            rewrite(node("WITNESS", [bvl, body]))
+            continue
+        k = rng.choice(["NOT", "OR", "AND", "IMPLIES", "EQUAL", "XOR", "ITE"])
+        nc = 1 if k == "NOT" else 3 if k == "ITE" else rng.randint(2, 5) if k in ("OR", "AND") else 2
+        children = [rng.choice(pool) for _ in range(nc)]
+        if rng.random() < 0.3 and nc > 1:
+            children[-1] = children[0]
+        n = node(k, children)
+        rewrite(n)
+        if rng.random() < 0.2:
+            push(f"NC {n}", "B", [n])
+            lines.append(f"NT {n}")
+        # Substituting a bound variable through its own binder would replace
+        # entries of the bound-variable list with constants. Keep ranges typed.
+        if not binders[n] and rng.random() < 0.4:
+            subst = [(v, rng.choice([t, f])) for v in rng.sample(vs, rng.randrange(7))]
+            data = " ".join(f"{v} {value}" for v, value in subst)
+            lines.append(f"EVR 196608 {n} {len(subst)} {data}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -1444,30 +1579,50 @@ def main():
                     help="build eikon with the assertions feature")
     ap.add_argument("--evaluator", action="store_true",
                     help="compare evaluation, substitutions, caches and indexed operators")
+    ap.add_argument("--rewriter", action="store_true",
+                    help="compare Boolean/builtin rewriting, caches, evaluation and converters")
+    ap.add_argument("--self-check", action="store_true",
+                    help="run --rewriter --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
                     help="stop a side that uses more than this many MB")
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
+    if args.evaluator and args.rewriter:
+        ap.error("choose either --evaluator or --rewriter")
+    if args.self_check and not (args.rewriter and args.assertions):
+        ap.error("--self-check requires --rewriter --assertions")
+    if args.rewriter and args.assertions and not args.self_check:
+        ap.error("rewriter assertions create additional terms and can change term ordering; "
+                 "compare with --rewriter and run assertions with --rewriter --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
     if subprocess.run([os.path.join(ROOT, "scripts", "check-pin"), "--reference"]).returncode:
         return 2
     if not os.path.exists(os.path.join(BUILD, "src", "CMakeFiles", "cvc5.dir", "link.txt")):
         print("compare-nodes: no reference build; run scripts/fetch-cvc5")
         return 2
-    driver = build_driver()
+    driver = None if args.self_check else build_driver()
     cargo = ["cargo", "build", "--quiet", "--release", "--example", "compare_nodes"]
     if args.assertions:
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count)
+    data = (rewriter_script(args.seed, args.count) if args.rewriter else
+            evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count))
+    if args.self_check:
+        ours = run_limited([eikon], data, args.max_memory, args.timeout)
+        if len(ours.splitlines()) != len(data.splitlines()):
+            print("compare-nodes: assertion self-check did not answer every operation")
+            return 1
+        print(f"compare-nodes: rewriter assertion self-check passed ({len(data.splitlines())} operations; "
+              f"seed {args.seed}; no reference comparison)")
+        return 0
     ref = run_limited([driver], data, args.max_memory, args.timeout)
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith("SZ"))
-               or line.startswith(("GP ", "GO ", "GC ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
@@ -1489,7 +1644,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith("ev= "):
+        if x.startswith(("ev= ", "cv= ", "rb= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -1501,7 +1656,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith("ev= ") and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -1540,6 +1695,9 @@ def main():
           f"{grammars} grammars resolved and printed, "
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
+          f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
+          f"{sum(line.startswith(('RW ', 'RB ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "

@@ -285,6 +285,14 @@ fn main() {
         &python,
         &root,
         &out,
+        "src/theory/mkrewriter.py",
+        "src/theory/rewriter_tables_template.rs",
+        "src/theory/rewriter_tables.rs",
+    );
+    generate(
+        &python,
+        &root,
+        &out,
         "src/theory/mktheorytraits.py",
         "src/theory/type_enumerator_template.rs",
         "src/theory/type_enumerator.rs",
