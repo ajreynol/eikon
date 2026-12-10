@@ -1439,7 +1439,7 @@ def evaluator_script(seed, count):
 
 
 def rewriter_script(seed, count):
-    """Boolean/builtin rewriting and converters; other theories stay unchanged.
+    """Boolean/builtin rewriting, NNF and converters; other theories stay unchanged.
 
     RI registers the actual Boolean/builtin rewriters on both sides. All other
     theory ids use builtin's identity cases, isolating the ported components.
@@ -1468,6 +1468,14 @@ def rewriter_script(seed, count):
     def rewrite(n):
         if sorts[n] == "B":
             lines.extend([f"RB p {n}", f"RB q {n}"])
+            normal = push(f"BN {n}", "B", [n])
+            push(f"BN {n}", "B", [n])
+            push(f"BN {normal}", "B", [n])
+            for id in ["MACRO_BOOL_NNF_NORM", "MACRO_BOOL_EQ_CONST_EQ"]:
+                result = push(f"UR b {id} {n}", "op", [n])
+                push(f"UR r {id} {n}", "op", [n])
+                for ctx in ["PRE_DSL", "DSL_SUBCALL"]:
+                    lines.extend([f"RF b {ctx} {n} {result}", f"RF r {ctx} {n} {result}"])
         r = push(f"RW {n}", sorts[n], [n])
         push(f"RW {n}", sorts[n], [n])
         push(f"RW {r}", sorts[n], [n])
@@ -1497,6 +1505,14 @@ def rewriter_script(seed, count):
     eqs = [node("EQUAL", [i, c]) for c in ints]
     samples += [node("EQUAL", [eqs[a], eqs[b]]) for a in range(4) for b in range(4)]
     samples += [node("ITE", [x, ints[0], ints[1]], "I")]
+    # Explicit NNF cases: negated connectives, repeated/shared negations,
+    # contradictions/tautologies after flattening, and theory literals.
+    negated = [n for n in samples if sorts[n] == "B"]
+    samples += [node("NOT", [n]) for n in negated]
+    samples += [node("NOT", [node("NOT", [n])]) for n in negated]
+    samples += [node("OR", [node("OR", [x, y]), nx]),
+                node("AND", [node("AND", [x, y]), nx]),
+                node("EQUAL", [x, node("NOT", [y])])]
     for n in samples:
         rewrite(n)
         push(f"NC {n}", sorts[n], [n])
@@ -1756,7 +1772,7 @@ def main():
     ap.add_argument("--evaluator", action="store_true",
                     help="compare evaluation, substitutions, caches and indexed operators")
     ap.add_argument("--rewriter", action="store_true",
-                    help="compare Boolean/builtin rewriting, caches, evaluation and converters")
+                    help="compare Boolean/builtin rewriting, NNF, named rules, evaluation and converters")
     ap.add_argument("--uf-rewriter", action="store_true",
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--self-check", action="store_true",
@@ -1803,7 +1819,7 @@ def main():
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
     made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
@@ -1877,7 +1893,7 @@ def main():
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ', 'BN ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "

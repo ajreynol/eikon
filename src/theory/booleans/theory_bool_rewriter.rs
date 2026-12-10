@@ -1,17 +1,23 @@
 //! Port of src/theory/booleans/theory_bool_rewriter.{h,cpp}.
 //!
-//! Ported: ordinary pre/post rewriting and its helpers. Not yet ported:
-//! proof-rule registration, rewriteViaRule, computeNnfNorm and getBvInvertSolve,
-//! which wait for the proof rules, proof generators and bit-vector inverter.
+//! Ported: ordinary pre/post rewriting, NNF normalization and the independent
+//! Boolean named rules. getBvInvertSolve and MACRO_BOOL_BV_INVERT_SOLVE wait
+//! for the bit-vector inverter; proof production waits for proof generators.
 //! Trace output is omitted, as in the safe build.
 
+use std::collections::BTreeMap;
+
+use crate::expr::metakind::metakind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_value::NodeValue;
 use crate::theory::theory_rewriter::*;
-use crate::util::hash::HashSet;
-use crate::{Assert, Kind};
+use crate::util::hash::{HashMap, HashSet};
+use crate::{Assert, Kind, ProofRewriteRule, attribute};
+
+struct NnfAttributeId;
+attribute!(NnfAttribute = Attribute<NnfAttributeId, Node>);
 
 pub struct TheoryBoolRewriter {
     pub base: TheoryRewriter_data,
@@ -21,11 +27,194 @@ pub struct TheoryBoolRewriter {
 
 impl TheoryBoolRewriter {
     pub fn new(nm: &NodeManager) -> Self {
-        Self {
+        let ret = Self {
             base: TheoryRewriter_data::new(nm),
             d_true: nm.mkConst(&true),
             d_false: nm.mkConst(&false),
+        };
+        ret.registerProofRewriteRule(
+            ProofRewriteRule::MACRO_BOOL_NNF_NORM,
+            TheoryRewriteCtx::PRE_DSL,
+        );
+        ret.registerProofRewriteRule(
+            ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
+            TheoryRewriteCtx::PRE_DSL,
+        );
+        ret
+    }
+
+    fn addNnfNormChild(
+        children: &mut Vec<Node>,
+        c: &Node,
+        k: Kind,
+        lit_pol: &mut BTreeMap<Node, bool>,
+        childrenChanged: &mut bool,
+    ) -> bool {
+        if k == Kind::OR || k == Kind::AND {
+            let lit = if c.getKind() == Kind::NOT {
+                Node::from(&c[0])
+            } else {
+                c.clone()
+            };
+            let pol = c.getKind() != Kind::NOT;
+            if let Some(previous) = lit_pol.get(&lit) {
+                *childrenChanged = true;
+                if *previous != pol {
+                    return false;
+                }
+            } else {
+                lit_pol.insert(lit, pol);
+                children.push(c.clone());
+            }
+        } else {
+            children.push(c.clone());
         }
+        true
+    }
+
+    /// Eliminate IMPLIES/XOR, deduplicate/flatten AND/OR, and compute NNF.
+    /// Only the propositional skeleton is traversed. This is the no-proof
+    /// version; the optional conversion proof generator is not ported yet.
+    pub fn computeNnfNorm(nm: &NodeManager, n: &Node) -> Node {
+        let nnfa = NnfAttribute;
+        let mut preKind: HashMap<TNode, Kind> = HashMap::default();
+        let mut preChildren: HashMap<TNode, Vec<Node>> = HashMap::default();
+        let mut visited: HashMap<TNode, Node> = HashMap::default();
+        let mut visit = vec![TNode::from(n)];
+        while let Some(cur) = visit.pop() {
+            if !visited.contains_key(&cur) {
+                if cur.hasAttribute(nnfa) {
+                    visited.insert(cur.clone(), cur.getAttribute(nnfa));
+                    continue;
+                }
+                let mut k = cur.getKind();
+                let mut negAllCh = false;
+                let mut negCh1 = false;
+                let mut ncur = cur.clone();
+                let mut preCur = Node::null();
+                if k == Kind::IMPLIES {
+                    k = Kind::OR;
+                    negCh1 = true;
+                } else if k == Kind::XOR {
+                    k = Kind::EQUAL;
+                    negCh1 = true;
+                } else if k == Kind::NOT {
+                    if cur[0].getKind() == Kind::NOT {
+                        preCur = Node::from(&cur[0][0]);
+                    } else if cur[0].getKind() == Kind::OR || cur[0].getKind() == Kind::IMPLIES {
+                        k = Kind::AND;
+                        negAllCh = true;
+                        negCh1 = cur[0].getKind() == Kind::IMPLIES;
+                    } else if cur[0].getKind() == Kind::AND {
+                        k = Kind::OR;
+                        negAllCh = true;
+                    } else if cur[0].getKind() == Kind::XOR
+                        || (cur[0].getKind() == Kind::EQUAL && cur[0][0].getType(None).isBoolean())
+                    {
+                        k = Kind::EQUAL;
+                        negCh1 = cur[0].getKind() == Kind::EQUAL;
+                    } else if cur[0].getKind() == Kind::ITE {
+                        k = cur[0].getKind();
+                        negAllCh = true;
+                        negCh1 = true;
+                    } else {
+                        visited.insert(cur.clone(), Node::from(&cur));
+                        continue;
+                    }
+                    ncur = cur[0].clone();
+                } else if (k != Kind::EQUAL || !cur[0].getType(None).isBoolean())
+                    && k != Kind::ITE
+                    && k != Kind::AND
+                    && k != Kind::OR
+                {
+                    visited.insert(cur.clone(), Node::from(&cur));
+                    continue;
+                }
+                let pc = preChildren.entry(cur.clone()).or_default();
+                if preCur.isNull() {
+                    preKind.insert(cur.clone(), k);
+                    visited.insert(cur.clone(), Node::null());
+                    visit.push(cur.clone());
+                    for (i, child) in ncur.begin().enumerate() {
+                        let c = if (i == 0 && negCh1) != negAllCh {
+                            child.negate()
+                        } else {
+                            Node::from(child)
+                        };
+                        pc.push(c.clone());
+                        visit.push(TNode::from(&c));
+                    }
+                } else {
+                    // Double negation reconstructs the inner child unchanged.
+                    preKind.insert(cur.clone(), Kind::UNDEFINED_KIND);
+                    visited.insert(cur.clone(), Node::null());
+                    visit.push(cur.clone());
+                    visit.push(TNode::from(&preCur));
+                    pc.push(preCur);
+                }
+            } else if visited[&cur].isNull() {
+                let ok = cur.getKind();
+                Assert!(preKind.contains_key(&cur));
+                let k = preKind[&cur];
+                Assert!(cur.getMetaKind() != metakind::PARAMETERIZED);
+                let mut childChanged = false;
+                let mut children = Vec::new();
+                let pc = &preChildren[&cur];
+                let mut lit_pol = BTreeMap::new();
+                let mut success = true;
+                for cn in pc {
+                    Assert!(visited.contains_key(&TNode::from(cn)));
+                    let c = &visited[&TNode::from(cn)];
+                    Assert!(!c.isNull());
+                    if c.getKind() == k && (k == Kind::OR || k == Kind::AND) {
+                        childChanged = true;
+                        for cc in c {
+                            if !Self::addNnfNormChild(
+                                &mut children,
+                                &Node::from(cc),
+                                k,
+                                &mut lit_pol,
+                                &mut childChanged,
+                            ) {
+                                success = false;
+                                break;
+                            }
+                        }
+                    } else {
+                        success = Self::addNnfNormChild(
+                            &mut children,
+                            c,
+                            k,
+                            &mut lit_pol,
+                            &mut childChanged,
+                        );
+                    }
+                    if !success {
+                        break;
+                    }
+                    childChanged = childChanged || c != cn;
+                }
+                let mut ret = Node::from(&cur);
+                if !success {
+                    Assert!(k == Kind::OR || k == Kind::AND);
+                    ret = nm.mkConst(&(k == Kind::OR));
+                } else if k == Kind::UNDEFINED_KIND {
+                    Assert!(children.len() == 1);
+                    ret = children[0].clone();
+                } else if childChanged || k != ok {
+                    ret = if children.len() == 1 && k != Kind::NOT {
+                        children[0].clone()
+                    } else {
+                        nm.mkNode(k, children)
+                    };
+                }
+                visited.insert(cur.clone(), ret.clone());
+                cur.setAttribute(nnfa, ret);
+            }
+        }
+        Assert!(visited.contains_key(&TNode::from(n)));
+        Assert!(!visited[&TNode::from(n)].isNull());
+        visited[&TNode::from(n)].clone()
     }
 
     fn flattenNode(&self, n: &TNode, trivialNode: &TNode, skipNode: &TNode) -> RewriteResponse {
@@ -149,6 +338,21 @@ fn equalityParity(a: &TNode, b: &TNode) -> u32 {
 impl TheoryRewriter for TheoryBoolRewriter {
     fn TheoryRewriter_data(&self) -> &TheoryRewriter_data {
         &self.base
+    }
+    fn rewriteViaRule(&self, id: ProofRewriteRule, n: &Node) -> Node {
+        match id {
+            ProofRewriteRule::MACRO_BOOL_NNF_NORM => {
+                let nn = Self::computeNnfNorm(self.nodeManager(), n);
+                if nn != *n {
+                    return nn;
+                }
+            }
+            ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ if n.getKind() == Kind::EQUAL => {
+                return self.rewriteViaEqConstEq(n);
+            }
+            _ => {}
+        }
+        Node::null()
     }
     fn postRewrite(&self, node: &TNode) -> RewriteResponse {
         self.preRewrite(node)

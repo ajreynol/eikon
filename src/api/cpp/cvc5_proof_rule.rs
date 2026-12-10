@@ -14,6 +14,8 @@ impl ProofRewriteRule {
             Self::DISTINCT_CARD_CONFLICT => "distinct-card-conflict",
             Self::UBV_TO_INT_ELIM => "ubv-to-int-elim",
             Self::INT_TO_BV_ELIM => "int-to-bv-elim",
+            Self::MACRO_BOOL_NNF_NORM => "macro-bool-nnf-norm",
+            Self::MACRO_BOOL_EQ_CONST_EQ => "macro-bool-eq-const-eq",
             Self::DISTINCT_FALSE => "distinct-false",
             Self::DISTINCT_TRUE => "distinct-true",
             Self::BETA_REDUCE => "beta-reduce",

@@ -51,6 +51,8 @@ use eikon::{
 fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
     match s {
         "NONE" => ProofRewriteRule::NONE,
+        "MACRO_BOOL_NNF_NORM" => ProofRewriteRule::MACRO_BOOL_NNF_NORM,
+        "MACRO_BOOL_EQ_CONST_EQ" => ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
         "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
         "DISTINCT_CARD_CONFLICT" => ProofRewriteRule::DISTINCT_CARD_CONFLICT,
         "UBV_TO_INT_ELIM" => ProofRewriteRule::UBV_TO_INT_ELIM,
@@ -768,6 +770,8 @@ fn main() {
             let b = &live[f[4].parse::<usize>().unwrap()];
             let r = if f[1] == "d" {
                 uf.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "b" {
+                boolean.get().unwrap().findRule(a, b, ctx)
             } else {
                 rr.findRule(a, b, ctx)
             };
@@ -1130,11 +1134,14 @@ fn main() {
         }
         let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "BN" => TheoryBoolRewriter::computeNnfNorm(&nm, &live[f[1].parse::<usize>().unwrap()]),
             "UR" => {
                 let rule = rewriteRuleOf(f[2]);
                 let n = &live[f[3].parse::<usize>().unwrap()];
                 if f[1] == "d" {
                     uf.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "b" {
+                    boolean.get().unwrap().rewriteViaRule(rule, n)
                 } else {
                     rr.rewriteViaRule(rule, n)
                 }
@@ -1237,7 +1244,7 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
-        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR") {
+        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR" | "BN") {
             if n.isNull() {
                 writeln!(out, "cv= null").unwrap();
             } else {

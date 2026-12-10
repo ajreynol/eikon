@@ -123,8 +123,9 @@
 //   RW <i>                rewrite, push and print result id and text
 //   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
 //   RU <p|q> <i>          UF pre/postRewrite
-//   UR <d|r> <rule> <i>    UF named rule, directly or via core; retain result
-//   RF <d|r> <ctx> <a> <b> find named rule, directly or via core
+//   BN <i>                Boolean NNF normalization; retain result
+//   UR <d|b|r> <rule> <i>    named rule, directly (UF/Boolean) or via core; retain result
+//   RF <d|b|r> <ctx> <a> <b> find named rule, directly (UF/Boolean) or via core
 //   EVR ...               EV with the configured rewriter
 //   NC <i>                identity NodeConverter, pushed
 //   CS <i>                SubtypeElimNodeConverter, pushed
@@ -916,6 +917,8 @@ static void destroyAll(ContextState& cs)
 
 static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
 {
+  if (s == "MACRO_BOOL_NNF_NORM") return cvc5::ProofRewriteRule::MACRO_BOOL_NNF_NORM;
+  if (s == "MACRO_BOOL_EQ_CONST_EQ") return cvc5::ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ;
   if (s == "NONE") return cvc5::ProofRewriteRule::NONE;
   if (s == "DISTINCT_ELIM") return cvc5::ProofRewriteRule::DISTINCT_ELIM;
   if (s == "DISTINCT_CARD_CONFLICT") return cvc5::ProofRewriteRule::DISTINCT_CARD_CONFLICT;
@@ -973,7 +976,7 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
@@ -1438,6 +1441,12 @@ int main()
       n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
                     : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
     }
+    else if (op == "BN")
+    {
+      size_t i;
+      in >> i;
+      n = theory::booleans::TheoryBoolRewriter::computeNnfNorm(&nm, live[i]);
+    }
     else if (op == "UR")
     {
       char mode;
@@ -1445,7 +1454,7 @@ int main()
       size_t i;
       in >> mode >> rule >> i;
       auto id = rewriteRuleOf(rule);
-      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
     {
@@ -1587,7 +1596,7 @@ int main()
       }
       n = nm.mkNode(kindOf(k), children);
     }
-    if (op == "RW" || op == "CS" || op == "SH" || op == "NC" || op == "UR")
+    if (op == "RW" || op == "CS" || op == "SH" || op == "NC" || op == "UR" || op == "BN")
     {
       if (n.isNull()) std::cout << "cv= null\n";
       else std::cout << "cv= " << n.getId() << " p= " << n << "\n";

@@ -439,12 +439,20 @@ compare. Meanwhile:
   regression now uses UF beta reduction, followed by evaluation of the
   residual BV operations; comparing the first result directly to a constant
   waits for the BV rewriter.
-  The nine custom `ProofRewriteRule` identifiers used by UF, plus `NONE`,
+  The nine custom `ProofRewriteRule` identifiers used by UF, two independent
+  Boolean rules and `NONE`,
   are ported incrementally in the header's order, with their printed names
   checked by `compare-generated`. Other custom/RARE identifiers and proof
   generation wait for their users. No rule numbers are emitted into proof
-  terms yet. Boolean named rules also still wait; ordinary
-  Boolean/builtin rewriting was ported earlier.
+  terms yet. Boolean NNF normalization (`computeNnfNorm`, without its
+  optional conversion proof generator) and the NNF/equality-to-constant
+  named rules are now compared by `--rewriter`, including attribute caches,
+  flattening, complementary literals, negated connectives and the boundary
+  at theory atoms. Native tests check truth tables and 8000 nested negations.
+  Boolean `MACRO_BOOL_BV_INVERT_SOLVE` and its POST_DSL registration still
+  wait for the bit-vector inverter; the Boolean lookup comparison therefore
+  covers PRE_DSL and DSL_SUBCALL. Proof-producing normalization still waits
+  for its proof generators.
 
 ## Where a cvc5 file is in eikon
 

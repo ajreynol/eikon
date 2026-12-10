@@ -402,3 +402,109 @@ fn named_rule_subcalls_are_also_registered_before_dsl() {
         ProofRewriteRule::NONE
     );
 }
+
+#[test]
+fn boolean_nnf_preserves_truth_tables_and_theory_atoms() {
+    let nm = NodeManager::new();
+    let p = NodeManager::mkBoundVar("p", &nm.booleanType());
+    let q = NodeManager::mkBoundVar("q", &nm.booleanType());
+    let r = NodeManager::mkBoundVar("r", &nm.booleanType());
+    let np = p.notNode();
+    let nq = q.notNode();
+    let nr = r.notNode();
+    let cases = [
+        (p.impNode(&q), np.orNode(&q)),
+        (p.orNode(&q).notNode(), np.andNode(&nq)),
+        (p.andNode(&q).notNode(), np.orNode(&nq)),
+        (p.impNode(&q).notNode(), p.andNode(&nq)),
+        (nm.mkNode(Kind::XOR, (&p, &q)).notNode(), p.eqNode(&q)),
+        (p.eqNode(&q).notNode(), np.eqNode(&q)),
+        (p.iteNode(&q, &r).notNode(), p.iteNode(&nq, &nr)),
+        (p.notNode().notNode(), p.clone()),
+        (p.andNode(&q.andNode(&p)), p.andNode(&q)),
+        (p.orNode(&q.orNode(&np)), nm.mkConst(&true)),
+    ];
+    let eval = Evaluator::new(None, None);
+    let args = [p.clone(), q.clone(), r.clone()];
+    for (original, expected) in &cases {
+        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, original);
+        assert_eq!(&normalized, expected);
+        assert_eq!(
+            TheoryBoolRewriter::computeNnfNorm(&nm, original),
+            normalized
+        );
+        assert_eq!(
+            TheoryBoolRewriter::computeNnfNorm(&nm, &normalized),
+            normalized
+        );
+    }
+    let mut formulas: Vec<Node> = cases.into_iter().map(|(n, _)| n).collect();
+    for kind in [Kind::AND, Kind::OR, Kind::IMPLIES, Kind::XOR, Kind::EQUAL] {
+        for a in &args {
+            for b in &args {
+                formulas.push(nm.mkNode(kind, (a.notNode(), b.impNode(&r))).notNode());
+            }
+        }
+    }
+    for formula in formulas {
+        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, &formula);
+        for assignment in 0..8 {
+            let vals: Vec<Node> = (0..3)
+                .map(|i| nm.mkConst(&(assignment & (1 << i) != 0)))
+                .collect();
+            assert_eq!(
+                eval.eval(&formula, &args, &vals, None),
+                eval.eval(&normalized, &args, &vals, None)
+            );
+        }
+    }
+    let i = NodeManager::mkBoundVar("i", &nm.integerType());
+    let zero = nm.mkConstInt(&Rational::from(0));
+    let atom = i.eqNode(&p.impNode(&q).iteNode(&zero, &i));
+    let quantified = nm.mkNode(
+        Kind::FORALL,
+        (nm.mkNode(Kind::BOUND_VAR_LIST, &p), p.impNode(&q)),
+    );
+    for literal in [atom.clone(), atom.notNode(), quantified] {
+        assert_eq!(TheoryBoolRewriter::computeNnfNorm(&nm, &literal), literal);
+    }
+}
+
+#[test]
+fn boolean_named_rules_and_nnf_depth() {
+    use eikon::ProofRewriteRule;
+    let nm = NodeManager::new();
+    let tr = TheoryBoolRewriter::new(&nm);
+    let p = NodeManager::mkBoundVar("p", &nm.booleanType());
+    let mut deep = p.clone();
+    for _ in 0..4000 {
+        deep = deep.notNode().notNode();
+    }
+    assert_eq!(TheoryBoolRewriter::computeNnfNorm(&nm, &deep), p);
+    assert_eq!(
+        tr.rewriteViaRule(ProofRewriteRule::MACRO_BOOL_NNF_NORM, &deep),
+        p
+    );
+    assert!(
+        tr.rewriteViaRule(ProofRewriteRule::MACRO_BOOL_NNF_NORM, &p)
+            .isNull()
+    );
+    let x = NodeManager::mkBoundVar("x", &nm.integerType());
+    let e0 = x.eqNode(&nm.mkConstInt(&Rational::from(0)));
+    let e1 = x.eqNode(&nm.mkConstInt(&Rational::from(1)));
+    let n = e0.eqNode(&e1);
+    let expected = e0.notNode().andNode(&e1.notNode());
+    assert_eq!(
+        tr.rewriteViaRule(ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ, &n),
+        expected
+    );
+    assert_eq!(
+        tr.findRule(&n, &expected, TheoryRewriteCtx::PRE_DSL),
+        ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ
+    );
+    assert_eq!(
+        tr.findRule(&n, &expected, TheoryRewriteCtx::DSL_SUBCALL),
+        ProofRewriteRule::NONE
+    );
+    assert!(tr.rewriteViaRule(ProofRewriteRule::NONE, &p).isNull());
+}
