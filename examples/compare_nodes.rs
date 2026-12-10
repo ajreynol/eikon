@@ -31,6 +31,7 @@ use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::TypeEnumerator;
+use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
@@ -929,6 +930,7 @@ fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
+    let mut polys: Vec<PolyNorm> = Vec::new();
     let mut cs = ContextState::default();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
@@ -942,6 +944,103 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "PN" {
+            let i: usize = f[2].parse().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            match f[1] {
+                "make" => {
+                    polys.push(PolyNorm::mkPolyNorm(&live[i]));
+                    writeln!(out, "-").unwrap();
+                }
+                "raw" | "get" | "node" | "premise" => {
+                    let n = match f[1] {
+                        "raw" => PolyNorm::mkPolyNorm(&live[i]).toNode(&live[i].getType(None)),
+                        "get" => PolyNorm::getPolyNorm(&live[i]),
+                        "node" => polys[i].toNode(&sortOf(&nm, &datatypes, f[3])),
+                        _ => {
+                            let j: usize = f[3].parse().unwrap();
+                            let (mut ca, mut cb) = (Rational::from(7), Rational::from(11));
+                            if PolyNorm::isArithPolyNormRel(&live[i], &live[j], &mut ca, &mut cb) {
+                                PolyNorm::getArithPolyNormRelPremise(&live[i], &live[j], &ca, &cb)
+                            } else {
+                                Node::null()
+                            }
+                        }
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                "equal" => {
+                    let j: usize = f[3].parse().unwrap();
+                    writeln!(
+                        out,
+                        "pn= equal:{}",
+                        tf(PolyNorm::isArithPolyNorm(&live[i], &live[j]))
+                    )
+                    .unwrap();
+                }
+                "rel" => {
+                    let j: usize = f[3].parse().unwrap();
+                    let (mut ca, mut cb) = (Rational::from(7), Rational::from(11));
+                    let r = PolyNorm::isArithPolyNormRel(&live[i], &live[j], &mut ca, &mut cb);
+                    writeln!(out, "pn= rel:{} ca:{ca} cb:{cb}", tf(r)).unwrap();
+                }
+                "check" => {
+                    let j: usize = f[3].parse().unwrap();
+                    let (mut c, mut ratio) = (Rational::from(7), Rational::from(11));
+                    let constant = polys[i].isConstant(&mut c);
+                    let equalMod = polys[i].isEqualMod(&polys[j], &mut ratio);
+                    writeln!(
+                        out,
+                        "pn= empty:{} equal:{} constant:{}:{c} equalMod:{}:{ratio}",
+                        tf(polys[i].empty()),
+                        tf(polys[i].isEqual(&polys[j])),
+                        tf(constant),
+                        tf(equalMod)
+                    )
+                    .unwrap();
+                }
+                "add" | "sub" | "mul" => {
+                    let j: usize = f[3].parse().unwrap();
+                    let p = polys[j].clone();
+                    match f[1] {
+                        "add" => polys[i].add(&p),
+                        "sub" => polys[i].subtract(&p),
+                        _ => polys[i].multiply(&p),
+                    }
+                    writeln!(out, "-").unwrap();
+                }
+                "mono" | "multmono" => {
+                    let x = if f[3] == "-" {
+                        Node::null()
+                    } else {
+                        live[f[3].parse::<usize>().unwrap()].clone()
+                    };
+                    let c = Rational::new_str(f[4], None);
+                    if f[1] == "mono" {
+                        polys[i].addMonomial(&x, &c, Some(f[5] == "1"));
+                    } else {
+                        polys[i].multiplyMonomial(&x, &c);
+                    }
+                    writeln!(out, "-").unwrap();
+                }
+                "scale" | "mod" => {
+                    let c = Rational::new_str(f[3], None);
+                    if f[1] == "scale" {
+                        polys[i].mulCoeffs(&c);
+                    } else {
+                        polys[i].modCoeffs(&c);
+                    }
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    polys[i].clear();
+                    writeln!(out, "-").unwrap();
+                }
+                _ => panic!("unknown polynomial operation {}", f[1]),
+            }
             continue;
         }
         if matches!(f[0], "BA" | "BR" | "BC" | "BL") {

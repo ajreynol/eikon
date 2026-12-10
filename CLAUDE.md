@@ -61,6 +61,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   strategies. Run it after changing these rules or their BV utilities; also
   run `--bv-rules --assertions --self-check`.
   Use `--count 100000` to include coefficient-map garbage-collection stress.
+- `scripts/compare-nodes --poly-norm` compares arithmetic/BV polynomial
+  operations, typed normal forms, relation scaling, premises and caches.
+  Run it after changing `src/theory/arith/arith_poly_norm.rs`; also run
+  `--poly-norm --assertions --self-check`. Use `--count 100000` to include
+  temporary-monomial garbage-collection stress.
 
 ## Rules
 

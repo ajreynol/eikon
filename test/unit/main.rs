@@ -48,6 +48,7 @@ mod printer {
 }
 
 mod theory {
+    mod arith_poly_norm_white;
     mod evaluator_white;
     mod rewriter_white;
     mod theory_sets_type_enumerator_white;

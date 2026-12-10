@@ -118,7 +118,7 @@ error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
-                             [--rewriter | --uf-rewriter | --bv-rules]
+                             [--rewriter | --uf-rewriter | --bv-rules | --poly-norm]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2197,6 +2197,212 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def poly_norm_script(seed, count):
+    """Polynomial operations, typed normal forms, relation scaling and caches."""
+    rng = random.Random(seed)
+    lines, types, sizes, degrees = [], [], [], []
+    pool, variables, constants = {}, {}, {}
+    polys = []
+
+    def push(line, t, size=1, degree=1, keep=True):
+        lines.append(line)
+        i = len(types)
+        types.append(t)
+        sizes.append(size)
+        degrees.append(degree)
+        if keep and size <= 45 and degree <= 4:
+            pool.setdefault(t, []).append(i)
+        return i
+
+    def node(k, *args, t=None, keep=True):
+        t = t or types[args[0]]
+        mult = k in ["MULT", "NONLINEAR_MULT", "BITVECTOR_MULT"]
+        degree = sum(degrees[a] for a in args) if mult else max(degrees[a] for a in args)
+        return push(f"N {k} " + " ".join(map(str, args)), t,
+                    1 + sum(sizes[a] for a in args), degree, keep)
+
+    def const(t, v):
+        if t == "I": return push(f"Z {v}", t, degree=0)
+        if t == "R": return push(f"Q {v} 1", t, degree=0)
+        w = int(t[1:])
+        v %= 1 << w
+        if v < 1 << 64: return push(f"U bv {w} {v}", t, degree=0)
+        hi, lo = const(f"V{w-64}", v >> 64), const("V64", v % (1 << 64))
+        n = node("BITVECTOR_CONCAT", hi, lo, t=t)
+        return push(f"BR EvalConcat 1 {n}", t, degree=0)
+
+    def op(t, arith):
+        return ("BITVECTOR_" if t.startswith("V") else "") + arith
+
+    def norm(n, cached=True):
+        action = "get" if cached else "raw"
+        return push(f"PN {action} {n}", types[n], sizes[n], degrees[n], False)
+
+    def make(n):
+        lines.append(f"PN make {n}")
+        i = len(polys)
+        polys.append(types[n])
+        return i
+
+    def pnode(p):
+        return push(f"PN node {p} {polys[p]}", polys[p], keep=False)
+
+    def rel(a, b):
+        lines.append(f"PN rel {a} {b}")
+        return push(f"PN premise {a} {b}", "B", keep=False)
+
+    ts = ["I", "R", "V1", "V2", "V3", "V8", "V65", "V127"]
+    for t in ts:
+        variables[t] = [push(f"B pn_{t}_{i} {t}", t) for i in range(3)]
+        constants[t] = [const(t, c) for c in [0, 1, 2, -3]]
+        x, y, z = variables[t]
+        zero, one, two, minus3 = constants[t]
+        add = node(op(t, "ADD"), x, y)
+        sub = node(op(t, "SUB"), x, y)
+        mul = node(op(t, "MULT"), add, sub)
+        expanded = node(op(t, "SUB"), node(op(t, "MULT"), x, x), node(op(t, "MULT"), y, y))
+        cancel = node(op(t, "SUB"), mul, expanded)
+        expressions = [zero, one, add, sub, mul, expanded, cancel,
+                       node(op(t, "NEG"), sub), node(op(t, "ADD"), zero, zero, zero),
+                       node(op(t, "MULT"), zero, x, add), node(op(t, "MULT"), x, one, two, minus3)]
+        if t == "R":
+            fraction = push("Q -2 3", "R", degree=0)
+            for k in ["DIVISION", "DIVISION_TOTAL"]:
+                expressions.extend([node(k, mul, fraction), node(k, mul, zero), node(k, mul, y)])
+        if t == "I": expressions.append(node("NONLINEAR_MULT", x, add))
+        if t.startswith("V"):
+            # Unsigned coefficients wrap on reconstruction, including to zero.
+            expressions.extend([node("BITVECTOR_MULT", x, const(t, (1 << min(int(t[1:]), 63))-1), two),
+                                node("BITVECTOR_NOT", x)])
+        for n in expressions:
+            r = norm(n, False)
+            c = norm(n)
+            norm(n)
+            norm(c)
+            lines.extend([f"PN equal {n} {r}", f"PN equal {n} {c}"])
+            p = make(n)
+            lines.append(f"PN check {p} {p}")
+            pnode(p)
+        for k in (["EQUAL"] if t.startswith("V") else ["EQUAL", "GEQ", "GT", "LEQ", "LT"]):
+            a = node(k, add, z, t="B", keep=False)
+            rel(a, a)
+            for coefficient in [one, two, minus3]:
+                lhs, rhs = [node(op(t, "MULT"), n, coefficient) for n in [add, z]]
+                b = node(k, lhs, rhs, t="B", keep=False)
+                rel(a, b)
+                rel(b, a)
+            rel(a, node(k, sub, z, t="B", keep=False))
+        p, q = make(zero), make(add)
+        lines.extend([f"PN mono {p} {x} 0 0", f"PN check {p} {q}",
+                      f"PN mono {p} {x} 2 0", f"PN mono {p} {y} 3 1",
+                      f"PN mono {p} - 5 0", f"PN multmono {p} {z} 2",
+                      f"PN add {p} {q}", f"PN sub {p} {q}", f"PN mul {p} {q}",
+                      f"PN multmono {p} - -3", f"PN check {p} {q}"])
+        pnode(p)
+        lines.extend([f"PN mod {p} 8", f"PN check {p} {q}"])
+        pnode(p)
+        lines.extend([f"PN scale {p} 0", f"PN check {p} {q}", f"PN clear {q}", f"PN check {p} {q}"])
+        pnode(p)
+    # Casts abstract the same arithmetic variable; mixed Int/Real premises
+    # insert TO_REAL explicitly rather than constructing mixed equalities.
+    ix, iy, iz = variables["I"]
+    rx, ry = node("TO_REAL", ix, t="R"), node("TO_REAL", iy, t="R")
+    # Upstream's assertion rejects an Int monomial after dropping TO_REAL;
+    # eikon permits arithmetic promotion, while matching the safe normal form.
+    # See "Polynomial normalization rejects Int monomials in Real polynomials".
+    mixed = node("NEG", node("ADD", node("MULT", variables["R"][1], variables["R"][1]), rx))
+    normal_mixed = norm(mixed, False)
+    norm(mixed)
+    lines.append(f"PN equal {mixed} {normal_mixed}")
+    for k in ["EQUAL", "GEQ", "GT", "LEQ", "LT"]:
+        a = node(k, ix, iy, t="B", keep=False)
+        b = node(k, rx, ry, t="B", keep=False)
+        rel(a, b)
+        rel(b, a)
+    sx, sy = push("A 97", "S"), push("A 98", "S")
+    for n in [sx, sy, push("C 0", "B"), push("C 1", "B")]:
+        norm(n)
+        norm(n)
+    a, b = node("EQUAL", sx, sy, t="B", keep=False), node("EQUAL", sy, sx, t="B", keep=False)
+    rel(a, b)
+    rel(a, a)
+    for t in ts[2:]:
+        rel(node("EQUAL", variables[t][0], constants[t][0], t="B", keep=False),
+            node("EQUAL", ix, constants["I"][0], t="B", keep=False))
+    if count >= 80000:
+        # Cancel fresh internal SEXPR keys kept only by mkPolyNorm's visited
+        # table, then recreate all of them across zombie collection boundaries.
+        keys = []
+        for batch in range(1200):
+            terms = []
+            for j in range(rng.randrange(4, 10)):
+                x = push(f"B gc_{batch}_{j}_x V8", "V8", keep=False)
+                y = push(f"B gc_{batch}_{j}_y V8", "V8", keep=False)
+                xy = node("BITVECTOR_MULT", x, y, keep=False)
+                yx = node("BITVECTOR_MULT", y, x, keep=False)
+                terms.append(node("BITVECTOR_SUB", xy, yx, keep=False))
+                keys.append((x, y))
+            n = node("BITVECTOR_ADD", *terms, keep=False)
+            norm(n, False)
+        # Also release keys from stored polynomials, including the vector
+        # that keeps zero-coefficient keys alive until modCoeffs finishes.
+        two = const("V8", 2)
+        for batch in range(600):
+            terms = []
+            for j in range(rng.randrange(4, 8)):
+                x = push(f"B mod_{batch}_{j}_x V8", "V8", keep=False)
+                y = push(f"B mod_{batch}_{j}_y V8", "V8", keep=False)
+                terms.append(node("BITVECTOR_MULT", x, y, two, keep=False))
+                keys.append((x, y))
+            p = make(node("BITVECTOR_ADD", *terms, keep=False))
+            lines.append(f"PN mod {p} 2" if batch % 3 == 0 else
+                         f"PN clear {p}" if batch % 3 == 1 else f"PN scale {p} 0")
+            lines.append(f"PN check {p} {p}")
+        for x, y in keys: node("SEXPR", x, y, t="S", keep=False)
+    while len(lines) < count:
+        t = rng.choice(ts)
+        x, y, z = variables[t]
+        choice = rng.randrange(8)
+        if choice <= 2:
+            a, b = rng.choices(pool[t], k=2)
+            k = op(t, rng.choice(["ADD", "SUB", "MULT", "NEG"]))
+            n = node(k, a) if k.endswith("NEG") else node(k, a, b)
+            r = norm(n, rng.choice([True, False]))
+            lines.append(f"PN equal {n} {r}")
+            if rng.randrange(3) == 0: norm(r)
+        elif choice == 3:
+            a = rng.choice(pool[t])
+            c = const(t, rng.choice([-7, -3, 0, 1, 2, 3, 5, 8]))
+            b = node(op(t, "ADD"), a, c)
+            k = "EQUAL" if t.startswith("V") else rng.choice(["EQUAL", "GEQ", "GT", "LEQ", "LT"])
+            coef = const(t, rng.choice([-3, 2, 3, 4, 5]))
+            rel(node(k, a, b, t="B", keep=False),
+                node(k, node(op(t, "MULT"), a, coef), node(op(t, "MULT"), b, coef), t="B", keep=False))
+        elif choice in [4, 5]:
+            a, b = rng.choices(pool[t], k=2)
+            p, q = make(a), make(b)
+            lines.append(f"PN {rng.choice(['add', 'sub', 'mul'])} {p} {q}")
+            coefficient = rng.choice(["0", "1", "-3", "8", "-7/3"] if t == "R" else ["0", "1", "-3", "8"])
+            lines.append(f"PN scale {p} {coefficient}")
+            lines.append(f"PN check {p} {q}")
+            pnode(p)
+            if t != "R":
+                lines.append(f"PN mod {p} {rng.choice([2, 4, 8, 256])}")
+                pnode(p)
+            lines.append(f"PN clear {p}")
+            lines.append(f"PN check {p} {q}")
+        elif choice == 6 and t == "R":
+            c = push(f"Q {rng.choice([-5, -1, 0, 2, 7])} {rng.choice([1, 3, 11])}", "R", degree=0)
+            n = node(rng.choice(["DIVISION", "DIVISION_TOTAL"]), rng.choice(pool[t]), c)
+            norm(n)
+        else:
+            a = rng.choice(pool[t])
+            b = node(op(t, "NEG"), node(op(t, "NEG"), a))
+            lines.append(f"PN equal {a} {b}")
+            norm(b)
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -2211,6 +2417,8 @@ def main():
                     help="compare UF rewriting, capture avoidance, distinct and named rules")
     ap.add_argument("--bv-rules", action="store_true",
                     help="compare all active direct BV rules and their strategies")
+    ap.add_argument("--poly-norm", action="store_true",
+                    help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
@@ -2218,13 +2426,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules]) > 1:
-        ap.error("choose one of --evaluator, --rewriter, --uf-rewriter or --bv-rules")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.poly_norm]) > 1:
+        ap.error("choose one of --evaluator, --rewriter, --uf-rewriter, --bv-rules or --poly-norm")
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.poly_norm
     if args.self_check and not (rewriting and args.assertions):
-        ap.error("--self-check requires --rewriter, --uf-rewriter or --bv-rules, with --assertions")
+        ap.error("--self-check requires --rewriter, --uf-rewriter, --bv-rules or --poly-norm, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--poly-norm" if args.poly_norm else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -2239,7 +2447,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (bv_rules_script(args.seed, args.count) if args.bv_rules else
+    data = (poly_norm_script(args.seed, args.count) if args.poly_norm else
+            bv_rules_script(args.seed, args.count) if args.bv_rules else
             uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
             rewriter_script(args.seed, args.count) if args.rewriter else
             evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count))
@@ -2255,11 +2464,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
-    skolems = sum(1 for line in lines if line[0] in "FLPI")
+    skolems = sum(1 for line in lines if line[0] in "FLPI" and not line.startswith("PN "))
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
     grounds = sum(1 for line in lines if line[0] in "MV")
@@ -2283,7 +2492,9 @@ def main():
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
         # a GR prints the ids of its datatypes before its grammar
-        return [int(t) for t in x.split(" g= ")[0].split() if t.isdigit()]
+        # Null has id zero in both implementations; it is not relative to
+        # the first real node. Named-rule and premise failures can return it.
+        return [int(t) for t in x.split(" g= ")[0].split() if t.isdigit() and t != "0"]
 
     enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line.startswith("E "))
     base_r = next((ids(x)[0] for x in r if ids(x)), 0)
@@ -2308,7 +2519,7 @@ def main():
             return re.sub(r"(?<!\w)(var)_(\d+)(?!\d)"
                           r"|(?<!\w)(@[A-Z][A-Z_]*)_(\d+)(?=_\d)"
                           r"|(?<![@\w])([A-Z][A-Z_]*)_(\d+)\b", sub, x)
-        return " ".join(str(int(t) - base) if t.isdigit() else t for t in x.split())
+        return " ".join(str(int(t) - base) if t.isdigit() and t != "0" else t for t in x.split())
 
     for i, (a, b) in enumerate(zip(r, o)):
         if rel(a, base_r) != rel(b, base_o):
@@ -2332,6 +2543,7 @@ def main():
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
           f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
+          f"{sum(line.startswith('PN ') for line in lines)} polynomial operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "

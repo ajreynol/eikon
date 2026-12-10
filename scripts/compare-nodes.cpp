@@ -3,6 +3,17 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   PN make <i>          mkPolyNorm(live[i]); push a polynomial
+//   PN raw|get <i>       mkPolyNorm(...).toNode(type) or getPolyNorm; push node
+//   PN node <p> <sort>   polynomial p.toNode(sort); push node
+//   PN equal|rel <i> <j> isArithPolyNorm or isArithPolyNormRel, with coefficients
+//   PN premise <i> <j>   relation premise if rel succeeds, else null; push node
+//   PN check <p> <q>     empty, isEqual, isConstant and isEqualMod
+//   PN add|sub|mul <p> <q> mutate p using a copy of polynomial q
+//   PN mono <p> <i|-> <c> <neg> addMonomial (null for -)
+//   PN multmono <p> <i|-> <c> multiplyMonomial (null for -)
+//   PN scale|mod <p> <c> mulCoeffs or modCoeffs
+//   PN clear <p>         clear polynomial p
 //   S <name> <sort>       mkDummySkolem(name, sort); push it
 //   B <name> <sort>       mkBoundVar(name, sort); push it
 //   C <0|1>               mkConst(bool); push it
@@ -213,6 +224,7 @@
 #include "theory/datatypes/sygus_datatype_utils.h"
 #include "theory/type_enumerator.h"
 #include "theory/evaluator.h"
+#include "theory/arith/arith_poly_norm.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewrite_rules_core.h"
@@ -1134,6 +1146,7 @@ int main()
   NodeManager nm;
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
+  std::vector<theory::arith::PolyNorm> polys;
   ContextState cs;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
@@ -1148,6 +1161,83 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "PN")
+    {
+      using theory::arith::PolyNorm;
+      std::string action;
+      size_t i;
+      in >> action >> i;
+      auto tf = [](bool b) { return b ? "t" : "f"; };
+      if (action == "make")
+      {
+        polys.push_back(PolyNorm::mkPolyNorm(live[i]));
+        std::cout << "-\n";
+      }
+      else if (action == "raw" || action == "get" || action == "node" || action == "premise")
+      {
+        Node n;
+        if (action == "raw") n = PolyNorm::mkPolyNorm(live[i]).toNode(live[i].getType());
+        else if (action == "get") n = PolyNorm::getPolyNorm(live[i]);
+        else if (action == "node") { std::string sort; in >> sort; n = polys[i].toNode(sortOf(nm, sort)); }
+        else
+        {
+          size_t j; in >> j;
+          Rational ca(7), cb(11);
+          if (PolyNorm::isArithPolyNormRel(live[i], live[j], ca, cb))
+            n = PolyNorm::getArithPolyNormRelPremise(live[i], live[j], ca, cb);
+        }
+        std::cout << "cv= " << n.getId() << " p= " << n.toString() << "\n";
+        live.push_back(n);
+      }
+      else if (action == "equal" || action == "rel")
+      {
+        size_t j; in >> j;
+        if (action == "equal") std::cout << "pn= equal:" << tf(PolyNorm::isArithPolyNorm(live[i], live[j])) << "\n";
+        else
+        {
+          Rational ca(7), cb(11);
+          bool r = PolyNorm::isArithPolyNormRel(live[i], live[j], ca, cb);
+          std::cout << "pn= rel:" << tf(r) << " ca:" << ca << " cb:" << cb << "\n";
+        }
+      }
+      else if (action == "check")
+      {
+        size_t j; in >> j;
+        Rational c(7), ratio(11);
+        bool constant = polys[i].isConstant(c);
+        bool equalMod = polys[i].isEqualMod(polys[j], ratio);
+        std::cout << "pn= empty:" << tf(polys[i].empty()) << " equal:" << tf(polys[i].isEqual(polys[j]))
+                  << " constant:" << tf(constant) << ":" << c << " equalMod:" << tf(equalMod) << ":" << ratio << "\n";
+      }
+      else if (action == "add" || action == "sub" || action == "mul")
+      {
+        size_t j; in >> j;
+        PolyNorm p = polys[j];
+        if (action == "add") polys[i].add(p);
+        else if (action == "sub") polys[i].subtract(p);
+        else polys[i].multiply(p);
+        std::cout << "-\n";
+      }
+      else if (action == "mono" || action == "multmono")
+      {
+        std::string x, c; in >> x >> c;
+        Node v = x == "-" ? Node::null() : live[std::stoull(x)];
+        Rational coeff(c);
+        if (action == "mono") { bool neg; in >> neg; polys[i].addMonomial(v, coeff, neg); }
+        else polys[i].multiplyMonomial(v, coeff);
+        std::cout << "-\n";
+      }
+      else if (action == "scale" || action == "mod")
+      {
+        std::string c; in >> c;
+        if (action == "scale") polys[i].mulCoeffs(Rational(c));
+        else polys[i].modCoeffs(Rational(c));
+        std::cout << "-\n";
+      }
+      else if (action == "clear") { polys[i].clear(); std::cout << "-\n"; }
+      else { std::cerr << "unknown polynomial action " << action << "\n"; return 2; }
       continue;
     }
     if (op == "BA" || op == "BR" || op == "BC" || op == "BL")

@@ -278,6 +278,11 @@ how the comparisons treat them:
   cvc5's assertion also compares constants to nonconstant normal forms
   that can be equivalent ("The evaluator asserts equality of different
   equivalent rewrite results"). Returned values still match the safe build.
+- With assertions, polynomial reconstruction permits an Int monomial in a
+  Real polynomial after normalizing away TO_REAL. cvc5's assertion rejects
+  this valid arithmetic promotion ("Polynomial normalization rejects Int
+  monomials in Real polynomials"). The normal forms still match the safe
+  build; the comparison retains the mixed case.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -509,10 +514,31 @@ compare. Meanwhile:
   `compare-generated` checks every active specialization in the five headers
   (122 rules plus `EmptyRule`), including its source order, as well as enum
   order and printing. The full BV rewriter's dispatch/response logic and
-  polynomial normalization for its named equality rule remain ahead.
+  named-rule integration remain ahead.
   The unused `AllRewriteRules`
   aggregate and dead BV evaluation entries are omitted as recorded in
   [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
+  `scripts/compare-nodes --poly-norm` compares
+  `src/theory/arith/arith_poly_norm.{h,cpp}`: monomial/polynomial operations,
+  coefficient scaling/modulus, equality and proportionality (including
+  output parameters on failure), typed reconstruction, the iterative
+  normalizer, relation coefficients/premises and node-attribute caches.
+  Cases cover Int, Real, BV widths 1–127, rational division by nonzero
+  constants, opaque zero/variable divisors, TO_REAL, mixed Int/Real
+  premises, odd/even BV scaling and unsupported-type cache fallbacks.
+  Runs of at least 80000 operations cancel thousands of temporary SEXPR
+  monomial keys, remove coefficients by modulus, clear/scale polynomials
+  to zero, and recreate every key across garbage-collection boundaries.
+  Zero-coefficient erasure retains the keys until all erasures finish,
+  then releases them in libc++'s reverse vector order.
+  This mode has the same assertion-only self-check option. Native tests
+  check exact rational values, exhaustive BV values at widths 1–4,
+  relation semantics under substitutions, overflow, coefficient cancellation,
+  failure output parameters, mixed arithmetic promotion, and 2000-level
+  normalization. BV coefficients
+  wrap on reconstruction as in cvc5; `isArithPolyNorm` and BV relation
+  checking explicitly reduce coefficients modulo 2^width. This is a
+  standalone utility; arithmetic rewriting and proof production still wait.
 
 ## Where a cvc5 file is in eikon
 

@@ -21,7 +21,8 @@ indexed operators; and the core rewriter (`src/theory/rewriter`), with its
 caches, Boolean, builtin and UF rewriting, Boolean NNF normalization, and
 the node converters they use; and the BV core, constant-evaluation,
 operator-elimination, simplification and normalization rules and rewrite
-strategies that the BV rewriter will use.
+strategies that the BV rewriter will use; and arithmetic/BV polynomial
+normalization (`src/theory/arith/arith_poly_norm`).
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -129,6 +130,10 @@ and linear rewrite strategies directly, including applicability checks and
 node ids. It also supports `--assertions --self-check`. The full
 BV rewriter integration and its proof-rule support remain ahead. Use
 `--count 100000` to include coefficient-map garbage-collection stress.
+`scripts/compare-nodes --poly-norm` compares polynomial operations and
+normal forms for Int, Real and BV terms, relation scaling, premises and
+attribute caches. This mode also supports `--assertions --self-check`;
+`--count 100000` includes temporary-monomial garbage-collection stress.
 
 ## The name
 

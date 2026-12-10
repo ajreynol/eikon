@@ -984,6 +984,42 @@ check already does. eikon checks before assigning. Its assertion-enabled
 unit test supplies a Boolean pre-rewriter returning an integer and checks
 that the pre-rewrite diagnostic fires before traversal or caching.
 
+## Polynomial normalization rejects Int monomials in Real polynomials
+
+`PolyNorm::mkPolyNorm` removes `TO_REAL` while normalizing arithmetic terms
+([arith_poly_norm.cpp:377-381](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_poly_norm.cpp#L377-L381)).
+An Int variable can therefore be a monomial in a Real polynomial. But
+`toNode` requires the monomial's type to be comparable to the requested
+type before multiplying by a non-unit coefficient
+([:280](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_poly_norm.cpp#L280)).
+Int and Real are not comparable under `TypeNode::isComparableTo`, although
+arithmetic multiplication accepts both as operands.
+
+We compiled a program against the pinned safe build's objects that makes
+an Int bound variable `i`, a Real bound variable `r`, and calls
+`PolyNorm::getPolyNorm` on `(- (+ (* r r) (to_real i)))`. The input passes
+`getType(true)`. The safe objects print:
+
+```text
+(- (+ (* r r) (to_real i))) : Real
+(+ (* (- 1.0) i) (* (- 1.0) (* r r))) : Real
+```
+
+The result also passes `getType(true)`. Recompiling only the pinned
+`arith_poly_norm.cpp` with `-DCVC5_ASSERTIONS` and linking it in place of
+the safe object's implementation aborts at line 280:
+
+```text
+Check failure
+ t.getType().isComparableTo(tn)
+```
+
+**Suggested change:** also permit an Int monomial when reconstructing a
+Real polynomial, matching the arithmetic type rule's promotion. eikon
+does so; its assertion and semantic regressions retain the mixed case.
+The release-reference comparison remains exact because only the assertion
+changes. This does not change safe-build normal forms or solver answers.
+
 ## Code that nothing reaches
 
 - The `SEQ_NTH` arm of `Evaluator::evalInternal`
