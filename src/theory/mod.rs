@@ -6,6 +6,7 @@ pub mod booleans;
 pub mod builtin;
 pub mod bv;
 pub mod datatypes;
+pub mod evaluator;
 pub mod quantifiers;
 pub mod sets;
 pub mod strings;

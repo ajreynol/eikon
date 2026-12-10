@@ -389,6 +389,17 @@ compare. Meanwhile:
   run on trackers too, values that count their copies as nodes count their
   references, and both sides print the order in which the counts reach 0.
   That order must be the same.
+- **Evaluation against cvc5's.** `scripts/compare-nodes --evaluator` uses
+  the same drivers to compare `Evaluator(nullptr, alphaCard)`: returned
+  constants (their text and ids), failed evaluations, substitutions,
+  duplicate substitution keys, cached evaluations, function constants and
+  lambda applications. It also compares `GenericOp`'s indices and operator
+  conversions, including symbolic, evaluatable, negative and overflowing
+  indices, and the resulting types. The visited maps have at most one entry
+  because their hash iteration order is not shared. The optional rewriter
+  and its branches wait for `theory/rewriter`; until then `Evaluator::new`
+  takes only the optional alphabet cardinality. Its `eval` overloads take
+  one optional visited map, as for other trailing parameters.
 
 ## Where a cvc5 file is in eikon
 
@@ -993,6 +1004,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   types, with a suffix for a template argument (`NumberInfo<int64_t>` is
   `NumberInfo_i64`); the enum is named for what it holds when cvc5 gives it
   no name (`OptionInfo::valueInfo` is a `ValueInfoVariant`).
+- A tagged union is an enum carrying the active payload, with the tag's
+  names as variants (`EvalResult::RATIONAL(Rational)`). Its explicit copy
+  constructor, assignment and destructor become `Clone`, moves and drop;
+  reading its fields uses accessors named for them (`d_rat()`), since safe
+  Rust cannot read an inactive union member.
 - `std::stoll`, `std::stoull` and `std::to_string`, whose results decide
   which option values cvc5 accepts, keep their C++ names in
   [src/base/std_string.rs](../src/base/std_string.rs), as `strtoll` and

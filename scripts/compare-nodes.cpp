@@ -109,6 +109,15 @@
 //                         <getId> n=<number of indices> <getIndices>...
 //                         <getInternalId> abs=t|f <getUnpurifiedForm>
 //
+//   EV <alpha> <i> <n> <arg> <val>... [<key> <val>...]
+//                         Evaluator(nullptr, alpha), n substitution pairs and
+//                         the remaining pairs a visited map; prints result id
+//                         and text, or null, without pushing it
+//   GP <kind>             GenericOp(kind), pushed
+//   GO <kind> <i>...      getOperatorForIndices, pushed (possibly null)
+//   GI <kind> <i>         getIndicesForOperator, prints indices' ids
+//   GC <i>                getConcreteApp(live[i]), pushed
+//
 // F, L, P and I print the name of the skolem (its VarNameAttr) after its id.
 //
 // The operations whose name begins with c use context-dependent objects of
@@ -159,6 +168,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "context/cdhashmap.h"
@@ -183,6 +193,8 @@
 #include "smt/model.h"
 #include "theory/datatypes/sygus_datatype_utils.h"
 #include "theory/type_enumerator.h"
+#include "theory/evaluator.h"
+#include "theory/builtin/generic_op.h"
 #include "util/cardinality.h"
 #include "util/bitvector.h"
 #include "util/cardinality_class.h"
@@ -395,6 +407,49 @@ static Kind kindOf(const std::string& k)
       {"WITNESS", Kind::WITNESS},
       {"APPLY_UF", Kind::APPLY_UF},
       {"HO_APPLY", Kind::HO_APPLY},
+      {"BITVECTOR_LSHR", Kind::BITVECTOR_LSHR},
+      {"CONST_BOOLEAN", Kind::CONST_BOOLEAN},
+      {"CONST_RATIONAL", Kind::CONST_RATIONAL},
+      {"CONST_INTEGER", Kind::CONST_INTEGER},
+      {"UNINTERPRETED_SORT_VALUE", Kind::UNINTERPRETED_SORT_VALUE},
+      {"NONLINEAR_MULT", Kind::NONLINEAR_MULT},
+      {"DIVISION", Kind::DIVISION},
+      {"DIVISION_TOTAL", Kind::DIVISION_TOTAL},
+      {"INTS_DIVISION", Kind::INTS_DIVISION},
+      {"INTS_DIVISION_TOTAL", Kind::INTS_DIVISION_TOTAL},
+      {"INTS_MODULUS", Kind::INTS_MODULUS},
+      {"INTS_MODULUS_TOTAL", Kind::INTS_MODULUS_TOTAL},
+      {"GEQ", Kind::GEQ},
+      {"GT", Kind::GT},
+      {"ABS", Kind::ABS},
+      {"TO_REAL", Kind::TO_REAL},
+      {"TO_INTEGER", Kind::TO_INTEGER},
+      {"IS_INTEGER", Kind::IS_INTEGER},
+      {"POW2", Kind::POW2},
+      {"INTS_ISPOW2", Kind::INTS_ISPOW2},
+      {"INTS_LOG2", Kind::INTS_LOG2},
+      {"CONST_STRING", Kind::CONST_STRING},
+      {"SEQ_NTH", Kind::SEQ_NTH},
+      {"CONST_BITVECTOR", Kind::CONST_BITVECTOR},
+      {"BITVECTOR_NEG", Kind::BITVECTOR_NEG},
+      {"BITVECTOR_XOR", Kind::BITVECTOR_XOR},
+      {"BITVECTOR_UDIV", Kind::BITVECTOR_UDIV},
+      {"BITVECTOR_UREM", Kind::BITVECTOR_UREM},
+      {"BITVECTOR_ASHR", Kind::BITVECTOR_ASHR},
+      {"BITVECTOR_SLT", Kind::BITVECTOR_SLT},
+      {"BITVECTOR_ULE", Kind::BITVECTOR_ULE},
+      {"BITVECTOR_UGT", Kind::BITVECTOR_UGT},
+      {"BITVECTOR_SGT", Kind::BITVECTOR_SGT},
+      {"BITVECTOR_SGE", Kind::BITVECTOR_SGE},
+      {"BITVECTOR_UGE", Kind::BITVECTOR_UGE},
+      {"BITVECTOR_UBV_TO_INT", Kind::BITVECTOR_UBV_TO_INT},
+      {"BITVECTOR_SBV_TO_INT", Kind::BITVECTOR_SBV_TO_INT},
+      {"CONST_BITVECTOR_SYMBOLIC", Kind::CONST_BITVECTOR_SYMBOLIC},
+      {"BITVECTOR_SIZE", Kind::BITVECTOR_SIZE},
+      {"DIVISIBLE", Kind::DIVISIBLE},
+      {"BITVECTOR_BIT", Kind::BITVECTOR_BIT},
+      {"APPLY_UPDATER", Kind::APPLY_UPDATER},
+      {"APPLY_INDEXED_SYMBOLIC", Kind::APPLY_INDEXED_SYMBOLIC},
   };
   return kinds.at(k);
 }
@@ -855,6 +910,36 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
+    if (op == "EV")
+    {
+      uint32_t alpha;
+      size_t i, count, a, v;
+      in >> alpha >> i >> count;
+      std::vector<Node> args, vals;
+      for (size_t j = 0; j < count; j++)
+      {
+        in >> a >> v;
+        args.push_back(live[a]);
+        vals.push_back(live[v]);
+      }
+      std::unordered_map<Node, Node> visited;
+      while (in >> a >> v) { visited[live[a]] = live[v]; }
+      Node r = theory::Evaluator(nullptr, alpha).eval(live[i], args, vals, visited);
+      if (r.isNull()) { std::cout << "ev= null\n"; }
+      else { std::cout << "ev= " << r.getId() << " p= " << r << "\n"; }
+      continue;
+    }
+    if (op == "GI")
+    {
+      std::string k;
+      size_t i;
+      in >> k >> i;
+      std::vector<Node> indices = GenericOp::getIndicesForOperator(kindOf(k), live[i]);
+      std::cout << "gi= n=" << indices.size();
+      for (const Node& index : indices) { std::cout << " " << index.getId(); }
+      std::cout << "\n";
+      continue;
+    }
     if (op == "D")
     {
       size_t i;
@@ -1267,6 +1352,27 @@ int main()
       in >> t >> a >> b;
       n = op == "M" ? NodeManager::mkGroundTerm(typeOf(nm, t, a, b))
                     : NodeManager::mkGroundValue(typeOf(nm, t, a, b));
+    }
+    else if (op == "GP")
+    {
+      std::string k;
+      in >> k;
+      n = nm.mkConst(GenericOp(kindOf(k)));
+    }
+    else if (op == "GO")
+    {
+      std::string k;
+      size_t i;
+      in >> k;
+      std::vector<Node> indices;
+      while (in >> i) { indices.push_back(live[i]); }
+      n = GenericOp::getOperatorForIndices(&nm, kindOf(k), indices);
+    }
+    else if (op == "GC")
+    {
+      size_t i;
+      in >> i;
+      n = GenericOp::getConcreteApp(live[i]);
     }
     else if (op == "SB")
     {

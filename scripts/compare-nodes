@@ -117,6 +117,7 @@ machine, as one did when it printed a shared term without sharing in a type
 error.
 
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
+                             [--evaluator]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
 Exit status: 0 same, 1 different, 2 could not run.
@@ -1245,12 +1246,204 @@ def script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def evaluator_script(seed, count):
+    """Focused evaluation/indexed-operator cases using the same node drivers.
+
+    Every query compares the result's value and id. Inputs stay live, so later
+    ids also expose temporary node creation and reuse. The visited map has at
+    most one entry: unordered-map iteration order is not shared with cvc5.
+    """
+    rng = random.Random(seed)
+    lines = []
+    made = 0
+
+    def push(line):
+        nonlocal made
+        lines.append(line)
+        made += 1
+        return made - 1
+
+    def node(kind, *children):
+        return push(f"N {kind} " + " ".join(map(str, children)))
+
+    def query(n, subst=(), visited=(), alpha=196608):
+        lines.append(f"EV {alpha} {n} {len(subst)} "
+                     + " ".join(f"{a} {v}" for a, v in list(subst) + list(visited)))
+
+    def integer(n):
+        return push(f"Z {n}")
+
+    def constant(sort):
+        if sort == "B":
+            return push(f"C {rng.randrange(2)}")
+        if sort == "I":
+            return integer(rng.choice([-257, -5, -1, 0, 1, 2, 3, 8, 32, 256, 257, 1024]))
+        if sort == "R":
+            return push(f"Q {rng.randint(-20, 20)} {rng.randint(1, 7)}")
+        if sort == "G":
+            chars = [rng.choice(CHARS + [48, 49, 50, 65, 90, 97, 122])
+                     for _ in range(rng.randrange(8))]
+            return push("A " + (",".join(map(str, chars)) or "-"))
+        width = int(sort[1:])
+        return push(f"U CONST_BITVECTOR {width} {rng.getrandbits(min(width, 64))}")
+
+    # Cache values and duplicate substitutions; unsupported branches are not
+    # short-circuited by the evaluator without a rewriter.
+    x = push("B x I")
+    y = push("B y I")
+    one, two = integer(1), integer(2)
+    t = node("ADD", x, one)
+    query(t)
+    query(t, [(x, two)])
+    query(t, [(x, one), (x, two)])
+    query(t, [(x, two)], [(t, x)])
+    query(t, [(y, two)], [(x, y)])
+    query(t, visited=[(x, two)])
+    query(t, [(x, node("ADD", one, two))])
+    query(node("ITE", push("C 1"), one, t))
+    # Lambda applications without a rewriter, and function-array constants.
+    bvl = node("BOUND_VAR_LIST", x)
+    lam = node("LAMBDA", bvl, node("ADD", x, one))
+    query(node("APPLY_UF", lam, two), [(x, integer(7))])
+    fun = push("M F B I")
+    query(node("APPLY_UF", fun, push("C 0")))
+    query(node("APPLY_UF", fun, push("C 1")))
+    # Uninterpreted sort values, equal and unequal, are supported constants.
+    u = push("UV N0 0")
+    v = push("UV N0 1")
+    query(node("EQUAL", u, u))
+    query(node("EQUAL", u, v))
+    # SEQ_NTH accepts sequences, which have no EvalResult representation.
+    query(node("SEQ_NTH", push("M Q I"), integer(0)))
+    # Testers and updaters use datatype indices rather than numeric indices.
+    ctor = push("O C PII 0")
+    tester = push(f"GO APPLY_TESTER {ctor}")
+    lines.append(f"GI APPLY_TESTER {tester}")
+    selector = push("O S PII 0 1")
+    updater = push(f"GO APPLY_UPDATER {selector}")
+    lines.append(f"GI APPLY_UPDATER {updater}")
+
+    # Each signature is (kind, child sorts); result sorts come from cvc5's
+    # type checker. Include kinds this evaluator deliberately leaves invalid.
+    signatures = [(k, "B" * arity) for k, arity in
+                  [("NOT", 1), ("AND", 3), ("OR", 3), ("XOR", 2), ("IMPLIES", 2)]]
+    signatures += [(k, "II") for k in
+                   ["ADD", "SUB", "MULT", "NONLINEAR_MULT", "INTS_DIVISION",
+                    "INTS_DIVISION_TOTAL", "INTS_MODULUS", "INTS_MODULUS_TOTAL",
+                    "GEQ", "LEQ", "GT", "LT", "EQUAL", "DISTINCT"]]
+    signatures += [(k, "I") for k in ["NEG", "ABS", "TO_REAL", "POW2", "INTS_ISPOW2", "INTS_LOG2"]]
+    signatures += [(k, "RR") for k in ["ADD", "SUB", "MULT", "DIVISION", "DIVISION_TOTAL", "EQUAL"]]
+    signatures += [(k, "R") for k in ["NEG", "ABS", "TO_INTEGER", "IS_INTEGER"]]
+    signatures += [(k, sorts) for k, sorts in
+                   [("STRING_CONCAT", "GGG"), ("STRING_LENGTH", "G"),
+                    ("STRING_SUBSTR", "GII"),
+                    ("STRING_UPDATE", "GIG"), ("STRING_CHARAT", "GI"),
+                    ("STRING_CONTAINS", "GG"), ("STRING_INDEXOF", "GGI"),
+                    ("STRING_REPLACE", "GGG"), ("STRING_REPLACE_ALL", "GGG"),
+                    ("STRING_PREFIX", "GG"), ("STRING_SUFFIX", "GG"),
+                    ("STRING_ITOS", "I"), ("STRING_STOI", "G"),
+                    ("STRING_FROM_CODE", "I"), ("STRING_TO_CODE", "G"),
+                    ("STRING_REV", "G"), ("STRING_TO_LOWER", "G"),
+                    ("STRING_TO_UPPER", "G"), ("STRING_LEQ", "GG"), ("EQUAL", "GG")]]
+    bv_binary = ["BITVECTOR_ADD", "BITVECTOR_MULT", "BITVECTOR_AND", "BITVECTOR_OR",
+                 "BITVECTOR_XOR", "BITVECTOR_UDIV", "BITVECTOR_UREM", "BITVECTOR_SHL",
+                 "BITVECTOR_ASHR", "BITVECTOR_LSHR", "BITVECTOR_ULT", "BITVECTOR_SLT",
+                 "BITVECTOR_SLE", "BITVECTOR_ULE", "BITVECTOR_UGT", "BITVECTOR_SGT",
+                 "BITVECTOR_SGE", "BITVECTOR_UGE", "EQUAL", "BITVECTOR_CONCAT"]
+    bv_unary = ["BITVECTOR_NOT", "BITVECTOR_NEG", "BITVECTOR_UBV_TO_INT", "BITVECTOR_SBV_TO_INT", "BITVECTOR_SIZE"]
+    signatures += [(k, ["V8"] * n) for n, ks in [(1, bv_unary), (2, bv_binary)] for k in ks]
+    signatures += [("ITE", ["B", s, s]) for s in ("I", "R", "B", "G", "V8")]
+
+    indexed = ["DIVISIBLE", "REGEXP_REPEAT", "REGEXP_LOOP", "BITVECTOR_EXTRACT",
+               "BITVECTOR_REPEAT", "BITVECTOR_ZERO_EXTEND", "BITVECTOR_SIGN_EXTEND",
+               "BITVECTOR_ROTATE_LEFT", "BITVECTOR_ROTATE_RIGHT", "BITVECTOR_BIT", "INT_TO_BITVECTOR"]
+
+    def indexed_case(k):
+        if k == "BITVECTOR_EXTRACT":
+            low = rng.randrange(8)
+            values = [rng.randrange(low, 8), low]
+        elif k == "REGEXP_LOOP":
+            low = rng.randrange(4)
+            values = [low, low + rng.randrange(4)]
+        elif k == "BITVECTOR_BIT":
+            values = [rng.randrange(8)]
+        else:
+            values = [rng.randint(1, 4)]
+        indices = [integer(v) for v in values]
+        op = push(f"GO {k} " + " ".join(map(str, indices)))
+        lines.append(f"GI {k} {op}")
+        if k.startswith("REGEXP"):
+            arg = node("STRING_TO_REGEXP", constant("G"))
+        else:
+            arg = constant("I" if k in ("DIVISIBLE", "INT_TO_BITVECTOR") else "V8")
+        query(node(k, op, arg))
+        gp = push(f"GP {k}")
+        # Constant, evaluatable, symbolic, negative, overflowing and ill-typed
+        # concrete applications all go through the same conversion path.
+        mode = rng.randrange(6)
+        subst = []
+        if mode == 1:
+            indices[0] = node("ADD", integer(values[0] - 1), integer(1))
+        elif mode == 2:
+            var = push(f"B index{made} I")
+            subst = [(var, indices[0])]
+            indices[0] = var
+        elif mode == 3:
+            indices[0] = integer(-1)
+        elif mode == 4:
+            indices[0] = integer(1 << 32)
+        elif mode == 5 and k == "BITVECTOR_EXTRACT":
+            indices = [integer(0), integer(7)]
+        app = push(
+            "N APPLY_INDEXED_SYMBOLIC " + " ".join(map(str, [gp] + indices + [arg])))
+        push(f"GC {app}")
+        lines.append(f"Y {app} 1")
+        query(app, subst)
+
+    # Exercise every signature before sampling nested/substituted variants.
+    iteration = 0
+    while len(lines) < count or iteration < len(signatures) + len(indexed):
+        if iteration >= len(signatures) and (iteration < len(signatures) + len(indexed) or rng.random() < 0.25):
+            k = indexed[iteration - len(signatures)] if iteration < len(signatures) + len(indexed) else rng.choice(indexed)
+            indexed_case(k)
+        else:
+            k, sorts = signatures[iteration] if iteration < len(signatures) else rng.choice(signatures)
+            sorts = list(sorts)
+            if any(s == "V8" for s in sorts):
+                width = rng.choice([1, 4, 8, 32, 64])
+                sorts = [f"V{width}" if s == "V8" else s for s in sorts]
+            children = [constant(s) for s in sorts]
+            subst = []
+            if rng.random() < 0.65:
+                for i, sort in enumerate(sorts):
+                    if rng.random() < 0.5:
+                        var = push(f"B v{made} {sort}")
+                        subst.append((var, children[i]))
+                        children[i] = var
+            n = node(k, *children)
+            query(n, subst, alpha=rng.choice([128, 256, 196608]))
+            # Nested evaluation and reconstruction, with some results cached.
+            if rng.random() < 0.3:
+                query(node("EQUAL", n, n), subst)
+                query(node("EQUAL", n, n), subst, [(n, n)])
+        iteration += 1
+    # Internal symbolic bit-vectors: fixed and symbolic widths.
+    for width in (1, 8, 32, 64):
+        val = integer(rng.randint(-100, 100))
+        w = integer(width)
+        query(node("CONST_BITVECTOR_SYMBOLIC", val, w))
+        query(node("BITVECTOR_SIZE", node("CONST_BITVECTOR_SYMBOLIC", val, w)))
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=50000)
     ap.add_argument("--assertions", action="store_true",
                     help="build eikon with the assertions feature")
+    ap.add_argument("--evaluator", action="store_true",
+                    help="compare evaluation, substitutions, caches and indexed operators")
     ap.add_argument("--max-memory", type=int, default=2000,
                     help="stop a side that uses more than this many MB")
     ap.add_argument("--timeout", type=int, default=300,
@@ -1268,20 +1461,21 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = script(args.seed, args.count)
+    data = evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count)
     ref = run_limited([driver], data, args.max_memory, args.timeout)
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith("SZ"))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith("SZ"))
+               or line.startswith(("GP ", "GO ", "GC ")))
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
     skolems = sum(1 for line in lines if line[0] in "FLPI")
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
     grounds = sum(1 for line in lines if line[0] in "MV")
-    typed_ops = sum(1 for line in lines if line[0] in "GY")
-    errors = sum(1 for line, x in zip(lines, r) if line[0] in "GY" and x in ("E", "null"))
+    typed_ops = sum(1 for line in lines if line.split()[0] in ("G", "Y"))
+    errors = sum(1 for line, x in zip(lines, r) if line.split()[0] in ("G", "Y") and x in ("E", "null"))
     declared = sum(len(x.split()) for line, x in zip(lines, r) if line.startswith("DT"))
     consts = sum(1 for line, x in zip(lines, r) if line[0] == "K" and x == "t")
     indices = sum(1 for line in lines if line[0] == "J")
@@ -1295,16 +1489,21 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
+        if x.startswith("ev= "):
+            x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
         # a GR prints the ids of its datatypes before its grammar
         return [int(t) for t in x.split(" g= ")[0].split() if t.isdigit()]
 
-    enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line[0] == "E")
+    enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line.startswith("E "))
     base_r = next((ids(x)[0] for x in r if ids(x)), 0)
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
+        if x.startswith("ev= ") and " p= " in x:
+            head, text = x.split(" p= ", 1)
+            return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
             head, text = x.split(" g= ", 1)
             return rel(head, base) + " " + rel("g= " + text, base)
@@ -1340,6 +1539,8 @@ def main():
           f"{models} models and {cores} unsat cores printed, "
           f"{grammars} grammars resolved and printed, "
           f"{builtins} sygus terms converted or measured, "
+          f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
+          f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

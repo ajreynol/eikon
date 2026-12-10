@@ -16,8 +16,9 @@ them by name; the context-dependent
 objects of `src/context`; and the printers of `src/printer` (SMT-LIB and
 AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
 cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
-print. The rules of the port
-are in [docs/porting.md](docs/porting.md).
+print; and the evaluator (`src/theory/evaluator`), without its optional
+rewriter, with the conversions of symbolic indexed operators. The rules of
+the port are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
 
@@ -104,6 +105,8 @@ Python with the `tomli` package); set `PYTHON` to choose the interpreter.
 `scripts/compare-nodes` then compare eikon's generated code, numbers, term
 layer, context-dependent objects and printing (of terms, models, unsat
 cores and grammars) with cvc5's.
+`scripts/compare-nodes --evaluator` compares evaluation under substitutions,
+cached evaluations and indexed-operator conversions, including their node ids.
 
 ## The name
 
@@ -143,5 +146,7 @@ maintainer, who sets the scope, decides the pins and the differences Rust
 forces, and decides what reaches `main`; agents work on branches. That
 supervision does not check the port line by
 line against cvc5's C++. Whether eikon behaves as cvc5 does is for
-differential testing against cvc5 to establish, and nothing is compared yet.
+differential testing against cvc5 to establish. The utility, generated-code,
+term-layer and evaluator comparisons run now; solver verdicts and models
+await the solver.
 Whether an `unsat` is right is for pathos's verified checker, not for review.

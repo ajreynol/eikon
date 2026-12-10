@@ -40,6 +40,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/expr/skolem_manager.rs`, `src/expr/sygus_*`, `src/context/`,
   `src/printer/`, `src/smt/model.rs`, `src/proof/unsat_core.rs` or
   `src/theory/datatypes/*_utils.rs`.
+- `scripts/compare-nodes --evaluator` uses the same drivers for the evaluator
+  without a rewriter, substitutions, visited caches and indexed operators;
+  run it after changing `src/theory/evaluator.rs`,
+  `src/theory/builtin/generic_op.rs` or `rewriteApplyIndexedSymbolic`.
 
 ## Rules
 

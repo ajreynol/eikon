@@ -27,7 +27,9 @@ use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::TypeEnumerator;
+use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::datatypes::utils;
+use eikon::theory::evaluator::Evaluator;
 use eikon::util::hash::HashMap;
 use eikon::{
     BitVector, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft, BitVectorRotateRight,
@@ -193,6 +195,49 @@ fn kindOf(k: &str) -> Kind {
         "WITNESS" => Kind::WITNESS,
         "APPLY_UF" => Kind::APPLY_UF,
         "HO_APPLY" => Kind::HO_APPLY,
+        "BITVECTOR_LSHR" => Kind::BITVECTOR_LSHR,
+        "CONST_BOOLEAN" => Kind::CONST_BOOLEAN,
+        "CONST_RATIONAL" => Kind::CONST_RATIONAL,
+        "CONST_INTEGER" => Kind::CONST_INTEGER,
+        "UNINTERPRETED_SORT_VALUE" => Kind::UNINTERPRETED_SORT_VALUE,
+        "NONLINEAR_MULT" => Kind::NONLINEAR_MULT,
+        "DIVISION" => Kind::DIVISION,
+        "DIVISION_TOTAL" => Kind::DIVISION_TOTAL,
+        "INTS_DIVISION" => Kind::INTS_DIVISION,
+        "INTS_DIVISION_TOTAL" => Kind::INTS_DIVISION_TOTAL,
+        "INTS_MODULUS" => Kind::INTS_MODULUS,
+        "INTS_MODULUS_TOTAL" => Kind::INTS_MODULUS_TOTAL,
+        "GEQ" => Kind::GEQ,
+        "GT" => Kind::GT,
+        "ABS" => Kind::ABS,
+        "TO_REAL" => Kind::TO_REAL,
+        "TO_INTEGER" => Kind::TO_INTEGER,
+        "IS_INTEGER" => Kind::IS_INTEGER,
+        "POW2" => Kind::POW2,
+        "INTS_ISPOW2" => Kind::INTS_ISPOW2,
+        "INTS_LOG2" => Kind::INTS_LOG2,
+        "CONST_STRING" => Kind::CONST_STRING,
+        "SEQ_NTH" => Kind::SEQ_NTH,
+        "CONST_BITVECTOR" => Kind::CONST_BITVECTOR,
+        "BITVECTOR_NEG" => Kind::BITVECTOR_NEG,
+        "BITVECTOR_XOR" => Kind::BITVECTOR_XOR,
+        "BITVECTOR_UDIV" => Kind::BITVECTOR_UDIV,
+        "BITVECTOR_UREM" => Kind::BITVECTOR_UREM,
+        "BITVECTOR_ASHR" => Kind::BITVECTOR_ASHR,
+        "BITVECTOR_SLT" => Kind::BITVECTOR_SLT,
+        "BITVECTOR_ULE" => Kind::BITVECTOR_ULE,
+        "BITVECTOR_UGT" => Kind::BITVECTOR_UGT,
+        "BITVECTOR_SGT" => Kind::BITVECTOR_SGT,
+        "BITVECTOR_SGE" => Kind::BITVECTOR_SGE,
+        "BITVECTOR_UGE" => Kind::BITVECTOR_UGE,
+        "BITVECTOR_UBV_TO_INT" => Kind::BITVECTOR_UBV_TO_INT,
+        "BITVECTOR_SBV_TO_INT" => Kind::BITVECTOR_SBV_TO_INT,
+        "CONST_BITVECTOR_SYMBOLIC" => Kind::CONST_BITVECTOR_SYMBOLIC,
+        "BITVECTOR_SIZE" => Kind::BITVECTOR_SIZE,
+        "DIVISIBLE" => Kind::DIVISIBLE,
+        "BITVECTOR_BIT" => Kind::BITVECTOR_BIT,
+        "APPLY_UPDATER" => Kind::APPLY_UPDATER,
+        "APPLY_INDEXED_SYMBOLIC" => Kind::APPLY_INDEXED_SYMBOLIC,
         _ => panic!("unknown kind {k}"),
     }
 }
@@ -658,6 +703,43 @@ fn main() {
             contextOp(&f, &live, &mut cs, &mut out);
             continue;
         }
+        if f[0] == "EV" {
+            let alpha = f[1].parse().unwrap();
+            let i: usize = f[2].parse().unwrap();
+            let count: usize = f[3].parse().unwrap();
+            let mut args = Vec::new();
+            let mut vals = Vec::new();
+            for pair in f[4..4 + count * 2].as_chunks::<2>().0 {
+                args.push(live[pair[0].parse::<usize>().unwrap()].clone());
+                vals.push(live[pair[1].parse::<usize>().unwrap()].clone());
+            }
+            let mut visited = HashMap::default();
+            for pair in f[4 + count * 2..].as_chunks::<2>().0 {
+                visited.insert(
+                    live[pair[0].parse::<usize>().unwrap()].clone(),
+                    live[pair[1].parse::<usize>().unwrap()].clone(),
+                );
+            }
+            let r = Evaluator::new(Some(alpha)).eval(&live[i], &args, &vals, Some(&visited));
+            if r.isNull() {
+                writeln!(out, "ev= null").unwrap();
+            } else {
+                writeln!(out, "ev= {} p= {}", r.getId(), r.toString()).unwrap();
+            }
+            continue;
+        }
+        if f[0] == "GI" {
+            let indices = GenericOp::getIndicesForOperator(
+                kindOf(f[1]),
+                &live[f[2].parse::<usize>().unwrap()],
+            );
+            write!(out, "gi= n={}", indices.len()).unwrap();
+            for i in indices {
+                write!(out, " {}", i.getId()).unwrap();
+            }
+            writeln!(out).unwrap();
+            continue;
+        }
         if f[0] == "D" {
             let i: usize = f[1].parse().unwrap();
             // live[i] = live.back(); live.pop_back();
@@ -942,6 +1024,15 @@ fn main() {
         }
         let named = matches!(f[0], "F" | "L" | "P" | "I");
         let n = match f[0] {
+            "GP" => nm.mkConst(&GenericOp::new(kindOf(f[1]))),
+            "GO" => {
+                let indices: Vec<Node> = f[2..]
+                    .iter()
+                    .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                    .collect();
+                GenericOp::getOperatorForIndices(&nm, kindOf(f[1]), &indices)
+            }
+            "GC" => GenericOp::getConcreteApp(&live[f[1].parse::<usize>().unwrap()]),
             "F" | "L" | "I" => {
                 let first = if f[0] == "I" { 3 } else { 2 };
                 let children: Vec<Node> = f[first..]

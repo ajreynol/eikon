@@ -47,6 +47,7 @@ mod printer {
 }
 
 mod theory {
+    mod evaluator_white;
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;
     mod type_enumerator_white;

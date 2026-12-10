@@ -936,6 +936,19 @@ eikon leaves the check out, as safe mode never reaches it.
 
 ## Code that nothing reaches
 
+- The `SEQ_NTH` arm of `Evaluator::evalInternal`
+  ([evaluator.cpp:726-744](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L726-L744)):
+  it asserts that the operand is a string and reads its `EvalResult::STRING`.
+  But `SeqNthTypeRule` rejects strings, even with `check` false
+  ([theory_strings_type_rules.cpp:554-561](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_type_rules.cpp#L554-L561)).
+  For a sequence operand, evaluation fails earlier: `EvalResult` has no
+  sequence alternative, so `doEval` becomes false and the application is
+  reconstructed and returned as invalid. With the reference driver,
+  `Evaluator(nullptr).eval(SEQ_NTH("A", 0), {}, {})` throws
+  `TypeCheckingExceptionPrivate` ("expecting a sequence term in nth");
+  on `SEQ_NTH` of an empty integer sequence it returns null. The arm cannot
+  evaluate a well-typed term. eikon leaves it out; its evaluator comparison
+  includes `SEQ_NTH` of a sequence, which still returns null.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly
@@ -1010,7 +1023,8 @@ eikon leaves the check out, as safe mode never reaches it.
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
-eikon leaves out `hasCycles`, `getFixedCardinality`, the overloads of
+eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
+`getFixedCardinality`, the overloads of
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
 three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 options_listener.h and `getEliminateKind`; the others are in files it has not ported yet. It
