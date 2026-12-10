@@ -27,7 +27,8 @@ factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
 node construction (`src/theory/arith/rewriter/node_utils`), sum accumulation
 and product distribution (`src/theory/arith/rewriter/addition`), and arithmetic
 atom normalization (`src/theory/arith/rewriter/rewrite_atom`).
-String/sequence arithmetic entailment (`src/theory/strings/arith_entail`) and
+Constant-word utilities (`src/theory/strings/word`), string/sequence
+arithmetic entailment (`src/theory/strings/arith_entail`) and
 its arithmetic named rules are also ported. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
@@ -189,6 +190,11 @@ introduction, integer entailment, approximation witnesses, bounds, assumptions,
 explanations, caches and the three arithmetic string named rules. It also
 reproduces two documented C++ crashes in isolated processes and checks the
 corrected Rust results. It supports `--assertions --self-check`.
+
+`scripts/compare-nodes --words` compares constant string/sequence construction,
+character and element extraction, search, overlap, updates, splitting and
+reversal, including output parameters and node ids. It supports
+`--assertions --self-check`.
 
 ## The name
 

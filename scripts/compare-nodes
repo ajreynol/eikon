@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -2200,6 +2200,102 @@ def bv_rules_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def words_script(seed,count):
+    """Constant words: string/sequence dispatch, content, output nodes and ids."""
+    rng=random.Random(seed)
+    lines,types,values=[],[],[]
+    groups={t:[] for t in ["G","QI","QG","QB","QV4","QR"]}
+    def push(line,t,value=None,keep=False):
+        lines.append(line); i=len(types); types.append(t); values.append(value)
+        if line.startswith("SW ") and not line.startswith("SW split "): lines.append(f"G {i} 1")
+        if keep:
+            groups[t].append(i)
+            if len(groups[t])>100: groups[t][:]=groups[t][:10]+groups[t][-70:]
+        return i
+    def result(action,ns,t,value):
+        return push("SW "+action+" "+" ".join(map(str,ns)),t,value,keep=value is not None and len(value)<=80)
+    elem={"QI":[push(f"Z {i}","I") for i in [-1,0,1,3]],
+          "QG":[push("A "+s,"G") for s in ["-","65","128578,0"]],
+          "QB":[push(f"C {i}","B") for i in [0,1]],
+          "QV4":[push(f"U CONST_BITVECTOR 4 {i}","V4") for i in [0,1,15]],
+          "QR":[push(f"Q {n} {d}","R") for n,d in [(-1,1),(0,1),(1,2)]]}
+    for t in groups:
+        result("empty",[t],t,())
+        data=[[],[0],[1],[0,0],[0,1,0],[0,1,0,1],[1,0],[0,0,1]]
+        if t == "G":
+            code=[97,98,128578,0,196608,34,92]
+            data += [[2,3,4,5,6],([0]*35+[1]),([0]*18+[1])]
+            for word in data:
+                chars=tuple(code[i] for i in word)
+                push("A "+(",".join(map(str,chars)) or "-"),t,chars,True)
+        else:
+            code=elem[t]
+            data += [[0]*25+[1],[0]*17+[1]]
+            for word in data:
+                xs=tuple(code[i] for i in word)
+                push(f"SW sequence {t[1:]} "+" ".join(map(str,xs)),t,xs,True)
+    for t,pool in list(groups.items()):
+        original=list(pool)
+        for n in original:
+            v=values[n]
+            for action in ["length","isempty","repeated"]: lines.append(f"SW {action} {n}")
+            lines.append(f"SW chars {n}")
+            for c in v:
+                types.append(t); values.append((c,)); lines.append(f"G {len(types)-1} 1")
+            for j,c in enumerate(v): push(f"SW nth {n} {j}","I" if t == "G" else t[1:])
+            result("flatten",[n],t,v)
+            result("reverse",[n],t,tuple(reversed(v)))
+            for i in [0,len(v)//2,len(v)]:
+                result("substr",[n,i,"-"],t,v[i:])
+                result("substr",[n,i,len(v)-i],t,v[i:])
+                result("prefix",[n,i],t,v[:i])
+                result("suffix",[n,i],t,v[len(v)-i:])
+            for m in original:
+                w=values[m]
+                for action in ["hasprefix","hassuffix","overlap","roverlap","bidirectional"]: lines.append(f"SW {action} {n} {m}")
+                for rev in [0,1]:
+                    lines.append(f"SW hasoverlap {n} {m} {rev}")
+                    result("split",[n,m,rev,17],t,None)
+                for i in ["-",0,len(v),len(v)+1]:
+                    for action in ["find","rfind"]: lines.append(f"SW {action} {n} {m} {i}")
+                for i in [0,min(len(v),len(w)),max(len(v),len(w))+1]:
+                    for action in ["strncmp","rstrncmp"]: lines.append(f"SW {action} {n} {m} {i}")
+    for t in groups:
+        variable=push(f"B word_var_{t} {t}",t)
+        lines.append(f"SW isempty {variable}")
+    while len(lines)<count:
+        t=rng.choice(list(groups)); pool=groups[t]
+        n,m,v=rng.choices(pool,k=3); a,b,c=values[n],values[m],values[v]
+        choice=rng.randrange(12)
+        if choice==0:
+            ns=rng.choices(pool,k=rng.randrange(1,4))
+            result("flatten",ns,t,sum((values[i] for i in ns),()))
+        elif choice==1: result("reverse",[n],t,tuple(reversed(a)))
+        elif choice==2:
+            i=rng.randrange(len(a)+1); j=rng.randrange(len(a)-i+1)
+            result("substr",[n,i,j],t,a[i:i+j])
+        elif choice==3:
+            i=rng.randrange(len(a)+1); action=rng.choice(["prefix","suffix"])
+            result(action,[n,i],t,a[:i] if action == "prefix" else a[len(a)-i:])
+        elif choice==4:
+            i=rng.randrange(len(a)+3)
+            updated=a if i>=len(a) else a[:i]+b[:len(a)-i]+a[min(len(a),i+len(b)):]
+            result("update",[n,i,m],t,updated)
+        elif choice==5:
+            j=next((i for i in range(len(a)-len(b)+1) if a[i:i+len(b)] == b),-1)
+            replaced=a if j == -1 else a[:j]+c+a[j+len(b):]
+            result("replace",[n,m,v],t,replaced)
+        elif choice==6: result("split",[n,m,rng.randrange(2),rng.randrange(30)],t,None)
+        elif choice==7:
+            for action in ["find","rfind"]: lines.append(f"SW {action} {n} {m} {rng.choice(['-',0,len(a),len(a)+1])}")
+        elif choice==8:
+            for action in ["strncmp","rstrncmp"]: lines.append(f"SW {action} {n} {m} {rng.randrange(max(len(a),len(b))+3)}")
+        elif choice==9: lines.append(f"SW {rng.choice(['overlap','roverlap','hasprefix','hassuffix','bidirectional'])} {n} {m}")
+        elif choice==10: lines.append(f"SW {rng.choice(['length','isempty','repeated'])} {n}")
+        elif a: push(f"SW nth {n} {rng.randrange(len(a))}","I" if t == "G" else t[1:])
+    return "\n".join(lines)+"\n"
+
+
 def arith_entail_script(seed,count):
     """String arithmetic entailment, witnesses, bounds, assumptions and caches."""
     rng=random.Random(seed)
@@ -3727,6 +3823,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--words", action="store_true",
+                    help="compare constant word construction, extraction, search, overlap, updates and splitting")
     ap.add_argument("--arith-entail", action="store_true",
                     help="compare string arithmetic entailment, assumptions, witnesses, bounds and caches")
     ap.add_argument("--arith-substitutions", action="store_true",
@@ -3752,13 +3850,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -3773,7 +3871,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (arith_entail_script(args.seed,args.count) if args.arith_entail else
+    data = (words_script(args.seed,args.count) if args.words else
+            arith_entail_script(args.seed,args.count) if args.arith_entail else
             arith_substitutions_script(args.seed,args.count) if args.arith_substitutions else
             substitutions_script(args.seed,args.count) if args.substitutions else
             aci_norm_script(args.seed, args.count) if args.aci_norm else
@@ -3801,8 +3900,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ")))
-               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ")))
+               or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
     made += 2*sum(line.startswith("AR decompose") for line in lines)
@@ -3828,7 +3927,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ")):
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -3837,12 +3936,13 @@ def main():
         # the first real node. Named-rule and premise failures can return it.
         return [int(t) for t in x.split(" g= ")[0].split() if t.isdigit() and t != "0"]
 
+    made += sum(len(ids(x)) for line,x in zip(lines,r) if line.startswith("SW chars "))
     enumerated = sum(len(ids(x)) for line, x in zip(lines, r) if line.startswith("E "))
     base_r = next((ids(x)[0] for x in r if ids(x)), 0)
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ")) and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -3915,6 +4015,7 @@ def main():
           f"{sum(line.startswith('AR ') for line in lines)} arithmetic atom helpers, "
           f"{sum(line.startswith('AC ') for line in lines)} ACI operations, "
           f"{sum(line.startswith('SS ') for line in lines)} substitution operations, "
+          f"{sum(line.startswith('SW ') for line in lines)} word operations, "
           f"{sum(line.startswith('SE ') for line in lines)} string arithmetic entailment operations, "
           f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "

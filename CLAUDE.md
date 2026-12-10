@@ -97,6 +97,9 @@ must match, where a cvc5 file goes, and what is still undecided).
   Word/getConcat helpers; also run `--arith-entail --assertions --self-check`.
   The release comparison isolates two documented reference crashes and checks
   their corrected Rust results.
+- `scripts/compare-nodes --words` compares the constant string/sequence Word
+  utilities, including output parameters and node ids. Run it after changing
+  `src/theory/strings/word.rs`; also run `--words --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

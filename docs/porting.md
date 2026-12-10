@@ -778,6 +778,24 @@ compare. Meanwhile:
   rewriting of nonlinear products from ordinary id comparisons. The string
   entailment helpers and sequence rewriter are the next consumers.
 
+  `scripts/compare-nodes --words` compares all of
+  `src/theory/strings/word.{h,cpp}`: empty/flattened constants, lengths,
+  singleton-word and element extraction, emptiness, prefix/suffix comparison,
+  forward/reverse search, prefix/suffix tests, updates, replacement, substring
+  extraction, directional/bidirectional overlap, repetition, constant splitting
+  and reversal. Both string and sequence branches are ported. Sequence
+  element types include Int, Real, Bool, BV and String; strings include null
+  and non-ASCII code points. The harness compares returned terms, element
+  types, multiple outputs, relative node ids, and splitConstant's updated
+  index even on failure. Raw substring/prefix/suffix operations retain the
+  payload utilities' in-range preconditions; updates also test offsets at and
+  beyond the end. Reverse-search offsets count from the end, as in cvc5.
+  Native tests port the upstream strings case and cover sequence reconstruction,
+  Unicode extraction, split direction/ties/failures and empty/nonconstant cases.
+  Optional substring lengths and search starts follow the existing String and
+  Sequence overload convention. This mode has the same assertion-only
+  self-check option. StringsEntail and SequencesRewriter remain ahead.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,

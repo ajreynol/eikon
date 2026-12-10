@@ -3,6 +3,13 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   SW empty sort; sequence element-sort i...; flatten i... construct words
+//   SW chars i; nth i n       extract singleton words/elements; retain results
+//   SW substr i start length|-; prefix|suffix i length; reverse i retain word
+//   SW update i offset j; replace i j k retain updated word
+//   SW split i j reverse initial-index retain remainder, print updated index
+//   SW length|isempty|repeated i; find|rfind i j offset|-; overlap|roverlap i j
+//   SW strncmp|rstrncmp i j n; hasprefix|hassuffix|bidirectional i j; hasoverlap i j rev
 //   SE new rec|-; drop engine   manage no-rewriter ArithEntail caches
 //   SE action engine i ...     engine is an index or temporary r0/r1 (rewriter)
 //   SE arith|length|geq engine i normalize arithmetic/lengths/comparisons; push
@@ -314,6 +321,8 @@
 // visible for direct tests as well as the rewriter methods.
 #include "theory/arith/arith_rewriter.cpp"
 #include "theory/strings/arith_entail.h"
+#include "theory/strings/word.h"
+#include "expr/sequence.h"
 #include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
@@ -1285,6 +1294,54 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if (op == "SW") {
+      using theory::strings::Word;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "chars") {size_t i; in >> i; auto chars=Word::getChars(live[i]); std::cout << "sw= len:" << chars.size(); for (const Node& c:chars) std::cout << " " << c.getId(); std::cout << " p= "; for (size_t j=0;j<chars.size();j++) std::cout << (j ? " | " : "") << chars[j]; std::cout << "\n"; live.insert(live.end(),chars.begin(),chars.end()); continue;}
+      if (action == "split") {size_t i,j,index; bool rev; in >> i >> j >> rev >> index; Node n=Word::splitConstant(live[i],live[j],index,rev); std::cout << "sw= index:" << index << " " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;}
+      if (action == "length" || action == "find" || action == "rfind" || action == "overlap" || action == "roverlap") {
+        size_t i,j,value; std::string start; in >> i;
+        if (action == "length") value=Word::getLength(live[i]);
+        else {in >> j >> start;
+          if (action == "find") value=start == "-" ? Word::find(live[i],live[j]) : Word::find(live[i],live[j],std::stoul(start));
+          else if (action == "rfind") value=start == "-" ? Word::rfind(live[i],live[j]) : Word::rfind(live[i],live[j],std::stoul(start));
+          else if (action == "overlap") value=Word::overlap(live[i],live[j]);
+          else value=Word::roverlap(live[i],live[j]);
+        }
+        std::cout << "sw= value:" << value << "\n"; continue;
+      }
+      if (action == "isempty" || action == "repeated" || action == "strncmp" || action == "rstrncmp" || action == "hasprefix" || action == "hassuffix" || action == "hasoverlap" || action == "bidirectional") {
+        size_t i,j,n; bool value,rev; in >> i;
+        if (action == "isempty") value=Word::isEmpty(live[i]);
+        else if (action == "repeated") value=Word::isRepeated(live[i]);
+        else {in >> j;
+          if (action == "strncmp" || action == "rstrncmp") {in >> n; value=action == "strncmp" ? Word::strncmp(live[i],live[j],n) : Word::rstrncmp(live[i],live[j],n);}
+          else if (action == "hasprefix") value=Word::hasPrefix(live[i],live[j]);
+          else if (action == "hassuffix") value=Word::hasSuffix(live[i],live[j]);
+          else if (action == "hasoverlap") {in >> rev; value=Word::hasOverlap(live[i],live[j],rev);}
+          else value=Word::hasBidirectionalOverlap(live[i],live[j]);
+        }
+        std::cout << "sw= " << tf(value) << "\n"; continue;
+      }
+      Node n;
+      if (action == "empty") {std::string t; in >> t; n=Word::mkEmptyWord(sortOf(nm,t));}
+      else if (action == "sequence") {std::string t; in >> t; TypeNode type=sortOf(nm,t); std::vector<Node> elems; size_t i; while(in >> i) elems.push_back(live[i]); n=nm.mkConst(Sequence(type,elems));}
+      else if (action == "flatten") {std::vector<Node> xs; size_t i; while(in >> i) xs.push_back(live[i]); n=Word::mkWordFlatten(xs);}
+      else {size_t i,j,k; std::string len; in >> i;
+        if (action == "reverse") n=Word::reverse(live[i]);
+        else {in >> j;
+          if (action == "nth") n=Word::getNth(live[i],j);
+          else if (action == "prefix") n=Word::prefix(live[i],j);
+          else if (action == "suffix") n=Word::suffix(live[i],j);
+          else if (action == "substr") {in >> len; n=len == "-" ? Word::substr(live[i],j) : Word::substr(live[i],j,std::stoul(len));}
+          else if (action == "update") {in >> k; n=Word::update(live[i],j,live[k]);}
+          else if (action == "replace") {in >> k; n=Word::replace(live[i],live[j],live[k]);}
+          else throw std::runtime_error("unknown word action");
+        }
+      }
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
     }
     if (op == "SE") {
       using theory::strings::ArithEntail;

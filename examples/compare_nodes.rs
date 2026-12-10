@@ -50,6 +50,7 @@ use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
+use eikon::theory::strings::word::Word;
 use eikon::theory::theory_id::{
     THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
 };
@@ -987,6 +988,113 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "SW" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "chars" {
+                let chars = Word::getChars(&live[idx(2)]);
+                write!(out, "sw= len:{}", chars.len()).unwrap();
+                for c in &chars {
+                    write!(out, " {}", c.getId()).unwrap();
+                }
+                writeln!(
+                    out,
+                    " p= {}",
+                    chars
+                        .iter()
+                        .map(|c| c.toString())
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                )
+                .unwrap();
+                live.extend(chars);
+                continue;
+            }
+            if f[1] == "split" {
+                let mut index = idx(5);
+                let n = Word::splitConstant(&live[idx(2)], &live[idx(3)], &mut index, f[4] == "1");
+                writeln!(out, "sw= index:{} {} p= {}", index, n.getId(), n.toString()).unwrap();
+                live.push(n);
+                continue;
+            }
+            if matches!(f[1], "length" | "find" | "rfind" | "overlap" | "roverlap") {
+                let x = &live[idx(2)];
+                let value = match f[1] {
+                    "length" => Word::getLength(x),
+                    "find" => Word::find(
+                        x,
+                        &live[idx(3)],
+                        if f[4] == "-" { None } else { Some(idx(4)) },
+                    ),
+                    "rfind" => Word::rfind(
+                        x,
+                        &live[idx(3)],
+                        if f[4] == "-" { None } else { Some(idx(4)) },
+                    ),
+                    "overlap" => Word::overlap(x, &live[idx(3)]),
+                    _ => Word::roverlap(x, &live[idx(3)]),
+                };
+                writeln!(out, "sw= value:{value}").unwrap();
+                continue;
+            }
+            if matches!(
+                f[1],
+                "isempty"
+                    | "repeated"
+                    | "strncmp"
+                    | "rstrncmp"
+                    | "hasprefix"
+                    | "hassuffix"
+                    | "hasoverlap"
+                    | "bidirectional"
+            ) {
+                let x = &live[idx(2)];
+                let value = match f[1] {
+                    "isempty" => Word::isEmpty(x),
+                    "repeated" => Word::isRepeated(x),
+                    "strncmp" => Word::strncmp(x, &live[idx(3)], idx(4)),
+                    "rstrncmp" => Word::rstrncmp(x, &live[idx(3)], idx(4)),
+                    "hasprefix" => Word::hasPrefix(x, &live[idx(3)]),
+                    "hassuffix" => Word::hasSuffix(x, &live[idx(3)]),
+                    "hasoverlap" => Word::hasOverlap(x, &live[idx(3)], f[4] == "1"),
+                    _ => Word::hasBidirectionalOverlap(x, &live[idx(3)]),
+                };
+                writeln!(out, "sw= {}", tf(value)).unwrap();
+                continue;
+            }
+            let n = match f[1] {
+                "empty" => Word::mkEmptyWord(&sortOf(&nm, &datatypes, f[2])),
+                "sequence" => {
+                    let t = sortOf(&nm, &datatypes, f[2]);
+                    let elems: Vec<_> = f[3..]
+                        .iter()
+                        .map(|s| live[s.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    nm.mkConst(&eikon::Sequence::new(&t, &elems))
+                }
+                "flatten" => Word::mkWordFlatten(
+                    &f[2..]
+                        .iter()
+                        .map(|s| live[s.parse::<usize>().unwrap()].clone())
+                        .collect::<Vec<_>>(),
+                ),
+                "nth" => Word::getNth(&live[idx(2)], idx(3)),
+                "prefix" => Word::prefix(&live[idx(2)], idx(3)),
+                "suffix" => Word::suffix(&live[idx(2)], idx(3)),
+                "substr" => Word::substr(
+                    &live[idx(2)],
+                    idx(3),
+                    if f[4] == "-" { None } else { Some(idx(4)) },
+                ),
+                "reverse" => Word::reverse(&live[idx(2)]),
+                "update" => Word::update(&live[idx(2)], idx(3), &live[idx(4)]),
+                "replace" => Word::replace(&live[idx(2)], &live[idx(3)], &live[idx(4)]),
+                other => panic!("unknown word action {other}"),
+            };
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "SE" {
