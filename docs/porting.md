@@ -278,7 +278,8 @@ how the comparisons treat them:
   cvc5's assertion also compares constants to nonconstant normal forms
   that can be equivalent ("The evaluator asserts equality of different
   equivalent rewrite results"). Returned values still match the safe build.
-- `RewriteRuleId::EvalUltBv`, `NegoEliminate` and `SdivoEliminate` print their
+- `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
+  and `UltSelf` print their
   names instead of aborting ("The BV
   rewrite-rule printer omits EvalUltBv"). The safe build disables traces,
   so normal rewriting does not print it. `compare-generated` applies the
@@ -464,6 +465,7 @@ compare. Meanwhile:
   applicability predicates, checked and unchecked `run`, child adapters,
   and a linear strategy using all 20 slots. It covers the ten core rules
   and 23 active constant-evaluation rules, 28 operator-elimination rules,
+  45 simplification rules,
   and the default `EmptyRule`.
   Cases include width 1 and widths beyond 64, zero divisors, boundary and
   oversized shifts, n-ary operations, extracts crossing concat boundaries,
@@ -480,8 +482,20 @@ compare. Meanwhile:
   independently. The tests eliminate the expansions' BV_SUB nodes before
   evaluation because the BV rewriter is not registered yet.
   `compare-generated` checks the incremental BV rule enum's order and names.
-  The full BV rewriter still waits for simplification,
-  normalization and polynomial normalization. The unused `AllRewriteRules`
+  The simplification cases cover ITE branch merging, bit tests, constant
+  shifts, division/remainder and multiplication by powers of two, XOR cleanup,
+  concatenation pull-up, extension comparisons, integer/BV conversion and
+  widened product comparisons. Native tests exhaust small-width ITE truth
+  tables, extension bounds, shifts and multiplication comparisons; independent
+  integer arithmetic checks products and negative integer conversions.
+  As in cvc5, `BvIteConstChildren` runs only after equal branches have been
+  eliminated to a fixpoint, and XOR cleanup retains an operand after earlier
+  constant normalization. These are calling conditions, preserved by the
+  comparison inputs and an ITE stage-order regression. The test evaluator
+  adapter converts BV ITE/COMP, binary DISTINCT, subtraction and nonzero
+  modulus into its supported primitives; the production evaluator is unchanged.
+  The full BV rewriter still waits for normalization and polynomial
+  normalization. The unused `AllRewriteRules`
   aggregate and dead BV evaluation entries are omitted as recorded in
   [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
 

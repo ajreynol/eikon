@@ -3,7 +3,7 @@
 //! Incremental rule identifiers and the RewriteRule, ApplyRuleToChildren and
 //! LinearRewriteStrategy templates, using the existing const-generic and
 //! static-member trait conventions. Only rules whose implementations have
-//! been ported are declared. Simplification and normalization rules wait.
+//! been ported are declared. Normalization rules wait.
 //! The unused AllRewriteRules aggregate is omitted.
 //! Dead EvalAnd/EvalOr/EvalXor, undefined EvalRotateLeft/EvalRotateRight
 //! and the undefined UdivEliminate are omitted; see
@@ -81,6 +81,51 @@ pub enum RewriteRuleId {
     EvalComp,
     EvalConstBvSym,
     EvalEagerAtom,
+    BvIteConstCond,
+    BvIteEqualChildren,
+    BvIteConstChildren,
+    BvIteEqualCond,
+    BvIteMergeThenIf,
+    BvIteMergeElseIf,
+    BvIteMergeThenElse,
+    BvIteMergeElseElse,
+    BvComp,
+    ShlByConst,
+    LshrByConst,
+    AshrByConst,
+    AndOrXorConcatPullUp,
+    XorOnes,
+    XorZero,
+    NotIdemp,
+    UltZero,
+    UltSelf,
+    UleZero,
+    UleSelf,
+    ZeroUle,
+    UleMax,
+    MultPow2,
+    MultSlice,
+    ExtractMultLeadingBit,
+    NegIdemp,
+    UdivPow2,
+    UdivZero,
+    UdivOne,
+    UremPow2,
+    UremOne,
+    UremSelf,
+    ShiftZero,
+    UgtUrem,
+    UltOne,
+    UltOnes,
+    SltSelf,
+    MergeSignExtend,
+    SignExtendEqConst,
+    SignExtendUltConst,
+    ZeroExtendUltConst,
+    IneqElimConversion,
+    UltAddOne,
+    MultSltMult,
+    BitConst,
 }
 pub use RewriteRuleId::*;
 
@@ -117,18 +162,18 @@ impl fmt::Display for RewriteRuleId {
             Self::SmodEliminate => "SmodEliminate",
             Self::SremEliminate => "SremEliminate",
             Self::ZeroExtendEliminate => "ZeroExtendEliminate",
-            // Upstream omits this printer case; see "The BV rewrite-rule
+            // Corrected upstream printer case; see "The BV rewrite-rule
             // printer omits EvalUltBv" in cvc5-changes.md.
             Self::NegoEliminate => "NegoEliminate",
             Self::UaddoEliminate => "UaddoEliminate",
             Self::SaddoEliminate => "SaddoEliminate",
             Self::UmuloEliminate => "UmuloEliminate",
             Self::SmuloEliminate => "SmuloEliminate",
-            // cvc5 prints SsuboEliminate here; see "The BV rewrite-rule
+            // Corrected upstream printer case; see "The BV rewrite-rule
             // printer omits EvalUltBv" in cvc5-changes.md.
             Self::UsuboEliminate => "UsuboEliminate",
             Self::SsuboEliminate => "SsuboEliminate",
-            // Upstream omits this printer case; see "The BV rewrite-rule
+            // Corrected upstream printer case; see "The BV rewrite-rule
             // printer omits EvalUltBv" in cvc5-changes.md.
             Self::SdivoEliminate => "SdivoEliminate",
             Self::SizeEliminate => "SizeEliminate",
@@ -143,7 +188,7 @@ impl fmt::Display for RewriteRuleId {
             Self::EvalLshr => "EvalLshr",
             Self::EvalAshr => "EvalAshr",
             Self::EvalUlt => "EvalUlt",
-            // Upstream omits this printer case; see "The BV rewrite-rule
+            // Corrected upstream printer case; see "The BV rewrite-rule
             // printer omits EvalUltBv" in cvc5-changes.md.
             Self::EvalUltBv => "EvalUltBv",
             Self::EvalUle => "EvalUle",
@@ -157,6 +202,55 @@ impl fmt::Display for RewriteRuleId {
             Self::EvalComp => "EvalComp",
             Self::EvalConstBvSym => "EvalConstBvSym",
             Self::EvalEagerAtom => "EvalEagerAtom",
+            Self::BvIteConstCond => "BvIteConstCond",
+            Self::BvIteEqualChildren => "BvIteEqualChildren",
+            Self::BvIteConstChildren => "BvIteConstChildren",
+            Self::BvIteEqualCond => "BvIteEqualCond",
+            Self::BvIteMergeThenIf => "BvIteMergeThenIf",
+            Self::BvIteMergeElseIf => "BvIteMergeElseIf",
+            Self::BvIteMergeThenElse => "BvIteMergeThenElse",
+            Self::BvIteMergeElseElse => "BvIteMergeElseElse",
+            Self::BvComp => "BvComp",
+            Self::ShlByConst => "ShlByConst",
+            Self::LshrByConst => "LshrByConst",
+            Self::AshrByConst => "AshrByConst",
+            Self::AndOrXorConcatPullUp => "AndOrXorConcatPullUp",
+            Self::XorOnes => "XorOnes",
+            Self::XorZero => "XorZero",
+            Self::NotIdemp => "NotIdemp",
+            Self::UltZero => "UltZero",
+            // Corrected upstream printer case; see "The BV rewrite-rule
+            // printer omits EvalUltBv" in cvc5-changes.md.
+            Self::UltSelf => "UltSelf",
+            Self::UleZero => "UleZero",
+            Self::UleSelf => "UleSelf",
+            Self::ZeroUle => "ZeroUle",
+            Self::UleMax => "UleMax",
+            Self::MultPow2 => "MultPow2",
+            Self::MultSlice => "MultSlice",
+            Self::ExtractMultLeadingBit => "ExtractMultLeadingBit",
+            Self::NegIdemp => "NegIdemp",
+            Self::UdivPow2 => "UdivPow2",
+            Self::UdivZero => "UdivZero",
+            Self::UdivOne => "UdivOne",
+            Self::UremPow2 => "UremPow2",
+            Self::UremOne => "UremOne",
+            Self::UremSelf => "UremSelf",
+            Self::ShiftZero => "ShiftZero",
+            Self::UgtUrem => "UgtUrem",
+            Self::UltOne => "UltOne",
+            Self::UltOnes => "UltOnes",
+            // Corrected upstream printer case; see "The BV rewrite-rule
+            // printer omits EvalUltBv" in cvc5-changes.md.
+            Self::SltSelf => "SltSelf",
+            Self::MergeSignExtend => "MergeSignExtend",
+            Self::SignExtendEqConst => "SignExtendEqConst",
+            Self::SignExtendUltConst => "SignExtendUltConst",
+            Self::ZeroExtendUltConst => "ZeroExtendUltConst",
+            Self::IneqElimConversion => "IneqElimConversion",
+            Self::UltAddOne => "UltAddOne",
+            Self::MultSltMult => "MultSltMult",
+            Self::BitConst => "BitConst",
         })
     }
 }

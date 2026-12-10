@@ -615,7 +615,7 @@ def main():
     theirs = dict(re.findall(r'case (\w+): out << "([^"]+)";', cpp))
     # Upstream omits or misnames these rule ids; use the documented correction.
     # See "The BV rewrite-rule printer omits EvalUltBv" in cvc5-changes.md.
-    for rule in ("EvalUltBv", "NegoEliminate", "SdivoEliminate", "UsuboEliminate"):
+    for rule in ("EvalUltBv", "NegoEliminate", "SdivoEliminate", "UsuboEliminate", "SltSelf", "UltSelf"):
         theirs[rule] = rule
     ok &= compare("BV RewriteRuleId: ported printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)

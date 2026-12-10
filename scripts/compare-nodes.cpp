@@ -216,6 +216,7 @@
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewrite_rules_core.h"
+#include "theory/bv/theory_bv_rewrite_rules_simplification.h"
 #include "theory/bv/theory_bv_rewrite_rules_operator_elimination.h"
 #include "theory/bv/theory_bv_rewrite_rules_constant_evaluation.h"
 #include "theory/booleans/theory_bool_rewriter.h"
@@ -1038,6 +1039,51 @@ static std::pair<bool, Node> bvRule(const std::string& rule, const std::string& 
   if (rule == "UsuboEliminate") return bvRuleOp<UsuboEliminate>(op, checked, kind, n);
   if (rule == "SsuboEliminate") return bvRuleOp<SsuboEliminate>(op, checked, kind, n);
   if (rule == "SdivoEliminate") return bvRuleOp<SdivoEliminate>(op, checked, kind, n);
+  if (rule == "BitConst") return bvRuleOp<BitConst>(op, checked, kind, n);
+  if (rule == "BvIteConstCond") return bvRuleOp<BvIteConstCond>(op, checked, kind, n);
+  if (rule == "BvIteEqualChildren") return bvRuleOp<BvIteEqualChildren>(op, checked, kind, n);
+  if (rule == "BvIteConstChildren") return bvRuleOp<BvIteConstChildren>(op, checked, kind, n);
+  if (rule == "BvIteEqualCond") return bvRuleOp<BvIteEqualCond>(op, checked, kind, n);
+  if (rule == "BvIteMergeThenIf") return bvRuleOp<BvIteMergeThenIf>(op, checked, kind, n);
+  if (rule == "BvIteMergeElseIf") return bvRuleOp<BvIteMergeElseIf>(op, checked, kind, n);
+  if (rule == "BvIteMergeThenElse") return bvRuleOp<BvIteMergeThenElse>(op, checked, kind, n);
+  if (rule == "BvIteMergeElseElse") return bvRuleOp<BvIteMergeElseElse>(op, checked, kind, n);
+  if (rule == "BvComp") return bvRuleOp<BvComp>(op, checked, kind, n);
+  if (rule == "ShlByConst") return bvRuleOp<ShlByConst>(op, checked, kind, n);
+  if (rule == "LshrByConst") return bvRuleOp<LshrByConst>(op, checked, kind, n);
+  if (rule == "AshrByConst") return bvRuleOp<AshrByConst>(op, checked, kind, n);
+  if (rule == "AndOrXorConcatPullUp") return bvRuleOp<AndOrXorConcatPullUp>(op, checked, kind, n);
+  if (rule == "XorOnes") return bvRuleOp<XorOnes>(op, checked, kind, n);
+  if (rule == "XorZero") return bvRuleOp<XorZero>(op, checked, kind, n);
+  if (rule == "NotIdemp") return bvRuleOp<NotIdemp>(op, checked, kind, n);
+  if (rule == "UltZero") return bvRuleOp<UltZero>(op, checked, kind, n);
+  if (rule == "UltOne") return bvRuleOp<UltOne>(op, checked, kind, n);
+  if (rule == "UltOnes") return bvRuleOp<UltOnes>(op, checked, kind, n);
+  if (rule == "UltSelf") return bvRuleOp<UltSelf>(op, checked, kind, n);
+  if (rule == "UleZero") return bvRuleOp<UleZero>(op, checked, kind, n);
+  if (rule == "UleSelf") return bvRuleOp<UleSelf>(op, checked, kind, n);
+  if (rule == "ZeroUle") return bvRuleOp<ZeroUle>(op, checked, kind, n);
+  if (rule == "UleMax") return bvRuleOp<UleMax>(op, checked, kind, n);
+  if (rule == "SltSelf") return bvRuleOp<SltSelf>(op, checked, kind, n);
+  if (rule == "MultPow2") return bvRuleOp<MultPow2>(op, checked, kind, n);
+  if (rule == "ExtractMultLeadingBit") return bvRuleOp<ExtractMultLeadingBit>(op, checked, kind, n);
+  if (rule == "NegIdemp") return bvRuleOp<NegIdemp>(op, checked, kind, n);
+  if (rule == "UdivPow2") return bvRuleOp<UdivPow2>(op, checked, kind, n);
+  if (rule == "UdivZero") return bvRuleOp<UdivZero>(op, checked, kind, n);
+  if (rule == "UdivOne") return bvRuleOp<UdivOne>(op, checked, kind, n);
+  if (rule == "UremPow2") return bvRuleOp<UremPow2>(op, checked, kind, n);
+  if (rule == "UremOne") return bvRuleOp<UremOne>(op, checked, kind, n);
+  if (rule == "UremSelf") return bvRuleOp<UremSelf>(op, checked, kind, n);
+  if (rule == "ShiftZero") return bvRuleOp<ShiftZero>(op, checked, kind, n);
+  if (rule == "UgtUrem") return bvRuleOp<UgtUrem>(op, checked, kind, n);
+  if (rule == "MergeSignExtend") return bvRuleOp<MergeSignExtend>(op, checked, kind, n);
+  if (rule == "SignExtendEqConst") return bvRuleOp<SignExtendEqConst>(op, checked, kind, n);
+  if (rule == "ZeroExtendUltConst") return bvRuleOp<ZeroExtendUltConst>(op, checked, kind, n);
+  if (rule == "SignExtendUltConst") return bvRuleOp<SignExtendUltConst>(op, checked, kind, n);
+  if (rule == "IneqElimConversion") return bvRuleOp<IneqElimConversion>(op, checked, kind, n);
+  if (rule == "MultSlice") return bvRuleOp<MultSlice>(op, checked, kind, n);
+  if (rule == "UltAddOne") return bvRuleOp<UltAddOne>(op, checked, kind, n);
+  if (rule == "MultSltMult") return bvRuleOp<MultSltMult>(op, checked, kind, n);
   std::abort();
 }
 static Node bvLinear(const Node& n)
@@ -1714,6 +1760,7 @@ int main()
       if (k == "REGEXP_REPEAT") n = nm.mkConst(RegExpRepeat(a));
       else if (k == "REGEXP_LOOP") n = nm.mkConst(RegExpLoop(a, b));
       else if (k == "BITVECTOR_EXTRACT") n = nm.mkConst(BitVectorExtract(a, b));
+      else if (k == "BITVECTOR_BIT") n = nm.mkConst(BitVectorBit(a));
       else if (k == "BITVECTOR_ZERO_EXTEND") n = nm.mkConst(BitVectorZeroExtend(a));
       else if (k == "BITVECTOR_SIGN_EXTEND") n = nm.mkConst(BitVectorSignExtend(a));
       else if (k == "BITVECTOR_REPEAT") n = nm.mkConst(BitVectorRepeat(a));

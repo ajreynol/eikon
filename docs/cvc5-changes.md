@@ -1137,16 +1137,17 @@ This is observable when printing the internal enum; tracing is disabled in
 the safe build, so its normal rewrite execution does not print the rule.
 
 The same printer also omits `NegoEliminate` and `SdivoEliminate`, both of
-which have active specializations in the operator-elimination header.
+which have active specializations in the operator-elimination header, and
+`SltSelf` and `UltSelf`, which have active simplification specializations.
 The equivalent program printing either identifier also exits with SIGABRT
-at that default case; both were checked against the safe build's objects.
+at that default case; all four were checked against the safe build's objects.
 Its [`UsuboEliminate` case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L287)
 also prints `SsuboEliminate`, conflating unsigned
 and signed subtraction-overflow rules.
 
-**Suggested change:** add the three missing cases, e.g.
+**Suggested change:** add the five missing cases, e.g.
 `case EvalUltBv: out << "EvalUltBv"; return out;`.
 Correct the `UsuboEliminate` case to print its own name as well. eikon prints
-all four names and tests them. `compare-generated` applies this
+all six names and tests them. `compare-generated` applies this
 correction when comparing the printer table; direct rule comparisons do
 not print internal rule identifiers. No solver answer changes.

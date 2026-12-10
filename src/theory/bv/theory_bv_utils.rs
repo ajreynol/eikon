@@ -16,11 +16,19 @@ pub mod utils {
     use crate::Kind;
     use crate::expr::node::{Node, TNode};
     use crate::expr::node_manager::NodeManager;
-    use crate::util::bitvector::{BitVector, BitVectorExtract, BitVectorSignExtend};
+    use crate::util::bitvector::{
+        BitVector, BitVectorExtract, BitVectorRepeat, BitVectorSignExtend,
+    };
     use crate::util::integer::Integer;
+    use std::borrow::Borrow;
 
     pub fn getSize(node: &TNode) -> u32 {
         node.getType(None).getBitVectorSize()
+    }
+
+    pub fn getBit(node: &TNode, i: u32) -> bool {
+        Assert!(i < getSize(node) && node.getKind() == Kind::CONST_BITVECTOR);
+        *node.getConst::<BitVector>().extract(i, i).getValue() == 1u32
     }
 
     pub fn getExtractHigh(node: &TNode) -> u32 {
@@ -35,6 +43,42 @@ pub mod utils {
         node.getOperator()
             .getConst::<BitVectorSignExtend>()
             .d_signExtendAmount
+    }
+
+    pub fn isOnes(node: &TNode) -> bool {
+        if !node.isConst() {
+            return false;
+        }
+        node == &mkOnes(&node.getNodeManager(), getSize(node))
+    }
+    pub fn isZero(node: &TNode) -> bool {
+        if !node.isConst() {
+            return false;
+        }
+        node == &mkZero(&node.getNodeManager(), getSize(node))
+    }
+    pub fn isOne(node: &TNode) -> bool {
+        if !node.isConst() {
+            return false;
+        }
+        node == &mkOne(&node.getNodeManager(), getSize(node))
+    }
+    pub fn isPow2Const(node: &TNode, isNeg: &mut bool) -> u32 {
+        if node.getKind() != Kind::CONST_BITVECTOR {
+            return 0;
+        }
+        let bv = node.getConst::<BitVector>().clone();
+        let p = bv.isPow2();
+        if p != 0 {
+            *isNeg = false;
+            return p;
+        }
+        let p = (-bv).isPow2();
+        if p != 0 {
+            *isNeg = true;
+            return p;
+        }
+        0
     }
 
     pub fn isBvConstTerm(node: &TNode) -> bool {
@@ -79,6 +123,34 @@ pub mod utils {
     pub fn mkConst_bv(nm: &NodeManager, value: &BitVector) -> Node {
         nm.mkConst(value)
     }
+
+    /// Construct an associative/commutative node, retaining a singleton.
+    /// This template is defined in the upstream header.
+    pub fn mkNaryNode<N: Borrow<TNode>>(nm: &NodeManager, k: Kind, nodes: &[N]) -> Node {
+        Assert!(matches!(
+            k,
+            Kind::AND
+                | Kind::OR
+                | Kind::XOR
+                | Kind::BITVECTOR_AND
+                | Kind::BITVECTOR_OR
+                | Kind::BITVECTOR_XOR
+                | Kind::BITVECTOR_ADD
+                | Kind::BITVECTOR_SUB
+                | Kind::BITVECTOR_MULT
+        ));
+        if nodes.len() == 1 {
+            return Node::from(nodes[0].borrow());
+        }
+        let children: Vec<TNode> = nodes.iter().map(|n| n.borrow().clone()).collect();
+        nm.mkNode(k, children)
+    }
+
+    pub fn mkSignExtend(node: &TNode, amount: u32) -> Node {
+        let nm = node.getNodeManager();
+        let op = nm.mkConst(&BitVectorSignExtend::new(amount));
+        nm.mkNode(&op, node)
+    }
     pub fn mkExtract(node: &TNode, high: u32, low: u32) -> Node {
         let nm = node.getNodeManager();
         let extractOp = nm.mkConst(&BitVectorExtract::new(high, low));
@@ -99,5 +171,12 @@ pub mod utils {
         } else {
             children[0].clone()
         }
+    }
+
+    pub fn mkRepeat(node: &TNode, repeat: u32) -> Node {
+        Assert!(repeat != 0);
+        let nm = node.getNodeManager();
+        let rop = nm.mkConst(&BitVectorRepeat::new(repeat));
+        nm.mkNode(&rop, node)
     }
 }
