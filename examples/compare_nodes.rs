@@ -32,6 +32,7 @@ use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_utilities::castToReal;
+use eikon::theory::arith::rewriter::node_utils as an;
 use eikon::theory::arith::rewriter::ordering::{LeafNodeComparator, TermComparator};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
@@ -962,6 +963,67 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "AN" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            if f[1] == "atom" {
+                writeln!(
+                    out,
+                    "an= {}",
+                    if an::isAtom(&live[idx(2)]) { "t" } else { "f" }
+                )
+                .unwrap();
+                continue;
+            }
+            let n = match f[1] {
+                "bool" => an::mkConst(&nm, &(f[2] == "1")),
+                "int" => an::mkConst(&nm, &Integer::from(f[2].parse::<i64>().unwrap())),
+                "rational" => an::mkConst(&nm, &*live[idx(2)].getConst::<Rational>()),
+                "ran" => an::mkConst(
+                    &nm,
+                    &eikon::RealAlgebraicNumber::from(&*live[idx(2)].getConst::<Rational>()),
+                ),
+                "zero" => {
+                    let ns: Vec<_> = f[2..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    an::getZeroChild(&ns)
+                        .as_ref()
+                        .map_or_else(Node::null, Node::from)
+                }
+                "zeron" => an::getZeroChild(&live[idx(2)])
+                    .as_ref()
+                    .map_or_else(Node::null, Node::from),
+                "nonlinear" => an::mkNonlinearMult(
+                    &nm,
+                    &f[2..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect::<Vec<_>>(),
+                ),
+                "mult" => live[idx(2)]
+                    .getConst::<Rational>()
+                    .mkMultTerm(&live[idx(3)]),
+                "multran" => {
+                    eikon::RealAlgebraicNumber::from(&*live[idx(2)].getConst::<Rational>())
+                        .mkMultTerm(&live[idx(3)])
+                }
+                "multvec" => nm.mkMultTerm(
+                    &eikon::RealAlgebraicNumber::from(&*live[idx(2)].getConst::<Rational>()),
+                    f[3..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect(),
+                ),
+                "remove" => Node::from(an::removeToReal(&live[idx(2)])),
+                "ensure" => an::ensureReal(&live[idx(2)]),
+                "maybe" => an::maybeEnsureReal(&sortOf(&nm, &datatypes, f[2]), &live[idx(3)]),
+                _ => panic!("unknown arithmetic node helper"),
+            };
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "AO" {

@@ -3,6 +3,15 @@
 // prints the id of each node it makes. examples/compare_nodes.rs is eikon's
 // side. Each line of the script is one operation:
 //
+//   AN atom i            isAtom
+//   AN bool|int value    arithmetic mkConst overloads; push
+//   AN rational|ran i    mkConst from a Rational/RAN wrapper; push
+//   AN zero i...|zeron i getZeroChild of a vector/node; push null or first zero
+//   AN nonlinear i...   mkNonlinearMult; push
+//   AN mult|multran c m  mkMultTerm Rational/RAN overload; push
+//   AN multvec c i...   mkMultTerm with sorted factors; push
+//   AN remove|ensure i  removeToReal/ensureReal; push
+//   AN maybe type i     maybeEnsureReal; push
 //   AO leaf|term i j     LeafNodeComparator or TermComparator
 //   AO sortleaf|sortterm i... sort a vector by that comparator; dump its ids
 //   AS new|clear [m]      create or clear a monomial sum
@@ -242,6 +251,7 @@
 #include "theory/arith/arith_poly_norm.h"
 #include "theory/arith/arith_msum.h"
 #include "theory/arith/rewriter/ordering.h"
+#include "theory/arith/rewriter/node_utils.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1196,6 +1206,46 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if (op == "AN")
+    {
+      namespace an = theory::arith::rewriter;
+      std::string action; in >> action;
+      if (action == "atom") { size_t i; in >> i; std::cout << "an= " << (an::isAtom(live[i]) ? "t" : "f") << "\n"; continue; }
+      Node n;
+      if (action == "bool") { bool b; in >> b; n = an::mkConst(&nm,b); }
+      else if (action == "int") { std::string i; in >> i; n = an::mkConst(&nm,Integer(i)); }
+      else if (action == "rational" || action == "ran")
+      {
+        size_t i; in >> i;
+        if (action == "rational") n = an::mkConst(&nm,live[i].getConst<Rational>());
+        else n = an::mkConst(&nm,RealAlgebraicNumber(live[i].getConst<Rational>()));
+      }
+      else if (action == "zero" || action == "nonlinear")
+      {
+        std::vector<Node> ns; size_t i; while (in >> i) ns.push_back(live[i]);
+        if (action == "zero") n = an::getZeroChild(ns).value_or(TNode::null());
+        else n = an::mkNonlinearMult(&nm,ns);
+      }
+      else if (action == "mult" || action == "multran" || action == "multvec")
+      {
+        size_t c; in >> c;
+        if (action == "multvec") {
+          std::vector<Node> ns; size_t i; while (in >> i) ns.push_back(live[i]);
+          n = an::mkMultTerm(&nm,RealAlgebraicNumber(live[c].getConst<Rational>()),std::move(ns));
+        } else { size_t m; in >> m;
+          if (action == "mult") n = an::mkMultTerm(live[c].getConst<Rational>(),live[m]);
+          else n = an::mkMultTerm(RealAlgebraicNumber(live[c].getConst<Rational>()),live[m]);
+        }
+      }
+      else if (action == "maybe") { std::string t; size_t i; in >> t >> i; n = an::maybeEnsureReal(sortOf(nm,t),live[i]); }
+      else { size_t i; in >> i;
+        if (action == "remove") n = an::removeToReal(live[i]);
+        else if (action == "ensure") n = an::ensureReal(live[i]);
+        else if (action == "zeron") n = an::getZeroChild(live[i]).value_or(TNode::null());
+        else throw std::runtime_error("unknown arithmetic node helper");
+      }
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
     }
     if (op == "AO")
     {

@@ -592,6 +592,21 @@ compare. Meanwhile:
   omitted without libpoly. This mode has the same assertion-only self-check
   option; arithmetic rewriting itself still waits for the remaining helpers.
 
+  `scripts/compare-nodes --arith-node-utils` compares
+  `src/theory/arith/rewriter/node_utils.{h,cpp}`: arithmetic atom detection,
+  Boolean/integer/rational-wrapper constant construction, first-zero child
+  lookup on nodes and vectors, nonlinear products, all three multiplication
+  constructors, cast removal and Int/Real coercion. The RAN overloads retain
+  intermediate constants even when rational, so subsequent node ids match.
+  Only the vector multiplication overload sorts factors; zero coefficients
+  on nonconstant monomials retain a MULT node, as in cvc5. Native tests check
+  types, identity, ordering, constant folding and exact product values under
+  substitutions. The iterable template uses `Borrow<TNode>` and returns a
+  non-owning `TNode`; construction overloads use static trait dispatch and
+  methods on the first argument's type, following the existing conventions.
+  Irrational algebraic nodes and STAR_CONTAINS are excluded in the safe
+  build. This mode has the same assertion-only self-check option.
+
 ## Where a cvc5 file is in eikon
 
 **Same path, same name.** `src/X/y.h` and `src/X/y.cpp` become one file,

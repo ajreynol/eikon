@@ -22,7 +22,8 @@ caches, Boolean, builtin, UF and BV rewriting, Boolean NNF normalization,
 the node converters they use, and the BV rules and strategies; and
 arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
 and arithmetic monomial-sum helpers (`src/theory/arith/arith_msum`) and
-factor/summand ordering (`src/theory/arith/rewriter/ordering`).
+factor/summand ordering (`src/theory/arith/rewriter/ordering`) and arithmetic
+node construction (`src/theory/arith/rewriter/node_utils`).
 Proof production and the remaining theory rewriters are still ahead. The
 rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -144,6 +145,10 @@ documented rejection of an upstream equality-isolation bug.
 `scripts/compare-nodes --arith-ordering` compares arithmetic leaf and product
 comparators, including sorted outputs. It also supports
 `--assertions --self-check`.
+
+`scripts/compare-nodes --arith-node-utils` compares arithmetic constant and
+product construction, zero-child lookup and Int/Real coercions, including
+their node ids. It also supports `--assertions --self-check`.
 
 ## The name
 

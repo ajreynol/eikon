@@ -79,6 +79,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   comparisons and sorted outputs. Run it after changing
   `src/theory/arith/rewriter/ordering.rs`; also run
   `--arith-ordering --assertions --self-check`.
+- `scripts/compare-nodes --arith-node-utils` compares arithmetic construction,
+  zero-child lookup and coercions. Run it after changing
+  `src/theory/arith/rewriter/node_utils.rs`; also run
+  `--arith-node-utils --assertions --self-check`.
 
 ## Rules
 
