@@ -1825,3 +1825,41 @@ Eikon does this. Its result is `SYMM(TRANS(ASSUME(xy), ASSUME(yz)))`, concluding
 `zx`; the harness replays its root with cvc5's UF checker and prints
 `bgguard= rule:SYMM consistent:true`. `--proof-database` retains the original
 implementation under a separate name and checks this difference explicitly.
+
+## An eager conflict with premises is cached under a different conclusion
+
+The rule-based overload of `EagerProofGenerator::mkTrustNode` mishandles
+`isConflict=true` with nonempty `exp`
+([eager_proof_generator.cpp:100-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eager_proof_generator.cpp#L100-L136)).
+It labels the rule's step with `conc`, constructs a scoped proof of
+`exp => conc`, then passes that scoped conclusion to the conflict wrapper.
+The wrapper stores the proof under the negation of its actual conclusion.
+
+With an initialized `Env` and proof-node manager from the pinned safe build,
+default `proof-check=none`, and distinct Boolean nodes `p` and `q`:
+
+```cpp
+EagerProofGenerator g(env);
+auto t = g.mkTrustNodeTrusted(p, TrustId::THEORY_LEMMA, {q}, {}, true);
+std::cout << (t.toProofNode()->getResult() == t.getProven());
+```
+
+This prints `0`; the differential fixture prints
+`eagerguard= consistent:false`. The returned proof concludes `(=> q p)`,
+where the trust node claims `(not (=> q p))`. Its inner TRUST step also has
+cached conclusion `p` while its arguments specify `(not p)`.
+
+This is an internal proof-construction defect, not an established incorrect
+SMT verdict. The current bitblast caller uses empty `exp`
+([bv_solver_bitblast.cpp:263-266](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L263-L266));
+no solver caller of the affected combination was found.
+
+Either reject that combination explicitly or construct the conflict it
+describes: derive `not conc` from `exp`, combine it with `ASSUME conc` using
+`CONTRA(ASSUME conc, proofOfNotConc)`, then close over `exp` followed by
+`conc`. The resulting proof concludes `not(and exp conc)`, matching a
+conflict trust node for `and exp conc`. Eikon implements this construction.
+`--proof-database` compares the corrected helper, checks its contradiction
+with cvc5's actual Boolean rule checker, and separately retains the original
+helper to reproduce the mismatch. Native regressions check closure and
+matching conclusions in all four proof-check modes.

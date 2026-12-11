@@ -1,0 +1,59 @@
+//! Port of src/proof/trust_id.{h,cpp}: identifiers used by the ported proof
+//! utilities and safe bitblast/string callers. Other identifiers wait for
+//! their callers; excluded theories/extensions are not introduced.
+//! Unknown/out-of-range numerals are rejected, as with kind decoding.
+
+use crate::proof::proof_rule_checker::ProofRuleChecker;
+use crate::{Node, NodeManager, Rational};
+use std::fmt;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TrustId {
+    NONE,
+    PREPROCESSED_INPUT,
+    THEORY_LEMMA,
+    BV_BITBLAST_CONFLICT,
+    SUBS_MAP,
+    STRINGS_PP_STATIC_REWRITE,
+}
+impl TrustId {
+    pub const ALL: &[Self] = &[
+        Self::NONE,
+        Self::PREPROCESSED_INPUT,
+        Self::THEORY_LEMMA,
+        Self::BV_BITBLAST_CONFLICT,
+        Self::SUBS_MAP,
+        Self::STRINGS_PP_STATIC_REWRITE,
+    ];
+    pub fn toString(self) -> &'static str {
+        match self {
+            Self::NONE => "NONE",
+            Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
+            Self::THEORY_LEMMA => "THEORY_LEMMA",
+            Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
+            Self::SUBS_MAP => "SUBS_MAP",
+            Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
+        }
+    }
+}
+impl fmt::Display for TrustId {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.toString())
+    }
+}
+
+pub fn mkTrustId(nm: &NodeManager, id: TrustId) -> Node {
+    nm.mkConstInt(&Rational::from(id as u32))
+}
+
+pub fn getTrustId(n: &Node, id: &mut TrustId) -> bool {
+    let mut index = 0;
+    if !<dyn ProofRuleChecker>::getUInt32(n, &mut index) {
+        return false;
+    }
+    let Some(value) = TrustId::ALL.get(index as usize) else {
+        return false;
+    };
+    *id = *value;
+    true
+}

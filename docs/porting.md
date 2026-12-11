@@ -330,6 +330,16 @@ how the comparisons treat them:
   internal proof construction; no differing SMT verdict has been established.
   `--proof-database` links corrected implementations and separately reproduces
   both pinned failures.
+- An eager conflict with explicit premises is closed over those premises and
+  the conflict formula, proving the negation of their conjunction ("An eager
+  conflict with premises is cached under a different conclusion"). cvc5's
+  helper instead returns a trust node whose claimed conclusion differs from
+  its cached proof. The current bitblast caller passes no explicit premises;
+  no incorrect solver verdict has been established. `--proof-database`
+  retains the pinned helper under a separate name, checks the mismatch, and
+  compares corrected construction. Its contradiction step is also checked by
+  cvc5's actual Boolean rule checker. Probe statistics are isolated from the
+  ordinary comparison.
 - `ArithMSum::isolate` returns failure when constructing an equality would
   round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an
@@ -1099,8 +1109,8 @@ compare. Meanwhile:
   rule-specific checkers remain ahead. Native tests check that fatal paths
   abort (using subprocesses), including mismatched conclusions, unclosed
   scopes, invalid trusted levels and cycles under eager checking. Proof
-  serialization, the rewrite database link, TrustId's node constructor and
-  the remaining proof generators wait for their dependencies.
+  serialization, the rewrite database link and the remaining conversion
+  generators wait for their dependencies.
 
   `proof-pedantic` is expert, defaults to zero and is never set internally;
   its nonzero failure paths are omitted. Trusted rule levels still have to
@@ -1131,9 +1141,8 @@ compare. Meanwhile:
   checker. The rest of the corpus uses the same small callbacks as `--proofs`
   to test assembly independently of production rule-checker coverage. The
   source checkout is untouched. This mode supports `--assertions --self-check`.
-  Trusted-step wrappers and theory-rewrite convenience methods still wait for
-  TrustId and rewrite-id encoding; eager/conversion generators, production
-  rule handlers, serialization and pathos integration remain ahead.
+  Conversion generators, production rule handlers, serialization and pathos
+  integration remain ahead.
 
   The same mode also compares `LazyCDProof` and `LazyCDProofChain`
   (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks
@@ -1150,7 +1159,30 @@ compare. Meanwhile:
   do not retain proof terms, and closure failures abort. All four safe
   proof-check modes are retained; closure checks require both proof production
   and EAGER checking, because the safe build has no tracing. The null-generator
-  TRUST branch of `LazyCDProof::addLazyStep` still waits for TrustId.
+  TRUST branch of `LazyCDProof::addLazyStep` is covered too.
+
+  Trust-node construction (`src/proof/trust_node`) and eager proof caching
+  (`eager_proof_generator`) now share that corpus: all four obligation kinds,
+  null/replaced generators, exact stored proof identity, context-dependent and
+  independent caches, overwrites, scoped lemmas/conflicts, rewrites,
+  propagations and split lemmas. Trusted-step generation
+  (`trust_proof_generator`), manager/database/buffer convenience methods and
+  lazy null-generator steps are compared in all four proof-check modes. These
+  TRUST steps are construction placeholders; they confer no external proof
+  guarantee. The rule callbacks remain fixtures, and pathos acceptance is
+  still required for every emitted `unsat`.
+
+  `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
+  `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
+  `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
+  excluded theory/extension identifiers are introduced. `src/rewriter/rewrites`
+  ports rewrite-id encoding/decoding from `rewrites_template.cpp`, while
+  generated rule registration waits for `RewriteDb`. The generated-source
+  comparison checks identifier order, printed names and complete lookup
+  arrays. Invalid or unported integer enum values are rejected, as for kinds.
+  The differential corpus seeds every encoded numeral before use, and prints
+  decoded trust/rewrite names in proof arguments: source and Rust enum numbers
+  intentionally differ after omitted entries.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
@@ -1882,6 +1914,14 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   cache. Closure checks snapshot their enabling option values before calling
   a generator. Derived maps are cleared before dropping the base database,
   matching cvc5's destruction order.
+- **Trust nodes and eager generators.** `TrustNode` copies its formula and a
+  weak generator link, following the lazy-generator convention. Its factories
+  retain cvc5's assertion-only availability checks. Eager methods that return
+  a trust node pointing back to the generator take `self: &Rc<Self>`, so they
+  can create that weak link without an ownership cycle. The constructor still
+  returns `Self`, as for the other proof generators; callers share it with
+  `Rc`. A propagation obligation proves `exp => lit`, and its `getNode` returns
+  the explanation `exp`, matching the theory interface.
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as

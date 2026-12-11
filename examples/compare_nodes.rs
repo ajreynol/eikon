@@ -1264,6 +1264,10 @@ fn proofRuleOf(name: &str) -> ProofRule {
         "SCOPE" => ProofRule::SCOPE,
         "MACRO_SR_PRED_INTRO" => ProofRule::MACRO_SR_PRED_INTRO,
         "MACRO_SR_PRED_TRANSFORM" => ProofRule::MACRO_SR_PRED_TRANSFORM,
+        "THEORY_REWRITE" => ProofRule::THEORY_REWRITE,
+        "TRUST" => ProofRule::TRUST,
+        "CONTRA" => ProofRule::CONTRA,
+        "SPLIT" => ProofRule::SPLIT,
         "REFL" => ProofRule::REFL,
         "SYMM" => ProofRule::SYMM,
         "TRANS" => ProofRule::TRANS,
@@ -1329,7 +1333,7 @@ fn main() {
             contextOp(&f, &live, &mut cs, &mut out);
             continue;
         }
-        if matches!(f[0], "PF" | "PC" | "PA" | "PD" | "PB" | "DB" | "PG") {
+        if matches!(f[0], "PF" | "PC" | "PA" | "PD" | "PB" | "DB" | "PG" | "TN") {
             let p = proofCases.get_or_insert_with(|| proofs::Cases::new(&nm, &rr, &registry));
             p.op(&f, &mut live, &mut out);
             continue;

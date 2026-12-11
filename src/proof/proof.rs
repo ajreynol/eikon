@@ -1,8 +1,7 @@
 //! Port of src/proof/proof.{h,cpp}.
 //!
 //! Context-dependent proof assembly, overwrite policies, import and symmetry.
-//! The manager is shared directly until Env is ported. Trusted/theory-rewrite
-//! convenience methods wait for TrustId and rewrite-id encoding. Tracing is
+//! The manager is shared directly until Env is ported. Tracing is
 //! omitted. Context pop restores map entries, not mutations of shared DAG nodes.
 
 use crate::context::cdhashmap::CDHashMap;
@@ -12,8 +11,10 @@ use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use crate::proof::proof_node::{Pf, ProofNodeKey};
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
+use crate::proof::trust_id::{TrustId, mkTrustId};
+use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::util::hash::HashMap;
-use crate::{AlwaysAssert, Assert, Kind, ProofRule, Unreachable};
+use crate::{AlwaysAssert, Assert, Kind, ProofRewriteRule, ProofRule, Unreachable};
 use std::rc::Rc;
 
 pub struct CDProof {
@@ -143,6 +144,49 @@ impl CDProof {
         if !sym.isNull() && self.getProof(&sym).is_some() {
             self.getProofSymm(&sym);
         }
+    }
+    pub fn addTrustedStep(
+        &self,
+        expected: &Node,
+        id: TrustId,
+        children: &[Node],
+        args: &[Node],
+        ensureChildren: bool,
+        opolicy: CDPOverwrite,
+    ) -> bool {
+        let mut sargs = vec![mkTrustId(&expected.getNodeManager(), id), expected.clone()];
+        sargs.extend_from_slice(args);
+        self.addStep(
+            expected,
+            ProofRule::TRUST,
+            children,
+            &sargs,
+            ensureChildren,
+            opolicy,
+        )
+    }
+    pub fn addTheoryRewriteStep(
+        &self,
+        expected: &Node,
+        id: ProofRewriteRule,
+        ensureChildren: bool,
+        opolicy: CDPOverwrite,
+    ) -> bool {
+        if expected.getKind() != Kind::EQUAL {
+            return false;
+        }
+        let args = [
+            mkRewriteRuleNode(&expected.getNodeManager(), id),
+            expected.clone(),
+        ];
+        self.addStep(
+            expected,
+            ProofRule::THEORY_REWRITE,
+            &[],
+            &args,
+            ensureChildren,
+            opolicy,
+        )
     }
     pub fn addStep_step(
         &self,

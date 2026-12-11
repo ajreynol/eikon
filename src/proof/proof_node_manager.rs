@@ -1,7 +1,7 @@
 //! Port of src/proof/proof_node_manager.{h,cpp}.
 //!
 //! Proof creation, fixed-conclusion updates, checking and scope repair.
-//! mkTrustedNode waits for TrustId. Debug proof serialization waits for
+//! Debug proof serialization waits for
 //! ProofNodeToSExpr; failure messages use rule/conclusion summaries. No tracing.
 //! Hash-set iteration can reorder deduplicated/minimized scope assumptions,
 //! which changes proofs but not their meaning (docs/porting.md).
@@ -18,6 +18,7 @@ use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_node::{Pf, ProofNode};
 use crate::proof::proof_node_algorithm as expr;
+use crate::proof::trust_id::{TrustId, mkTrustId};
 use crate::theory::rewriter::Rewriter;
 use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, Kind, ProofRule, Unreachable};
@@ -62,6 +63,17 @@ impl ProofNodeManager {
         pn.d_proven = res;
         pn.d_provenChecked.set(didCheck);
         Some(Rc::new(pn))
+    }
+    pub fn mkTrustedNode(
+        &self,
+        id: TrustId,
+        children: &[Pf],
+        args: &[Node],
+        conc: &Node,
+    ) -> Option<Pf> {
+        let mut sargs = vec![mkTrustId(&conc.getNodeManager(), id), conc.clone()];
+        sargs.extend_from_slice(args);
+        self.mkNode(ProofRule::TRUST, children, &sargs, &Node::null())
     }
     pub fn mkAssume(&self, fact: &Node) -> Pf {
         Assert!(!fact.isNull());

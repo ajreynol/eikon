@@ -604,6 +604,21 @@ def main():
     theirs = dict(re.findall(r'case ProofRewriteRule::(\w+):\s*return "([^"]+)";', cpp))
     ok &= compare("ProofRewriteRule: ported printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)
+    all_rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
+    values = re.findall(r"Self::(\w+)", block(all_rs, "pub const ALL:", "];"))
+    ok &= compare("ProofRewriteRule: ALL", values, rules, kinds=False)
+
+    rs = read(os.path.join(ROOT, "src", "proof", "trust_id.rs"))
+    hdr = read(os.path.join(ROOT, "deps", "cvc5", "src", "proof", "trust_id.h"))
+    trusts = rust_enum(rs, "pub enum TrustId ")
+    theirs = re.findall(r"^\s*(\w+),", block(hdr, "enum class TrustId", "};"), re.M)
+    ok &= compare("TrustId: ported identifiers, in order", trusts, [r for r in theirs if r in trusts], kinds=False)
+    values = re.findall(r"Self::(\w+)", block(rs, "pub const ALL:", "];"))
+    ok &= compare("TrustId: ALL", values, trusts, kinds=False)
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', rs))
+    trust_cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "proof", "trust_id.cpp"))
+    theirs = dict(re.findall(r'case TrustId::(\w+):\s*return "([^"]+)";', trust_cpp))
+    ok &= compare("TrustId: ported printed names", ours, {r: theirs[r] for r in trusts}, kinds=False)
 
     rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
     hdr = read(os.path.join(ROOT, "deps", "cvc5", "include", "cvc5", "cvc5_proof_rule.h"))

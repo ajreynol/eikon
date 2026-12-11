@@ -18,6 +18,7 @@ pub mod include;
 pub mod options;
 pub mod printer;
 pub mod proof;
+pub mod rewriter;
 pub mod smt;
 pub mod theory;
 pub mod util;

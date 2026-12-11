@@ -4,6 +4,10 @@ static cvc5::ProofRule proofRuleOf(const std::string& s) {
   if(s=="SCOPE")return cvc5::ProofRule::SCOPE;
   if(s=="MACRO_SR_PRED_INTRO")return cvc5::ProofRule::MACRO_SR_PRED_INTRO;
   if(s=="MACRO_SR_PRED_TRANSFORM")return cvc5::ProofRule::MACRO_SR_PRED_TRANSFORM;
+  if(s=="THEORY_REWRITE")return cvc5::ProofRule::THEORY_REWRITE;
+  if(s=="TRUST")return cvc5::ProofRule::TRUST;
+  if(s=="CONTRA")return cvc5::ProofRule::CONTRA;
+  if(s=="SPLIT")return cvc5::ProofRule::SPLIT;
   if(s=="REFL")return cvc5::ProofRule::REFL;
   if(s=="SYMM")return cvc5::ProofRule::SYMM;
   if(s=="TRANS")return cvc5::ProofRule::TRANS;
@@ -19,6 +23,20 @@ static cvc5::ProofRule proofRuleOf(const std::string& s) {
 }
 // Proof infrastructure fixtures/protocol; included by compare-nodes.cpp.
 // The callbacks test framework dispatch, not production SMT proof rules.
+static TrustId trustIdOf(const std::string& s) {
+  if(s=="NONE")return TrustId::NONE;
+  if(s=="PREPROCESSED_INPUT")return TrustId::PREPROCESSED_INPUT;
+  if(s=="THEORY_LEMMA")return TrustId::THEORY_LEMMA;
+  if(s=="BV_BITBLAST_CONFLICT")return TrustId::BV_BITBLAST_CONFLICT;
+  if(s=="SUBS_MAP")return TrustId::SUBS_MAP;
+  if(s=="STRINGS_PP_STATIC_REWRITE")return TrustId::STRINGS_PP_STATIC_REWRITE;
+  throw std::runtime_error("unknown trust identifier");
+}
+static void proofArgument(std::ostream& out,cvc5::ProofRule rule,size_t index,Node n) {
+  if(index==0 && rule==cvc5::ProofRule::TRUST){TrustId id; if(!getTrustId(n,id))throw std::runtime_error("trust arg");out<<"trust:"<<id;}
+  else if(index==0 && rule==cvc5::ProofRule::THEORY_REWRITE){cvc5::ProofRewriteRule id;if(!rewriter::getRewriteRule(n,id))throw std::runtime_error("rewrite arg");out<<"rewrite:"<<id;}
+  else out<<n.getId();
+}
 class FrameworkRuleChecker : public ProofRuleChecker {
  public:
   FrameworkRuleChecker(NodeManager* nm,theory::Rewriter* rr,bool fail):ProofRuleChecker(nm),rr(rr),fail(fail){}
@@ -26,6 +44,9 @@ class FrameworkRuleChecker : public ProofRuleChecker {
   Node checkInternal(cvc5::ProofRule r,const std::vector<Node>& c,const std::vector<Node>& a) override {
     using PR=cvc5::ProofRule;NodeManager* nm=nodeManager();
     if(fail)return Node::null();
+    if((r==PR::TRUST||r==PR::THEORY_REWRITE) && a.size()>=2)return a[1];
+    if(r==PR::SPLIT && c.empty() && a.size()==1)return a[0].orNode(a[0].notNode());
+    if(r==PR::CONTRA && c.size()==2 && c[1].getKind()==Kind::NOT && c[0]==c[1][0])return nm->mkConst(false);
     if(r==PR::REFL && c.empty() && a.size()==1)return a[0].eqNode(a[0]);
     if(r==PR::SYMM && c.size()==1 && a.empty()){
       bool pol=c[0].getKind()!=Kind::NOT;Node e=pol?c[0]:c[0][0];if(e.getKind()!=Kind::EQUAL)return Node::null();
@@ -62,26 +83,39 @@ class TableGenerator : public ProofGenerator {
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
   std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
-  NodeManager& nm;
+  NodeManager& nm;theory::Rewriter& rr;
   std::unique_ptr<Env> dbEnv;
   cvc5::context::Context dbContext;
   std::vector<std::unique_ptr<CDProof>> dbs;
   std::vector<std::unique_ptr<ProofStepBuffer>> buffers;
   std::vector<std::unique_ptr<ProofGenerator>> generators;
+  std::vector<TrustNode> trusts;
   void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
-  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),nm(nm){}
+  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),nm(nm),rr(rr){}
   static const char* tf(bool b){return b?"true":"false";}
   size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}
   void describe(const Pf& p){
     std::cout<<"pf= n"<<id(p)<<" "<<p->getRule()<<" "<<p->getResult().getId()<<" closed:"<<tf(p->isClosed())<<" children:";
     for(auto& c:p->getChildren())std::cout<<" n"<<id(c);
     std::vector<Node>a=p->getArguments();if(p->getRule()==cvc5::ProofRule::SCOPE)std::sort(a.begin(),a.end());
-    std::cout<<" args:";for(auto& n:a)std::cout<<" "<<n.getId();std::cout<<"\n";
+    std::cout<<" args:";for(size_t i=0;i<a.size();++i){std::cout<<" ";proofArgument(std::cout,p->getRule(),i,a[i]);}std::cout<<"\n";
   }
   void op(const std::string& cmd,std::istringstream& in,std::vector<Node>& live){
     std::string action;in>>action;
     auto term=[&](const std::string& s){return s=="-"?Node::null():live[std::stoul(s)];};
     auto policy=[](const std::string& s){return s=="ALWAYS"?CDPOverwrite::ALWAYS:s=="NEVER"?CDPOverwrite::NEVER:CDPOverwrite::ASSUME_ONLY;};
+    if(cmd=="TN") {
+      auto gen=[&](const std::string& s)->ProofGenerator*{return s=="-"?nullptr:generators[std::stoul(s)].get();};
+      size_t t;std::string g,a,b,kind;
+      if(action=="null")trusts.push_back(TrustNode::null());
+      else if(action=="build"){in>>kind>>a>>b>>g;TrustNode n;if(kind=="CONFLICT")n=TrustNode::mkTrustConflict(term(a),gen(g));else if(kind=="LEMMA")n=TrustNode::mkTrustLemma(term(a),gen(g));else if(kind=="PROP_EXP")n=TrustNode::mkTrustPropExp(term(a),term(b),gen(g));else if(kind=="REWRITE")n=TrustNode::mkTrustRewrite(term(a),term(b),gen(g));else throw std::runtime_error("trust node kind");trusts.push_back(n);}
+      else if(action=="replace"){in>>t>>g;trusts.push_back(TrustNode::mkReplaceGenTrustNode(trusts[t],gen(g)));}
+      else if(action=="info"){in>>t;auto& n=trusts[t];std::cout<<"tn= "<<n.getKind()<<" "<<n.getProven().getId()<<" node: "<<(n.isNull()?0:n.getNode().getId())<<" gen:"<<n.identifyGenerator()<<"\n";return;}
+      else if(action=="proof"){in>>t;Pf p=trusts[t].toProofNode();if(p){std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);}else std::cout<<"pf= null\n";return;}
+      else if(action=="closed"){int req;in>>t>>req;trusts[t].debugCheckClosed(opts,"fixture","fixture",req!=0);}
+      else if(action=="print"){in>>t;std::cout<<"p= "<<trusts[t]<<"\n";return;}
+      else throw std::runtime_error("trust node command");std::cout<<"-\n";return;
+    }
     if(cmd=="DB") {
       ensureEnv();size_t e;std::string fact,rule,pol;
       if(action=="new"){int bound,sym;std::string name;in>>bound>>sym>>name;dbs.push_back(std::make_unique<CDProof>(*dbEnv,bound?&dbContext:nullptr,name,sym!=0));}
@@ -95,11 +129,25 @@ struct ProofCases {
       else if(action=="links"){in>>e;auto* d=dynamic_cast<LazyCDProofChain*>(dbs[e].get());if(!d)throw std::runtime_error("chain required");auto links=d->getLinks();std::cout<<"links=";for(auto& link:links)std::cout<<" "<<link.first.getId()<<" :n"<<id(link.second);std::cout<<"\n";return;}
       else if(action=="expand"){in>>e>>fact;Pf p=dbs[e]->getProofFor(term(fact));if(p){std::vector<Node>free;expr::getFreeAssumptions(p.get(),free);std::cout<<"expanded= n"<<id(p)<<" "<<p->getRule()<<" "<<p->getResult().getId()<<" free:";for(auto& a:free)std::cout<<" "<<a.getId();std::cout<<"\n";}else std::cout<<"expanded= null\n";return;}
       else if(action=="step"){int ensure;size_t nc,na;in>>e>>fact>>rule>>ensure>>pol>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}bool b=dbs[e]->addStep(term(fact),proofRuleOf(rule),c,a,ensure!=0,policy(pol));std::cout<<"db= added:"<<tf(b)<<"\n";return;}
+      else if(action=="trusted"){int ensure;size_t nc,na;in>>e>>fact>>rule>>ensure>>pol>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}std::cout<<"db= added:"<<tf(dbs[e]->addTrustedStep(term(fact),trustIdOf(rule),c,a,ensure!=0,policy(pol)))<<"\n";return;}
+      else if(action=="rewrite"){int ensure;in>>e>>fact>>rule>>ensure>>pol;std::cout<<"db= added:"<<tf(dbs[e]->addTheoryRewriteStep(term(fact),rewriteRuleOf(rule),ensure!=0,policy(pol)))<<"\n";return;}
+      else if(action=="lazy-trust"){in>>e>>fact>>rule;auto* d=dynamic_cast<LazyCDProof*>(dbs[e].get());if(!d)throw std::runtime_error("lazy proof required");d->addLazyStep(term(fact),nullptr,trustIdOf(rule));}
       else if(action=="proof"){size_t p;int copy;in>>e>>p>>pol>>copy;std::cout<<"db= added:"<<tf(dbs[e]->addProof(proofs[p],policy(pol),copy!=0))<<"\n";return;}
       else if(action=="buffer"){size_t b;int ensure;in>>e>>b>>ensure>>pol;std::cout<<"db= added:"<<tf(dbs[e]->addSteps(*buffers[b],ensure!=0,policy(pol)))<<"\n";return;}
       else throw std::runtime_error("database command");std::cout<<"-\n";return;
     }
     if(cmd=="PB") {
+      if(action=="pinned-eager"||action=="probe-eager"){
+        ensureEnv();size_t a,b;in>>a>>b;StatisticsRegistry stats;
+        ProofChecker checker(stats,options::ProofCheckMode::NONE);
+        for(auto r:{cvc5::ProofRule::TRUST,cvc5::ProofRule::SCOPE,cvc5::ProofRule::CONTRA})checker.registerChecker(r,&normal);
+        ProofNodeManager manager(&nm,opts,&rr,&checker);
+        auto member=envProofManager(EnvProofManager());auto* previous=dbEnv.get()->*member;dbEnv.get()->*member=&manager;
+        bool consistent;
+        if(action=="pinned-eager"){EagerProofGeneratorPinned g(*dbEnv,nullptr,"probe");auto t=g.mkTrustNodeTrusted(live[a],TrustId::THEORY_LEMMA,{live[b]},{},true);consistent=t.toProofNode()->getResult()==t.getProven();}
+        else {EagerProofGenerator g(*dbEnv,nullptr,"probe");auto t=g.mkTrustNodeTrusted(live[a],TrustId::THEORY_LEMMA,{live[b]},{},true);auto p=t.toProofNode();auto contradiction=p->getChildren()[0];std::vector<Node>c;for(auto& child:contradiction->getChildren())c.push_back(child->getResult());theory::booleans::BoolProofRuleChecker real(&nm);consistent=p->getResult()==t.getProven() && real.check(cvc5::ProofRule::CONTRA,c,{})==contradiction->getResult();}
+        dbEnv.get()->*member=previous;std::cout<<"eagerguard= consistent:"<<tf(consistent)<<"\n";return;
+      }
       if(action=="probe-pop"){size_t i,j;in>>i>>j;ProofStepBuffer b(nullptr,true,true);b.addStep(cvc5::ProofRule::REFL,{},{},live[i]);b.popStep();bool added=b.addStep(cvc5::ProofRule::REFL,{},{},live[j]);std::cout<<"pbguard= readded:"<<tf(added)<<" steps:"<<b.getNumSteps()<<"\n";return;}
       if(action=="probe-bg"){ensureEnv();size_t i,j,k,l;in>>i>>j>>k>>l;cvc5::context::Context ctx;BufferedProofGenerator bg(*dbEnv,&ctx,false,true);bg.addStep(live[k],ProofStep(cvc5::ProofRule::TRANS,{live[i],live[j]},{}));Pf p=bg.getProofFor(live[l]);std::vector<Node> c;for(auto& q:p->getChildren())c.push_back(q->getResult());theory::uf::UfProofRuleChecker realChecker(&nm);Node checked=realChecker.check(p->getRule(),c,p->getArguments());std::cout<<"bgguard= rule:"<<p->getRule()<<" consistent:"<<tf(checked==p->getResult())<<"\n";return;}
       if(action=="pinned-pop"){size_t i,j;in>>i>>j;ProofStepBufferPinned b(nullptr,true,true);b.addStep(cvc5::ProofRule::REFL,{},{},live[i]);b.popStep();bool added=b.addStep(cvc5::ProofRule::REFL,{},{},live[j]);std::cout<<"pbguard= readded:"<<tf(added)<<" steps:"<<b.getNumSteps()<<"\n";return;}
@@ -109,13 +157,28 @@ struct ProofCases {
       else if(action=="clear"){in>>b;buffers[b]->clear();}
       else if(action=="pop"){in>>b;buffers[b]->popStep();}
       else if(action=="copy"){size_t src;in>>b>>src;buffers[b]->addSteps(*buffers[src]);}
-      else if(action=="state"){in>>b;auto& steps=buffers[b]->getSteps();std::cout<<"pb= size:"<<steps.size();for(auto& pair:steps){std::cout<<" "<<pair.first.getId()<<" "<<pair.second.d_rule<<" c:";for(auto& c:pair.second.d_children)std::cout<<" "<<c.getId();std::cout<<" a:";for(auto& a:pair.second.d_args)std::cout<<" "<<a.getId();}std::cout<<"\n";return;}
+      else if(action=="state"){in>>b;auto& steps=buffers[b]->getSteps();std::cout<<"pb= size:"<<steps.size();for(auto& pair:steps){std::cout<<" "<<pair.first.getId()<<" "<<pair.second.d_rule<<" c:";for(auto& c:pair.second.d_children)std::cout<<" "<<c.getId();std::cout<<" a:";for(size_t i=0;i<pair.second.d_args.size();++i){std::cout<<" ";proofArgument(std::cout,pair.second.d_rule,i,pair.second.d_args[i]);}}std::cout<<"\n";return;}
       else if(action=="add"||action=="try"){size_t nc,na;in>>b>>r>>exp>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}if(action=="add")std::cout<<"pb= added:"<<tf(buffers[b]->addStep(proofRuleOf(r),c,a,term(exp)))<<"\n";else{bool added=false;Node n=buffers[b]->tryStep(added,proofRuleOf(r),c,a,term(exp));std::cout<<"cv= "<<n.getId()<<" added:"<<tf(added)<<" p= "<<n<<"\n";live.push_back(n);}return;}
+      else if(action=="trusted"){size_t nc,na;in>>b>>r>>exp>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}std::cout<<"pb= added:"<<tf(buffers[b]->addTrustedStep(trustIdOf(r),c,a,term(exp)))<<"\n";return;}
       else throw std::runtime_error("buffer command");std::cout<<"-\n";return;
     }
     if(cmd=="PG") {
       ensureEnv();size_t g;std::string fact,rule,pol;
       if(action=="assumption")generators.push_back(std::make_unique<AssumptionProofGenerator>(&pnm));
+      else if(action=="eager"){int bound;std::string name;in>>bound>>name;generators.push_back(std::make_unique<EagerProofGenerator>(*dbEnv,bound?&dbContext:nullptr,name));}
+      else if(action=="trust-new"){std::string tid,s;size_t na;in>>tid>>na;std::vector<Node>a;while(in>>s)a.push_back(term(s));if(a.size()!=na)throw std::runtime_error("argument count");generators.push_back(std::make_unique<TrustProofGenerator>(*dbEnv,trustIdOf(tid),a));}
+      else if(action=="eager-set"){size_t p;in>>g>>fact>>p;auto* e=dynamic_cast<EagerProofGenerator*>(generators[g].get());if(!e)throw std::runtime_error("eager generator required");e->setProofFor(term(fact),proofs[p]);}
+      else if(action=="eager-node"||action=="eager-step"||action=="eager-trusted"||action=="eager-rewrite"||action=="eager-named"||action=="eager-propagate"||action=="eager-split"){
+        in>>g>>fact;auto* e=dynamic_cast<EagerProofGenerator*>(generators[g].get());if(!e)throw std::runtime_error("eager generator required");TrustNode t;std::string a,b;int conflict;
+        auto pf=[&](const std::string& s)->Pf{return s=="-"?nullptr:proofs[std::stoul(s)];};
+        if(action=="eager-node"){in>>a>>conflict;t=e->mkTrustNode(term(fact),pf(a),conflict!=0);}
+        else if(action=="eager-rewrite"){in>>a>>b;t=e->mkTrustedRewrite(term(fact),term(a),pf(b));}
+        else if(action=="eager-named"){in>>a>>b;t=e->mkTrustNodeRewrite(term(fact),term(a),rewriteRuleOf(b));}
+        else if(action=="eager-propagate"){in>>a>>b;t=e->mkTrustedPropagation(term(fact),term(a),pf(b));}
+        else if(action=="eager-split")t=e->mkTrustNodeSplit(term(fact));
+        else {std::string rule,s;size_t nc,na;in>>rule>>conflict>>nc;std::vector<Node>c,args;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;args.push_back(term(s));}if(action=="eager-trusted")t=e->mkTrustNodeTrusted(term(fact),trustIdOf(rule),c,args,conflict!=0);else t=e->mkTrustNode(term(fact),proofRuleOf(rule),c,args,conflict!=0);}
+        trusts.push_back(t);
+      }
       else if(action=="table")generators.push_back(std::make_unique<TableGenerator>());
       else if(action=="set"||action=="unset"||action=="calls"){in>>g;auto* t=dynamic_cast<TableGenerator*>(generators[g].get());if(!t)throw std::runtime_error("table generator required");if(action=="calls"){std::cout<<"calls=";for(auto& n:t->calls)std::cout<<" "<<n.getId();std::cout<<"\n";return;}in>>fact;if(action=="set"){size_t p;in>>p;t->proofs[term(fact)]=proofs[p];}else t->proofs.erase(term(fact));}
       else if(action=="enabled"){int enabled;in>>enabled;opts.write_smt().produceProofs=enabled!=0;}
@@ -130,6 +193,8 @@ struct ProofCases {
     if(cmd=="PD"){
       size_t i,j;std::string k;in>>k;
       if(action=="uint"){uint32_t v;in>>v;bool b=ProofRuleChecker::getUInt32(term(k),v);std::cout<<"pd= "<<tf(b)<<" value:"<<v<<"\n";}
+      else if(action=="trust"){TrustId id=TrustId::NONE;bool b=getTrustId(mkTrustId(&nm,trustIdOf(k)),id);std::cout<<"decode= "<<tf(b)<<" "<<id<<"\n";}
+      else if(action=="rewrite"){cvc5::ProofRewriteRule id=cvc5::ProofRewriteRule::NONE;bool b=rewriter::getRewriteRule(rewriter::mkRewriteRuleNode(&nm,rewriteRuleOf(k)),id);std::cout<<"decode= "<<tf(b)<<" "<<id<<"\n";}
       else if(action=="bool"){int v;in>>v;bool val=v!=0;bool b=ProofRuleChecker::getBool(term(k),val);std::cout<<"pd= "<<tf(b)<<" value:"<<tf(val)<<"\n";}
       else if(action=="kind"){Node n=ProofRuleChecker::mkKindNode(&nm,(k=="LAST_KIND"?Kind::LAST_KIND:k=="NULL_EXPR"?Kind::NULL_EXPR:k=="UNDEFINED_KIND"?Kind::UNDEFINED_KIND:kindOf(k)));Kind v=Kind::NULL_EXPR;bool b=ProofRuleChecker::getKind(n,v);std::cout<<"pd= "<<tf(b)<<" kind:"<<kind::kindToString(v)<<"\n";}
       else if(action=="same"){in>>j;std::cout<<"pd= "<<tf(CDProof::isSame(term(k),live[j]))<<"\n";}
@@ -158,6 +223,7 @@ struct ProofCases {
     }
     size_t i,j;std::string r,exp;Pf p;
     if(action=="assume"){in>>i;p=pnm.mkAssume(live[i]);}
+    else if(action=="trusted"){std::string tid,s;size_t nc,na;in>>tid>>exp>>nc;std::vector<Pf>c;std::vector<Node>a;for(size_t j=0;j<nc;++j){in>>i;c.push_back(proofs[i]);}in>>na;for(size_t j=0;j<na;++j){in>>s;a.push_back(term(s));}p=pnm.mkTrustedNode(trustIdOf(tid),c,a,term(exp));}
     else if(action=="clone"){in>>i;p=proofs[i]->clone();}
     else if(action=="symm"){in>>i>>exp;p=pnm.mkSymm(proofs[i],term(exp));}
     else if(action=="cancel"){in>>i;ProofNode* q=ProofNodeManager::cancelDoubleSymm(proofs[i].get());std::vector<Pf>visit{proofs[i]};while(!visit.empty()){Pf c=visit.back();visit.pop_back();if(c.get()==q){p=c;break;}auto& cs=c->getChildren();visit.insert(visit.end(),cs.begin(),cs.end());}}

@@ -2,7 +2,7 @@
 //!
 //! Context-dependent, nonrecursive expansion of owned assumption leaves.
 //! Generator links are weak, following the nonowning callback convention.
-//! The null-generator TRUST convenience path waits for TrustId. No tracing.
+//! Null generators create identified TRUST steps. No tracing.
 
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
@@ -12,11 +12,13 @@ use crate::context::context::Context;
 use crate::expr::node::Node;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_ensure_closed::{closureChecking, ensureClosedWrtInternal};
+use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::proof_generator::ProofGenerator;
 use crate::proof::proof_node::{Pf, ProofNode, ProofNodeKey};
 use crate::proof::proof_node_manager::ProofNodeManager;
+use crate::proof::trust_id::TrustId;
 use crate::util::hash::HashSet;
-use crate::{Assert, ProofRule};
+use crate::{Assert, ProofRule, Unreachable};
 
 pub struct LazyCDProof {
     base: CDProof,
@@ -117,6 +119,32 @@ impl LazyCDProof {
         ctx: &str,
         forceOverwrite: bool,
     ) {
+        self.addLazyStep_trusted(
+            expected,
+            Some(pg),
+            TrustId::NONE,
+            isClosed,
+            ctx,
+            forceOverwrite,
+        );
+    }
+
+    pub fn addLazyStep_trusted(
+        &self,
+        expected: &Node,
+        pg: Option<&Rc<dyn ProofGenerator>>,
+        idNull: TrustId,
+        isClosed: bool,
+        ctx: &str,
+        forceOverwrite: bool,
+    ) {
+        let Some(pg) = pg else {
+            if idNull == TrustId::NONE {
+                Unreachable!("LazyCDProof: missing proof generator and trust identifier");
+            }
+            self.addTrustedStep(expected, idNull, &[], &[], false, CDPOverwrite::ASSUME_ONLY);
+            return;
+        };
         if !forceOverwrite && self.d_gens.find(expected).is_some() {
             return;
         }

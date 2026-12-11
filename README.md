@@ -60,6 +60,10 @@ proof generators (`src/proof/proof`, `proof_step_buffer`, `proof_generator`,
 Lazy assumption expansion and recursive proof-chain connection
 (`src/proof/lazy_proof`, `lazy_proof_chain`), including cycle handling and
 eager closure checks (`proof_ensure_closed`), are also ported.
+Trust-node obligations, trust/rewrite identifier encoding, eager proof caching
+and trusted-step generation (`src/proof/trust_node`, `trust_id`,
+`eager_proof_generator`, `trust_proof_generator`, `src/rewriter/rewrites`)
+are ported, including the previously deferred trusted-step wrappers.
 Rule-specific proof checking, the remaining generators, serialization and
 the theory solvers remain ahead. The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
@@ -294,6 +298,8 @@ policies, context push/pop, shared and copied imports, step-buffer uniqueness,
 checking and generated proofs. It checks two documented cvc5 defects against
 the original code and compares the corrected behavior. It also compares lazy
 expansion, generated proof chains, cycles, cache rollback and closure checks.
+Trust-node keys, eager caching, scoped obligations and trusted-step wrappers
+are compared too, with a third documented cvc5 proof-construction correction.
 It supports
 `--assertions --self-check`.
 

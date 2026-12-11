@@ -27,6 +27,26 @@ impl ProofRuleChecker for Rules {
     }
     fn checkInternal(&self, r: ProofRule, c: &[Node], a: &[Node]) -> Node {
         match r {
+            ProofRule::TRUST | ProofRule::THEORY_REWRITE if a.len() >= 2 => a[1].clone(),
+            ProofRule::SPLIT if a.len() == 1 && c.is_empty() => a[0].orNode(&a[0].notNode()),
+            ProofRule::CONTRA if c.len() == 2 && c[1].getKind() == Kind::NOT && c[0] == c[1][0] => {
+                self.0.d_nm.mkConst(&false)
+            }
+            ProofRule::SCOPE if c.len() == 1 => {
+                if a.is_empty() {
+                    return c[0].clone();
+                }
+                let ante = if a.len() == 1 {
+                    a[0].clone()
+                } else {
+                    self.0.d_nm.mkNode(Kind::AND, a)
+                };
+                if c[0].isConst() && !*c[0].getConst::<bool>() {
+                    ante.notNode()
+                } else {
+                    self.0.d_nm.mkNode(Kind::IMPLIES, (&ante, &c[0]))
+                }
+            }
             ProofRule::CONG if a.len() == 1 => a[0].clone(),
             ProofRule::SYMM if c.len() == 1 && c[0].getKind() == Kind::EQUAL => {
                 c[0][1].eqNode(&c[0][0])
@@ -57,16 +77,16 @@ impl Generator {
         self.proofs.borrow_mut().insert(f.clone(), pf.clone());
     }
 }
-struct Setup {
-    nm: Rc<NodeManager>,
+pub(super) struct Setup {
+    pub(super) nm: Rc<NodeManager>,
     _rr: Rc<Rewriter>,
-    opts: Rc<RefCell<Options>>,
-    pc: Rc<ProofChecker>,
-    pnm: Rc<ProofNodeManager>,
-    ctx: Rc<Context>,
+    pub(super) opts: Rc<RefCell<Options>>,
+    pub(super) pc: Rc<ProofChecker>,
+    pub(super) pnm: Rc<ProofNodeManager>,
+    pub(super) ctx: Rc<Context>,
 }
 impl Setup {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let nm = NodeManager::new();
         let rr = super::proof_foundations::rewriter(&nm);
         let opts = Rc::new(RefCell::new(Options::default()));
@@ -75,7 +95,15 @@ impl Setup {
             ProofCheckMode::NONE,
         ));
         let rules = Rc::new(Rules(ProofRuleChecker_data::new(&nm)));
-        for r in [ProofRule::CONG, ProofRule::SYMM] {
+        for r in [
+            ProofRule::CONG,
+            ProofRule::SYMM,
+            ProofRule::TRUST,
+            ProofRule::THEORY_REWRITE,
+            ProofRule::SCOPE,
+            ProofRule::SPLIT,
+            ProofRule::CONTRA,
+        ] {
             pc.registerChecker(r, Some(rules.clone()));
         }
         let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &rr, &pc));
@@ -88,10 +116,10 @@ impl Setup {
             ctx: Context::new(),
         }
     }
-    fn fact(&self, name: &str) -> Node {
+    pub(super) fn fact(&self, name: &str) -> Node {
         NodeManager::mkBoundVar(name, &self.nm.booleanType())
     }
-    fn proof(&self, f: &Node, children: &[Pf]) -> Pf {
+    pub(super) fn proof(&self, f: &Node, children: &[Pf]) -> Pf {
         self.pnm
             .mkNode(ProofRule::CONG, children, std::slice::from_ref(f), f)
             .unwrap()

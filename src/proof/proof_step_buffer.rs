@@ -1,13 +1,14 @@
 //! Port of src/proof/proof_step_buffer.{h,cpp}.
 //!
 //! Speculative proof steps, optional checking and symmetry-aware uniqueness.
-//! Trusted steps wait for TrustId. Tracing is omitted. Getters return snapshots
+//! Tracing is omitted. Getters return snapshots
 //! as for proof-node steps, so addSteps may safely read another buffer.
 
 use crate::base::ostream::{StreamOut, ostream};
 use crate::expr::node::Node;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
+use crate::proof::trust_id::{TrustId, mkTrustId};
 use crate::util::hash::HashSet;
 use crate::{Assert, DebugUnhandled, ProofRule, stream};
 use std::cell::RefCell;
@@ -131,6 +132,17 @@ impl ProofStepBuffer {
             .borrow_mut()
             .push((expected.clone(), ProofStep::new_rule(id, children, args)));
         true
+    }
+    pub fn addTrustedStep(
+        &self,
+        id: TrustId,
+        children: &[Node],
+        args: &[Node],
+        conc: &Node,
+    ) -> bool {
+        let mut sargs = vec![mkTrustId(&conc.getNodeManager(), id), conc.clone()];
+        sargs.extend_from_slice(args);
+        self.addStep(ProofRule::TRUST, children, &sargs, conc)
     }
     pub fn addSteps(&self, psb: &ProofStepBuffer) {
         for (fact, step) in psb.getSteps() {

@@ -184,6 +184,24 @@ CORRECTED = [
     ("proof/buffered_proof_generator.cpp", ["BufferedProofGenerator"],
      [("cdp.addStep(fact, *(*it).second, d_mkUniqueAssume);",
        "cdp.addStep(it->first, *(*it).second, d_mkUniqueAssume);")]),
+    # "An eager conflict with premises is cached under a different conclusion"
+    ("proof/eager_proof_generator.cpp", ["EagerProofGenerator"],
+     [("""  CDProof cdp(d_env);
+  cdp.addStep(conc, id, exp, args);""", """  CDProof cdp(d_env);
+  if (isConflict)
+  {
+    Node neg = conc.notNode();
+    cdp.addStep(neg, id, exp, args);
+    auto proof = cdp.getProofFor(neg);
+    auto contradiction = pnm->mkNode(
+        ProofRule::CONTRA, {pnm->mkAssume(conc), proof}, {});
+    std::vector<Node> assumptions(exp);
+    assumptions.push_back(conc);
+    auto scoped = pnm->mkNode(ProofRule::SCOPE, {contradiction}, assumptions);
+    Node conflict = nodeManager()->mkNode(Kind::AND, assumptions);
+    return mkTrustNode(conflict, scoped, true);
+  }
+  cdp.addStep(conc, id, exp, args);""")]),
     # "A shared selector of a tuple prints as that of its first component"
     ("printer/smt2/smt2_printer.cpp", [],
      [('out << "(_ tuple.select " << DType::indexOf(op) << ")";',
@@ -5599,7 +5617,7 @@ def bv_inverter_script(seed,count):
 
 def proof_database_script(seed,count):
     """CDProof assembly, contexts, step buffers, lazy generators and chains."""
-    rng=random.Random(seed);lines=["RI quantifiers"];nodes=[];proofs=[];dbs=[];buffers=[];gens=[]
+    rng=random.Random(seed);lines=["RI quantifiers"];nodes=[];proofs=[];dbs=[];buffers=[];gens=[];trusts=[]
     def node(line):i=len(nodes);nodes.append(line);lines.append(line);return i
     def n(k,*a):return node(f"N {k} "+" ".join(map(str,a)))
     def pf(line):i=len(proofs);proofs.append(line);lines.append(line);return i
@@ -5620,6 +5638,13 @@ def proof_database_script(seed,count):
     def queries(p):lines.extend([f"PF info {p}",f"PA free {p}",f"PA rules {p} ASSUME",f"PA assumptions {p}"])
     def get(d,f):return pf(f"DB get {d} {f}")
     def state(d,*fs):lines.extend(f"DB state {d} {f}"for f in fs)
+    def tn(line):
+        t=len(trusts);trusts.append(line);lines.append(line);return t
+    def tq(t,has_proof=True):
+        lines.extend([f"TN info {t}",f"TN print {t}"])
+        if has_proof:
+            p=pf(f"TN proof {t}");queries(p);return p
+        lines.append(f"TN proof {t}")
     def table():
         g=len(gens);gens.append(None);lines.append("PG table");return g
     def lazy(kind="lazy",bound=True,sym=True,cache=True,default="-"):
@@ -5628,6 +5653,45 @@ def proof_database_script(seed,count):
         lines.append(f"DB lazy-step {d} {f} {g} {int(closed)} {int(force)} "+" ".join(map(str,allowed)))
     def concrete(f,children=()):
         return pf(f"PF node CONG {f} {len(children)} "+" ".join(map(str,children))+" 0")
+    def trust_cases(i):
+        g=len(gens);gens.append(None);bound=i%2;lines.append(f"PG eager {bound} eager_{i}")
+        p,q,r=[node(f"S eager_{i}_{v} B")for v in "pqr"]
+        for kind,secondary in [("CONFLICT","-"),("LEMMA","-"),("PROP_EXP",q),("REWRITE",q)]:
+            t=tn(f"TN build {kind} {p} {secondary} -");tq(t,False)
+        tq(tn("TN null"),False)
+        first=pf(f"PF trusted THEORY_LEMMA {p} 0 1 {r}")
+        lines.append(f"PG eager-set {g} {p} {first}")
+        t=tn(f"TN build LEMMA {p} - {g}");tq(t)
+        tq(tn(f"TN replace {t} -"),False)
+        tq(tn(f"PG eager-node {g} {p} - 0"),False)
+        lines.append("DB push");replacement=pf(f"PF trusted SUBS_MAP {p} 0 0")
+        lines.append(f"PG eager-set {g} {p} {replacement}");tq(t)
+        lines.append("DB pop");tq(t)
+        for mode in ["NONE","LAZY","EAGER_SIMPLE","EAGER"]:
+            lines.extend([f"PC mode {mode}","PG enabled 1"])
+            # Eager rule construction, scoped lemmas, and the empty-premise
+            # conflict path actually used by the bitblast solver.
+            for conflict,exp in [(False,[]),(False,[q]),(False,[q,r]),(True,[]),(True,[q,r])]:
+                t=tn(f"PG eager-trusted {g} {p} THEORY_LEMMA {int(conflict)} {len(exp)} "+" ".join(map(str,exp))+f" 1 {r}")
+                a=tq(t);lines.append(f"TN closed {t} 1")
+            split=tn(f"PG eager-split {g} {p}");tq(split);lines.append(f"TN closed {split} 1")
+            x,y=[node(f"S eager_{i}_{mode}_{v} I")for v in "xy"]
+            eq=n("EQUAL",x,y);proof=pf(f"PF trusted SUBS_MAP {eq} 0 0")
+            tq(tn(f"PG eager-rewrite {g} {x} {y} {proof}"))
+            tq(tn(f"PG eager-named {g} {x} {y} MACRO_ARITH_INT_EQ_CONFLICT"))
+            implication=n("IMPLIES",q,p);proof=pf(f"PF trusted THEORY_LEMMA {implication} 0 0")
+            tq(tn(f"PG eager-propagate {g} {p} {q} {proof}"))
+            d=db(True,True)
+            lines.append(f"DB trusted {d} {p} THEORY_LEMMA 1 NEVER 1 {q} 0");state(d,p,q)
+            lines.append(f"DB trusted {d} {p} THEORY_LEMMA 0 ASSUME_ONLY 1 {q} 1 {r}")
+            a=get(d,p);queries(a)
+            lines.extend([f"DB rewrite {d} {p} MACRO_ARITH_INT_EQ_CONFLICT 0 ALWAYS",f"DB rewrite {d} {eq} MACRO_ARITH_INT_EQ_CONFLICT 0 ASSUME_ONLY"])
+            a=get(d,eq);queries(a)
+            b=buf(True,True);lines.append(f"PB trusted {b} SUBS_MAP {p} 1 {q} 1 {r}");lines.append(f"PB state {b}")
+            d=lazy();lines.append(f"DB lazy-trust {d} {p} THEORY_LEMMA");a=get(d,p);queries(a)
+            trust=len(gens);gens.append(None);lines.append(f"PG trust-new STRINGS_PP_STATIC_REWRITE 1 {r}")
+            a=pf(f"PG get {trust} {eq}");queries(a);pf(f"PG get {trust} {eq}")
+            lines.extend(["PG enabled 0","PC mode NONE"])
     def lazy_cases(i):
         # Cache/late registration, replacement policy, default generators,
         # nonrecursive expansion and shared owned assumptions.
@@ -5682,12 +5746,22 @@ def proof_database_script(seed,count):
             lines.extend([f"PG closed {g} {f}",f"PG proof-closed {p} -",f"PG calls {g}"])
             d=lazy("chain");link(d,f,g,closed=True);a=get(d,f);queries(a)
             lines.extend(["PG enabled 0","PC mode NONE"])
-    for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM"]:lines.append(f"PC register {r} normal")
+    # Identifier numbers differ after omitted entries. Seed every numeral either
+    # side will encode, and compare their decoded names in proof arguments.
+    for value in range(256):node(f"Z {value}")
+    for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","SUBS_MAP","STRINGS_PP_STATIC_REWRITE"]:lines.append(f"PD trust {tid}")
+    for rid in ["NONE","MACRO_ARITH_INT_EQ_CONFLICT","MACRO_BOOL_NNF_NORM","ARITH_STRING_PRED_ENTAIL"]:lines.append(f"PD rewrite {rid}")
+    for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM","TRUST","THEORY_REWRITE","CONTRA","SPLIT"]:lines.append(f"PC register {r} normal")
     yes,no=node("C 1"),node("C 0")
     x,y,z=[node(f"S probe_{v} I")for v in "xyz"]
     xy,yz,xz,yx,zx=[n("EQUAL",a,b)for a,b in [(x,y),(y,z),(x,z),(y,x),(z,x)]]
     for action,args in [("probe-pop",[xy,yx]),("pinned-pop",[xy,yx]),("probe-bg",[xy,yz,xz,zx]),("pinned-bg",[xy,yz,xz,zx])]:lines.append(f"PB {action} "+" ".join(map(str,args)))
     for a,b in [(n("NOT",xy),n("NOT",yx))]:lines.append(f"PB pinned-pop {a} {b}")
+    cp,cq=[node(f"S eager_probe_{v} B")for v in "pq"]
+    # Prebuild both paths' formulas so the isolated pinned probe does not shift
+    # later term ids. It exposes a proof/conclusion mismatch, not an SMT verdict.
+    n("NOT",cp);n("NOT",n("IMPLIES",cq,cp));n("NOT",n("AND",cq,cp))
+    lines.extend([f"PB pinned-eager {cp} {cq}",f"PB probe-eager {cp} {cq}"])
     i=0
     while len(lines)<count:
         sym=bool(i%2);bound=bool((i//2)%2)
@@ -5739,6 +5813,7 @@ def proof_database_script(seed,count):
             bg=gen(bool(i%2),True);gstep(bg,uw,"TRANS",[uv,vw]);rev=pf(f"PG get {bg} {wu}");queries(rev);lines.append(f"PF ensure {rev}")
             lines.append("PC mode NONE")
         lazy_cases(i)
+        trust_cases(i)
         i+=1
     return "\n".join(lines)+"\n"
 
@@ -6452,7 +6527,7 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("DB ", "PB ", "PG ", "PF ", "PC ", "PA ", "PD ", "SZ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("TN ", "DB ", "PB ", "PG ", "PF ", "PC ", "PA ", "PD ", "SZ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
                or line.startswith(("PB try ", "PC debug ", "PD symm ", "GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
@@ -6531,6 +6606,9 @@ def main():
             expected_differences += 1
             continue
         if lines[i].startswith("PB pinned-bg ") and a == "bgguard= rule:TRANS consistent:false" and b == "bgguard= rule:SYMM consistent:true":
+            expected_differences += 1
+            continue
+        if lines[i].startswith("PB pinned-eager ") and a == "eagerguard= consistent:false" and b == "eagerguard= consistent:true":
             expected_differences += 1
             continue
         if lines[i].startswith("AS mixed "):
@@ -6659,7 +6737,7 @@ def main():
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
-          f"{sum(line.startswith(('PF ','PC ','PA ','PD ','DB ','PB ','PG ')) for line in lines)} proof framework operations, "
+          f"{sum(line.startswith(('PF ','PC ','PA ','PD ','DB ','PB ','PG ','TN ')) for line in lines)} proof framework operations, "
           f"{inversion} safe BV inverter operations, {invertibility} invertibility conditions, {quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

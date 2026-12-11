@@ -4,6 +4,7 @@ use eikon::options::options::Options;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
 use eikon::proof::buffered_proof_generator::BufferedProofGenerator;
+use eikon::proof::eager_proof_generator::EagerProofGenerator;
 use eikon::proof::lazy_proof::LazyCDProof;
 use eikon::proof::lazy_proof_chain::LazyCDProofChain;
 use eikon::proof::proof::CDProof;
@@ -15,14 +16,38 @@ use eikon::proof::proof_node_algorithm as pa;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
 use eikon::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
+use eikon::proof::trust_id::{TrustId, getTrustId, mkTrustId};
+use eikon::proof::trust_node::TrustNode;
+use eikon::proof::trust_proof_generator::TrustProofGenerator;
+use eikon::rewriter::rewrites::{getRewriteRule, mkRewriteRuleNode};
 use eikon::theory::rewriter::Rewriter;
 use eikon::util::hash::{HashMap, HashSet};
 use eikon::util::statistics_registry::StatisticsRegistry;
-use eikon::{Kind, Node, NodeManager, ProofRule};
+use eikon::{Kind, Node, NodeManager, ProofRewriteRule, ProofRule};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::rc::Rc;
+
+fn trustIdOf(s: &str) -> TrustId {
+    *TrustId::ALL
+        .iter()
+        .find(|id| id.toString() == s)
+        .expect("unknown trust identifier")
+}
+fn proofArgument(rule: ProofRule, index: usize, arg: &Node) -> String {
+    if index == 0 && rule == ProofRule::TRUST {
+        let mut id = TrustId::NONE;
+        assert!(getTrustId(arg, &mut id));
+        return format!("trust:{id}");
+    }
+    if index == 0 && rule == ProofRule::THEORY_REWRITE {
+        let mut id = ProofRewriteRule::NONE;
+        assert!(getRewriteRule(arg, &mut id));
+        return format!("rewrite:{id}");
+    }
+    arg.getId().to_string()
+}
 
 // This fixture gives the framework small, deterministic rule callbacks. The
 // production builtin/UF proof rule checkers are separate ports.
@@ -41,6 +66,11 @@ impl ProofRuleChecker for Fixture {
         }
         let nm = self.nodeManager();
         match id {
+            ProofRule::TRUST | ProofRule::THEORY_REWRITE if a.len() >= 2 => a[1].clone(),
+            ProofRule::SPLIT if c.is_empty() && a.len() == 1 => a[0].orNode(&a[0].notNode()),
+            ProofRule::CONTRA if c.len() == 2 && c[1].getKind() == Kind::NOT && c[0] == c[1][0] => {
+                nm.mkConst(&false)
+            }
             ProofRule::REFL if c.is_empty() && a.len() == 1 => a[0].eqNode(&a[0]),
             ProofRule::SYMM if c.len() == 1 && a.is_empty() => {
                 let pol = c[0].getKind() != Kind::NOT;
@@ -98,6 +128,8 @@ enum Generator {
     Assumption(Rc<AssumptionProofGenerator>),
     Buffered(Rc<BufferedProofGenerator>),
     Table(Rc<TableGenerator>),
+    Eager(Rc<EagerProofGenerator>),
+    Trust(Rc<TrustProofGenerator>),
 }
 impl Generator {
     fn generator(&self) -> &dyn ProofGenerator {
@@ -105,6 +137,8 @@ impl Generator {
             Self::Assumption(g) => g.as_ref(),
             Self::Buffered(g) => g.as_ref(),
             Self::Table(g) => g.as_ref(),
+            Self::Eager(g) => g.as_ref(),
+            Self::Trust(g) => g.as_ref(),
         }
     }
     fn shared(&self) -> Rc<dyn ProofGenerator> {
@@ -112,6 +146,8 @@ impl Generator {
             Self::Assumption(g) => g.clone(),
             Self::Buffered(g) => g.clone(),
             Self::Table(g) => g.clone(),
+            Self::Eager(g) => g.clone(),
+            Self::Trust(g) => g.clone(),
         }
     }
 }
@@ -170,6 +206,7 @@ pub struct Cases {
     ids: HashMap<ProofNodeKey, usize>,
     idRoots: Vec<Pf>,
     assumptionCache: HashMap<ProofNodeKey, bool>,
+    trusts: Vec<TrustNode>,
 }
 impl Cases {
     pub fn new(nm: &NodeManager, rr: &Rc<Rewriter>, sr: &StatisticsRegistry) -> Self {
@@ -200,6 +237,7 @@ impl Cases {
             ids: HashMap::default(),
             idRoots: Vec::new(),
             assumptionCache: HashMap::default(),
+            trusts: Vec::new(),
         }
     }
     fn id(&mut self, p: &Pf) -> usize {
@@ -230,8 +268,8 @@ impl Cases {
             write!(out, " n{}", self.id(&c)).unwrap();
         }
         write!(out, " args:").unwrap();
-        for a in args {
-            write!(out, " {}", a.getId()).unwrap();
+        for (i, a) in args.iter().enumerate() {
+            write!(out, " {}", proofArgument(p.getRule(), i, a)).unwrap();
         }
         writeln!(out).unwrap();
     }
@@ -244,6 +282,72 @@ impl Cases {
                 live[s.parse::<usize>().unwrap()].clone()
             }
         };
+        if f[0] == "TN" {
+            let pg = |s: &str| {
+                if s == "-" {
+                    None
+                } else {
+                    Some(self.generators[s.parse::<usize>().unwrap()].shared())
+                }
+            };
+            match f[1] {
+                "null" => self.trusts.push(TrustNode::null()),
+                "build" => {
+                    let g = pg(f[5]);
+                    let a = term(f[3]);
+                    let b = term(f[4]);
+                    let t = match f[2] {
+                        "CONFLICT" => TrustNode::mkTrustConflict(&a, g.as_ref()),
+                        "LEMMA" => TrustNode::mkTrustLemma(&a, g.as_ref()),
+                        "PROP_EXP" => TrustNode::mkTrustPropExp(&a, &b, g.as_ref()),
+                        "REWRITE" => TrustNode::mkTrustRewrite(&a, &b, g.as_ref()),
+                        _ => panic!("trust node kind"),
+                    };
+                    self.trusts.push(t);
+                }
+                "replace" => self.trusts.push(TrustNode::mkReplaceGenTrustNode(
+                    &self.trusts[ix(2)],
+                    pg(f[3]).as_ref(),
+                )),
+                "info" => {
+                    let t = &self.trusts[ix(2)];
+                    writeln!(
+                        out,
+                        "tn= {} {} node: {} gen:{}",
+                        t.getKind(),
+                        t.getProven().getId(),
+                        if t.isNull() { 0 } else { t.getNode().getId() },
+                        t.identifyGenerator()
+                    )
+                    .unwrap();
+                    return;
+                }
+                "proof" => {
+                    if let Some(p) = self.trusts[ix(2)].toProofNode() {
+                        writeln!(out, "pf= n{}", self.id(&p)).unwrap();
+                        self.proofs.push(p);
+                    } else {
+                        writeln!(out, "pf= null").unwrap();
+                    }
+                    return;
+                }
+                "closed" => self.trusts[ix(2)].debugCheckClosed(
+                    &self.opts.borrow(),
+                    "fixture",
+                    "fixture",
+                    f[3] == "1",
+                ),
+                "print" => {
+                    let mut s = eikon::base::ostream::stringstream::new();
+                    eikon::stream!(&mut s, self.trusts[ix(2)]);
+                    writeln!(out, "p= {}", s.str()).unwrap();
+                    return;
+                }
+                _ => panic!("trust node command"),
+            }
+            writeln!(out, "-").unwrap();
+            return;
+        }
         if f[0] == "DB" {
             let policy = |s: &str| match s {
                 "ALWAYS" => CDPOverwrite::ALWAYS,
@@ -406,6 +510,45 @@ impl Cases {
                     writeln!(out, "db= added:{b}").unwrap();
                     return;
                 }
+                "trusted" => {
+                    let nc = ix(7);
+                    let c: Vec<_> = f[8..8 + nc].iter().map(|s| term(s)).collect();
+                    let na = 8 + nc;
+                    let a: Vec<_> = f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                    let b = self.dbs[ix(2)].addTrustedStep(
+                        &term(f[3]),
+                        trustIdOf(f[4]),
+                        &c,
+                        &a,
+                        f[5] == "1",
+                        policy(f[6]),
+                    );
+                    writeln!(out, "db= added:{b}").unwrap();
+                    return;
+                }
+                "rewrite" => {
+                    let b = self.dbs[ix(2)].addTheoryRewriteStep(
+                        &term(f[3]),
+                        super::rewriteRuleOf(f[4]),
+                        f[5] == "1",
+                        policy(f[6]),
+                    );
+                    writeln!(out, "db= added:{b}").unwrap();
+                    return;
+                }
+                "lazy-trust" => {
+                    let Database::Lazy(d) = &self.dbs[ix(2)] else {
+                        panic!("lazy proof required")
+                    };
+                    d.addLazyStep_trusted(
+                        &term(f[3]),
+                        None,
+                        trustIdOf(f[4]),
+                        false,
+                        "fixture",
+                        false,
+                    );
+                }
                 "proof" => {
                     let b =
                         self.dbs[ix(2)].addProof(&self.proofs[ix(3)], policy(f[4]), f[5] == "1");
@@ -424,6 +567,34 @@ impl Cases {
             return;
         }
         if f[0] == "PB" {
+            if f[1] == "pinned-eager" || f[1] == "probe-eager" {
+                let stats = StatisticsRegistry::new(None, None, None);
+                let pc = Rc::new(ProofChecker::new(&stats, ProofCheckMode::NONE));
+                for rule in [ProofRule::TRUST, ProofRule::SCOPE, ProofRule::CONTRA] {
+                    pc.registerChecker(rule, Some(self.normal.clone()));
+                }
+                let pnm = Rc::new(ProofNodeManager::new(
+                    &self.normal.base.d_nm,
+                    &self.opts,
+                    &self.normal.rr,
+                    &pc,
+                ));
+                let g = Rc::new(EagerProofGenerator::new(&pnm, None, "probe"));
+                let t = g.mkTrustNodeTrusted(
+                    &term(f[2]),
+                    TrustId::THEORY_LEMMA,
+                    &[term(f[3])],
+                    &[],
+                    true,
+                );
+                writeln!(
+                    out,
+                    "eagerguard= consistent:{}",
+                    t.toProofNode().unwrap().getResult() == t.getProven()
+                )
+                .unwrap();
+                return;
+            }
             if f[1] == "probe-pop" || f[1] == "pinned-pop" {
                 let b = ProofStepBuffer::new(None, true, true);
                 let a = term(f[2]);
@@ -473,8 +644,8 @@ impl Cases {
                             write!(out, " {}", c.getId()).unwrap();
                         }
                         write!(out, " a:").unwrap();
-                        for a in &step.d_args {
-                            write!(out, " {}", a.getId()).unwrap();
+                        for (i, a) in step.d_args.iter().enumerate() {
+                            write!(out, " {}", proofArgument(step.d_rule, i, a)).unwrap();
                         }
                     }
                     writeln!(out).unwrap();
@@ -499,6 +670,16 @@ impl Cases {
                     }
                     return;
                 }
+                "trusted" => {
+                    let nc = ix(5);
+                    let c: Vec<_> = f[6..6 + nc].iter().map(|s| term(s)).collect();
+                    let na = 6 + nc;
+                    let a: Vec<_> = f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                    let b =
+                        self.buffers[ix(2)].addTrustedStep(trustIdOf(f[3]), &c, &a, &term(f[4]));
+                    writeln!(out, "pb= added:{b}").unwrap();
+                    return;
+                }
                 _ => panic!("buffer command"),
             }
             writeln!(out, "-").unwrap();
@@ -511,6 +692,85 @@ impl Cases {
                 _ => CDPOverwrite::ASSUME_ONLY,
             };
             match f[1] {
+                "eager" => {
+                    self.generators
+                        .push(Generator::Eager(Rc::new(EagerProofGenerator::new(
+                            &self.pnm,
+                            if f[2] == "1" {
+                                Some(&self.context)
+                            } else {
+                                None
+                            },
+                            f[3],
+                        ))))
+                }
+                "trust-new" => {
+                    let args: Vec<_> = f[4..].iter().map(|s| term(s)).collect();
+                    assert_eq!(args.len(), ix(3));
+                    self.generators
+                        .push(Generator::Trust(Rc::new(TrustProofGenerator::new(
+                            &self.pnm,
+                            trustIdOf(f[2]),
+                            &args,
+                        ))));
+                }
+                "eager-set" => {
+                    let Generator::Eager(g) = &self.generators[ix(2)] else {
+                        panic!("eager generator required")
+                    };
+                    g.setProofFor(&term(f[3]), &self.proofs[ix(4)]);
+                }
+                "eager-node" | "eager-step" | "eager-trusted" | "eager-rewrite" | "eager-named"
+                | "eager-propagate" | "eager-split" => {
+                    let Generator::Eager(g) = &self.generators[ix(2)] else {
+                        panic!("eager generator required")
+                    };
+                    let pf = |s: &str| {
+                        if s == "-" {
+                            None
+                        } else {
+                            Some(&self.proofs[s.parse::<usize>().unwrap()])
+                        }
+                    };
+                    let t = match f[1] {
+                        "eager-node" => g.mkTrustNode(&term(f[3]), pf(f[4]), f[5] == "1"),
+                        "eager-rewrite" => g.mkTrustedRewrite(&term(f[3]), &term(f[4]), pf(f[5])),
+                        "eager-named" => g.mkTrustNodeRewrite(
+                            &term(f[3]),
+                            &term(f[4]),
+                            super::rewriteRuleOf(f[5]),
+                        ),
+                        "eager-propagate" => {
+                            g.mkTrustedPropagation(&term(f[3]), &term(f[4]), pf(f[5]))
+                        }
+                        "eager-split" => g.mkTrustNodeSplit(&term(f[3])),
+                        _ => {
+                            let nc = ix(6);
+                            let c: Vec<_> = f[7..7 + nc].iter().map(|s| term(s)).collect();
+                            let na = 7 + nc;
+                            let a: Vec<_> =
+                                f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                            if f[1] == "eager-trusted" {
+                                g.mkTrustNodeTrusted(
+                                    &term(f[3]),
+                                    trustIdOf(f[4]),
+                                    &c,
+                                    &a,
+                                    f[5] == "1",
+                                )
+                            } else {
+                                g.mkTrustNode_step(
+                                    &term(f[3]),
+                                    super::proofRuleOf(f[4]),
+                                    &c,
+                                    &a,
+                                    f[5] == "1",
+                                )
+                            }
+                        }
+                    };
+                    self.trusts.push(t);
+                }
                 "assumption" => self.generators.push(Generator::Assumption(Rc::new(
                     AssumptionProofGenerator::new(&self.pnm),
                 ))),
@@ -629,6 +889,18 @@ impl Cases {
         }
         if f[0] == "PD" {
             match f[1] {
+                "trust" => {
+                    let mut id = TrustId::NONE;
+                    let n = mkTrustId(&self.normal.base.d_nm, trustIdOf(f[2]));
+                    let b = getTrustId(&n, &mut id);
+                    writeln!(out, "decode= {b} {id}").unwrap();
+                }
+                "rewrite" => {
+                    let mut id = ProofRewriteRule::NONE;
+                    let n = mkRewriteRuleNode(&self.normal.base.d_nm, super::rewriteRuleOf(f[2]));
+                    let b = getRewriteRule(&n, &mut id);
+                    writeln!(out, "decode= {b} {id}").unwrap();
+                }
                 "uint" => {
                     let mut v = f[3].parse().unwrap();
                     let b = <dyn ProofRuleChecker>::getUInt32(&live[ix(2)], &mut v);
@@ -794,6 +1066,18 @@ impl Cases {
         }
         let p = match f[1] {
             "assume" => self.pnm.mkAssume(&term(f[2])),
+            "trusted" => {
+                let nc = ix(4);
+                let c: Vec<_> = f[5..5 + nc]
+                    .iter()
+                    .map(|s| self.proofs[s.parse::<usize>().unwrap()].clone())
+                    .collect();
+                let na = 5 + nc;
+                let a: Vec<_> = f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                self.pnm
+                    .mkTrustedNode(trustIdOf(f[2]), &c, &a, &term(f[3]))
+                    .unwrap()
+            }
             "clone" => ProofNode::clone(&self.proofs[ix(2)]),
             "symm" => self.pnm.mkSymm(&self.proofs[ix(2)], &term(f[3])).unwrap(),
             "cancel" => ProofNodeManager::cancelDoubleSymm(&self.proofs[ix(2)]),

@@ -442,7 +442,12 @@
 #include "proof/lazy_proof.h"
 #include "proof/lazy_proof_chain.h"
 #include "proof/proof_ensure_closed.h"
+#include "proof/eager_proof_generator.h"
+#include "proof/trust_node.h"
+#include "proof/trust_proof_generator.h"
+#include "rewriter/rewrites.h"
 #include "theory/uf/proof_checker.h"
+#include "theory/booleans/proof_checker.h"
 #include "proof/proof_node.h"
 #include "proof/proof_node_algorithm.h"
 #include "proof/proof_node_manager.h"
@@ -552,6 +557,10 @@
 #define BufferedProofGenerator BufferedProofGeneratorPinned
 #include "proof/buffered_proof_generator.h"
 #undef BufferedProofGenerator
+#undef CVC5__PROOF__EAGER_PROOF_GENERATOR_H
+#define EagerProofGenerator EagerProofGeneratorPinned
+#include "proof/eager_proof_generator.h"
+#undef EagerProofGenerator
 
 #include "base/listener.h"
 #include "options/base_options.h"
@@ -1779,7 +1788,7 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
-    if(op=="PF" || op=="PC" || op=="PA" || op=="PD" || op=="PB" || op=="DB" || op=="PG") {
+    if(op=="PF" || op=="PC" || op=="PA" || op=="PD" || op=="PB" || op=="DB" || op=="PG" || op=="TN") {
       if(!proofCases)proofCases.reset(new ProofCases(nm,rr,registry));
       proofCases->op(op,in,live);continue;
     }
