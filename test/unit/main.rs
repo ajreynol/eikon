@@ -99,6 +99,7 @@ mod util {
     mod stats_black;
 }
 
+mod boolean_proofs;
 mod proof_foundations;
 
 mod lazy_proofs;

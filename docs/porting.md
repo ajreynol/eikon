@@ -1115,13 +1115,27 @@ compare. Meanwhile:
   `proof_rule_checker` and the symmetric-fact helpers in `proof.{h,cpp}`.
   Shared nodes and deep clones, scope boundaries, repeated assumptions,
   first-registration wins, trusted callbacks, reset, all four proof-check
-  modes, lazy verification and rule-check statistics are covered. Rule
-  callbacks are deliberately small fixtures on both sides; the production
-  rule-specific checkers remain ahead. Native tests check that fatal paths
-  abort (using subprocesses), including mismatched conclusions, unclosed
+  modes, lazy verification and rule-check statistics are covered. Small rule
+  callbacks isolate framework behavior; the corpus also registers the
+  production Boolean rule checker on both sides. Native tests check that fatal
+  paths abort (using subprocesses), including mismatched conclusions, unclosed
   scopes, invalid trusted levels and cycles under eager checking. Proof
   serialization, the rewrite database link and the remaining conversion
   generators wait for their dependencies.
+
+  `src/theory/booleans/proof_checker.{h,cpp}` is ported with its 50 ordinary
+  rules: resolution, chain and macro-chain resolution, factoring, reordering,
+  Boolean deductions and the CNF clauses. Resolution and chain resolution
+  remove the first pivot occurrence; macro-chain resolution removes all
+  occurrences and compares literal sets. A disjunctive pivot can itself be a
+  unit clause. The daily corpus covers these distinctions, clause order and
+  multiplicity, invalid shapes and indices, and all deduction/CNF schemas.
+  Focused native regressions also check each deduction and CNF schema over
+  all assignments of three Boolean variables. The three level-1 trusted
+  registrations (`SAT_REFUTATION`, `DRAT_REFUTATION`, `SAT_EXTERNAL_PROVE`)
+  retain cvc5's placeholder conclusions; they do not verify an external
+  certificate or authorize `unsat`. Every emitted `unsat` still requires
+  pathos acceptance. The next production checker is UF/equality.
 
   `proof-pedantic` is expert, defaults to zero and is never set internally;
   its nonzero failure paths are omitted. Trusted rule levels still have to
@@ -1152,8 +1166,8 @@ compare. Meanwhile:
   checker. The rest of the corpus uses the same small callbacks as `--proofs`
   to test assembly independently of production rule-checker coverage. The
   source checkout is untouched. This mode supports `--assertions --self-check`.
-  Conversion generators, production rule handlers, serialization and pathos
-  integration remain ahead.
+  Conversion generators, the remaining production rule handlers, serialization
+  and pathos integration remain ahead.
 
   The same mode also compares `LazyCDProof` and `LazyCDProofChain`
   (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks

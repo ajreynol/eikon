@@ -20,6 +20,7 @@ use eikon::proof::trust_id::{TrustId, getTrustId, mkTrustId};
 use eikon::proof::trust_node::TrustNode;
 use eikon::proof::trust_proof_generator::TrustProofGenerator;
 use eikon::rewriter::rewrites::{getRewriteRule, mkRewriteRuleNode};
+use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::rewriter::Rewriter;
 use eikon::util::hash::{HashMap, HashSet};
 use eikon::util::statistics_registry::StatisticsRegistry;
@@ -202,6 +203,7 @@ pub struct Cases {
     generators: Vec<Generator>,
     normal: Rc<Fixture>,
     fail: Rc<Fixture>,
+    boolean: Rc<BoolProofRuleChecker>,
     proofs: Vec<Pf>,
     ids: HashMap<ProofNodeKey, usize>,
     idRoots: Vec<Pf>,
@@ -233,6 +235,7 @@ impl Cases {
             generators: Vec::new(),
             normal,
             fail,
+            boolean: Rc::new(BoolProofRuleChecker::new(nm)),
             proofs: Vec::new(),
             ids: HashMap::default(),
             idRoots: Vec::new(),
@@ -948,6 +951,7 @@ impl Cases {
                     self.opts.borrow_mut().write_proof().proofCheck = m;
                 }
                 "reset" => self.pc.reset(),
+                "boolean" => self.boolean.clone().registerTo(&self.pc),
                 "register" => {
                     let r = super::proofRuleOf(f[2]);
                     let c: Option<Rc<dyn ProofRuleChecker>> = match f[3] {
@@ -967,6 +971,11 @@ impl Cases {
                     let who = c.map_or("none", |c| {
                         if Rc::ptr_eq(&c, &(self.normal.clone() as Rc<dyn ProofRuleChecker>)) {
                             "normal"
+                        } else if Rc::ptr_eq(
+                            &c,
+                            &(self.boolean.clone() as Rc<dyn ProofRuleChecker>),
+                        ) {
+                            "boolean"
                         } else {
                             "fail"
                         }

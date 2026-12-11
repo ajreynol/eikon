@@ -1,24 +1,75 @@
 static cvc5::ProofRule proofRuleOf(const std::string& s) {
-  if(s=="UNKNOWN")return cvc5::ProofRule::UNKNOWN;
   if(s=="ASSUME")return cvc5::ProofRule::ASSUME;
   if(s=="SCOPE")return cvc5::ProofRule::SCOPE;
   if(s=="MACRO_SR_PRED_INTRO")return cvc5::ProofRule::MACRO_SR_PRED_INTRO;
   if(s=="MACRO_SR_PRED_TRANSFORM")return cvc5::ProofRule::MACRO_SR_PRED_TRANSFORM;
   if(s=="THEORY_REWRITE")return cvc5::ProofRule::THEORY_REWRITE;
   if(s=="TRUST")return cvc5::ProofRule::TRUST;
-  if(s=="CONTRA")return cvc5::ProofRule::CONTRA;
+  if(s=="SAT_REFUTATION")return cvc5::ProofRule::SAT_REFUTATION;
+  if(s=="DRAT_REFUTATION")return cvc5::ProofRule::DRAT_REFUTATION;
+  if(s=="SAT_EXTERNAL_PROVE")return cvc5::ProofRule::SAT_EXTERNAL_PROVE;
+  if(s=="RESOLUTION")return cvc5::ProofRule::RESOLUTION;
+  if(s=="CHAIN_RESOLUTION")return cvc5::ProofRule::CHAIN_RESOLUTION;
+  if(s=="FACTORING")return cvc5::ProofRule::FACTORING;
+  if(s=="REORDERING")return cvc5::ProofRule::REORDERING;
+  if(s=="CHAIN_M_RESOLUTION")return cvc5::ProofRule::CHAIN_M_RESOLUTION;
   if(s=="SPLIT")return cvc5::ProofRule::SPLIT;
+  if(s=="EQ_RESOLVE")return cvc5::ProofRule::EQ_RESOLVE;
+  if(s=="MODUS_PONENS")return cvc5::ProofRule::MODUS_PONENS;
+  if(s=="NOT_NOT_ELIM")return cvc5::ProofRule::NOT_NOT_ELIM;
+  if(s=="CONTRA")return cvc5::ProofRule::CONTRA;
+  if(s=="AND_ELIM")return cvc5::ProofRule::AND_ELIM;
+  if(s=="AND_INTRO")return cvc5::ProofRule::AND_INTRO;
+  if(s=="NOT_OR_ELIM")return cvc5::ProofRule::NOT_OR_ELIM;
+  if(s=="IMPLIES_ELIM")return cvc5::ProofRule::IMPLIES_ELIM;
+  if(s=="NOT_IMPLIES_ELIM1")return cvc5::ProofRule::NOT_IMPLIES_ELIM1;
+  if(s=="NOT_IMPLIES_ELIM2")return cvc5::ProofRule::NOT_IMPLIES_ELIM2;
+  if(s=="EQUIV_ELIM1")return cvc5::ProofRule::EQUIV_ELIM1;
+  if(s=="EQUIV_ELIM2")return cvc5::ProofRule::EQUIV_ELIM2;
+  if(s=="NOT_EQUIV_ELIM1")return cvc5::ProofRule::NOT_EQUIV_ELIM1;
+  if(s=="NOT_EQUIV_ELIM2")return cvc5::ProofRule::NOT_EQUIV_ELIM2;
+  if(s=="XOR_ELIM1")return cvc5::ProofRule::XOR_ELIM1;
+  if(s=="XOR_ELIM2")return cvc5::ProofRule::XOR_ELIM2;
+  if(s=="NOT_XOR_ELIM1")return cvc5::ProofRule::NOT_XOR_ELIM1;
+  if(s=="NOT_XOR_ELIM2")return cvc5::ProofRule::NOT_XOR_ELIM2;
+  if(s=="ITE_ELIM1")return cvc5::ProofRule::ITE_ELIM1;
+  if(s=="ITE_ELIM2")return cvc5::ProofRule::ITE_ELIM2;
+  if(s=="NOT_ITE_ELIM1")return cvc5::ProofRule::NOT_ITE_ELIM1;
+  if(s=="NOT_ITE_ELIM2")return cvc5::ProofRule::NOT_ITE_ELIM2;
+  if(s=="NOT_AND")return cvc5::ProofRule::NOT_AND;
+  if(s=="CNF_AND_POS")return cvc5::ProofRule::CNF_AND_POS;
+  if(s=="CNF_AND_NEG")return cvc5::ProofRule::CNF_AND_NEG;
+  if(s=="CNF_OR_POS")return cvc5::ProofRule::CNF_OR_POS;
+  if(s=="CNF_OR_NEG")return cvc5::ProofRule::CNF_OR_NEG;
+  if(s=="CNF_IMPLIES_POS")return cvc5::ProofRule::CNF_IMPLIES_POS;
+  if(s=="CNF_IMPLIES_NEG1")return cvc5::ProofRule::CNF_IMPLIES_NEG1;
+  if(s=="CNF_IMPLIES_NEG2")return cvc5::ProofRule::CNF_IMPLIES_NEG2;
+  if(s=="CNF_EQUIV_POS1")return cvc5::ProofRule::CNF_EQUIV_POS1;
+  if(s=="CNF_EQUIV_POS2")return cvc5::ProofRule::CNF_EQUIV_POS2;
+  if(s=="CNF_EQUIV_NEG1")return cvc5::ProofRule::CNF_EQUIV_NEG1;
+  if(s=="CNF_EQUIV_NEG2")return cvc5::ProofRule::CNF_EQUIV_NEG2;
+  if(s=="CNF_XOR_POS1")return cvc5::ProofRule::CNF_XOR_POS1;
+  if(s=="CNF_XOR_POS2")return cvc5::ProofRule::CNF_XOR_POS2;
+  if(s=="CNF_XOR_NEG1")return cvc5::ProofRule::CNF_XOR_NEG1;
+  if(s=="CNF_XOR_NEG2")return cvc5::ProofRule::CNF_XOR_NEG2;
+  if(s=="CNF_ITE_POS1")return cvc5::ProofRule::CNF_ITE_POS1;
+  if(s=="CNF_ITE_POS2")return cvc5::ProofRule::CNF_ITE_POS2;
+  if(s=="CNF_ITE_POS3")return cvc5::ProofRule::CNF_ITE_POS3;
+  if(s=="CNF_ITE_NEG1")return cvc5::ProofRule::CNF_ITE_NEG1;
+  if(s=="CNF_ITE_NEG2")return cvc5::ProofRule::CNF_ITE_NEG2;
+  if(s=="CNF_ITE_NEG3")return cvc5::ProofRule::CNF_ITE_NEG3;
   if(s=="REFL")return cvc5::ProofRule::REFL;
   if(s=="SYMM")return cvc5::ProofRule::SYMM;
   if(s=="TRANS")return cvc5::ProofRule::TRANS;
   if(s=="CONG")return cvc5::ProofRule::CONG;
   if(s=="NARY_CONG")return cvc5::ProofRule::NARY_CONG;
-  if(s=="HO_CONG")return cvc5::ProofRule::HO_CONG;
   if(s=="PAIRWISE_CONG")return cvc5::ProofRule::PAIRWISE_CONG;
+  if(s=="HO_CONG")return cvc5::ProofRule::HO_CONG;
   if(s=="CONCAT_SPLIT")return cvc5::ProofRule::CONCAT_SPLIT;
   if(s=="CONCAT_CSPLIT")return cvc5::ProofRule::CONCAT_CSPLIT;
   if(s=="CONCAT_LPROP")return cvc5::ProofRule::CONCAT_LPROP;
   if(s=="CONCAT_CPROP")return cvc5::ProofRule::CONCAT_CPROP;
+  if(s=="UNKNOWN")return cvc5::ProofRule::UNKNOWN;
   throw std::runtime_error("unknown proof rule");
 }
 // Proof infrastructure fixtures/protocol; included by compare-nodes.cpp.
@@ -82,6 +133,7 @@ class TableGenerator : public ProofGenerator {
 };
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
+  theory::booleans::BoolProofRuleChecker boolean;
   std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
   NodeManager& nm;theory::Rewriter& rr;
   std::unique_ptr<Env> dbEnv;
@@ -91,7 +143,7 @@ struct ProofCases {
   std::vector<std::unique_ptr<ProofGenerator>> generators;
   std::vector<TrustNode> trusts;
   void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
-  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),nm(nm),rr(rr){}
+  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),boolean(&nm),nm(nm),rr(rr){}
   static const char* tf(bool b){return b?"true":"false";}
   size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}
   void describe(const Pf& p){
@@ -205,8 +257,9 @@ struct ProofCases {
       std::string r;in>>r;
       if(action=="mode"){auto m=r=="NONE"?options::ProofCheckMode::NONE:r=="LAZY"?options::ProofCheckMode::LAZY:r=="EAGER"?options::ProofCheckMode::EAGER:options::ProofCheckMode::EAGER_SIMPLE;pc.setProofCheckMode(m);opts.write_proof().proofCheck=m;}
       else if(action=="reset")pc.reset();
+      else if(action=="boolean")boolean.registerTo(&pc);
       else if(action=="register"){std::string flavor;in>>flavor;ProofRuleChecker* c=flavor=="normal"?&normal:flavor=="fail"?&fail:nullptr;uint32_t level;if(in>>level)pc.registerTrustedChecker(proofRuleOf(r),c,level);else pc.registerChecker(proofRuleOf(r),c);}
-      else if(action=="inspect"){auto rid=proofRuleOf(r);auto c=pc.getCheckerFor(rid);std::cout<<"pc= "<<(c==&normal?"normal":c==&fail?"fail":"none")<<" level:"<<pc.getPedanticLevel(rid)<<" pedantic:"<<tf(pc.isPedanticFailure(rid,nullptr))<<"\n";return;}
+      else if(action=="inspect"){auto rid=proofRuleOf(r);auto c=pc.getCheckerFor(rid);std::cout<<"pc= "<<(c==&normal?"normal":c==&fail?"fail":c==&boolean?"boolean":"none")<<" level:"<<pc.getPedanticLevel(rid)<<" pedantic:"<<tf(pc.isPedanticFailure(rid,nullptr))<<"\n";return;}
       else if(action=="debug"){std::string exp,s;size_t nc,na;in>>exp>>nc;std::vector<Node>c,a;for(size_t j=0;j<nc;++j){in>>s;c.push_back(term(s));}in>>na;for(size_t j=0;j<na;++j){in>>s;a.push_back(term(s));}Node n=pc.checkDebug(proofRuleOf(r),c,a,term(exp));std::cout<<"cv= "<<n.getId()<<" p= "<<n<<"\n";live.push_back(n);return;}
       else throw std::runtime_error("proof checker command");std::cout<<"-\n";return;
     }

@@ -5819,7 +5819,7 @@ def proof_database_script(seed,count):
 
 
 def proofs_script(seed,count):
-    """Proof framework callbacks, mutable DAGs, closures and checker dispatch."""
+    """Boolean proof rules, framework callbacks, DAGs and checker dispatch."""
     rng=random.Random(seed); lines=["RI quantifiers"]; nodes=[];proofs=[]
     def node(line):
         i=len(nodes);nodes.append(line);lines.append(line);return i
@@ -5839,6 +5839,64 @@ def proofs_script(seed,count):
     for value in ["Z -1","Z 4294967295","Z 4294967296","Q 3 2","Q 2 1","U CONST_BITVECTOR 8 1","C 1"]:
         x=node(value);lines.extend([f"PD uint {x} 83",f"PD bool {x} 0"])
     for k in ["NULL_EXPR","EQUAL","NOT","AND","APPLY_UF","FORALL","BITVECTOR_ADD","LAST_KIND","UNDEFINED_KIND"]:lines.append(f"PD kind {k}")
+    # Use cvc5's production Boolean checker, alongside the framework fixtures.
+    lines.extend(["PC boolean", "PC mode EAGER"])
+    p,q,r=[node(f"S bool_proof_{s} B") for s in "pqr"]
+    np,nq,nr=[n("NOT",t) for t in [p,q,r]]
+    conj,disj=n("AND",p,q,r),n("OR",p,q,r)
+    implication,equivalence,xor,ite=n("IMPLIES",p,q),n("EQUAL",p,q),n("XOR",p,q),n("ITE",p,q,r)
+    for formula,rules in [
+        (implication,["IMPLIES_ELIM"]),
+        (n("NOT",implication),["NOT_IMPLIES_ELIM1","NOT_IMPLIES_ELIM2"]),
+        (equivalence,["EQUIV_ELIM1","EQUIV_ELIM2"]),
+        (n("NOT",equivalence),["NOT_EQUIV_ELIM1","NOT_EQUIV_ELIM2"]),
+        (xor,["XOR_ELIM1","XOR_ELIM2"]),
+        (n("NOT",xor),["NOT_XOR_ELIM1","NOT_XOR_ELIM2"]),
+        (ite,["ITE_ELIM1","ITE_ELIM2"]),
+        (n("NOT",ite),["NOT_ITE_ELIM1","NOT_ITE_ELIM2"]),
+        (n("NOT",conj),["NOT_AND"]),
+        (n("NOT",np),["NOT_NOT_ELIM"]),
+    ]:
+        for rule in rules:
+            debug(rule,children=[formula]);debug(rule,children=[p])
+    for formula,rules in [
+        (conj,["CNF_AND_NEG"]),(disj,["CNF_OR_POS"]),
+        (implication,["CNF_IMPLIES_POS","CNF_IMPLIES_NEG1","CNF_IMPLIES_NEG2"]),
+        (equivalence,["CNF_EQUIV_POS1","CNF_EQUIV_POS2","CNF_EQUIV_NEG1","CNF_EQUIV_NEG2"]),
+        (xor,["CNF_XOR_POS1","CNF_XOR_POS2","CNF_XOR_NEG1","CNF_XOR_NEG2"]),
+        (ite,["CNF_ITE_POS1","CNF_ITE_POS2","CNF_ITE_POS3","CNF_ITE_NEG1","CNF_ITE_NEG2","CNF_ITE_NEG3"]),
+    ]:
+        for rule in rules:
+            debug(rule,args=[formula]);debug(rule,args=[p])
+    neg_disj=n("NOT",disj)
+    for index in [0,1,2,3,node("Z -1"),node("Z 4294967296"),yes]:
+        debug("AND_ELIM",children=[conj],args=[index])
+        debug("NOT_OR_ELIM",children=[neg_disj],args=[index])
+        debug("CNF_AND_POS",args=[conj,index]);debug("CNF_OR_NEG",args=[disj,index])
+    debug("SPLIT",args=[p]);debug("AND_INTRO",children=[p]);debug("AND_INTRO",children=[p,q,r])
+    debug("CONTRA",children=[p,np]);debug("CONTRA",children=[np,p])
+    debug("EQ_RESOLVE",children=[p,equivalence]);debug("EQ_RESOLVE",children=[q,equivalence])
+    debug("MODUS_PONENS",children=[p,implication]);debug("MODUS_PONENS",children=[q,implication])
+    pp,pq,qp=n("OR",p,p),n("OR",p,q),n("OR",q,p)
+    debug("FACTORING",children=[pp]);debug("FACTORING",children=[pq]);debug("FACTORING",children=[p])
+    debug("REORDERING",children=[pq],args=[qp]);debug("REORDERING",children=[p],args=[pp]);debug("REORDERING",children=[pq],args=[r])
+    for polarity,pivot,clauses in [
+        (yes,p,[n("OR",p,p,q),n("OR",np,r,np)]),
+        (yes,pq,[pq,n("NOT",pq)]),
+        (no,pq,[n("NOT",pq),pq]),
+    ]:
+        debug("RESOLUTION",children=clauses,args=[polarity,pivot])
+        pols,lits=n("SEXPR",polarity),n("SEXPR",pivot)
+        debug("CHAIN_RESOLUTION",children=clauses,args=[pols,lits])
+        debug("CHAIN_M_RESOLUTION",children=clauses,args=[n("OR",r,q,r) if pivot==p else no,pols,lits])
+        debug("CHAIN_M_RESOLUTION",children=clauses,args=[p,pols,lits])
+    clauses=[pq,n("OR",np,r),nq]
+    pols,lits=n("SEXPR",yes,yes),n("SEXPR",p,q)
+    debug("CHAIN_RESOLUTION",children=clauses,args=[pols,lits])
+    debug("CHAIN_M_RESOLUTION",children=clauses,args=[r,pols,lits])
+    for rule,args in [("SAT_REFUTATION",[]),("DRAT_REFUTATION",[p,q]),("SAT_EXTERNAL_PROVE",[r])]:
+        lines.append(f"PC inspect {rule}");debug(rule,args=args)
+    lines.append("PC reset")
     core=["SCOPE","REFL","SYMM","TRANS","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM"]
     def register():
         for rule in core:lines.append(f"PC register {rule} normal")
