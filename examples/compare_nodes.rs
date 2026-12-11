@@ -54,6 +54,10 @@ use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::quantifiers::quantifiers_attributes::{
+    QAttributes, QuantAttributes, mkNamedQuant,
+};
+use eikon::theory::quantifiers::term_util::QuantIdNumAttribute;
 use eikon::theory::quantifiers::term_util::{InstConstantAttribute, TermUtil};
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::sets::normal_form::NormalForm;
@@ -75,6 +79,7 @@ use eikon::theory::theory_id::{
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{ArithMSum, TypeEnumerator};
+use eikon::theory::{SygusAttribute, SygusSideConditionAttribute};
 use eikon::util::hash::HashMap;
 use eikon::util::resource_manager::{Resource, ResourceManager};
 use eikon::util::statistics_registry::StatisticsRegistry;
@@ -496,6 +501,10 @@ fn kindOf(k: &str) -> Kind {
         "INST_PATTERN" => Kind::INST_PATTERN,
         "INST_NO_PATTERN" => Kind::INST_NO_PATTERN,
         "INST_PATTERN_LIST" => Kind::INST_PATTERN_LIST,
+        "INST_ATTRIBUTE" => Kind::INST_ATTRIBUTE,
+        "INST_POOL" => Kind::INST_POOL,
+        "INST_ADD_TO_POOL" => Kind::INST_ADD_TO_POOL,
+        "SKOLEM_ADD_TO_POOL" => Kind::SKOLEM_ADD_TO_POOL,
         "LAMBDA" => Kind::LAMBDA,
         "WITNESS" => Kind::WITNESS,
         "APPLY_UF" => Kind::APPLY_UF,
@@ -1242,6 +1251,8 @@ fn main() {
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
     let mut sums: Vec<aa::Sum> = Vec::new();
     let mut cs = ContextState::default();
+    let mut quantAttributes = QuantAttributes::new();
+    let mut qa = QAttributes::new();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
     let boolean = std::cell::OnceCell::new();
@@ -1267,6 +1278,118 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "QA" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let b = |v| if v { "t" } else { "f" };
+            match f[1] {
+                "reset" => {
+                    quantAttributes = QuantAttributes::new();
+                    writeln!(out, "-").unwrap();
+                }
+                "clear" => {
+                    qa = QAttributes::new();
+                    writeln!(out, "-").unwrap();
+                }
+                "set" => {
+                    let values: Vec<Node> = f[4..]
+                        .iter()
+                        .map(|s| live[s.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    QuantAttributes::setUserAttribute(f[2], &live[idx(3)], &values);
+                    writeln!(out, "-").unwrap();
+                }
+                "sygus" => {
+                    live[idx(2)].setAttribute(SygusAttribute, f[3] != "0");
+                    writeln!(out, "-").unwrap();
+                }
+                "side" => {
+                    live[idx(2)].setAttribute(SygusSideConditionAttribute, live[idx(3)].clone());
+                    writeln!(out, "-").unwrap();
+                }
+                "id" => {
+                    live[idx(2)].setAttribute(QuantIdNumAttribute, f[3].parse::<u64>().unwrap());
+                    writeln!(out, "-").unwrap();
+                }
+                "setlevel" => {
+                    QuantAttributes::setInstantiationLevelAttr(
+                        &live[idx(2)],
+                        f[3].parse().unwrap(),
+                    );
+                    writeln!(out, "-").unwrap();
+                }
+                "level" => {
+                    let mut level = f[3].parse().unwrap();
+                    let has = QuantAttributes::getInstantiationLevel(&live[idx(2)], &mut level);
+                    writeln!(out, "qa= has:{} level:{}", b(has), level).unwrap();
+                }
+                "compute" | "accum" => {
+                    let mut fresh = QAttributes::new();
+                    let a = if f[1] == "compute" {
+                        &mut fresh
+                    } else {
+                        &mut qa
+                    };
+                    QuantAttributes::computeQuantAttributes(&live[idx(2)], a);
+                    writeln!(out, "cv= {} {} {} {} p= pattern:{} pool:{} sygus:{} inst:{} preserve:{} elim:{} partial:{} bounded:{} standard:{}",
+                        a.d_ipl.getId(), a.d_sygusSideCondition.getId(), a.d_name.getId(), a.d_qid_num.getId(),
+                        b(a.d_hasPattern), b(a.d_hasPool), b(a.d_sygus), a.d_qinstLevel, b(a.d_preserveStructure),
+                        b(a.d_quant_elim), b(a.d_quant_elim_partial), b(a.d_isQuantBounded), b(a.isStandard())).unwrap();
+                }
+                "cache" => {
+                    quantAttributes.computeAttributes(&live[idx(2)]);
+                    writeln!(out, "-").unwrap();
+                }
+                "query" => {
+                    let q = &live[idx(2)];
+                    writeln!(
+                        out,
+                        "cv= {} {} p= sygus:{} inst:{} elim:{} partial:{} bounded:{} id:{} text:{}",
+                        quantAttributes.getQuantName(q).getId(),
+                        quantAttributes.getQuantIdNumNode(q).getId(),
+                        b(quantAttributes.isSygus(q)),
+                        quantAttributes.getQuantInstLevel(q),
+                        b(quantAttributes.isQuantElim(q)),
+                        b(quantAttributes.isQuantElimPartial(q)),
+                        b(quantAttributes.isQuantBounded(q)),
+                        quantAttributes.getQuantIdNum(q),
+                        quantAttributes.quantToString(q)
+                    )
+                    .unwrap();
+                }
+                "check" => {
+                    let q = &live[idx(2)];
+                    writeln!(
+                        out,
+                        "qa= sygus:{} pattern:{}",
+                        b(QuantAttributes::checkSygusConjecture(q)),
+                        b(QuantAttributes::hasPattern(q))
+                    )
+                    .unwrap();
+                }
+                "annotation" => {
+                    writeln!(
+                        out,
+                        "qa= sygus:{}",
+                        b(QuantAttributes::checkSygusConjectureAnnotation(
+                            &live[idx(2)]
+                        ))
+                    )
+                    .unwrap();
+                }
+                "attr" | "named" | "bounded" => {
+                    let n = match f[1] {
+                        "attr" if f[2] == "preserve" => QuantAttributes::mkAttrPreserveStructure(&nm),
+                        "attr" => QuantAttributes::mkAttrQuantifierElimination(&nm),
+                        "named" => mkNamedQuant(kindOf(f[2]), &live[idx(3)], &live[idx(4)], f[5]),
+                        _ => eikon::theory::quantifiers::fmf::bounded_integers::BoundedIntegers::mkBoundedForall(&nm, &live[idx(2)], &live[idx(3)]),
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
+                _ => panic!("unknown quantifier attribute operation {}", f[1]),
+            }
             continue;
         }
         if f[0] == "DP" {

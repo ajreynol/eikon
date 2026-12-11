@@ -108,6 +108,14 @@
 //   RI arrays                all of these and the array rewriter
 //   RI sets                  all of these and safe set rewriting (card/rels off)
 //   RI datatypes             all of these and datatype rewriting
+//   QA set attr i j...       setUserAttribute on i with node values j...
+//   QA sygus i flag; side i j; id i number   mark internal annotations
+//   QA compute|accum i       compute fresh / accumulate QAttributes; print fields
+//   QA clear; reset          clear accumulated fields / cached QuantAttributes
+//   QA cache|query i         compute / query the cache, including printed names
+//   QA check|annotation i    checkSygusConjecture/hasPattern or its annotation
+//   QA attr preserve|elim; named K bvl body name; bounded bvl body   push result
+//   QA setlevel i level; level i initial   set / get instantiation level
 //   RD p|q i                 datatype pre/post response; do not push
 //   DP name sort             create a parametric List(T) and its instance; append both types
 //   DH options flag          update dt-share-sel
@@ -445,6 +453,8 @@
 #include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
 #include "theory/quantifiers/term_util.h"
+#include "theory/quantifiers/quantifiers_attributes.h"
+#include "theory/quantifiers/fmf/bounded_integers.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewriter.h"
@@ -750,6 +760,10 @@ static Kind kindOf(const std::string& k)
       {"INST_PATTERN", Kind::INST_PATTERN},
       {"INST_NO_PATTERN", Kind::INST_NO_PATTERN},
       {"INST_PATTERN_LIST", Kind::INST_PATTERN_LIST},
+      {"INST_ATTRIBUTE", Kind::INST_ATTRIBUTE},
+      {"INST_POOL", Kind::INST_POOL},
+      {"INST_ADD_TO_POOL", Kind::INST_ADD_TO_POOL},
+      {"SKOLEM_ADD_TO_POOL", Kind::SKOLEM_ADD_TO_POOL},
       {"LAMBDA", Kind::LAMBDA},
       {"WITNESS", Kind::WITNESS},
       {"APPLY_UF", Kind::APPLY_UF},
@@ -1655,6 +1669,9 @@ int main()
   std::vector<std::map<Node,Node>> msums;
   std::vector<theory::arith::rewriter::Sum> sums;
   ContextState cs;
+  cvc5::context::Context quantContext;
+  auto quantAttributes = std::make_unique<theory::quantifiers::QuantAttributes>(&quantContext);
+  theory::quantifiers::QAttributes qa;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
   std::unique_ptr<theory::uf::TheoryUfRewriter> uf;
@@ -1687,6 +1704,50 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "QA") {
+      using namespace theory::quantifiers;
+      std::string action; in >> action;
+      auto b = [](bool v) { return v ? "t" : "f"; };
+      if (action == "reset") { quantAttributes = std::make_unique<QuantAttributes>(&quantContext); std::cout << "-\n"; }
+      else if (action == "clear") { qa = QAttributes(); std::cout << "-\n"; }
+      else if (action == "set") {
+        std::string attr; size_t i,j; in >> attr >> i; std::vector<Node> values; while(in >> j) values.push_back(live[j]);
+        QuantAttributes::setUserAttribute(attr,live[i],values); std::cout << "-\n";
+      }
+      else if (action == "sygus") { size_t i; int flag; in >> i >> flag; live[i].setAttribute(theory::SygusAttribute(),flag != 0); std::cout << "-\n"; }
+      else if (action == "side") { size_t i,j; in >> i >> j; live[i].setAttribute(theory::SygusSideConditionAttribute(),live[j]); std::cout << "-\n"; }
+      else if (action == "id") { size_t i; uint64_t id; in >> i >> id; live[i].setAttribute(theory::QuantIdNumAttribute(),id); std::cout << "-\n"; }
+      else if (action == "setlevel") { size_t i; uint64_t level; in >> i >> level; QuantAttributes::setInstantiationLevelAttr(live[i],level); std::cout << "-\n"; }
+      else if (action == "level") { size_t i; uint64_t level; in >> i >> level; bool has = QuantAttributes::getInstantiationLevel(live[i],level); std::cout << "qa= has:" << b(has) << " level:" << level << "\n"; }
+      else if (action == "compute" || action == "accum") {
+        size_t i; in >> i; QAttributes fresh; QAttributes& a = action == "compute" ? fresh : qa;
+        QuantAttributes::computeQuantAttributes(live[i],a);
+        std::cout << "cv= " << a.d_ipl.getId() << " " << a.d_sygusSideCondition.getId() << " " << a.d_name.getId() << " " << a.d_qid_num.getId()
+          << " p= pattern:" << b(a.d_hasPattern) << " pool:" << b(a.d_hasPool) << " sygus:" << b(a.d_sygus) << " inst:" << a.d_qinstLevel
+          << " preserve:" << b(a.d_preserveStructure) << " elim:" << b(a.d_quant_elim) << " partial:" << b(a.d_quant_elim_partial)
+          << " bounded:" << b(a.d_isQuantBounded) << " standard:" << b(a.isStandard()) << "\n";
+      }
+      else if (action == "cache") { size_t i; in >> i; quantAttributes->computeAttributes(live[i]); std::cout << "-\n"; }
+      else if (action == "query") {
+        size_t i; in >> i; Node q = live[i];
+        std::cout << "cv= " << quantAttributes->getQuantName(q).getId() << " " << quantAttributes->getQuantIdNumNode(q).getId()
+          << " p= sygus:" << b(quantAttributes->isSygus(q)) << " inst:" << quantAttributes->getQuantInstLevel(q)
+          << " elim:" << b(quantAttributes->isQuantElim(q)) << " partial:" << b(quantAttributes->isQuantElimPartial(q))
+          << " bounded:" << b(quantAttributes->isQuantBounded(q)) << " id:" << quantAttributes->getQuantIdNum(q)
+          << " text:" << quantAttributes->quantToString(q) << "\n";
+      }
+      else if (action == "check") { size_t i; in >> i; std::cout << "qa= sygus:" << b(QuantAttributes::checkSygusConjecture(live[i])) << " pattern:" << b(QuantAttributes::hasPattern(live[i])) << "\n"; }
+      else if (action == "annotation") { size_t i; in >> i; std::cout << "qa= sygus:" << b(QuantAttributes::checkSygusConjectureAnnotation(live[i])) << "\n"; }
+      else {
+        Node n;
+        if (action == "attr") { std::string at; in >> at; n = at == "preserve" ? QuantAttributes::mkAttrPreserveStructure(&nm) : QuantAttributes::mkAttrQuantifierElimination(&nm); }
+        else if (action == "named") { std::string k,name; size_t i,j; in >> k >> i >> j >> name; n = mkNamedQuant(kindOf(k),live[i],live[j],name); }
+        else if (action == "bounded") { size_t i,j; in >> i >> j; n = BoundedIntegers::mkBoundedForall(&nm,live[i],live[j]); }
+        else throw std::runtime_error("unknown quantifier attribute operation " + action);
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
       continue;
     }
     if (op == "DP") {

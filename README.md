@@ -37,8 +37,11 @@ and sequence rewriter with its entailment tests
 (`src/theory/strings/strings_entail`, `src/theory/strings/sequences_rewriter`,
 `src/theory/strings/strings_rewriter`), and the extended rewriter
 (`src/theory/quantifiers/extended_rewrite`) with its utilities
-(`src/theory/quantifiers/term_util`) are also ported. Of the solver's core there are
-the statistics (`src/util/statistics_*`), the identifiers of inferences
+(`src/theory/quantifiers/term_util`) are also ported. The quantifier attribute
+layer (`src/theory/quantifiers/quantifiers_attributes`) classifies annotations,
+caches names and instantiation settings, and marks formulas whose structure
+must be preserved; quantifier rewriting itself is still ahead. Of the solver's
+core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
@@ -244,6 +247,11 @@ tuple projection, size and height bounds, and SyGuS evaluation. It includes
 recursive and parametric datatypes, shared selectors, tuples and partial SyGuS
 terms. The reference printer has the documented shared-tuple-selector correction.
 It supports `--assertions --self-check`.
+
+`scripts/compare-nodes --quantifiers-attributes` compares quantifier annotations,
+cached classification, names, internal markers and instantiation levels. It
+checks reused attribute records, mutable markers, repeated computation and
+integer boundaries, and supports `--assertions --self-check`.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite

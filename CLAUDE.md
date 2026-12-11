@@ -147,6 +147,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/theory/datatypes/datatypes_rewriter.rs` or the tuple projection helper;
   also run `--datatypes-rewriter --assertions --self-check`. The reference
   printer is compiled with the documented shared-tuple-selector correction.
+- `scripts/compare-nodes --quantifiers-attributes` compares quantifier annotation
+  classification and caching, names, internal markers and instantiation levels.
+  Run it after changing `src/theory/quantifiers/quantifiers_attributes.rs`;
+  also run `--quantifiers-attributes --assertions --self-check`.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing

@@ -4,6 +4,7 @@
 pub mod extended_rewrite;
 pub mod fmf;
 pub mod inst_strategy_pool;
+pub mod quantifiers_attributes;
 pub mod term_util;
 pub mod theory_quantifiers_type_rules;
 

@@ -25,6 +25,14 @@ pub use self::booleans as boolean;
 pub use self::theory_id::*;
 pub use self::type_enumerator::*;
 
+// Declared in theory/quantifiers/quantifiers_attributes.h, in namespace theory.
+pub use self::quantifiers::quantifiers_attributes::{
+    QuantElimPartialAttribute, QuantElimPartialAttributeId, QuantNameAttribute,
+    QuantNameAttributeId, SygusAttribute, SygusAttributeId, SygusPrintProxyAttribute,
+    SygusPrintProxyAttributeId, SygusSideConditionAttribute, SygusSideConditionAttributeId,
+    SygusVarToTermAttribute, SygusVarToTermAttributeId,
+};
+
 // Declared in theory/arith/arith_msum.h, in namespace theory.
 pub use self::arith::arith_msum::ArithMSum;
 

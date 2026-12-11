@@ -972,6 +972,23 @@ compare. Meanwhile:
   operators are excluded by safe mode and are not ported. This mode supports
   `--assertions --self-check`.
 
+  `scripts/compare-nodes --quantifiers-attributes` compares the safe computation
+  of `src/theory/quantifiers/quantifiers_attributes.{h,cpp}`. It tests user
+  keyword attributes and internal markers, SyGuS classification and side
+  conditions, patterns and pools, quantifier-elimination and structure
+  preservation, bounded quantifiers, names, numeric ids and instantiation
+  levels. It compares fresh and reused `QAttributes`, explicit cache computation
+  and queries before computation, repeated computations, marker mutations,
+  printed formulas and relative node ids, including temporary-node reclamation.
+  Internal skolem keys reuse seeded enum numerals, as in other modes.
+  Name computation retains `PrintBenchmark::markNoPrint`; the remainder of
+  `src/smt/print_benchmark.{h,cpp}` is not yet ported. Recursive function
+  definitions and oracles, their attributes and queries, and the expert
+  finite-model-finding attribute for recursive definitions are excluded.
+  With the context-dependent function-definition set excluded, `QuantAttributes`
+  needs no context argument; its ordinary cache remains. This mode supports
+  `--assertions --self-check`. Quantifier rewriting itself remains ahead.
+
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
   `statistics_stats.{h,cpp}`, `statistics_value.{h,cpp}`). Each side makes
