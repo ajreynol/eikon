@@ -98,3 +98,5 @@ mod util {
     mod resource_manager_black;
     mod stats_black;
 }
+
+mod proof_foundations;

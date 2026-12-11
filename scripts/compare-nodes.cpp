@@ -433,6 +433,13 @@
 #include "options/language.h"
 #include "options/printer_options.h"
 #include "proof/unsat_core.h"
+#include "proof/proof.h"
+#include "proof/proof_node.h"
+#include "proof/proof_node_algorithm.h"
+#include "proof/proof_node_manager.h"
+#include "proof/proof_checker.h"
+#include "proof/proof_rule_checker.h"
+
 #include "proof/conv_proof_generator.h"
 #include "smt/model.h"
 #include "theory/datatypes/sygus_datatype_utils.h"
@@ -1692,11 +1699,14 @@ static void resourceOp(std::istream& in,
   std::cout << "hm=" << res << "\n";
 }
 
+#include "compare-proofs.inc"
+
 int main()
 {
   NodeManager nm;
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
+  std::unique_ptr<ProofCases> proofCases;
   std::vector<theory::arith::ArithSubs> arithSubstitutions;
   std::vector<std::unique_ptr<theory::strings::ArithEntail>> arithEntails;
   std::vector<std::unique_ptr<theory::strings::RegExpEntail>> regexpEntails;
@@ -1748,6 +1758,10 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if(op=="PF" || op=="PC" || op=="PA" || op=="PD") {
+      if(!proofCases)proofCases.reset(new ProofCases(nm,rr,registry));
+      proofCases->op(op,in,live);continue;
     }
     if (op == "BV") {
       std::string action; in >> action;

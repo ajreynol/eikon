@@ -1,5 +1,6 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
-//! ported conclusions of string rules ask for, and the ProofRewriteRule ones
+//! proof DAG framework and ported string-rule conclusions ask for, and the
+//! ProofRewriteRule ones
 //! used by the ported UF, Boolean, arithmetic, BV, array, string, set and
 //! datatype and quantifier named rules, in header order.
 //!
@@ -12,6 +13,17 @@
 /// An enumeration for proof rules.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum ProofRule {
+    ASSUME,
+    SCOPE,
+    MACRO_SR_PRED_INTRO,
+    MACRO_SR_PRED_TRANSFORM,
+    REFL,
+    SYMM,
+    TRANS,
+    CONG,
+    NARY_CONG,
+    PAIRWISE_CONG,
+    HO_CONG,
     CONCAT_SPLIT,
     CONCAT_CSPLIT,
     CONCAT_LPROP,

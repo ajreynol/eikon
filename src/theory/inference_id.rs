@@ -17,7 +17,6 @@
 
 use std::fmt;
 
-use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::util::rational::Rational;
@@ -1473,16 +1472,11 @@ pub fn mkInferenceIdNode(nm: &NodeManager, i: InferenceId) -> Node {
 ///
 /// eikon: returns the identifier, if `n` is the numeral of one. cvc5 casts any
 /// numeral of 32 bits, whether an identifier has it or not.
-/// `ProofRuleChecker::getUInt32`, which reads the numeral, is not ported yet,
-/// and is written out here.
+/// The numeral is decoded by ProofRuleChecker, as in cvc5.
 pub fn getInferenceId(n: &TNode) -> Option<InferenceId> {
-    // must be a non-negative integer constant that fits an unsigned int
-    if n.getKind() != Kind::CONST_INTEGER || n.getConst::<Rational>().sgn() < 0 {
+    let mut i = 0;
+    if !<dyn crate::proof::proof_rule_checker::ProofRuleChecker>::getUInt32(n, &mut i) {
         return None;
     }
-    let i = n.getConst::<Rational>().getNumerator();
-    if !i.fitsUnsignedInt() {
-        return None;
-    }
-    InferenceId::ALL.get(i.toUnsignedInt() as usize).copied()
+    InferenceId::ALL.get(i as usize).copied()
 }

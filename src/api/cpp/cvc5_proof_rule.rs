@@ -10,6 +10,17 @@ use crate::include::cvc5::cvc5_proof_rule::{ProofRewriteRule, ProofRule};
 impl ProofRule {
     pub fn toString(self) -> &'static str {
         match self {
+            Self::ASSUME => "ASSUME",
+            Self::SCOPE => "SCOPE",
+            Self::MACRO_SR_PRED_INTRO => "MACRO_SR_PRED_INTRO",
+            Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
+            Self::REFL => "REFL",
+            Self::SYMM => "SYMM",
+            Self::TRANS => "TRANS",
+            Self::CONG => "CONG",
+            Self::NARY_CONG => "NARY_CONG",
+            Self::HO_CONG => "HO_CONG",
+            Self::PAIRWISE_CONG => "PAIRWISE_CONG",
             Self::CONCAT_SPLIT => "CONCAT_SPLIT",
             Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
             Self::CONCAT_LPROP => "CONCAT_LPROP",

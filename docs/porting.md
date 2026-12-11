@@ -1078,6 +1078,29 @@ compare. Meanwhile:
   caller and are omitted. Proof production and reconstruction wait for proof
   infrastructure, as for the other theory rewriters.
 
+  `scripts/compare-nodes --proofs` compares the proof DAG, node manager,
+  checker framework, primitive argument decoding, assumption tracking and
+  congruence rule selection from `src/proof/proof_node*`, `proof_checker`,
+  `proof_rule_checker` and the symmetric-fact helpers in `proof.{h,cpp}`.
+  Shared nodes and deep clones, scope boundaries, repeated assumptions,
+  first-registration wins, trusted callbacks, reset, all four proof-check
+  modes, lazy verification and rule-check statistics are covered. Rule
+  callbacks are deliberately small fixtures on both sides; the production
+  rule-specific checkers remain ahead. Native tests check that fatal paths
+  abort (using subprocesses), including mismatched conclusions, unclosed
+  scopes, invalid trusted levels and cycles under eager checking. Proof
+  serialization, the rewrite database link, TrustId's node constructor and
+  the CDProof database/generator layer wait for their dependencies.
+
+  `proof-pedantic` is expert, defaults to zero and is never set internally;
+  its nonzero failure paths are omitted. Trusted rule levels still have to
+  be stored and queried. Kind decoding rejects an out-of-range numeral,
+  where C++ casts it to an invalid enum value. Deduplicated/minimized scope
+  assumptions may have a different order because they come from a hash set;
+  the comparison sorts these argument lists, and native tests check closure
+  and conclusions. Proof text is not required to match cvc5. The mode also
+  supports `--assertions --self-check`.
+
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
   `statistics_stats.{h,cpp}`, `statistics_value.{h,cpp}`). Each side makes
@@ -1775,6 +1798,18 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   the entailment utilities, which call the rewriter. It replaces an earlier
   rule, by which a theory rewriter was a reference with its caller's
   lifetime. A `Weak` whose rewriter is gone is a bug, and panics.
+- **Proof DAGs.** A `Pf` is an `Rc<ProofNode>`. The rule and checked flag
+  use `Cell`, and the step's children and arguments use `RefCell`; the
+  conclusion is immutable after construction by `ProofNodeManager`.
+  `getChildren` and `getArguments` return owned snapshots, so a shared step
+  can be replaced while a caller inspects its old contents or invokes a
+  checker callback. `ProofNode::clone(&pf)` performs a deep copy preserving
+  DAG sharing; `Rc::clone` shares the existing node. Raw proof-node pointers
+  are identity keys for caches only, never dereferenced. The checker owns
+  registered callbacks through `Rc`; its manager owns the checker and holds
+  a weak reference to the rewriter. This follows the shared rewriter and
+  mutable-state conventions above. These internal checkers do not replace
+  pathos's required acceptance of every emitted `unsat`.
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as

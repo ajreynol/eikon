@@ -1259,6 +1259,17 @@ fn stringSkolemIdOf(name: &str) -> StringSkolemId {
 
 fn proofRuleOf(name: &str) -> ProofRule {
     match name {
+        "ASSUME" => ProofRule::ASSUME,
+        "SCOPE" => ProofRule::SCOPE,
+        "MACRO_SR_PRED_INTRO" => ProofRule::MACRO_SR_PRED_INTRO,
+        "MACRO_SR_PRED_TRANSFORM" => ProofRule::MACRO_SR_PRED_TRANSFORM,
+        "REFL" => ProofRule::REFL,
+        "SYMM" => ProofRule::SYMM,
+        "TRANS" => ProofRule::TRANS,
+        "CONG" => ProofRule::CONG,
+        "NARY_CONG" => ProofRule::NARY_CONG,
+        "HO_CONG" => ProofRule::HO_CONG,
+        "PAIRWISE_CONG" => ProofRule::PAIRWISE_CONG,
         "CONCAT_SPLIT" => ProofRule::CONCAT_SPLIT,
         "CONCAT_CSPLIT" => ProofRule::CONCAT_CSPLIT,
         "CONCAT_LPROP" => ProofRule::CONCAT_LPROP,
@@ -1267,10 +1278,14 @@ fn proofRuleOf(name: &str) -> ProofRule {
     }
 }
 
+#[path = "compare_nodes/proofs.rs"]
+mod proofs;
+
 fn main() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
+    let mut proofCases: Option<proofs::Cases> = None;
     let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
     let mut arith_entails: Vec<Option<ArithEntail>> = Vec::new();
     let mut regexp_entails: Vec<RegExpEntail> = Vec::new();
@@ -1311,6 +1326,11 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if matches!(f[0], "PF" | "PC" | "PA" | "PD") {
+            let p = proofCases.get_or_insert_with(|| proofs::Cases::new(&nm, &rr, &registry));
+            p.op(&f, &mut live, &mut out);
             continue;
         }
         if f[0] == "BV" {

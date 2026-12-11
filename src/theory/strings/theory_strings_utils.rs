@@ -683,6 +683,7 @@ pub mod utils {
                 newSkolems.push(sk.clone());
                 z.eqNode(&mkConcatRev(&preC, &sk))
             }
+            _ => Node::null(),
         }
     }
 

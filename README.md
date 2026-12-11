@@ -51,8 +51,11 @@ prenexing, variable elimination, datatype expansion and named rules. Of the solv
 core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
-still waits for its dependencies. Proof production and the theory solvers
-are ahead. The full safe-mode port is estimated at about 20% complete
+still waits for its dependencies. The proof DAG, assumption tracking and
+manager/checker framework (`src/proof/proof_node*`, `proof_checker`,
+`proof_rule_checker`) are now ported; rule-specific proof checking, proof
+generators, serialization and the theory solvers remain ahead. The full
+safe-mode port is estimated at about 20% complete
 (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).
 The rules of the port are in [docs/porting.md](docs/porting.md).
@@ -279,6 +282,12 @@ identities and evaluation. Native tests independently enumerate small domains.
 `--bv-inverter` adds restricted equality inversion, paths and failures,
 cached solve variables, the Boolean proof rule and proof-rule lookup.
 Both support `--assertions --self-check`.
+
+`scripts/compare-nodes --proofs` compares proof DAG sharing and cloning,
+assumption and subproof queries, scope repair, checking modes, registration
+and statistics using small rule-callback fixtures. It also supports
+`--assertions --self-check`. These fixtures test the framework; production
+rule checkers and CPC output remain ahead.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite
