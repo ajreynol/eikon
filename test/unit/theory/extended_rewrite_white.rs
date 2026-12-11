@@ -131,7 +131,7 @@ fn int_ite_in_a_real_equality() {
         let [b] = booleans(nm, ["b"]);
         let [i] = integers(nm, ["i"]);
         let [r, s] = ["r", "s"].map(|x| NodeManager::mkBoundVar(x, &nm.realType()));
-        let floor = nm.mkNode(Kind::TO_INTEGER, &nm.mkNode(Kind::SUB, (&r, &s)));
+        let floor = nm.mkNode(Kind::TO_INTEGER, nm.mkNode(Kind::SUB, (&r, &s)));
         let ite = nm.mkNode(Kind::ITE, (&b, &floor, &i));
         let sum = nm.mkNode(Kind::ADD, (&s, &nm.mkNode(Kind::TO_REAL, &ite)));
         let e = nm.mkNode(Kind::EQUAL, (&r, &sum));
