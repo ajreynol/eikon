@@ -151,6 +151,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   classification and caching, names, internal markers and instantiation levels.
   Run it after changing `src/theory/quantifiers/quantifiers_attributes.rs`;
   also run `--quantifiers-attributes --assertions --self-check`.
+- `scripts/compare-nodes --quantifiers-utils` compares phase requirements and
+  polarity analysis and the datatype quantifier splitting computation. Run it
+  after changing `src/theory/quantifiers/quant_util.rs` or `quant_split.rs`;
+  also run `--quantifiers-utils --assertions --self-check`.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing

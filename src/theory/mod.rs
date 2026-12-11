@@ -25,6 +25,9 @@ pub use self::booleans as boolean;
 pub use self::theory_id::*;
 pub use self::type_enumerator::*;
 
+// Declared in theory/quantifiers/quant_util.h, in namespace theory.
+pub use self::quantifiers::quant_util::QuantPhaseReq;
+
 // Declared in theory/quantifiers/quantifiers_attributes.h, in namespace theory.
 pub use self::quantifiers::quantifiers_attributes::{
     QuantElimPartialAttribute, QuantElimPartialAttributeId, QuantNameAttribute,

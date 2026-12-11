@@ -116,6 +116,11 @@
 //   QA check|annotation i    checkSygusConjecture/hasPattern or its annotation
 //   QA attr preserve|elim; named K bvl body name; bounded bvl body   push result
 //   QA setlevel i level; level i initial   set / get instantiation level
+//   QP new i|- [eq]; drop p  construct / destroy QuantPhaseReq
+//   QP init p i eq           initialize, retaining prior requirements as cvc5 does
+//   QP state p; query p i    print ordered maps / query a literal's required phase
+//   QP polarity|entail i child hasPol pol    get[Entail]Polarity, both outputs
+//   QS i index               split one datatype variable of quantifier i; push
 //   RD p|q i                 datatype pre/post response; do not push
 //   DP name sort             create a parametric List(T) and its instance; append both types
 //   DH options flag          update dt-share-sel
@@ -454,6 +459,8 @@
 #include "theory/arith/arith_utilities.h"
 #include "theory/quantifiers/term_util.h"
 #include "theory/quantifiers/quantifiers_attributes.h"
+#include "theory/quantifiers/quant_util.h"
+#include "theory/quantifiers/quant_split.h"
 #include "theory/quantifiers/fmf/bounded_integers.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1672,6 +1679,7 @@ int main()
   cvc5::context::Context quantContext;
   auto quantAttributes = std::make_unique<theory::quantifiers::QuantAttributes>(&quantContext);
   theory::quantifiers::QAttributes qa;
+  std::vector<std::unique_ptr<theory::QuantPhaseReq>> phaseRequirements;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
   std::unique_ptr<theory::uf::TheoryUfRewriter> uf;
@@ -1704,6 +1712,43 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "QS") {
+      size_t i,index; in >> i >> index;
+      Node n = theory::quantifiers::QuantDSplit::split(&nm,live[i],index);
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
+    }
+    if (op == "QP") {
+      using theory::QuantPhaseReq;
+      std::string action; in >> action;
+      auto b = [](bool v) { return v ? "t" : "f"; };
+      if (action == "new") {
+        std::string value; in >> value;
+        if (value == "-") phaseRequirements.push_back(std::make_unique<QuantPhaseReq>());
+        else { int eq; in >> eq; phaseRequirements.push_back(std::make_unique<QuantPhaseReq>(live[std::stoul(value)],eq != 0)); }
+        std::cout << "-\n";
+      }
+      else if (action == "drop") { size_t i; in >> i; phaseRequirements[i].reset(); std::cout << "-\n"; }
+      else if (action == "init") { size_t i,j; int eq; in >> i >> j >> eq; phaseRequirements[i]->initialize(live[j],eq != 0); std::cout << "-\n"; }
+      else if (action == "query") { size_t i,j; in >> i >> j; auto& pr = *phaseRequirements[i]; std::cout << "qp= known:" << b(pr.isPhaseReq(live[j])) << " value:" << b(pr.getPhaseReq(live[j])) << "\n"; }
+      else if (action == "state") {
+        size_t i; in >> i; auto& pr = *phaseRequirements[i];
+        std::cout << "cv= phase";
+        for (auto& p : pr.d_phase_reqs) std::cout << " " << p.first.getId() << " " << b(p.second);
+        std::cout << " eq";
+        for (auto& p : pr.d_phase_reqs_equality) std::cout << " " << p.first.getId() << " " << b(p.second);
+        std::cout << " term";
+        for (auto& p : pr.d_phase_reqs_equality_term) std::cout << " " << p.first.getId() << " " << p.second.getId();
+        std::cout << "\n";
+      }
+      else if (action == "polarity" || action == "entail") {
+        size_t i,child; int hp,p; in >> i >> child >> hp >> p; bool has = true,pol = true;
+        if (action == "polarity") QuantPhaseReq::getPolarity(live[i],child,hp != 0,p != 0,has,pol);
+        else QuantPhaseReq::getEntailPolarity(live[i],child,hp != 0,p != 0,has,pol);
+        std::cout << "qp= has:" << b(has) << " pol:" << b(pol) << "\n";
+      }
+      else throw std::runtime_error("unknown phase requirement operation " + action);
       continue;
     }
     if (op == "QA") {

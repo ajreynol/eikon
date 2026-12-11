@@ -40,7 +40,9 @@ and sequence rewriter with its entailment tests
 (`src/theory/quantifiers/term_util`) are also ported. The quantifier attribute
 layer (`src/theory/quantifiers/quantifiers_attributes`) classifies annotations,
 caches names and instantiation settings, and marks formulas whose structure
-must be preserved; quantifier rewriting itself is still ahead. Of the solver's
+must be preserved. Polarity analysis (`src/theory/quantifiers/quant_util`) and
+datatype splitting (`src/theory/quantifiers/quant_split`) are also ported;
+quantifier rewriting itself is still ahead. Of the solver's
 core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
@@ -252,6 +254,11 @@ It supports `--assertions --self-check`.
 cached classification, names, internal markers and instantiation levels. It
 checks reused attribute records, mutable markers, repeated computation and
 integer boundaries, and supports `--assertions --self-check`.
+
+`scripts/compare-nodes --quantifiers-utils` compares phase requirements,
+ordinary and entailed polarity, and splitting datatype quantifiers over
+their constructors. It covers annotations, parametric and recursive types,
+cached variable identities, and supports `--assertions --self-check`.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite

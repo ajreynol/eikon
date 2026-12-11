@@ -34,6 +34,7 @@ use eikon::options::options::Options;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::options::theory_options::TheoryOfMode;
 use eikon::smt::model::Model;
+use eikon::theory::QuantPhaseReq;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_rewriter::{ArithRewriter, flattenAndCollectSum};
 use eikon::theory::arith::arith_subs::{ArithSubs, ArithSubsTermContext};
@@ -54,6 +55,7 @@ use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::quantifiers::quant_split::QuantDSplit;
 use eikon::theory::quantifiers::quantifiers_attributes::{
     QAttributes, QuantAttributes, mkNamedQuant,
 };
@@ -1253,6 +1255,7 @@ fn main() {
     let mut cs = ContextState::default();
     let mut quantAttributes = QuantAttributes::new();
     let mut qa = QAttributes::new();
+    let mut phaseRequirements: Vec<Option<QuantPhaseReq>> = Vec::new();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
     let boolean = std::cell::OnceCell::new();
@@ -1278,6 +1281,88 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "QS" {
+            let n = QuantDSplit::split(
+                &nm,
+                &live[f[1].parse::<usize>().unwrap()],
+                f[2].parse().unwrap(),
+            );
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
+            continue;
+        }
+        if f[0] == "QP" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let b = |v| if v { "t" } else { "f" };
+            match f[1] {
+                "new" => {
+                    let pr = if f[2] == "-" {
+                        QuantPhaseReq::new()
+                    } else {
+                        QuantPhaseReq::new_node(&live[idx(2)], Some(f[3] != "0"))
+                    };
+                    phaseRequirements.push(Some(pr));
+                    writeln!(out, "-").unwrap();
+                }
+                "drop" => {
+                    phaseRequirements[idx(2)] = None;
+                    writeln!(out, "-").unwrap();
+                }
+                "init" => {
+                    phaseRequirements[idx(2)]
+                        .as_mut()
+                        .unwrap()
+                        .initialize(&live[idx(3)], f[4] != "0");
+                    writeln!(out, "-").unwrap();
+                }
+                "query" => {
+                    let pr = phaseRequirements[idx(2)].as_ref().unwrap();
+                    writeln!(
+                        out,
+                        "qp= known:{} value:{}",
+                        b(pr.isPhaseReq(&live[idx(3)])),
+                        b(pr.getPhaseReq(&live[idx(3)]))
+                    )
+                    .unwrap();
+                }
+                "state" => {
+                    let pr = phaseRequirements[idx(2)].as_ref().unwrap();
+                    write!(out, "cv= phase").unwrap();
+                    for (n, phase) in &pr.d_phase_reqs {
+                        write!(out, " {} {}", n.getId(), b(*phase)).unwrap();
+                    }
+                    write!(out, " eq").unwrap();
+                    for (n, phase) in &pr.d_phase_reqs_equality {
+                        write!(out, " {} {}", n.getId(), b(*phase)).unwrap();
+                    }
+                    write!(out, " term").unwrap();
+                    for (n, value) in &pr.d_phase_reqs_equality_term {
+                        write!(out, " {} {}", n.getId(), value.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                }
+                "polarity" | "entail" => {
+                    let mut has = true;
+                    let mut pol = true;
+                    let op = if f[1] == "polarity" {
+                        QuantPhaseReq::getPolarity
+                    } else {
+                        QuantPhaseReq::getEntailPolarity
+                    };
+                    op(
+                        &live[idx(2)],
+                        idx(3),
+                        f[4] != "0",
+                        f[5] != "0",
+                        &mut has,
+                        &mut pol,
+                    );
+                    writeln!(out, "qp= has:{} pol:{}", b(has), b(pol)).unwrap();
+                }
+                _ => panic!("unknown phase requirement operation {}", f[1]),
+            }
             continue;
         }
         if f[0] == "QA" {

@@ -989,6 +989,22 @@ compare. Meanwhile:
   needs no context argument; its ordinary cache remains. This mode supports
   `--assertions --self-check`. Quantifier rewriting itself remains ahead.
 
+  `scripts/compare-nodes --quantifiers-utils` compares `QuantPhaseReq` from
+  `src/theory/quantifiers/quant_util.{h,cpp}` and the static `QuantDSplit::split`
+  computation from `src/theory/quantifiers/quant_split.{h,cpp}`. It compares
+  phase maps, conflicts, repeated initialization, equality requirements for
+  instantiation constants and purified terms, and both polarity outputs for
+  Boolean operators, conditionals and quantifiers. Datatype splitting covers
+  nullary and single-constructor types, tuples, recursive, mutually recursive
+  and parametric types, non-first variables, remaining binder order, annotation
+  substitution and cached field-variable identities. Relative node ids and
+  printed terms are checked, and results are type-checked. Native regressions
+  independently enumerate finite datatype and Boolean domains to check that
+  splitting preserves truth. The `QuantifiersUtil` interface waits for `EnvObj`;
+  dynamic split ownership, scheduling, inference and proof generation wait for
+  the quantifier solver infrastructure. Quantifier rewriting itself is still
+  ahead. This mode supports `--assertions --self-check`.
+
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
   `statistics_stats.{h,cpp}`, `statistics_value.{h,cpp}`). Each side makes

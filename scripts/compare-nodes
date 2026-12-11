@@ -120,7 +120,7 @@ Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
                               --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter |
-                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes]
+                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -5462,6 +5462,126 @@ def datatypes_rewriter_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def quantifiers_utils_script(seed, count):
+    """Phase requirements and datatype splitting, with deterministic binders."""
+    rng = random.Random(seed)
+    lines, types, children, depths = ["RI datatypes"], [], [], []
+    def push(line, t="?", args=()):
+        n = len(types); lines.append(line); types.append(t); children.append(args)
+        depths.append(1 + max((depths[a] for a in args), default=-1))
+        return n
+    def node(k, *args, t="B"):
+        n = push(f"N {k} " + " ".join(map(str, args)), t, args)
+        lines.append(f"G {n} 1")
+        return n
+    signatures = {"D0": [[],[]], "D1": [[],["B"],["B","B"]],
+                  "D2": [[],["I","D2"]], "D3": [["I"],["D4"]],
+                  "D4": [[],["D3","D4"]], "D6": [[],["B","D6"]], "PBI": [["B","I"]]}
+    lines.extend(["DT 3 q_enum 2 q_red 0 q_blue 0 q_finite 3 q_none 0 q_one 1 q_b B q_pair 2 q_b0 B q_b1 B q_list 2 q_nil 0 q_cons 2 q_head I q_tail @2",
+                  "DT 2 q_tree 2 q_leaf 1 q_data I q_node 1 q_children @1 q_forest 2 q_empty 0 q_more 2 q_first @0 q_rest @1",
+                  "DP q_param B"])
+    sorts = ["B", "I"] + list(signatures)
+    variables = {s: [push(f"B q_{s}_{i} {s}", s) for i in range(3)] for s in sorts}
+    yes, no = push("C 1", "B"), push("C 0", "B")
+    zero = push("Z 0", "I")
+    ops = {}
+    def operator(t,c,kind,field=None):
+        key = (t,c,kind,field)
+        if key not in ops:
+            ops[key] = push(f"O {kind} {t} {c}" + (f" {field}" if field is not None else ""))
+        return ops[key]
+    atoms = [yes,no] + variables["B"]
+    atoms.extend(node("EQUAL", a, b) for a in variables["I"] for b in [zero] + variables["I"])
+    for t,cs in signatures.items():
+        a,b,_ = variables[t]
+        atoms.extend([node("EQUAL",a,b), node("EQUAL",a,a)])
+        for c,fields in enumerate(cs):
+            atoms.append(node("APPLY_TESTER",operator(t,c,"T"),a))
+            for j,ft in enumerate(fields):
+                sel = node("APPLY_SELECTOR",operator(t,c,"S",j),a,t=ft)
+                atoms.append(node("EQUAL",sel,variables[ft][0]))
+    x = variables["I"][0]
+    bvl = node("BOUND_VAR_LIST",x,t="BVL")
+    q = node("FORALL",bvl,atoms[5])
+    ic = [push(f"TU instconst {q} I", "I") for _ in range(3)]
+    sums = [node("ADD",ic[0],x,t="I"),node("ADD",ic[1],ic[2],t="I")]
+    for a,b in [(ic[0],zero),(x,ic[1]),(sums[0],x),(ic[0],ic[1]),(sums[0],sums[1])]:
+        atoms.append(node("EQUAL",a,b))
+    # Purified terms must retain the instantiation-constant attributes of their source.
+    pur = push(f"P {sums[0]}","I")
+    atoms.append(node("EQUAL",pur,zero))
+    allvars = [v for vs in variables.values() for v in vs]
+    splitquants = []
+    annotations = [push("QA attr preserve"),push("QA attr elim")]
+    def splitcase(t,extra=False,annotate=False):
+        v = variables[t][rng.randrange(3)]
+        bv = [v]
+        if extra: bv = [variables["I"][0],variables["B"][0],v,variables["D0"][2]]
+        bv = list(dict.fromkeys(bv))
+        body = node("EQUAL",v,variables[t][1])
+        if rng.randrange(2): body = node("OR",body,rng.choice(atoms))
+        bvl = node("BOUND_VAR_LIST",*bv,t="BVL")
+        args = [bvl,body]
+        if annotate:
+            ip = node("INST_PATTERN",node("EQUAL",v,variables[t][0]),t="PAT")
+            ipl = node("INST_PATTERN_LIST",ip,rng.choice(annotations),t="IPL")
+            args.append(ipl)
+        q = node("FORALL",*args)
+        r = push(f"QS {q} {bv.index(v)}","B")
+        lines.append(f"G {r} 1")
+        push(f"QS {q} {bv.index(v)}","B")
+        push(f"RW {r}","B")
+        splitquants.append((q,bv.index(v)))
+    for t in signatures:
+        for extra in [False,True]:
+            for ann in [False,True]: splitcase(t,extra,ann)
+    # Exhaust all input/output polarities for every branch of the utilities.
+    forms = [node("NOT",atoms[2]),node("AND",*atoms[2:5]),node("OR",*atoms[2:5]),
+             node("IMPLIES",atoms[2],atoms[3]),node("ITE",*atoms[2:5]),
+             node("XOR",atoms[2],atoms[3]),node("EQUAL",atoms[2],atoms[3]),
+             q,node("EXISTS",bvl,atoms[2]),node("ADD",x,zero,t="I")]
+    for n in forms:
+        for child in range(len(children[n])):
+            for has in [0,1]:
+                for pol in [0,1]:
+                    for mode in ["polarity","entail"]: lines.append(f"QP {mode} {n} {child} {has} {pol}")
+    engines, nextengine = [], 0
+    def engine(n=None):
+        nonlocal nextengine
+        lines.append(f"QP new {n} 1" if n is not None else "QP new -")
+        e = nextengine; nextengine += 1; engines.append(e)
+        if len(engines) > 6: lines.append(f"QP drop {engines.pop(0)}")
+        return e
+    for n in [node("OR",atoms[2],node("NOT",atoms[2])),node("OR",*atoms[-6:]),
+              node("NOT",node("AND",node("NOT",atoms[2]),atoms[3]))]:
+        e = engine(n); lines.append(f"QP state {e}")
+        for a in atoms: lines.append(f"QP query {e} {a}")
+    pool = atoms[:]
+    while len(lines) < count:
+        choice = rng.randrange(16)
+        if choice < 4:
+            k = rng.choice(["AND","OR","NOT","IMPLIES","XOR","EQUAL","ITE"])
+            arity = 1 if k == "NOT" else 3 if k == "ITE" else rng.randrange(2,5) if k in ["AND","OR"] else 2
+            source = [n for n in pool if depths[n] < 6]
+            n = node(k,*rng.choices(source,k=arity))
+            pool.append(n)
+            if len(pool) > 160: pool = atoms[:] + pool[-70:]
+            e = engine(n); lines.append(f"QP state {e}")
+        elif choice == 4: engine(rng.choice(pool))
+        elif choice < 7:
+            e = rng.choice(engines)
+            lines.extend([f"QP init {e} {rng.choice(pool)} {rng.randrange(2)}",f"QP state {e}"])
+        elif choice < 9:
+            n = rng.choice([i for i in pool if children[i]])
+            lines.append(f"QP {rng.choice(['polarity','entail'])} {n} {rng.randrange(len(children[n]))} {rng.randrange(2)} {rng.randrange(2)}")
+        elif choice < 11: lines.append(f"QP query {rng.choice(engines)} {rng.choice(pool)}")
+        elif choice < 14: splitcase(rng.choice(list(signatures)),bool(rng.randrange(2)),bool(rng.randrange(2)))
+        else:
+            q,i = rng.choice(splitquants[-100:]); r = push(f"QS {q} {i}","B")
+            lines.append(f"G {r} 1")
+    return "\n".join(lines) + "\n"
+
+
 def quantifiers_attributes_script(seed, count):
     """Annotations, cached classification, naming and instantiation levels."""
     rng = random.Random(seed)
@@ -5692,6 +5812,8 @@ def main():
                     help="compare arithmetic construction, coercion and zero-child helpers")
     ap.add_argument("--arith-ordering", action="store_true",
                     help="compare arithmetic leaf/product comparators and sorted factor/summand order")
+    ap.add_argument("--quantifiers-utils", action="store_true",
+                    help="compare phase requirements, polarity and datatype quantifier splitting")
     ap.add_argument("--quantifiers-attributes", action="store_true",
                     help="compare quantifier annotations, cached classification, names and instantiation levels")
     ap.add_argument("--datatypes-rewriter", action="store_true",
@@ -5709,13 +5831,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.resources]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.resources]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.resources
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.resources
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -5730,7 +5852,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (quantifiers_attributes_script(args.seed, args.count) if args.quantifiers_attributes else
+    data = (quantifiers_utils_script(args.seed, args.count) if args.quantifiers_utils else
+            quantifiers_attributes_script(args.seed, args.count) if args.quantifiers_attributes else
             datatypes_rewriter_script(args.seed, args.count) if args.datatypes_rewriter else
             sets_rewriter_script(args.seed, args.count) if args.sets_rewriter else
             arrays_rewriter_script(args.seed, args.count) if args.arrays_rewriter else
@@ -5774,11 +5897,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "QP ", "QS ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
                or line.startswith(("GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
-    made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ")) and " p= " in x for line,x in zip(lines,r))
+    made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ", "QS ")) and " p= " in x for line,x in zip(lines,r))
     made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
@@ -5793,6 +5916,7 @@ def main():
     consts = sum(1 for line, x in zip(lines, r) if line[0] == "K" and x == "t")
     indices = sum(1 for line in lines if line[0] == "J")
     contexts = sum(1 for line in lines if line[0] in "ck")
+    quantifierutils = sum(line.startswith(("QP ", "QS ")) for line in lines)
     quantifierattrs = sum(line.startswith("QA ") for line in lines)
     freed = sum(x.count("#") for line, x in zip(lines, r) if line[0] in "ck")
     pops = sum(1 for line in lines if line == "cQ")
@@ -5972,7 +6096,7 @@ def main():
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
-          f"{quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
+          f"{quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")

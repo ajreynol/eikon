@@ -63,6 +63,7 @@ mod theory {
     mod extended_rewrite_white;
     mod inference_id_black;
     mod quantifiers_attributes_white;
+    mod quantifiers_utils_white;
     mod regexp_operation_black;
     mod rewriter_white;
     mod sequences_rewriter_white;
