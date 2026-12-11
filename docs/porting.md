@@ -261,8 +261,9 @@ how the comparisons treat them:
 - A selection from a tuple through a shared selector prints the index of
   its component, where cvc5 prints 0 ("A shared selector of a tuple prints
   as that of its first component"). Only SyGuS makes shared selectors, and
-  we know of no output that prints one of a tuple; compare-nodes prints no
-  node that has one, and
+  we know of no solver output that prints one of a tuple. The datatype
+  comparison compiles cvc5's SMT-LIB printer with the documented correction;
+  the base comparison still avoids these terms in its printer cases, and
   [printer_differences.rs](../test/unit/printer/printer_differences.rs)
   tests eikon's.
 - `mkPurifySkolem` purifies an `SEXPR` as it does any term, where cvc5
@@ -904,7 +905,7 @@ compare. Meanwhile:
   that the others miss, and random ones of Booleans, numbers, bit-vectors,
   strings, sequences, sets, an unnamed sort and quantifiers, with many `ite`
   and few variables. It also checks that values are kept, as above. The
-  rewriters of datatypes and quantifiers are not ported. These and the
+  quantifier rewriter is not ported. It and the datatype,
   array and set rewriters are the identity on both sides in this mode; their
   modes below enable their rewriting. With two seeds, every named rewrite
   occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
@@ -946,6 +947,29 @@ compare. Meanwhile:
   nested sets and normal-form utilities; the upstream set-rewriter unit test
   tests only `set.map`, which safe mode excludes. The core's upstream
   4000-level membership test now uses the real set rewriter. This mode supports
+  `--assertions --self-check`.
+
+  `scripts/compare-nodes --datatypes-rewriter` compares the datatype rewriter
+  (`src/theory/datatypes/datatypes_rewriter.{h,cpp}`) and tuple projection
+  construction (`src/theory/datatypes/tuple_utils.{h,cpp}`). It enables the scalar,
+  array and set rewriters too. It compares pre/post response statuses, full
+  rewriting, caches, relative node ids, resource counts, all eleven supported
+  named rules and lookup of the nine registered ones. Cases include recursive
+  and mutually recursive datatypes, single-constructor datatypes, parametric
+  list constructors with and without ascriptions, selectors of matching and
+  other constructors, shared selectors, updater collapse and expansion, cycle
+  rules, tuple projections with empty and repeated indices, and size and height
+  bounds. Shared-selector options may change between definition expansions;
+  pre/post rewriting remains independent of them, as in cvc5.
+  SyGuS cases cover ground and partial grammar terms, formal substitutions,
+  any-constant and zero-weight identity constructors, and symbolic testers that
+  ordinary rewriting keeps even when a grammar has only one constructor.
+  Both drivers evaluate terms and rewrites under common assignments and compare
+  scalar values when they reach them. Native regressions cover these contracts.
+  The comparison links a temporary copy of the SMT-LIB printer with the shared
+  tuple selector correction described above; it changes nothing in `deps/cvc5`.
+  Codatatypes and their normalization and de Bruijn helpers, match, and nullable
+  operators are excluded by safe mode and are not ported. This mode supports
   `--assertions --self-check`.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
@@ -1613,7 +1637,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `Weak<Rewriter>`, takes an `Option<&Rewriter>` when made, and upgrades it
   to call it. `ArithEntail` and
   `StringsEntail`, which the string rewriter and the solvers of the theory
-  share by reference in cvc5, are `Rc`s. The reason is a cycle that no
+  share by reference in cvc5, are `Rc`s. The evaluator shared by the environment
+  and `DatatypesRewriter` is an `Rc` too; its optional link to the rewriter
+  remains weak. The reason is a cycle that no
   lifetime can express: the rewriter holds the string rewriter, which holds
   the entailment utilities, which call the rewriter. It replaces an earlier
   rule, by which a theory rewriter was a reference with its caller's

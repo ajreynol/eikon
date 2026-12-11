@@ -729,7 +729,10 @@ not found an input whose output prints one of a tuple.
 **Suggested change:** print the index that the tuple's constructor gives the
 selector, `dt[0].getSelectorIndexInternal(op)`
 ([dtype_cons.cpp:284-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L284-L307)), which knows
-shared selectors as well. eikon makes it.
+shared selectors as well. eikon makes it. The datatype-rewriter comparison
+now compiles the reference printer with this correction in a temporary file,
+so that shared tuple selectors, including those nested in rewrite results,
+can be compared by their text as well as their node ids.
 
 ## A binder at the depth limit is printed in full
 

@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/datatypes/`, and its namespace
 //! `cvc5::internal::theory::datatypes`.
 
+pub mod datatypes_rewriter;
 pub mod project_op;
 pub mod sygus_datatype_utils;
 pub mod theory_datatypes_type_rules;

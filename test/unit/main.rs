@@ -58,6 +58,7 @@ mod theory {
     mod arith_rewrite_atom_white;
     mod arith_rewriter_white;
     mod arith_subs_white;
+    mod datatypes_rewriter_white;
     mod evaluator_white;
     mod extended_rewrite_white;
     mod inference_id_black;

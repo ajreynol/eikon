@@ -1,5 +1,5 @@
-//! Port of src/theory/datatypes/tuple_utils.{h,cpp}: the function that the
-//! datatypes type rules use.
+//! Port of src/theory/datatypes/tuple_utils.{h,cpp}: the functions that the
+//! datatypes type rules and rewriter use.
 //!
 //! Utility functions for data types.
 //!
@@ -10,16 +10,40 @@
 //! differently.
 //!
 //! Not yet ported: `checkTypeIndices`, `concatTupleTypes`,
-//! `nthElementOfTuple`, `getTupleProjection`, `getTupleElements` (both),
+//! `nthElementOfTuple`, `getTupleElements` (both),
 //! `sameProjection`, `constructTupleFromElements`, `concatTuples` and
-//! `reverseTuple`, which the datatypes rewriter, the sets theory and the
+//! `reverseTuple`, which the sets theory and the
 //! parser use.
 
+use crate::Kind;
+use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 
 pub struct TupleUtils;
 
 impl TupleUtils {
+    /// Construct the tuple whose fields select the given indices, in order.
+    pub fn getTupleProjection(indices: &[u32], tuple: &Node) -> Node {
+        let tupleTypes = tuple.getType(None).getTupleTypes();
+        let mut types = Vec::new();
+        let mut elements = Vec::new();
+        for &index in indices {
+            types.push(tupleTypes[index as usize].clone());
+        }
+        let nm = tuple.getNodeManager();
+        let projectType = nm.mkTupleType(&types);
+        let dt = projectType.getDType();
+        elements.push(dt.index(0).getConstructor());
+        let tupleDType = tuple.getType(None).getDType();
+        let constructor = tupleDType.index(0);
+        for &index in indices {
+            let selector = constructor.index(index as usize).getSelector();
+            let element = nm.mkNode(Kind::APPLY_SELECTOR, (&selector, tuple));
+            elements.push(element);
+        }
+        nm.mkNode(Kind::APPLY_CONSTRUCTOR, &elements)
+    }
+
     /// @param indices a list of indices for projected elements
     /// @param tupleType the type of the original tuple
     /// @return the type of the projected tuple

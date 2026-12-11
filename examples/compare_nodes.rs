@@ -48,6 +48,9 @@ use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::bv::theory_bv_rewrite_rules::*;
 use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
+use eikon::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
+use eikon::theory::datatypes::project_op::ProjectOp;
+use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
@@ -66,8 +69,8 @@ use eikon::theory::strings::utils as su;
 use eikon::theory::strings::word::Word;
 use eikon::theory::theory::Theory;
 use eikon::theory::theory_id::{
-    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_SETS, THEORY_STRINGS,
-    THEORY_UF, TheoryId,
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_DATATYPES, THEORY_LAST,
+    THEORY_SETS, THEORY_STRINGS, THEORY_UF, TheoryId,
 };
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -153,6 +156,17 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "BV_SMULO_ELIM" => ProofRewriteRule::BV_SMULO_ELIM,
         "BV_BITWISE_SLICING" => ProofRewriteRule::BV_BITWISE_SLICING,
         "BV_REPEAT_ELIM" => ProofRewriteRule::BV_REPEAT_ELIM,
+        "MACRO_DT_INST" => ProofRewriteRule::MACRO_DT_INST,
+        "DT_COLLAPSE_SELECTOR" => ProofRewriteRule::DT_COLLAPSE_SELECTOR,
+        "DT_COLLAPSE_TESTER" => ProofRewriteRule::DT_COLLAPSE_TESTER,
+        "DT_COLLAPSE_TESTER_SINGLETON" => ProofRewriteRule::DT_COLLAPSE_TESTER_SINGLETON,
+        "MACRO_DT_CONS_EQ" => ProofRewriteRule::MACRO_DT_CONS_EQ,
+        "DT_CONS_EQ" => ProofRewriteRule::DT_CONS_EQ,
+        "DT_CONS_EQ_CLASH" => ProofRewriteRule::DT_CONS_EQ_CLASH,
+        "DT_CYCLE" => ProofRewriteRule::DT_CYCLE,
+        "DT_COLLAPSE_UPDATER" => ProofRewriteRule::DT_COLLAPSE_UPDATER,
+        "DT_UPDATER_ELIM" => ProofRewriteRule::DT_UPDATER_ELIM,
+        "DT_TUPLE_PROJECT_ELIM" => ProofRewriteRule::DT_TUPLE_PROJECT_ELIM,
         "SETS_EVAL_OP" => ProofRewriteRule::SETS_EVAL_OP,
         "ARRAYS_SELECT_CONST" => ProofRewriteRule::ARRAYS_SELECT_CONST,
         "MACRO_ARRAYS_NORMALIZE_OP" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP,
@@ -541,6 +555,12 @@ fn kindOf(k: &str) -> Kind {
         "DIVISIBLE" => Kind::DIVISIBLE,
         "BITVECTOR_BIT" => Kind::BITVECTOR_BIT,
         "APPLY_UPDATER" => Kind::APPLY_UPDATER,
+        "DT_SIZE" => Kind::DT_SIZE,
+        "DT_HEIGHT_BOUND" => Kind::DT_HEIGHT_BOUND,
+        "DT_SIZE_BOUND" => Kind::DT_SIZE_BOUND,
+        "DT_SYGUS_EVAL" => Kind::DT_SYGUS_EVAL,
+        "TUPLE_PROJECT" => Kind::TUPLE_PROJECT,
+
         "APPLY_INDEXED_SYMBOLIC" => Kind::APPLY_INDEXED_SYMBOLIC,
         _ => panic!("unknown kind {k}"),
     }
@@ -1231,6 +1251,9 @@ fn main() {
     let strings: std::cell::OnceCell<Rc<StringsRewriter>> = std::cell::OnceCell::new();
     let arrays: std::cell::OnceCell<Rc<TheoryArraysRewriter>> = std::cell::OnceCell::new();
     let sets: std::cell::OnceCell<Rc<TheorySetsRewriter>> = std::cell::OnceCell::new();
+    let dtOptions = Rc::new(RefCell::new(Options::default()));
+    let dtEvaluator = Rc::new(Evaluator::new(None, None));
+    let datatypesRewriter: std::cell::OnceCell<Rc<DatatypesRewriter>> = std::cell::OnceCell::new();
     let mut resourceCases: Vec<ResourceCase> = Vec::new();
     let registry = StatisticsRegistry::new(Some(true), Some(true), Some(false));
     let resourceManager = Rc::new(ResourceManager::new(&registry, &Rc::default()));
@@ -1244,6 +1267,53 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "DP" {
+            let param = nm.mkSort_name(&format!("{}_T", f[1]), None);
+            let dt = DType::new_params(f[1], std::slice::from_ref(&param));
+            let nil = Rc::new(DTypeConstructor::new(format!("{}_nil", f[1]), None));
+            dt.addConstructor(nil);
+            let cons = Rc::new(DTypeConstructor::new(format!("{}_cons", f[1]), None));
+            cons.addArg(format!("{}_head", f[1]), &param);
+            cons.addArgSelf(format!("{}_tail", f[1]));
+            dt.addConstructor(cons);
+            let generic = nm.mkDatatypeType(&dt);
+            let actual = sortOf(&nm, &datatypes, f[2]);
+            let instance = generic.instantiate(&[actual]);
+            writeln!(out, "{} {}", generic.getId(), instance.getId()).unwrap();
+            datatypes.extend([generic, instance]);
+            continue;
+        }
+        if f[0] == "DH" {
+            if f[1] == "options" {
+                dtOptions.borrow_mut().write_datatypes().dtSharedSelectors = f[2] != "0";
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            let n = if f[1] == "project-op" {
+                let indices = f[2..].iter().map(|s| s.parse().unwrap()).collect();
+                nm.mkConst_kind(Kind::TUPLE_PROJECT_OP, &ProjectOp::new(indices))
+            } else {
+                let n = &live[f[2].parse::<usize>().unwrap()];
+                match f[1] {
+                    "normalize" => DatatypesRewriter::normalizeConstant(n),
+                    "expand" => datatypesRewriter.get().unwrap().expandDefinition(n),
+                    "updater" => datatypesRewriter.get().unwrap().expandUpdater(n),
+                    "selector" => DatatypesRewriter::expandApplySelector(n, f[3] != "0"),
+                    "projection" => {
+                        let indices: Vec<u32> = f[3..].iter().map(|s| s.parse().unwrap()).collect();
+                        TupleUtils::getTupleProjection(&indices, n)
+                    }
+                    _ => panic!("unknown datatype helper {}", f[1]),
+                }
+            };
+            if n.isNull() {
+                writeln!(out, "cv= null").unwrap();
+            } else {
+                writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            }
+            live.push(n);
             continue;
         }
         if f[0] == "SN" {
@@ -2651,23 +2721,29 @@ fn main() {
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
             if matches!(
                 f.get(1),
-                Some(&("uf" | "bv" | "arith" | "strings" | "arrays" | "sets"))
+                Some(&("uf" | "bv" | "arith" | "strings" | "arrays" | "sets" | "datatypes"))
             ) {
                 let uf = uf.get_or_init(|| Rc::new(TheoryUfRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
             }
             if matches!(
                 f.get(1),
-                Some(&("bv" | "arith" | "strings" | "arrays" | "sets"))
+                Some(&("bv" | "arith" | "strings" | "arrays" | "sets" | "datatypes"))
             ) {
                 let bv = bv.get_or_init(|| Rc::new(TheoryBVRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
             }
-            if matches!(f.get(1), Some(&("arith" | "strings" | "arrays" | "sets"))) {
+            if matches!(
+                f.get(1),
+                Some(&("arith" | "strings" | "arrays" | "sets" | "datatypes"))
+            ) {
                 let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
             }
-            if matches!(f.get(1), Some(&("strings" | "arrays" | "sets"))) {
+            if matches!(
+                f.get(1),
+                Some(&("strings" | "arrays" | "sets" | "datatypes"))
+            ) {
                 // as TheoryStrings makes them in safe mode, without
                 // strings-rec-arith-approx
                 let strings = strings.get_or_init(|| {
@@ -2678,14 +2754,20 @@ fn main() {
                 });
                 rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
             }
-            if matches!(f.get(1), Some(&("arrays" | "sets"))) {
+            if matches!(f.get(1), Some(&("arrays" | "sets" | "datatypes"))) {
                 let arrays =
                     arrays.get_or_init(|| Rc::new(TheoryArraysRewriter::new(&nm, Some(&rr))));
                 rr.registerTheoryRewriter(THEORY_ARRAYS, Some(arrays.clone()));
             }
-            if f.get(1) == Some(&"sets") {
+            if matches!(f.get(1), Some(&("sets" | "datatypes"))) {
                 let sets = sets.get_or_init(|| Rc::new(TheorySetsRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_SETS, Some(sets.clone()));
+            }
+            if f.get(1) == Some(&"datatypes") {
+                let dt = datatypesRewriter.get_or_init(|| {
+                    Rc::new(DatatypesRewriter::new(&nm, Some(&dtEvaluator), &dtOptions))
+                });
+                rr.registerTheoryRewriter(THEORY_DATATYPES, Some(dt.clone()));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -2803,6 +2885,8 @@ fn main() {
                 bv.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "a" {
                 arith.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "c" {
+                datatypesRewriter.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "t" {
                 sets.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "x" {
@@ -2815,7 +2899,7 @@ fn main() {
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ" | "RT") {
+        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ" | "RT" | "RD") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 &**boolean.get().unwrap()
@@ -2823,6 +2907,8 @@ fn main() {
                 &**uf.get().unwrap()
             } else if f[0] == "RA" {
                 &**arith.get().unwrap()
+            } else if f[0] == "RD" {
+                &**datatypesRewriter.get().unwrap()
             } else if f[0] == "RT" {
                 &**sets.get().unwrap()
             } else if f[0] == "RZ" {
@@ -3209,6 +3295,8 @@ fn main() {
                     bv.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "a" {
                     arith.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "c" {
+                    datatypesRewriter.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "t" {
                     sets.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "x" {
@@ -3274,6 +3362,8 @@ fn main() {
                 match f[1] {
                     "C" => c.getConstructor(),
                     "T" => c.getTester(),
+                    "I" => c.getInstantiatedConstructor(&sortOf(&nm, &datatypes, f[2])),
+                    "U" => c.index(f[4].parse().unwrap()).getUpdater(),
                     "H" => {
                         c.getSharedSelector(&sortOf(&nm, &datatypes, f[2]), f[4].parse().unwrap())
                     }

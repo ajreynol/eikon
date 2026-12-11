@@ -141,6 +141,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   Run it after changing `src/theory/sets/theory_sets_rewriter.rs` or
   `src/theory/sets/normal_form.rs`; also run
   `--sets-rewriter --assertions --self-check`.
+- `scripts/compare-nodes --datatypes-rewriter` compares datatype pre/post/full
+  and named rewriting, constructor ascriptions, shared-selector and updater
+  expansion, tuple projection and SyGuS evaluation. Run it after changing
+  `src/theory/datatypes/datatypes_rewriter.rs` or the tuple projection helper;
+  also run `--datatypes-rewriter --assertions --self-check`. The reference
+  printer is compiled with the documented shared-tuple-selector correction.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing

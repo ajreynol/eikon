@@ -107,6 +107,14 @@
 //   RI strings               all of these and those of strings
 //   RI arrays                all of these and the array rewriter
 //   RI sets                  all of these and safe set rewriting (card/rels off)
+//   RI datatypes             all of these and datatype rewriting
+//   RD p|q i                 datatype pre/post response; do not push
+//   DP name sort             create a parametric List(T) and its instance; append both types
+//   DH options flag          update dt-share-sel
+//   DH normalize|expand|updater i     datatype helpers; push result or null
+//   DH selector i share      expandApplySelector; push
+//   DH projection i indices...       TupleUtils::getTupleProjection; push
+//   DH project-op indices...         ProjectOp constant; push
 //   RT p|q i                 set pre/post response; do not push
 //   SN normal|elements i     constant-normal-form predicate or sorted elements
 //   SN from sort n|t i...    elementsToSet using Nodes or TNodes; push
@@ -313,8 +321,8 @@
 //   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
 //   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
-//   UR <d|b|v|a|s|x|t|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
-//   RF <d|b|v|a|s|x|t|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
+//   UR <d|b|v|a|s|x|t|c|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
+//   RF <d|b|v|a|s|x|t|c|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
 //   TU kind <kind>        TermUtil's predicates on kinds
 //   TU info|theory <i>    its predicates on a term; Theory::theoryOf, isLeafOf
 //   TU contains <q> <i>   computeInstConstContainsForQuant
@@ -422,6 +430,10 @@
 #include "theory/arith/arith_rewriter.h"
 #include "theory/arrays/theory_arrays_rewriter.h"
 #include "theory/sets/theory_sets_rewriter.h"
+#include "theory/datatypes/datatypes_rewriter.h"
+#include "options/datatypes_options.h"
+#include "theory/datatypes/tuple_utils.h"
+#include "theory/datatypes/project_op.h"
 #include "theory/sets/normal_form.h"
 #include "expr/array_store_all.h"
 // Compile the pinned definition here so its variadic helper templates are
@@ -797,6 +809,12 @@ static Kind kindOf(const std::string& k)
       {"DIVISIBLE", Kind::DIVISIBLE},
       {"BITVECTOR_BIT", Kind::BITVECTOR_BIT},
       {"APPLY_UPDATER", Kind::APPLY_UPDATER},
+      {"DT_SIZE", Kind::DT_SIZE},
+      {"DT_HEIGHT_BOUND", Kind::DT_HEIGHT_BOUND},
+      {"DT_SIZE_BOUND", Kind::DT_SIZE_BOUND},
+      {"DT_SYGUS_EVAL", Kind::DT_SYGUS_EVAL},
+      {"TUPLE_PROJECT", Kind::TUPLE_PROJECT},
+
       {"APPLY_INDEXED_SYMBOLIC", Kind::APPLY_INDEXED_SYMBOLIC},
   };
   return kinds.at(k);
@@ -1305,6 +1323,17 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "BV_SMULO_ELIM") return cvc5::ProofRewriteRule::BV_SMULO_ELIM;
   if (s == "BV_BITWISE_SLICING") return cvc5::ProofRewriteRule::BV_BITWISE_SLICING;
   if (s == "BV_REPEAT_ELIM") return cvc5::ProofRewriteRule::BV_REPEAT_ELIM;
+  if (s == "MACRO_DT_INST") return cvc5::ProofRewriteRule::MACRO_DT_INST;
+  if (s == "DT_COLLAPSE_SELECTOR") return cvc5::ProofRewriteRule::DT_COLLAPSE_SELECTOR;
+  if (s == "DT_COLLAPSE_TESTER") return cvc5::ProofRewriteRule::DT_COLLAPSE_TESTER;
+  if (s == "DT_COLLAPSE_TESTER_SINGLETON") return cvc5::ProofRewriteRule::DT_COLLAPSE_TESTER_SINGLETON;
+  if (s == "MACRO_DT_CONS_EQ") return cvc5::ProofRewriteRule::MACRO_DT_CONS_EQ;
+  if (s == "DT_CONS_EQ") return cvc5::ProofRewriteRule::DT_CONS_EQ;
+  if (s == "DT_CONS_EQ_CLASH") return cvc5::ProofRewriteRule::DT_CONS_EQ_CLASH;
+  if (s == "DT_CYCLE") return cvc5::ProofRewriteRule::DT_CYCLE;
+  if (s == "DT_COLLAPSE_UPDATER") return cvc5::ProofRewriteRule::DT_COLLAPSE_UPDATER;
+  if (s == "DT_UPDATER_ELIM") return cvc5::ProofRewriteRule::DT_UPDATER_ELIM;
+  if (s == "DT_TUPLE_PROJECT_ELIM") return cvc5::ProofRewriteRule::DT_TUPLE_PROJECT_ELIM;
   if (s == "SETS_EVAL_OP") return cvc5::ProofRewriteRule::SETS_EVAL_OP;
   if (s == "ARRAYS_SELECT_CONST") return cvc5::ProofRewriteRule::ARRAYS_SELECT_CONST;
   if (s == "MACRO_ARRAYS_NORMALIZE_OP") return cvc5::ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP;
@@ -1639,6 +1668,9 @@ int main()
   std::unique_ptr<theory::arrays::TheoryArraysRewriter> arrays;
   std::unique_ptr<theory::sets::TheorySetsRewriter> sets;
   std::unique_ptr<theory::strings::SequencesStatistics> stringsStatistics;
+  Options dtOptions;
+  theory::Evaluator dtEvaluator(nullptr);
+  std::unique_ptr<theory::datatypes::DatatypesRewriter> datatypesRewriter;
   std::vector<std::unique_ptr<ResourceCase>> resourceCases;
   // printed with its internal and its unchanged statistics
   StatisticsRegistry registry(true, true, false);
@@ -1656,6 +1688,42 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if (op == "DP") {
+      std::string name,sort; in >> name >> sort;
+      TypeNode param = nm.mkSort(name+"_T");
+      DType dt(name,std::vector<TypeNode>{param});
+      auto nil = std::make_shared<DTypeConstructor>(name+"_nil"); dt.addConstructor(nil);
+      auto cons = std::make_shared<DTypeConstructor>(name+"_cons");
+      cons->addArg(name+"_head",param); cons->addArgSelf(name+"_tail"); dt.addConstructor(cons);
+      TypeNode generic = nm.mkDatatypeType(dt);
+      TypeNode actual = sortOf(nm,sort);
+      TypeNode instance = generic.instantiate({actual});
+      std::cout << generic.getId() << " " << instance.getId() << "\n";
+      datatypes.push_back(generic); datatypes.push_back(instance); continue;
+    }
+    if (op == "DH") {
+      std::string action; in >> action;
+      if (action == "options") {
+        int flag; in >> flag; dtOptions.write_datatypes().dtSharedSelectors = flag != 0;
+        std::cout << "-\n"; continue;
+      }
+      Node n;
+      if (action == "project-op") {
+        std::vector<uint32_t> indices; uint32_t i; while(in >> i) indices.push_back(i);
+        n = nm.mkConst(Kind::TUPLE_PROJECT_OP,ProjectOp(indices));
+      } else {
+        size_t i; in >> i;
+        if (action == "normalize") n = theory::datatypes::DatatypesRewriter::normalizeConstant(live[i]);
+        else if (action == "expand") n = datatypesRewriter->expandDefinition(live[i]);
+        else if (action == "updater") n = datatypesRewriter->expandUpdater(live[i]);
+        else if (action == "selector") { int flag; in >> flag; n = theory::datatypes::DatatypesRewriter::expandApplySelector(live[i],flag != 0); }
+        else if (action == "projection") { std::vector<uint32_t> indices; uint32_t j; while(in >> j) indices.push_back(j); n = theory::datatypes::TupleUtils::getTupleProjection(indices,live[i]); }
+        else std::abort();
+      }
+      if (n.isNull()) std::cout << "cv= null\n";
+      else std::cout << "cv= " << n.getId() << " p= " << n << "\n";
+      live.push_back(n); continue;
     }
     if (op == "SN") {
       using theory::sets::NormalForm;
@@ -2317,21 +2385,21 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets"))
+      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
       }
-      if (mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets")
+      if (mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes")
       {
         if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
       }
-      if (mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets") {
+      if (mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes") {
         if (!arith) { arithEnv.reset(new Env(&nm,nullptr)); opElim.reset(new theory::arith::OperatorElim(*arithEnv)); arith.reset(new theory::arith::ArithRewriter(&nm,*opElim,false)); }
         rr.registerTheoryRewriter(theory::THEORY_ARITH,arith.get());
       }
-      if (mode == "strings" || mode == "arrays" || mode == "sets") {
+      if (mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes") {
         // as TheoryStrings makes them in safe mode, without strings-rec-arith-approx
         if (!strings) {
           stringsArithEntail.reset(new theory::strings::ArithEntail(&nm,nullptr,false));
@@ -2341,13 +2409,17 @@ int main()
         }
         rr.registerTheoryRewriter(theory::THEORY_STRINGS,strings.get());
       }
-      if (mode == "arrays" || mode == "sets") {
+      if (mode == "arrays" || mode == "sets" || mode == "datatypes") {
         if (!arrays) arrays.reset(new theory::arrays::TheoryArraysRewriter(&nm,&rr));
         rr.registerTheoryRewriter(theory::THEORY_ARRAYS,arrays.get());
       }
-      if (mode == "sets") {
+      if (mode == "sets" || mode == "datatypes") {
         if (!sets) sets.reset(new theory::sets::TheorySetsRewriter(&nm,false,false));
         rr.registerTheoryRewriter(theory::THEORY_SETS,sets.get());
+      }
+      if (mode == "datatypes") {
+        if (!datatypesRewriter) datatypesRewriter.reset(new theory::datatypes::DatatypesRewriter(&nm,&dtEvaluator,dtOptions));
+        rr.registerTheoryRewriter(theory::THEORY_DATATYPES,datatypesRewriter.get());
       }
       std::cout << "-\n";
       continue;
@@ -2387,16 +2459,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 't' ? sets->findRule(live[a],live[b],c) : mode == 'x' ? arrays->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 'c' ? datatypesRewriter->findRule(live[a],live[b],c) : mode == 't' ? sets->findRule(live[a],live[b],c) : mode == 'x' ? arrays->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS" || op == "RZ" || op == "RT")
+    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS" || op == "RZ" || op == "RT" || op == "RD")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RT" ? static_cast<theory::TheoryRewriter*>(sets.get()) : op == "RZ" ? static_cast<theory::TheoryRewriter*>(arrays.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
+      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RD" ? static_cast<theory::TheoryRewriter*>(datatypesRewriter.get()) : op == "RT" ? static_cast<theory::TheoryRewriter*>(sets.get()) : op == "RZ" ? static_cast<theory::TheoryRewriter*>(arrays.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -2877,7 +2949,7 @@ int main()
       bool skip = mode == 's' && rule.rfind("STR_OVERLAP_", 0) == 0
                   && !overlapsConcatenations(id, live[i]);
       if (skip) n = Node::null();
-      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'c' ? datatypesRewriter->rewriteViaRule(id,live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RX")
     {
@@ -2960,6 +3032,8 @@ int main()
       {
         n = c.getTester();
       }
+      else if (t == "I") { n = c.getInstantiatedConstructor(sortOf(nm,sort)); }
+      else if (t == "U") { in >> j; n = c[j].getUpdater(); }
       else if (t == "H")
       {
         in >> j;

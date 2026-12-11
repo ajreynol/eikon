@@ -1,7 +1,7 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
 //! ported conclusions of string rules ask for, and the ProofRewriteRule ones
-//! used by the ported UF, Boolean, arithmetic, BV, array, string and set named rules, in
-//! header order.
+//! used by the ported UF, Boolean, arithmetic, BV, array, string, set and
+//! datatype named rules, in header order.
 //!
 //! This is an incremental port: the other proof rules, the other custom and RARE
 //! rewrite identifiers and AnnotationId wait for their users and the rewrite
@@ -40,6 +40,17 @@ pub enum ProofRewriteRule {
     ARRAYS_SELECT_CONST,
     MACRO_ARRAYS_NORMALIZE_OP,
     MACRO_ARRAYS_NORMALIZE_CONSTANT,
+    MACRO_DT_INST,
+    DT_COLLAPSE_SELECTOR,
+    DT_COLLAPSE_TESTER,
+    DT_COLLAPSE_TESTER_SINGLETON,
+    MACRO_DT_CONS_EQ,
+    DT_CONS_EQ,
+    DT_CONS_EQ_CLASH,
+    DT_CYCLE,
+    DT_COLLAPSE_UPDATER,
+    DT_UPDATER_ELIM,
+    DT_TUPLE_PROJECT_ELIM,
     MACRO_BV_EXTRACT_CONCAT,
     MACRO_BV_OR_SIMPLIFY,
     MACRO_BV_AND_SIMPLIFY,
