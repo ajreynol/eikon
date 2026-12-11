@@ -1005,6 +1005,25 @@ compare. Meanwhile:
   the quantifier solver infrastructure. Quantifier rewriting itself is still
   ahead. This mode supports `--assertions --self-check`.
 
+  `scripts/compare-nodes --bv-inverter-utils` compares all eleven condition
+  builders in `src/theory/quantifiers/bv_inverter_utils.{h,cpp}` and the private
+  shift-condition helper. It covers equality and signed and unsigned strict
+  comparisons, both polarities and operand positions, variable shift amounts,
+  width-one special cases, mixed symbolic and constant operands, and widths
+  through 128 bits. Concatenations have two to four fields, with every solve
+  position, unequal field widths and fields wider than a machine word.
+  Sign extension covers positive amounts, as after BV rewriting. It compares
+  exact printed formulas, relative node ids, types, rewrites, resource counts
+  and evaluation under common assignments, including repeated construction.
+  The drivers accept arbitrary-precision `CONST_BITVECTOR` numerals, which the
+  previous unsigned-machine-word input could not express. Native regressions
+  independently enumerate small domains and check that each condition is true
+  exactly when a solution exists; they also check its implication under concrete
+  assignments, including division by zero and shifts beyond the width.
+  The BV `mkMaxSigned` and `mkDec` helpers are ported with these builders.
+  `BvInverter` itself, the Boolean inversion rule and quantifier rewriting
+  remain ahead. This mode supports `--assertions --self-check`.
+
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
   `statistics_stats.{h,cpp}`, `statistics_value.{h,cpp}`). Each side makes

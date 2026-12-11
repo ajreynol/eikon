@@ -120,7 +120,7 @@ Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
                               --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter |
-                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils]
+                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils | --bv-inverter-utils]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -5462,6 +5462,77 @@ def datatypes_rewriter_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def bv_inverter_utils_script(seed, count):
+    """All BV invertibility conditions, both polarities and operand positions."""
+    rng = random.Random(seed)
+    lines, widths, constants = ["RI bv"], [], {}
+    def push(line,w=0):
+        n=len(widths);widths.append(w);lines.append(line);return n
+    def node(k,*args,w=0):
+        n=push(f"N {k} "+" ".join(map(str,args)),w);lines.append(f"G {n} 1");return n
+    def const(w,value):
+        value %= 1<<w
+        if (w,value) not in constants: constants[w,value]=push(f"U CONST_BITVECTOR {w} {value}",w)
+        return constants[w,value]
+    def variable(w,name):return push(f"B {name} V{w}",w)
+    def value(w):return const(w,rng.choice([0,1,(1<<w)-1,1<<(w-1),(1<<(w-1))-1,w,rng.getrandbits(w)]))
+    def check(mode,pol,litk,i,x,s,t,parent,vs):
+        n=push(f"BI {mode} {pol} {litk} {i} {x} {s} {t} {parent}")
+        lines.append(f"G {n} 1")
+        r=push(f"RW {n}")
+        if rng.randrange(4)==0:push(f"BI {mode} {pol} {litk} {i} {x} {s} {t} {parent}")
+        subst=" ".join(f"{v} {value(widths[v])}" for v in dict.fromkeys(vs))
+        for term in [n,r]:lines.append(f"EVR 196608 {term} {len(dict.fromkeys(vs))} {subst}")
+    rels=["EQUAL","BITVECTOR_ULT","BITVECTOR_UGT","BITVECTOR_SLT","BITVECTOR_SGT"]
+    binary=["mult","urem","udiv","and","or","lshr","ashr","shl"]
+    cases={}
+    for w in [1,2,3,8,32,65,128]:
+        x,s,t=[variable(w,f"inv_{name}_{w}") for name in ["x","s","t"]]
+        for v in [0,1,(1<<w)-1,1<<(w-1),(1<<(w-1))-1,w]:const(w,v)
+        cases[w]=(x,s,t)
+        for mode in binary:
+            for litk in rels:
+                for pol in [0,1]:
+                    for i in [0,1]:
+                        ss=s if rng.randrange(2) else value(w)
+                        tt=t if rng.randrange(2) else value(w)
+                        check(mode,pol,litk,i,x,ss,tt,x,[x,s,t])
+        for mode,kinds in [("ult",rels[1:3]),("slt",rels[3:])]:
+            for litk in kinds:
+                for pol in [0,1]:check(mode,pol,litk,0,x,s,t,x,[x,t])
+    concat_cases=[];sext_cases=[]
+    for ws in [[1,1],[2,3],[1,2,1],[3,1,2,1],[8,8,8],[1,65,3,8]]:
+        vs=[variable(w,f"concat_{len(concat_cases)}_{i}") for i,w in enumerate(ws)]
+        parent=node("BITVECTOR_CONCAT",*vs,w=sum(ws));t=variable(sum(ws),f"concat_t_{len(concat_cases)}")
+        concat_cases.append((vs,parent,t))
+        for i,x in enumerate(vs):
+            for litk in rels:
+                for pol in [0,1]:check("concat",pol,litk,i,x,vs[0],t,parent,vs+[t])
+    for w,amount in [(1,1),(1,3),(2,1),(3,2),(8,8),(32,1),(65,3),(8,65)]:
+        x=variable(w,f"sext_{w}_{amount}");t=variable(w+amount,f"sext_t_{w}_{amount}")
+        op=push(f"U BITVECTOR_SIGN_EXTEND {amount}")
+        parent=node("BITVECTOR_SIGN_EXTEND",op,x,w=w+amount)
+        sext_cases.append((x,t,parent))
+        for litk in rels:
+            for pol in [0,1]:check("sext",pol,litk,0,x,x,t,parent,[x,t])
+    while len(lines)<count:
+        c=rng.randrange(12);litk=rng.choice(rels);pol=rng.randrange(2)
+        if c<8:
+            w=rng.choice(list(cases));x,s,t=cases[w]
+            ss=s if rng.randrange(2) else value(w);tt=t if rng.randrange(2) else value(w)
+            check(binary[c],pol,litk,rng.randrange(2),x,ss,tt,x,[x,s,t])
+        elif c<10:
+            vs,parent,t=rng.choice(concat_cases);i=rng.randrange(len(vs))
+            check("concat",pol,litk,i,vs[i],vs[0],t,parent,vs+[t])
+        elif c==10:
+            x,t,parent=rng.choice(sext_cases)
+            check("sext",pol,litk,0,x,x,t,parent,[x,t])
+        else:
+            x,s,t=rng.choice(list(cases.values()));litk=rng.choice(rels[1:])
+            check("ult" if litk in rels[1:3] else "slt",pol,litk,0,x,s,t,x,[x,t])
+    return "\n".join(lines)+"\n"
+
+
 def quantifiers_utils_script(seed, count):
     """Phase requirements and datatype splitting, with deterministic binders."""
     rng = random.Random(seed)
@@ -5812,6 +5883,8 @@ def main():
                     help="compare arithmetic construction, coercion and zero-child helpers")
     ap.add_argument("--arith-ordering", action="store_true",
                     help="compare arithmetic leaf/product comparators and sorted factor/summand order")
+    ap.add_argument("--bv-inverter-utils", action="store_true",
+                    help="compare bit-vector invertibility conditions and their evaluation")
     ap.add_argument("--quantifiers-utils", action="store_true",
                     help="compare phase requirements, polarity and datatype quantifier splitting")
     ap.add_argument("--quantifiers-attributes", action="store_true",
@@ -5831,13 +5904,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.resources]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.bv_inverter_utils, args.resources]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.resources
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.bv_inverter_utils or args.resources
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--bv-inverter-utils" if args.bv_inverter_utils else "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -5852,7 +5925,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (quantifiers_utils_script(args.seed, args.count) if args.quantifiers_utils else
+    data = (bv_inverter_utils_script(args.seed, args.count) if args.bv_inverter_utils else
+            quantifiers_utils_script(args.seed, args.count) if args.quantifiers_utils else
             quantifiers_attributes_script(args.seed, args.count) if args.quantifiers_attributes else
             datatypes_rewriter_script(args.seed, args.count) if args.datatypes_rewriter else
             sets_rewriter_script(args.seed, args.count) if args.sets_rewriter else
@@ -5897,11 +5971,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "QP ", "QS ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "BI ", "QP ", "QS ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
                or line.startswith(("GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
-    made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ", "QS ")) and " p= " in x for line,x in zip(lines,r))
+    made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ", "QS ", "BI ")) and " p= " in x for line,x in zip(lines,r))
     made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
@@ -5916,6 +5990,7 @@ def main():
     consts = sum(1 for line, x in zip(lines, r) if line[0] == "K" and x == "t")
     indices = sum(1 for line in lines if line[0] == "J")
     contexts = sum(1 for line in lines if line[0] in "ck")
+    invertibility = sum(line.startswith("BI ") for line in lines)
     quantifierutils = sum(line.startswith(("QP ", "QS ")) for line in lines)
     quantifierattrs = sum(line.startswith("QA ") for line in lines)
     freed = sum(x.count("#") for line, x in zip(lines, r) if line[0] in "ck")
@@ -5997,7 +6072,7 @@ def main():
         print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
         return 1
     sound = 0
-    if args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter:
+    if args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.bv_inverter_utils:
         # Consecutive evaluations under the same assignment are of a term and
         # of what it is rewritten to. An evaluation that does not reach a
         # value (of seq.nth out of bounds, say) says nothing.
@@ -6096,7 +6171,7 @@ def main():
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
-          f"{quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
+          f"{invertibility} invertibility conditions, {quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "
           f"cvc5's ids are {base_r - base_o} higher; seed {args.seed})")

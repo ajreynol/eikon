@@ -121,6 +121,8 @@
 //   QP state p; query p i    print ordered maps / query a literal's required phase
 //   QP polarity|entail i child hasPol pol    get[Entail]Polarity, both outputs
 //   QS i index               split one datatype variable of quantifier i; push
+//   BI mode pol litkind index x s t parent   BV invertibility condition; push
+//                            mode is ult/slt/mult/urem/udiv/and/or/lshr/ashr/shl/concat/sext
 //   RD p|q i                 datatype pre/post response; do not push
 //   DP name sort             create a parametric List(T) and its instance; append both types
 //   DH options flag          update dt-share-sel
@@ -215,7 +217,7 @@
 //                         KIND (REGEXP_REPEAT, REGEXP_LOOP,
 //                         BITVECTOR_EXTRACT, ...) with indices a and b, or
 //                         for CONST_BITVECTOR the bit-vector of width a and
-//                         value b; push it
+//                         arbitrary-precision decimal value b; push it
 //   N <KIND> <i>...       mkNode(KIND, {live[i], ...}); push it
 //   G <i> <0|1>           live[i].getType(check): the type's id, or E if it
 //                         throws a TypeCheckingExceptionPrivate
@@ -460,6 +462,7 @@
 #include "theory/quantifiers/term_util.h"
 #include "theory/quantifiers/quantifiers_attributes.h"
 #include "theory/quantifiers/quant_util.h"
+#include "theory/quantifiers/bv_inverter_utils.h"
 #include "theory/quantifiers/quant_split.h"
 #include "theory/quantifiers/fmf/bounded_integers.h"
 #include "theory/rewriter.h"
@@ -1713,6 +1716,26 @@ int main()
     {
       contextOp(op, in, live, cs);
       continue;
+    }
+    if (op == "BI") {
+      namespace bi = theory::quantifiers::utils;
+      std::string mode,kind; int pol; size_t i,xi,si,ti,vi;
+      in >> mode >> pol >> kind >> i >> xi >> si >> ti >> vi;
+      Kind litk=kindOf(kind); Node x=live[xi],s=live[si],t=live[ti],sv_t=live[vi],n;
+      if (mode=="ult") n=bi::getICBvUltUgt(pol!=0,litk,x,t);
+      else if (mode=="slt") n=bi::getICBvSltSgt(pol!=0,litk,x,t);
+      else if (mode=="mult") n=bi::getICBvMult(pol!=0,litk,Kind::BITVECTOR_MULT,i,x,s,t);
+      else if (mode=="urem") n=bi::getICBvUrem(pol!=0,litk,Kind::BITVECTOR_UREM,i,x,s,t);
+      else if (mode=="udiv") n=bi::getICBvUdiv(pol!=0,litk,Kind::BITVECTOR_UDIV,i,x,s,t);
+      else if (mode=="and") n=bi::getICBvAndOr(pol!=0,litk,Kind::BITVECTOR_AND,i,x,s,t);
+      else if (mode=="or") n=bi::getICBvAndOr(pol!=0,litk,Kind::BITVECTOR_OR,i,x,s,t);
+      else if (mode=="lshr") n=bi::getICBvLshr(pol!=0,litk,Kind::BITVECTOR_LSHR,i,x,s,t);
+      else if (mode=="ashr") n=bi::getICBvAshr(pol!=0,litk,Kind::BITVECTOR_ASHR,i,x,s,t);
+      else if (mode=="shl") n=bi::getICBvShl(pol!=0,litk,Kind::BITVECTOR_SHL,i,x,s,t);
+      else if (mode=="concat") n=bi::getICBvConcat(pol!=0,litk,i,x,sv_t,t);
+      else if (mode=="sext") n=bi::getICBvSext(pol!=0,litk,i,x,sv_t,t);
+      else throw std::runtime_error("unknown inversion condition " + mode);
+      std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
     }
     if (op == "QS") {
       size_t i,index; in >> i >> index;
@@ -3172,8 +3195,12 @@ int main()
       std::string k;
       uint32_t a = 0;
       uint64_t b = 0;
-      in >> k >> a >> b;
-      if (k == "REGEXP_REPEAT") n = nm.mkConst(RegExpRepeat(a));
+      in >> k >> a;
+      std::string value;
+      if (k == "CONST_BITVECTOR") in >> value;
+      else in >> b;
+      if (k == "CONST_BITVECTOR") n = nm.mkConst(BitVector(a, Integer(value)));
+      else if (k == "REGEXP_REPEAT") n = nm.mkConst(RegExpRepeat(a));
       else if (k == "REGEXP_LOOP") n = nm.mkConst(RegExpLoop(a, b));
       else if (k == "BITVECTOR_EXTRACT") n = nm.mkConst(BitVectorExtract(a, b));
       else if (k == "BITVECTOR_BIT") n = nm.mkConst(BitVectorBit(a));

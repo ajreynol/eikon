@@ -42,7 +42,9 @@ layer (`src/theory/quantifiers/quantifiers_attributes`) classifies annotations,
 caches names and instantiation settings, and marks formulas whose structure
 must be preserved. Polarity analysis (`src/theory/quantifiers/quant_util`) and
 datatype splitting (`src/theory/quantifiers/quant_split`) are also ported;
-quantifier rewriting itself is still ahead. Of the solver's
+the bit-vector invertibility condition builders
+(`src/theory/quantifiers/bv_inverter_utils`) are ported too. The inverter
+that uses them and quantifier rewriting itself are still ahead. Of the solver's
 core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
@@ -259,6 +261,12 @@ integer boundaries, and supports `--assertions --self-check`.
 ordinary and entailed polarity, and splitting datatype quantifiers over
 their constructors. It covers annotations, parametric and recursive types,
 cached variable identities, and supports `--assertions --self-check`.
+
+`scripts/compare-nodes --bv-inverter-utils` compares all eleven bit-vector
+invertibility condition builders, their printed formulas, node identities and
+evaluation. It covers both polarities, operand positions and wide constants,
+and supports `--assertions --self-check`. Native tests independently check
+solution existence by enumerating small bit-vector domains.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite

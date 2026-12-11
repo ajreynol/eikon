@@ -6,8 +6,9 @@
 //! `crate::theory::bv` re-exports.
 //!
 //! Ported: size/extract/extension accessors, isBvConstTerm, Boolean and BV
-//! constant constructors, mkExtract and vector mkConcat, used by the evaluator,
-//! UF rewriter, BV rewrite rules and enumerator. The other utilities wait.
+//! constant constructors, mkExtract, mkConcat and mkDec, used by the evaluator,
+//! UF rewriter, BV rewrite rules, enumerator and invertibility conditions. The
+//! other utilities wait.
 //! Of the overloads of `mkConst`, the two that take a size and a value are
 //! one function, generic over the value, as `BitVector::new` is.
 
@@ -114,6 +115,11 @@ pub mod utils {
         mkConst_bv(nm, &BitVector::mkMinSigned(size))
     }
 
+    pub fn mkMaxSigned(nm: &NodeManager, size: u32) -> Node {
+        Assert!(size > 0);
+        mkConst_bv(nm, &BitVector::mkMaxSigned(size))
+    }
+
     /// Create bit-vector constant of given size and value.
     pub fn mkConst(nm: &NodeManager, size: u32, value: impl Into<Integer>) -> Node {
         nm.mkConst(&BitVector::new(size, value))
@@ -192,5 +198,10 @@ pub mod utils {
         let nm = node.getNodeManager();
         let rop = nm.mkConst(&BitVectorRepeat::new(repeat));
         nm.mkNode(&rop, node)
+    }
+
+    pub fn mkDec(t: &TNode) -> Node {
+        let nm = t.getNodeManager();
+        nm.mkNode(Kind::BITVECTOR_SUB, (t, &mkOne(&nm, getSize(t))))
     }
 }

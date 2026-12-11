@@ -55,6 +55,7 @@ use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::quantifiers::bv_inverter_utils as bi;
 use eikon::theory::quantifiers::quant_split::QuantDSplit;
 use eikon::theory::quantifiers::quantifiers_attributes::{
     QAttributes, QuantAttributes, mkNamedQuant,
@@ -1281,6 +1282,34 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "BI" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let pol = f[2] != "0";
+            let litk = kindOf(f[3]);
+            let i = idx(4);
+            let x = &live[idx(5)];
+            let s = &live[idx(6)];
+            let t = &live[idx(7)];
+            let sv_t = &live[idx(8)];
+            let n = match f[1] {
+                "ult" => bi::getICBvUltUgt(pol, litk, x, t),
+                "slt" => bi::getICBvSltSgt(pol, litk, x, t),
+                "mult" => bi::getICBvMult(pol, litk, Kind::BITVECTOR_MULT, i, x, s, t),
+                "urem" => bi::getICBvUrem(pol, litk, Kind::BITVECTOR_UREM, i, x, s, t),
+                "udiv" => bi::getICBvUdiv(pol, litk, Kind::BITVECTOR_UDIV, i, x, s, t),
+                "and" => bi::getICBvAndOr(pol, litk, Kind::BITVECTOR_AND, i, x, s, t),
+                "or" => bi::getICBvAndOr(pol, litk, Kind::BITVECTOR_OR, i, x, s, t),
+                "lshr" => bi::getICBvLshr(pol, litk, Kind::BITVECTOR_LSHR, i, x, s, t),
+                "ashr" => bi::getICBvAshr(pol, litk, Kind::BITVECTOR_ASHR, i, x, s, t),
+                "shl" => bi::getICBvShl(pol, litk, Kind::BITVECTOR_SHL, i, x, s, t),
+                "concat" => bi::getICBvConcat(pol, litk, i, x, sv_t, t),
+                "sext" => bi::getICBvSext(pol, litk, i, x, sv_t, t),
+                _ => panic!("unknown inversion condition {}", f[1]),
+            };
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "QS" {
@@ -3588,8 +3617,15 @@ fn main() {
             }
             "U" => {
                 let a: u32 = f[2].parse().unwrap();
-                let b: u64 = f.get(3).map_or(0, |b| b.parse().unwrap());
+                let b: u64 = if f[1] == "CONST_BITVECTOR" {
+                    0
+                } else {
+                    f.get(3).map_or(0, |b| b.parse().unwrap())
+                };
                 match f[1] {
+                    "CONST_BITVECTOR" => {
+                        nm.mkConst(&BitVector::new(a, Integer::new_str(f[3], None)))
+                    }
                     "REGEXP_REPEAT" => nm.mkConst(&RegExpRepeat::new(a)),
                     "REGEXP_LOOP" => nm.mkConst(&RegExpLoop::new(a, b as u32)),
                     "BITVECTOR_EXTRACT" => nm.mkConst(&BitVectorExtract::new(a, b as u32)),
