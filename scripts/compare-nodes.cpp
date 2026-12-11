@@ -105,6 +105,22 @@
 //   AC absorb i             isAbsorb with its operator's actual zero element
 //   RI arith                 enable arithmetic, UF, BV, Boolean and builtin rewriting
 //   RI strings               all of these and those of strings
+//   HM new                   a ResourceManager with its own Options, registry of
+//                            statistics, listener and other statistics; m below
+//   HM limits m c p          set the cumulative and the per-call resource limit
+//   HM begin|refresh m       beginCall, refresh
+//   HM enable m t|f          setEnabled
+//   HM spend m R n; infer m I n      spend a Resource or an InferenceId n times
+//   HM terminator m k|-      a terminator that says yes from its k-th poll on
+//   HM parent m j|-          setParent
+//   HM check m n             terminationRequested, n times
+//   HM close m               destroy the manager and keep its statistics
+//   HM average|number|kind|count m x     add to the other statistics
+//   HM flags m t|f t|f       print internal, print all statistics
+//   HM snapshot|diff m       storeSnapshot, printDiff
+//                            all print the state and the statistics of m
+//   HS                       print the statistics: the rewriter's steps and,
+//                            with RI strings, how often each Rewrite applied
 //   RA|RS p|q i              arithmetic/strings pre/post response, without
 //                            retaining it
 //   AX eq|bv i               extended equality / inequality-to-BV rewriting; push
@@ -454,7 +470,34 @@
 #include "theory/quantifiers/extended_rewrite.h"
 #undef ExtendedRewriter
 
+#include "base/listener.h"
+#include "options/base_options.h"
+#include "options/options.h"
+#include "theory/inference_id.h"
+#include "theory/strings/sequences_stats.h"
+#include "util/resource_manager.h"
+#include "util/statistics_registry.h"
+#include "util/statistics_stats.h"
+
 using namespace cvc5::internal;
+
+// Rewriter::d_resourceManager, which is private and which Env sets as a
+// friend: an explicit instantiation may name it.
+struct RewriterResourceManager
+{
+  using Member = ResourceManager* theory::Rewriter::*;
+};
+RewriterResourceManager::Member resourceManagerOf(RewriterResourceManager);
+template <RewriterResourceManager::Member M>
+struct MemberAccess
+{
+  friend RewriterResourceManager::Member resourceManagerOf(
+      RewriterResourceManager)
+  {
+    return M;
+  }
+};
+template struct MemberAccess<&theory::Rewriter::d_resourceManager>;
 
 // the datatypes declared so far (D<m>)
 static std::vector<TypeNode> datatypes;
@@ -1416,6 +1459,132 @@ static Node bvLinear(const Node& n)
     RewriteRule<EmptyRule>  >::apply(n);
 }
 
+// A resource manager and what it is connected to (HM)
+struct ResourceCase
+{
+  struct Counter : Listener
+  {
+    void notify() override { d_count++; }
+    size_t d_count = 0;
+  };
+  Options d_options;
+  StatisticsRegistry d_registry{true, false, false};
+  std::unique_ptr<ResourceManager> d_manager{
+      new ResourceManager(d_registry, d_options)};
+  Counter d_counter;
+  size_t d_polls = 0;
+  bool d_requested = false;
+  AverageStat d_average = d_registry.registerAverage("other::average");
+  HistogramStat<int64_t> d_numbers =
+      d_registry.registerHistogram<int64_t>("other::numbers", false);
+  HistogramStat<Kind> d_kinds =
+      d_registry.registerHistogram<Kind>("other::kinds");
+  IntStat d_count = d_registry.registerInt("other::count", false);
+};
+
+static void resourceOp(std::istream& in,
+                       std::vector<std::unique_ptr<ResourceCase>>& cases)
+{
+  static const std::map<std::string, theory::InferenceId> inferences = [] {
+    std::map<std::string, theory::InferenceId> res;
+    for (size_t i = 0; i <= static_cast<size_t>(theory::InferenceId::UNKNOWN);
+         i++)
+    {
+      theory::InferenceId id = static_cast<theory::InferenceId>(i);
+      res.emplace(theory::toString(id), id);
+    }
+    return res;
+  }();
+  static const std::map<std::string, Resource> resources = [] {
+    std::map<std::string, Resource> res;
+    for (size_t i = 0; i < static_cast<size_t>(Resource::Unknown); i++)
+    {
+      Resource r = static_cast<Resource>(i);
+      res.emplace(toString(r), r);
+    }
+    return res;
+  }();
+  auto tf = [](bool b) { return b ? "t" : "f"; };
+  std::string action, x, y;
+  size_t m, n;
+  in >> action;
+  if (action == "new")
+  {
+    cases.emplace_back(new ResourceCase);
+    ResourceCase* c = cases.back().get();
+    c->d_manager->registerListener(&c->d_counter);
+    m = cases.size() - 1;
+  }
+  else
+  {
+    in >> m;
+  }
+  ResourceCase& c = *cases[m];
+  std::stringstream text;
+  bool diff = false;
+  if (action == "limits")
+  {
+    in >> c.d_options.write_base().cumulativeResourceLimit
+        >> c.d_options.write_base().perCallResourceLimit;
+  }
+  else if (action == "begin") { c.d_manager->beginCall(); }
+  else if (action == "refresh") { c.d_manager->refresh(); }
+  else if (action == "enable") { in >> x; c.d_manager->setEnabled(x == "t"); }
+  else if (action == "spend")
+  {
+    in >> x >> n;
+    for (size_t i = 0; i < n; i++) c.d_manager->spendResource(resources.at(x));
+    text << " spent:" << c.d_manager->getResource(resources.at(x));
+  }
+  else if (action == "infer")
+  {
+    in >> x >> n;
+    for (size_t i = 0; i < n; i++) c.d_manager->spendResource(inferences.at(x));
+  }
+  else if (action == "terminator")
+  {
+    in >> x;
+    if (x == "-") { c.d_manager->setTerminator(nullptr); }
+    else
+    {
+      size_t from = c.d_polls + std::stoul(x);
+      c.d_manager->setTerminator([&c, from] { return ++c.d_polls >= from; });
+    }
+  }
+  else if (action == "parent")
+  {
+    in >> x;
+    c.d_manager->setParent(x == "-" ? nullptr : cases[std::stoul(x)]->d_manager.get());
+  }
+  else if (action == "check")
+  {
+    in >> n;
+    text << " requested:";
+    for (size_t i = 0; i < n; i++) text << tf(c.d_manager->terminationRequested());
+  }
+  else if (action == "close") { c.d_manager.reset(); }
+  else if (action == "average") { int64_t p, q; in >> p >> q; c.d_average << static_cast<double>(p) / static_cast<double>(q); }
+  else if (action == "number") { int64_t k; in >> k; c.d_numbers << k; }
+  else if (action == "kind") { in >> x; c.d_kinds << kindOf(x); }
+  else if (action == "count") { int64_t k; in >> k; c.d_count = k; }
+  else if (action == "flags") { in >> x >> y; c.d_registry.setStatsInternal(x == "t"); c.d_registry.setStatsAll(y == "t"); }
+  else if (action == "snapshot") { c.d_registry.storeSnapshot(); }
+  else if (action == "diff") { diff = true; }
+  text << " notified:" << c.d_counter.d_count << " polls:" << c.d_polls;
+  if (c.d_manager)
+  {
+    text << " limit:" << tf(c.d_manager->limitOn())
+         << " resources:" << tf(c.d_manager->outOfResources())
+         << " time:" << tf(c.d_manager->outOfTime());
+  }
+  text << "\n";
+  if (diff) { c.d_registry.printDiff(text); }
+  else { c.d_registry.print(text); }
+  std::string res = text.str();
+  std::replace(res.begin(), res.end(), '\n', ';');
+  std::cout << "hm=" << res << "\n";
+}
+
 int main()
 {
   NodeManager nm;
@@ -1440,7 +1609,14 @@ int main()
   std::unique_ptr<theory::strings::ArithEntail> stringsArithEntail;
   std::unique_ptr<theory::strings::StringsEntail> stringsEntail;
   std::unique_ptr<theory::strings::StringsRewriter> strings;
+  std::unique_ptr<theory::strings::SequencesStatistics> stringsStatistics;
+  std::vector<std::unique_ptr<ResourceCase>> resourceCases;
+  // printed with its internal and its unchanged statistics
+  StatisticsRegistry registry(true, true, false);
+  Options resourceOptions;
+  ResourceManager resourceManager(registry, resourceOptions);
   theory::Rewriter rr(&nm);
+  rr.*resourceManagerOf(RewriterResourceManager()) = &resourceManager;
   std::string line;
   while (std::getline(std::cin, line))
   {
@@ -2047,6 +2223,20 @@ int main()
       live.push_back(n);
       continue;
     }
+    if (op == "HM")
+    {
+      resourceOp(in, resourceCases);
+      continue;
+    }
+    if (op == "HS")
+    {
+      std::stringstream statistics;
+      statistics << registry;
+      std::string text = statistics.str();
+      std::replace(text.begin(), text.end(), '\n', ';');
+      std::cout << "hs= " << text << "\n";
+      continue;
+    }
     if (op == "RI")
     {
       if (!builtin) builtin.reset(new theory::builtin::TheoryBuiltinRewriter(&nm));
@@ -2074,7 +2264,8 @@ int main()
         if (!strings) {
           stringsArithEntail.reset(new theory::strings::ArithEntail(&nm,nullptr,false));
           stringsEntail.reset(new theory::strings::StringsEntail(&rr,*stringsArithEntail));
-          strings.reset(new theory::strings::StringsRewriter(&nm,*stringsArithEntail,*stringsEntail,nullptr));
+          stringsStatistics.reset(new theory::strings::SequencesStatistics(registry));
+          strings.reset(new theory::strings::StringsRewriter(&nm,*stringsArithEntail,*stringsEntail,&stringsStatistics->d_rewrites));
         }
         rr.registerTheoryRewriter(theory::THEORY_STRINGS,strings.get());
       }

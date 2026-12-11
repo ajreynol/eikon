@@ -2,9 +2,7 @@
 //!
 //! Rewrite rules for string-specific operators in theory of strings.
 //!
-//! The statistics of the rewrites applied, an argument of the constructor,
-//! wait for the port of the statistics registry. Tracing is omitted in the
-//! safe build.
+//! Tracing is omitted in the safe build.
 
 use std::ops::Deref;
 use std::rc::Rc;
@@ -20,6 +18,7 @@ use crate::expr::node_manager::NodeManager;
 use crate::theory::theory_rewriter::{
     REWRITE_AGAIN_FULL, REWRITE_DONE, RewriteResponse, TheoryRewriter, TheoryRewriter_data,
 };
+use crate::util::statistics_stats::HistogramStat;
 use crate::util::string::String;
 use crate::{Assert, Kind, ProofRewriteRule, Rational};
 
@@ -44,10 +43,11 @@ impl StringsRewriter {
         nm: &NodeManager,
         ae: &Rc<ArithEntail>,
         se: &Rc<StringsEntail>,
+        statistics: Option<HistogramStat<Rewrite>>,
         alphaCard: Option<u32>,
     ) -> Self {
         Self {
-            base: SequencesRewriter::new(nm, ae, se),
+            base: SequencesRewriter::new(nm, ae, se, statistics),
             d_alphaCard: alphaCard.unwrap_or(196608),
         }
     }

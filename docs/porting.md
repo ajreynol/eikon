@@ -203,7 +203,16 @@ pathos), statistics, timing, and trace and debug output.
 Same models means the same search, so the SAT solver has to make the same
 decisions. CaDiCaL is ported as well (the version cvc5 pins), not replaced.
 The maintainer expects to take it from a port made outside eikon (2026-12-10,
-not settled yet), so nothing here ports it for now.
+not settled yet), so nothing here ports it for now. cvc5 can also search with
+its copy of MiniSat (`src/prop/minisat`): it does so by default with
+`--incremental`
+([set_defaults.cpp:442-447](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L442-L447)),
+and whenever it is given `--sat-solver=minisat`, a regular option, also with
+proofs. Safe mode bit-blasts into that same solver, as it sets `--bv-solver` to
+`bitblast-internal`
+([set_defaults.cpp:193-196](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L193-L196)).
+So under that option nothing needs CaDiCaL, and until it is there whole runs
+can be compared with MiniSat on both sides.
 
 **Terms are created in cvc5's order.** A term's id is the number of terms
 created before it, cvc5 orders terms by id, and that order decides, for
@@ -317,6 +326,9 @@ how the comparisons treat them:
   equivalent SyGuS terms, or instantiate differently with `--mbqi`.
   compare-nodes links cvc5's side with the suggested change, and
   `--extended-rewriter` also runs the code at the pin on the two orders.
+- A statistic that refers to a value elsewhere follows the one it was given
+  last ("Statistics stay at their first value after reset-assertions"). No
+  comparison registers one twice.
 - The four `STR_OVERLAP_*` rules rewrite only concatenations, where cvc5 also
   takes other terms with as many children for them, and can then change a
   term's value, or crash ("The overlap rules take any term for a
@@ -478,8 +490,11 @@ compare. Meanwhile:
   elimination (including skolem caches), witnesses and shadow elimination,
   including duplicate lambda variables. The core's upstream 4000-level
   `deepFullRewrite` test uses a test-only rewriter for its two set-membership
-  rules until the set rewriter is ported. Proof production and resource
-  accounting still wait for their dependencies.
+  rules until the set rewriter is ported. Proof production still waits for its
+  dependencies. Every mode that rewrites also asks both sides for their
+  statistics every few operations. They must have spent as many
+  `RewriteStep`s, which `--rlimit` counts, and, with the string rewriter,
+  applied each `Rewrite` as often.
   Rewriter comparisons use the safe configuration and compare exact relative
   node ids. Assertion checks create extra terms (a witness's bound-variable-
   list type, or an alternative rewrite result), which can change term
@@ -863,8 +878,7 @@ compare. Meanwhile:
   `scripts/compare-nodes --strings-rewriter` compares
   `src/theory/strings/strings_entail.{h,cpp}`,
   `sequences_rewriter.{h,cpp}` and `strings_rewriter.{h,cpp}`, which are
-  complete but for the statistics of the rewrites, which wait for the
-  statistics registry. The rewriters are set up as the theory of strings sets
+  complete. The rewriters are set up as the theory of strings sets
   them up in safe mode. The terms are those of cvc5's unit tests of these
   files and some made for rewrites that the others miss, and then random ones
   of strings, sequences of integers and regular expressions. Each is
@@ -894,6 +908,20 @@ compare. Meanwhile:
   are the identity on both sides here. With two seeds, every named rewrite
   occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
   nothing reaches").
+
+  `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
+  and the statistics (`src/util/statistics_registry.{h,cpp}`,
+  `statistics_stats.{h,cpp}`, `statistics_value.{h,cpp}`). Each side makes
+  managers with their own options, registries and listeners, which spend every
+  ported `Resource` and `InferenceId`, change limits, begin and end calls, are
+  disabled, get terminators and parents, and are destroyed. After each
+  operation, both print how often the listener was notified and the terminator
+  polled, which limits are reached, and all statistics, also as a difference
+  from a snapshot. Limits in time are in the native tests only, as are timers.
+  `compare-generated` checks the identifiers of both enumerations, their order
+  and the names of the inferences. Native tests port
+  stats_black.cpp; cvc5's resource_manager_white.cpp tests only
+  `getRemainingTime`, which is left out.
 
 ## Where a cvc5 file is in eikon
 
@@ -1550,6 +1578,20 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   the entailment utilities, which call the rewriter. It replaces an earlier
   rule, by which a theory rewriter was a reference with its caller's
   lifetime. A `Weak` whose rewriter is gone is a bug, and panics.
+- **Statistics.** A statistic's data is shared by the registry and its
+  proxies (`Rc`), where cvc5's proxies point into the registry. What a
+  `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as
+  an `Rc<Cell<T>>` for a number. Proxies without a destructor in cvc5 are
+  `Clone`, so that a class keeps a copy where cvc5's keeps a pointer to a
+  member of another (the string rewriter's `HistogramStat<Rewrite>`). The
+  operators are methods: `<<` and `+=` are `add`, `++` is `inc`, and `=` is
+  `set`.
+- **Options and the resource manager.** `Options` that an owner may change
+  while others read them (`Env`'s) are an `Rc<RefCell<Options>>`, borrowed
+  only to read or set a value. The `ResourceManager` is shared, and what it
+  points to without owning it, its listeners and its parent, are `Weak`s: one
+  that is gone is not notified, or asks for nothing. cvc5 would use a
+  dangling pointer there.
 - Rewriter cache tags use const generic integers for `TheoryId`'s payload, since a
   user-defined type cannot be a const generic on stable Rust. Their lazy
   attribute ids are indexed by `(pre, theoryId)`: a static in a generic impl

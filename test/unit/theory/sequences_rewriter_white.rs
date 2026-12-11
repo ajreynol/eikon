@@ -40,11 +40,11 @@ impl TestTheoryWhiteSequencesRewriter {
         // as the theory of strings makes its own
         let ae = Rc::new(ArithEntail::new(nm, None, Some(false)));
         let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
-        let sr = StringsRewriter::new(nm, &ae, &se, None);
+        let sr = StringsRewriter::new(nm, &ae, &se, None, None);
         rr.registerTheoryRewriter(THEORY_STRINGS, Some(Rc::new(sr)));
         let ae = Rc::new(ArithEntail::new(nm, Some(&rr), Some(true)));
         let strEntail = Rc::new(StringsEntail::new(Some(&rr), &ae));
-        let strRewriter = StringsRewriter::new(nm, &ae, &strEntail, None);
+        let strRewriter = StringsRewriter::new(nm, &ae, &strEntail, None, None);
         Self {
             rr,
             strEntail,

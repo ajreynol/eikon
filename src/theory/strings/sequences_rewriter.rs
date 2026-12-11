@@ -2,10 +2,7 @@
 //!
 //! Rewriter for the theory of strings and sequences.
 //!
-//! The statistics of the rewrites applied (`d_statistics`, the constructor's
-//! last argument) wait for the port of the statistics registry;
-//! `returnRewrite` keeps the place where they are counted. Tracing is omitted
-//! in the safe build.
+//! Tracing is omitted in the safe build.
 //!
 //! Left out, as nothing defines or reaches it (docs/cvc5-changes.md, "Code
 //! that nothing reaches"): the declaration of `rewriteStringToCode`, which
@@ -34,6 +31,7 @@ use crate::theory::theory_rewriter::{
 };
 use crate::util::hash::HashSet;
 use crate::util::regexp::RegExpLoop;
+use crate::util::statistics_stats::HistogramStat;
 use crate::util::string::String;
 use crate::{Assert, AssertEqual, Kind, ProofRewriteRule, Rational, Unimplemented};
 
@@ -43,6 +41,9 @@ pub struct SequencesRewriter {
     d_arithEntail: Rc<ArithEntail>,
     /// Instance of the entailment checker for strings.
     d_stringsEntail: Rc<StringsEntail>,
+    /// The rewriter statistics. eikon: a proxy of its own, where cvc5 points to
+    /// that of the theory of strings.
+    d_statistics: Option<HistogramStat<Rewrite>>,
     /// Common constants
     d_sigmaStar: Node,
     d_true: Node,
@@ -50,11 +51,17 @@ pub struct SequencesRewriter {
 }
 
 impl SequencesRewriter {
-    pub fn new(nm: &NodeManager, ae: &Rc<ArithEntail>, se: &Rc<StringsEntail>) -> Self {
+    pub fn new(
+        nm: &NodeManager,
+        ae: &Rc<ArithEntail>,
+        se: &Rc<StringsEntail>,
+        statistics: Option<HistogramStat<Rewrite>>,
+    ) -> Self {
         let ret = Self {
             base: TheoryRewriter_data::new(nm),
             d_arithEntail: ae.clone(),
             d_stringsEntail: se.clone(),
+            d_statistics: statistics,
             d_sigmaStar: nm.mkNode(Kind::REGEXP_STAR, nm.mkNode(Kind::REGEXP_ALLCHAR, ())),
             d_true: nm.mkConst(&true),
             d_false: nm.mkConst(&false),
@@ -3738,8 +3745,12 @@ impl SequencesRewriter {
     /// Called when node rewrites to ret.
     ///
     /// The rewrite r indicates the justification for the rewrite, which is
-    /// counted in the statistics once they are ported.
-    pub(super) fn returnRewrite(&self, _node: &TNode, ret: Node, _r: Rewrite) -> Node {
+    /// counted in the statistics. (cvc5 also prints node and ret, with the
+    /// trace `strings-rewrite`.)
+    pub(super) fn returnRewrite(&self, _node: &TNode, ret: Node, r: Rewrite) -> Node {
+        if let Some(d_statistics) = &self.d_statistics {
+            d_statistics.add(r);
+        }
         ret
     }
 }

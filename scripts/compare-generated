@@ -670,6 +670,32 @@ def main():
                   {r: n for r, n in re.findall(r'case Rewrite::(\w+):\s*return "([^"]+)";', cpp) if r not in unused},
                   kinds=False)
 
+    # The inferences, whose numbers proofs store, and the resources: all but
+    # those of what safe mode excludes, and the resources that nothing spends.
+    excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|MAP|FILTER)|QUANTIFIERS_ORACLE)_\w+"
+                          r"|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
+    def members(text, start, end):
+        """Those of an enumeration with braces in its comments, or whose names
+        are not all in upper case."""
+        found = re.findall(r"^\s*([A-Z]\w*)\s*(?:,|$)", re.sub(r"//.*", "", block(text, start, end)), re.M)
+        assert found, start
+        return found
+    rs = read(os.path.join(ROOT, "src", "theory", "inference_id.rs"))
+    hdr = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "inference_id.h"))
+    cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "inference_id.cpp"))
+    theirs = [i for i in members(hdr, "enum class InferenceId", "\n};") if not excluded.fullmatch(i)]
+    ok &= compare("InferenceId: identifiers, in order", members(rs, "pub enum InferenceId", "\n}"), theirs, kinds=False)
+    ok &= compare("InferenceId: ALL", re.findall(r"^\s*Self::(\w+),", rs[rs.index("const ALL"):], re.M), theirs, kinds=False)
+    ok &= compare("InferenceId: printed names", dict(re.findall(r'Self::(\w+) =>\s*(?:\{\s*)?"([^"]+)"', rs)),
+                  {i: n for i, n in re.findall(r'case InferenceId::(\w+):\s*return "([^"]+)";', cpp) if i in theirs},
+                  kinds=False)
+    unused = {"ArithNlCoveringStep", "ArithNlLemmaStep", "BitblastStep", "NewSkolemStep", "ParseStep", "Unknown"}
+    rs = read(os.path.join(ROOT, "src", "util", "resource_manager.rs"))
+    hdr = read(os.path.join(ROOT, "deps", "cvc5", "src", "util", "resource_manager.h"))
+    theirs = [r for r in members(hdr, "enum class Resource", "\n};") if r not in unused]
+    ok &= compare("Resource: identifiers, in order", members(rs, "pub enum Resource", "\n}"), theirs, kinds=False)
+    ok &= compare("Resource: ALL", re.findall(r"^\s*Resource::(\w+),", rs[rs.index("const ALL"):], re.M), theirs, kinds=False)
+
     rs = read(os.path.join(ROOT, "src", "theory", "arith", "arith_msum.rs"))
     cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "arith", "arith_msum.cpp"))
     theirs = re.findall(r"^(?:bool|Node|int) ArithMSum::(\w+)\(", cpp, re.M)

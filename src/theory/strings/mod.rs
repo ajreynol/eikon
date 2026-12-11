@@ -7,6 +7,7 @@ pub mod regexp_enumerator;
 pub mod regexp_eval;
 pub mod rewrites;
 pub mod sequences_rewriter;
+pub mod sequences_stats;
 pub mod skolem_cache;
 pub mod strings_entail;
 pub mod strings_rewriter;

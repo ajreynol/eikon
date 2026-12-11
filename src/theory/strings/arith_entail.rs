@@ -453,9 +453,14 @@ impl ArithEntail {
             // cvc5 can alternate MULT and NONLINEAR_MULT and recurse on ar
             // again before caching it. See "Recursive arithmetic entailment
             // loops between nonlinear product forms" in cvc5-changes.md.
-            aar = self.rewriteArith(&mut aar.clone());
-            if aar == *ar {
-                return Node::null();
+            // This is check_zero, with the test after its rewriteArith: what
+            // is rewritten twice costs more steps, and can differ.
+            if !aar.isConst() {
+                let rewritten = self.rewriteArith(&mut aar.clone());
+                if rewritten == *ar || self.findApprox(&rewritten, Some(false)).isNull() {
+                    return Node::null();
+                }
+                return approxMap.applyArith(ar, None);
             }
         }
         if self.check_zero(&aar, Some(false), Some(isSimple)) {

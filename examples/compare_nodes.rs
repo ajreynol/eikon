@@ -2,7 +2,7 @@
 //! eikon's NodeManager and prints the id of each node it makes.
 //! scripts/compare-nodes.cpp is cvc5's side, and describes the script.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::io::{BufRead, Write};
@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use eikon::TermContext;
 use eikon::base::exception::catch;
+use eikon::base::listener::Listener;
 use eikon::base::ostream::stringstream;
 use eikon::context::cdhashmap::CDHashMap;
 use eikon::context::cdhashset::CDHashSet;
@@ -30,6 +31,7 @@ use eikon::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use eikon::expr::sygus_grammar::SygusGrammar;
 use eikon::options::io_utils;
 use eikon::options::language::Language;
+use eikon::options::options::Options;
 use eikon::options::printer_options::ModelUninterpPrintMode;
 use eikon::options::theory_options::TheoryOfMode;
 use eikon::smt::model::Model;
@@ -48,11 +50,13 @@ use eikon::theory::bv::theory_bv_rewrite_rules::*;
 use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
+use eikon::theory::inference_id::InferenceId;
 use eikon::theory::quantifiers::term_util::{InstConstantAttribute, TermUtil};
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::strings::regexp_entail::RegExpEntail;
 use eikon::theory::strings::rewrites::Rewrite;
+use eikon::theory::strings::sequences_stats::SequencesStatistics;
 use eikon::theory::strings::skolem_cache::{SkolemCache, StringSkolemId};
 use eikon::theory::strings::strings_entail::StringsEntail;
 use eikon::theory::strings::strings_rewriter::StringsRewriter;
@@ -67,6 +71,9 @@ use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{ArithMSum, TypeEnumerator};
 use eikon::util::hash::HashMap;
+use eikon::util::resource_manager::{Resource, ResourceManager};
+use eikon::util::statistics_registry::StatisticsRegistry;
+use eikon::util::statistics_stats::{AverageStat, HistogramStat, IntStat};
 use eikon::{
     BitVector, BitVectorBit, BitVectorExtract, BitVectorRepeat, BitVectorRotateLeft,
     BitVectorRotateRight, BitVectorSignExtend, BitVectorZeroExtend, IntToBitVector, Integer,
@@ -214,6 +221,146 @@ fn typeOf(
         "S" => nm.mkSetType(&sa),
         _ => nm.mkSequenceType(&sa),
     }
+}
+
+/// Counts its notifications.
+#[derive(Default)]
+struct Counter(Cell<usize>);
+
+impl Listener for Counter {
+    fn notify(&self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+/// A resource manager and what it is connected to (HM)
+struct ResourceCase {
+    d_options: Rc<RefCell<Options>>,
+    d_registry: StatisticsRegistry,
+    d_manager: Option<Rc<ResourceManager>>,
+    d_counter: Rc<Counter>,
+    d_polls: Rc<Cell<usize>>,
+    d_average: AverageStat,
+    d_numbers: HistogramStat<i64>,
+    d_kinds: HistogramStat<Kind>,
+    d_count: IntStat,
+}
+
+impl ResourceCase {
+    fn new() -> Self {
+        let d_options: Rc<RefCell<Options>> = Rc::default();
+        let d_registry = StatisticsRegistry::new(Some(true), Some(false), Some(false));
+        let manager = Rc::new(ResourceManager::new(&d_registry, &d_options));
+        let d_counter = Rc::new(Counter::default());
+        let listener: Rc<dyn Listener> = d_counter.clone();
+        manager.registerListener(Rc::downgrade(&listener));
+        ResourceCase {
+            d_options,
+            d_manager: Some(manager),
+            d_counter,
+            d_polls: Rc::default(),
+            d_average: d_registry.registerAverage("other::average", None),
+            d_numbers: d_registry.registerHistogram("other::numbers", Some(false)),
+            d_kinds: d_registry.registerHistogram("other::kinds", None),
+            d_count: d_registry.registerInt("other::count", Some(false)),
+            d_registry,
+        }
+    }
+}
+
+fn resourceOp(f: &[&str], cases: &mut Vec<ResourceCase>, out: &mut impl std::io::Write) {
+    let tf = |b| if b { "t" } else { "f" };
+    let number = |j: usize| f[j].parse::<usize>().unwrap();
+    let signed = |j: usize| f[j].parse::<i64>().unwrap();
+    let m = if f[1] == "new" {
+        cases.push(ResourceCase::new());
+        cases.len() - 1
+    } else {
+        number(2)
+    };
+    let mut text = eikon::base::ostream::stringstream::new();
+    let mut diff = false;
+    if f[1] == "parent" {
+        let parent = (f[3] != "-").then(|| cases[number(3)].d_manager.as_ref().unwrap());
+        let manager = cases[m].d_manager.as_ref().unwrap();
+        manager.setParent(parent.map(Rc::downgrade));
+    }
+    let c = &mut cases[m];
+    let manager = c.d_manager.clone();
+    let manager = || manager.as_ref().unwrap();
+    match f[1] {
+        "new" | "parent" => (),
+        "limits" => {
+            let mut options = c.d_options.borrow_mut();
+            let base = options.write_base();
+            base.cumulativeResourceLimit = number(3) as u64;
+            base.perCallResourceLimit = number(4) as u64;
+        }
+        "begin" => manager().beginCall(),
+        "refresh" => manager().refresh(),
+        "enable" => manager().setEnabled(f[3] == "t"),
+        "spend" => {
+            let r = *Resource::ALL.iter().find(|r| r.toString() == f[3]).unwrap();
+            for _ in 0..number(4) {
+                manager().spendResource(r);
+            }
+            stream!(&mut text, " spent:", manager().getResource(r));
+        }
+        "infer" => {
+            let mut ids = InferenceId::ALL.iter();
+            let id = *ids.find(|id| id.toString() == f[3]).unwrap();
+            for _ in 0..number(4) {
+                manager().spendResource_id(id);
+            }
+        }
+        "terminator" if f[3] == "-" => manager().setTerminator(None),
+        "terminator" => {
+            let polls = c.d_polls.clone();
+            let from = polls.get() + number(3);
+            manager().setTerminator(Some(Rc::new(move || {
+                polls.set(polls.get() + 1);
+                polls.get() >= from
+            })));
+        }
+        "check" => {
+            stream!(&mut text, " requested:");
+            for _ in 0..number(3) {
+                stream!(&mut text, tf(manager().terminationRequested()));
+            }
+        }
+        "close" => c.d_manager = None,
+        "average" => {
+            c.d_average.add(signed(3) as f64 / signed(4) as f64);
+        }
+        "number" => {
+            c.d_numbers.add(signed(3));
+        }
+        "kind" => {
+            c.d_kinds.add(kindOf(f[3]));
+        }
+        "count" => c.d_count.set(signed(3)),
+        "flags" => {
+            c.d_registry.setStatsInternal(f[3] == "t");
+            c.d_registry.setStatsAll(f[4] == "t");
+        }
+        "snapshot" => c.d_registry.storeSnapshot(),
+        "diff" => diff = true,
+        _ => unreachable!("{f:?}"),
+    }
+    let (notified, polls) = (c.d_counter.0.get(), c.d_polls.get());
+    stream!(&mut text, " notified:", notified, " polls:", polls);
+    if let Some(manager) = &c.d_manager {
+        stream!(&mut text, " limit:", tf(manager.limitOn()));
+        stream!(&mut text, " resources:", tf(manager.outOfResources()));
+        stream!(&mut text, " time:", tf(manager.outOfTime()));
+    }
+    stream!(&mut text, "\n");
+    if diff {
+        c.d_registry.printDiff(&mut text);
+    } else {
+        c.d_registry.print(&mut text);
+    }
+    writeln!(out, "hm={}", text.as_str().replace('\n', ";")).unwrap();
 }
 
 fn kindOf(k: &str) -> Kind {
@@ -1065,7 +1212,11 @@ fn main() {
     let bv = std::cell::OnceCell::new();
     let arith: std::cell::OnceCell<Rc<ArithRewriter>> = std::cell::OnceCell::new();
     let strings: std::cell::OnceCell<Rc<StringsRewriter>> = std::cell::OnceCell::new();
+    let mut resourceCases: Vec<ResourceCase> = Vec::new();
+    let registry = StatisticsRegistry::new(Some(true), Some(true), Some(false));
+    let resourceManager = Rc::new(ResourceManager::new(&registry, &Rc::default()));
     let rr = Rewriter::new(&nm);
+    rr.setResourceManager(Some(resourceManager));
     let mut skolem_caches: Vec<SkolemCache> = Vec::new();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -2397,6 +2548,14 @@ fn main() {
             live.push(n);
             continue;
         }
+        if f[0] == "HM" {
+            resourceOp(&f, &mut resourceCases, &mut out);
+            continue;
+        }
+        if f[0] == "HS" {
+            writeln!(out, "hs= {}", registry.to_string().replace('\n', ";")).unwrap();
+            continue;
+        }
         if f[0] == "RI" {
             let builtin = builtin.get_or_init(|| Rc::new(TheoryBuiltinRewriter::new(&nm)));
             let boolean = boolean.get_or_init(|| Rc::new(TheoryBoolRewriter::new(&nm)));
@@ -2424,7 +2583,8 @@ fn main() {
                 let strings = strings.get_or_init(|| {
                     let ae = Rc::new(ArithEntail::new(&nm, None, Some(false)));
                     let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
-                    Rc::new(StringsRewriter::new(&nm, &ae, &se, None))
+                    let statistics = SequencesStatistics::new(&registry).d_rewrites;
+                    Rc::new(StringsRewriter::new(&nm, &ae, &se, Some(statistics), None))
                 });
                 rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
             }

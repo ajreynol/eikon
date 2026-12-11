@@ -60,6 +60,7 @@ mod theory {
     mod arith_subs_white;
     mod evaluator_white;
     mod extended_rewrite_white;
+    mod inference_id_black;
     mod regexp_operation_black;
     mod rewriter_white;
     mod sequences_rewriter_white;
@@ -86,4 +87,6 @@ mod util {
     mod integer_white;
     mod rational_black;
     mod rational_white;
+    mod resource_manager_black;
+    mod stats_black;
 }

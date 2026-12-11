@@ -7,6 +7,7 @@ pub mod builtin;
 pub mod bv;
 pub mod datatypes;
 pub mod evaluator;
+pub mod inference_id;
 pub mod quantifiers;
 pub mod rewriter;
 pub mod rewriter_attributes;

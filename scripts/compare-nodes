@@ -4967,6 +4967,67 @@ def poly_norm_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def resources_script(seed, count):
+    """Resource managers with limits, terminators, parents and listeners, and
+    the statistics that they and others register.
+
+    What each prints after every operation shows when the listener was
+    notified and how often the terminator was polled. The limits in time are
+    not set here: eikon's unit tests have them.
+    """
+    rng = random.Random(seed)
+    def names(path, enumeration):
+        with open(os.path.join(ROOT, "src", path)) as f:
+            found = re.findall(rf'{enumeration}::(\w+) => (?:\{{\s*)?"(\w+)"', f.read())
+        assert found, path
+        return [printed for _, printed in found]
+    resources = names("util/resource_manager.rs", "Resource")
+    inferences = names("theory/inference_id.rs", "Self")
+    kinds = ["NOT", "AND", "OR", "EQUAL", "ITE", "ADD", "SUB", "NEG", "STRING_CONCAT", "STRING_LENGTH"]
+    lines, managers = [], []
+    def op(*args):
+        lines.append("HM " + " ".join(map(str, args)))
+    def new():
+        op("new")
+        managers.append(len(managers))
+        live.append(managers[-1])
+    live, children = [], set()
+    # every name is one of cvc5's, and is printed as there
+    new()
+    for r in resources: op("spend", 0, r, 1)
+    for i in inferences: op("infer", 0, i, 1)
+    while len(lines) < count:
+        if not live or rng.random() < 0.02: new()
+        m = rng.choice(live)
+        choice = rng.randrange(24)
+        flag = lambda: rng.choice("tf")
+        if choice < 6: op("spend", m, rng.choice(resources), rng.choice([0, 1, 1, 2, 10, 99, 100, 101, 250]))
+        elif choice < 8: op("infer", m, rng.choice(inferences), rng.choice([1, 1, 2, 120]))
+        elif choice < 11: op("begin", m)
+        elif choice == 11: op("refresh", m)
+        elif choice == 12: op("limits", m, rng.choice([0, 0, 1, 50, 1000, 5000]), rng.choice([0, 0, 1, 2, 100, 300]))
+        elif choice == 13: op("enable", m, rng.choice("tttf"))
+        elif choice == 14: op("terminator", m, rng.choice(["-", 1, 1, 2, 3, 10]))
+        elif choice == 15:
+            # to a manager that is older, so that none is its own ancestor,
+            # and which is then never closed, as cvc5 keeps a pointer to it
+            older = [p for p in live if p < m]
+            p = rng.choice(older) if older and rng.random() < 0.8 else "-"
+            if p != "-": children.add(p)
+            op("parent", m, p)
+        elif choice == 16: op("check", m, rng.choice([1, 2, 50, 99, 100, 101, 205]))
+        elif choice == 17 and rng.random() < 0.3 and m not in children:
+            op("close", m)
+            live.remove(m)
+        elif choice == 18: op("average", m, rng.randrange(-10**rng.randrange(1, 12), 10**rng.randrange(1, 12)), 10**rng.randrange(0, 9)*rng.choice([1, 3, 7]))
+        elif choice == 19: op("number", m, rng.choice([rng.randrange(-20, 20), rng.randrange(-300, 300)]))
+        elif choice == 20: op("kind", m, rng.choice(kinds))
+        elif choice == 21: op("count", m, rng.randrange(-3, 4))
+        elif choice == 22: op("flags", m, flag(), flag())
+        elif choice == 23: op(rng.choice(["snapshot", "diff", "diff"]), m)
+    return "\n".join(lines) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -5015,6 +5076,8 @@ def main():
                     help="compare arithmetic construction, coercion and zero-child helpers")
     ap.add_argument("--arith-ordering", action="store_true",
                     help="compare arithmetic leaf/product comparators and sorted factor/summand order")
+    ap.add_argument("--resources", action="store_true",
+                    help="compare resource managers, their limits, terminators and listeners, and the statistics")
     ap.add_argument("--self-check", action="store_true",
                     help="run a rewriting mode with --assertions without comparing to the release reference")
     ap.add_argument("--max-memory", type=int, default=2000,
@@ -5022,13 +5085,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.resources]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.resources
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -5043,7 +5106,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (extended_rewriter_script(args.seed,args.count) if args.extended_rewriter else
+    data = (resources_script(args.seed, args.count) if args.resources else
+            extended_rewriter_script(args.seed,args.count) if args.extended_rewriter else
             strings_rewriter_script(args.seed,args.count) if args.strings_rewriter else
             strings_utils_script(args.seed,args.count) if args.strings_utils else
             regexp_entail_script(args.seed,args.count) if args.regexp_entail else
@@ -5064,6 +5128,12 @@ def main():
             uf_rewriter_script(args.seed, args.count) if args.uf_rewriter else
             rewriter_script(args.seed, args.count) if args.rewriter else
             evaluator_script(args.seed, args.count) if args.evaluator else script(args.seed, args.count))
+    if data.startswith("RI"):
+        # Ask for the statistics now and then, not between lines that are read
+        # in pairs below.
+        lines = data.splitlines()
+        data = "".join(f"{line}\n" + ("HS\n" if i % 40 == 39 and i+1 < len(lines) and not lines[i+1].startswith(("EV", "SR pinned ")) else "")
+                       for i, line in enumerate(lines)) + "HS\n"
     if args.self_check:
         ours = run_limited([eikon], data, args.max_memory, args.timeout)
         if len(ours.splitlines()) != len(data.splitlines()):
@@ -5106,7 +5176,7 @@ def main():
     def ids(x):
         if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ", "st= ")):
             x = x.split(" p= ", 1)[0]
-        if x.startswith(("p= ", "m= ", "u= ", "g= ")):
+        if x.startswith(("p= ", "m= ", "u= ", "g= ", "hs= ", "hm= ")):
             return []
         # a GR prints the ids of its datatypes before its grammar
         # Null has id zero in both implementations; it is not relative to
@@ -5119,6 +5189,12 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
+        if x.startswith("hs= "):
+            return x
+        if x.startswith("hm= "):
+            # macOS's printf keeps the zeros of a rounded tie: %g of 7123305
+            # is 7.12330e+06 there, and 7.1233e+06 by the C standard.
+            return re.sub(r"(\d)\.0+(?=\D)|(\.\d*[1-9])0+(?=\D)", lambda m: m.group(1) or m.group(2), x)
         if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ", "st= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
@@ -5266,6 +5342,7 @@ def main():
           f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
+          f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
           f"{contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

@@ -131,6 +131,13 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/theory/quantifiers/extended_rewrite.rs`,
   `src/theory/quantifiers/term_util.rs`, `src/theory/theory.rs` or
   `getSubtermsKind`; also run `--extended-rewriter --assertions --self-check`.
+- `scripts/compare-nodes --resources` compares resource managers (limits per
+  call and in all, terminators, parents, listeners) and the statistics, with
+  every ported `Resource` and `InferenceId`. Run it after changing
+  `src/util/resource_manager.rs`, `src/util/statistics_*.rs` or
+  `src/theory/inference_id.rs`; also run `--resources --assertions --self-check`.
+  The rewriting modes also compare the number of rewrite steps, and
+  `--strings-rewriter` how often each `Rewrite` applies.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

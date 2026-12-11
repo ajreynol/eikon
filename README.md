@@ -37,7 +37,10 @@ and sequence rewriter with its entailment tests
 (`src/theory/strings/strings_entail`, `src/theory/strings/sequences_rewriter`,
 `src/theory/strings/strings_rewriter`), and the extended rewriter
 (`src/theory/quantifiers/extended_rewrite`) with its utilities
-(`src/theory/quantifiers/term_util`) are also ported. Arithmetic definition expansion
+(`src/theory/quantifiers/term_util`) are also ported. Of the solver's core there are
+the statistics (`src/util/statistics_*`), the identifiers of inferences
+(`src/theory/inference_id`) and the resource manager
+(`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -222,6 +225,11 @@ keeps its value when it is rewritten. It supports `--assertions --self-check`.
 which SyGuS, model-based instantiation and quantifier elimination use, over
 the theories whose rewriters are ported, and checks values in the same way. It
 supports `--assertions --self-check`.
+
+`scripts/compare-nodes --resources` compares resource managers, with their
+limits, terminators and listeners, and the statistics. The modes that rewrite
+also compare how many steps the rewriter spends and, for strings, how often
+each rewrite applies. It supports `--assertions --self-check`.
 
 ## The name
 

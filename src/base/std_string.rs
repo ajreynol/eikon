@@ -5,7 +5,8 @@
 //! locale, which throw `std::invalid_argument` when nothing is converted and
 //! `std::out_of_range` when the value does not fit; `to_string` of a
 //! `double` is `printf`'s `%f`, as the reference platform prints it (`nan`
-//! for any NaN).
+//! for any NaN). `double_out` is `operator<<` for a `double`, from
+//! `<ostream>`.
 
 use crate::base::stdexcept::{invalid_argument, out_of_range};
 use crate::throw;
@@ -111,4 +112,29 @@ impl StdToString for f64 {
 /// `std::to_string(val)`
 pub fn to_string<T: StdToString>(val: T) -> String {
     val.std_to_string()
+}
+
+/// `out << val` for a `double`, with the flags and the precision a stream
+/// starts with: `printf`'s `%g`, which has six significant digits.
+pub fn double_out(val: f64) -> String {
+    const PRECISION: i32 = 6;
+    if val.is_nan() || val.is_infinite() {
+        return to_string(val);
+    }
+    // the exponent after rounding to that many digits
+    let scientific = format!("{:.*e}", PRECISION as usize - 1, val);
+    let (mantissa, exponent) = scientific.split_once('e').unwrap();
+    let exponent: i32 = exponent.parse().unwrap();
+    let stripped = |digits: &str| match digits.contains('.') {
+        true => digits
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string(),
+        false => digits.to_string(),
+    };
+    if (-4..PRECISION).contains(&exponent) {
+        return stripped(&format!("{val:.*}", (PRECISION - 1 - exponent) as usize));
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{}e{sign}{:02}", stripped(mantissa), exponent.abs())
 }

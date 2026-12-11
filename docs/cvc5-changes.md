@@ -1297,6 +1297,17 @@ equalities above and what they are rewritten to under the same values.
   ([206-211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_util.h#L206-L211))
   has the polarity the wrong way round: the function returns the maximum if
   `pol` is true.)
+- `ResourceManager::d_thisCallResourceBudget`
+  ([resource_manager.h:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L236)):
+  `beginCall` computes it
+  ([resource_manager.cpp:262-275](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.cpp#L262-L275)),
+  but nothing reads it; `outOfResources` compares with the options. And
+  `getResourceRemaining`
+  ([200-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.cpp#L200-L205)),
+  which is never called.
+- `Resource::ArithNlLemmaStep`, `BitblastStep`, `NewSkolemStep` and `ParseStep`
+  ([resource_manager.h:75-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L75-L82)):
+  nothing spends them, so a weight that `--rweight` gives them has no effect.
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1312,6 +1323,7 @@ switch of `SkolemCache`, the twelve `Rewrite` identifiers and
 `RE_EMPTY_IN_STR_STAR` with its case, `canConstantContainConcat`,
 `checkContains` without a rewriter, the undefined `rewriteStringToCode`,
 options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
+`d_thisCallResourceBudget`, `getResourceRemaining`, the four resources,
 `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`; the others are in files it has not ported yet. It keeps
 the maps of kinds and the three extended rewrites, which are unreachable only
@@ -1468,8 +1480,9 @@ failure is the appropriate result.
 
 **Suggested change:** when recursive checking will use a rewriter, rewrite
 the candidate approximation before comparing it with the original term;
-return failure if rewriting restores the original. eikon does this before
-recursing. The comparison expects the reference crash and a null Rust
+return failure if rewriting restores the original. `check` would then
+rewrite it again, so call `findApprox` on it instead, as `check` does after
+rewriting. eikon does this before recursing. The comparison expects the reference crash and a null Rust
 predicate result. A native regression repeats the check to cover both the
 initial failure and the cached failure. Polynomial-only and simple checks
 retain their existing normalization.
@@ -1674,3 +1687,68 @@ order in which terms happened to be made.
 eikon does this. `scripts/compare-nodes` links cvc5's side with the suggested
 change, and `--extended-rewriter` also runs the code at the pin on the two
 orders.
+
+## Statistics stay at their first value after reset-assertions
+
+A `ReferenceStat` refers to a value that its owner keeps. When it is destroyed,
+it copies the value into the registry, as `d_committed`
+([statistics_stats.h:142-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_stats.h#L142-L149),
+[statistics_value.h:273-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_value.h#L273-L279)).
+From then on the registry reports `d_committed`, "even if the reference is
+still valid"
+([203-206](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_value.h#L203-L206)),
+and `set` does not clear it
+([statistics_stats.h:123-132](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_stats.h#L123-L132)).
+
+`reset-assertions` destroys the `PropEngine` and makes another, so that the
+new SAT solver registers the same statistics again
+([smt_solver.cpp:104-109](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_solver.cpp#L104-L109)).
+All that MiniSat counts is in `ReferenceStat`s
+([minisat.cpp:339-356](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L339-L356)),
+which keep reporting the first solver:
+
+```smt2
+(set-logic QF_UF)
+(declare-const a Bool)
+(declare-const b Bool)
+(declare-const c Bool)
+(declare-const d Bool)
+(declare-const e Bool)
+(declare-const f Bool)
+(assert (or a b))
+(assert (or a (not b)))
+(check-sat)
+(reset-assertions)
+(assert (or a b))
+(assert (or c d))
+(assert (or e f))
+(assert (not (and a c)))
+(assert (not (and a e)))
+(assert (not (and c e)))
+(assert (not (and b d)))
+(assert (not (and b f)))
+(assert (not (and d f)))
+(check-sat)
+```
+
+With `--incremental --stats --stats-internal`, the safe build answers `sat` and
+`unsat`, and prints, among others:
+
+```text
+sat::conflicts = 1
+sat::decisions = 2
+sat::propagations = 5
+```
+
+Those are the numbers of the first query. The second, in a file of its own,
+takes 2 conflicts, 1 decision and 12 propagations. The larger the second query,
+the more misleading the result: with six pigeons in five holes in place of
+three in two, it takes 166 conflicts, and cvc5 still reports 1. Counters held
+by the registry itself, such as `resource::spendResourceCalls`, go on counting
+in both queries.
+
+**Suggested change:** let `set` clear `d_committed`, in `ReferenceStat` and in
+`SizeStat`, so that the statistic follows what it now refers to. That reports
+the last solver. To report the sum, as the other counters do, the SAT solver
+would have to count in `IntStat`s, or `set` keep the committed value to add to
+it. eikon does the former.

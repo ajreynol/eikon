@@ -1554,7 +1554,7 @@ impl ExtendedRewriter<'_> {
         let nm = &self.d_nm;
         let ae = Rc::new(ArithEntail::new(nm, Some(self.d_rew), Some(true)));
         let se = Rc::new(StringsEntail::new(Some(self.d_rew), &ae));
-        let sr = SequencesRewriter::new(nm, &ae, &se);
+        let sr = SequencesRewriter::new(nm, &ae, &se, None);
 
         let k = node.getKind();
         if k == Kind::EQUAL {
