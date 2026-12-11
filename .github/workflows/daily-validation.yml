@@ -1,0 +1,46 @@
+name: Daily validation
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+      timezone: America/Chicago
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-validation
+  cancel-in-progress: false
+
+jobs:
+  daily-validation:
+    # The differential fixtures follow libc++, as the local reference does.
+    runs-on: macos-latest
+    timeout-minutes: 180
+    env:
+      PYTHON: python3
+      JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        id: tools
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          command -v cmake || brew install cmake
+          python3 -c 'import tomllib'
+          echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache the pinned reference and build outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            deps/cvc5
+            target
+          key: daily-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.image }}-${{ hashFiles('scripts/deps.lock', 'scripts/deps.json', 'Cargo.lock') }}
+      - name: Build pinned cvc5 safe reference
+        run: scripts/fetch-cvc5
+      - name: Run daily validation
+        run: scripts/check-daily

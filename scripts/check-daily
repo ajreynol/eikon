@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Daily validation of the current checkout; no merge gate. Needs the pinned
+# safe reference (scripts/fetch-cvc5). --dry-run prints the commands only.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+dry_run=false
+if [ "${1:-}" = --dry-run ]; then
+  dry_run=true
+elif [ "$#" -ne 0 ]; then
+  echo "usage: scripts/check-daily [--dry-run]" >&2
+  exit 2
+fi
+COUNT=${COUNT:-100000}
+SEED=${SEED:-$(TZ=America/Chicago date +%Y%m%d)}
+export PYTHON=${PYTHON:-python3}
+failures=0
+summary=${GITHUB_STEP_SUMMARY:-"$ROOT/target/daily-validation.md"}
+if ! "$dry_run"; then
+  mkdir -p "$(dirname "$summary")"
+  {
+    echo "# Daily validation"
+    echo
+    echo "Commit: $(git rev-parse HEAD); seed: $SEED; count: $COUNT."
+    echo
+    echo '| Result | Command |'
+    echo '| --- | --- |'
+  } >> "$summary"
+fi
+run() {
+  printf 'daily: '
+  printf '%q ' "$@"
+  printf '\n'
+  if "$dry_run"; then return 0; fi
+  local result=0
+  "$@" || result=$?
+  if [ "$result" -ne 0 ]; then failures=$((failures + 1)); fi
+  printf '| %s | `%s` |\n' "$([ "$result" -eq 0 ] && echo PASS || echo "FAIL ($result)")" "$*" >> "$summary"
+  return "$result"
+}
+
+run cargo fmt --check
+if ! run cargo build --locked; then
+  echo 'daily: build failed; dependent checks could not run' >&2
+  exit 1
+fi
+run cargo test --locked
+run cargo test --locked --features assertions
+run cargo clippy --locked --all-targets -- -D warnings
+run cargo clippy --locked --all-targets --features assertions -- -D warnings
+run scripts/check-pin
+run scripts/compare-generated
+run scripts/compare-arith --count "$COUNT" --seed "$SEED"
+
+# Keep feature builds grouped: all release comparisons, then assertions.
+MODES=(evaluator rewriter uf-rewriter bv-rules bv-rewriter poly-norm
+  arith-msum arith-ordering arith-node-utils arith-addition arith-atom
+  arith-rewriter aci-norm substitutions arith-substitutions arith-entail
+  words regexp-entail strings-utils strings-rewriter extended-rewriter
+  arrays-rewriter sets-rewriter datatypes-rewriter quantifiers-attributes
+  quantifiers-utils quantifiers-rewriter bv-inverter-utils bv-inverter
+  proofs proof-database resources)
+run scripts/compare-nodes --count "$COUNT" --seed "$SEED"
+for mode in "${MODES[@]}"; do
+  run scripts/compare-nodes "--$mode" --count "$COUNT" --seed "$SEED"
+done
+for mode in "${MODES[@]}"; do
+  if [ "$mode" = evaluator ]; then continue; fi
+  run scripts/compare-nodes "--$mode" --assertions --self-check --count "$COUNT" --seed "$SEED"
+done
+if ! "$dry_run"; then
+  printf '\nFailed checks: %s.\n' "$failures" >> "$summary"
+  echo "daily: $failures failed checks; summary: $summary"
+fi
+[ "$failures" -eq 0 ]

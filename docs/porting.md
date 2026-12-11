@@ -214,6 +214,17 @@ Open: how often to re-pin, and on what trigger.
 
 ## What must match
 
+During the rapid-port phase, validation follows CLAUDE.md's daily cadence
+(2026-12-11). Routine commits use formatting and compile checks plus focused
+regressions when needed. Broad differential corpora, full unit suites and
+assertion/Clippy configurations run through `scripts/check-daily` on main at
+03:17 America/Chicago; failures are reviewed informally and do not impose a
+new merge gate. The comparisons below describe coverage and available checks,
+not a requirement to run every affected suite before each commit. Known
+failures are tracked and fixed in focused follow-ups while independent port
+work continues. The fidelity, memory-safety and pathos acceptance requirements
+still define the port.
+
 **Verdicts and models.** On the same input and options, eikon gives the same
 `sat`, `unsat` or `unknown` as cvc5, and the same values for `get-model` and
 `get-value`. The options compared are the ones safe mode admits: the

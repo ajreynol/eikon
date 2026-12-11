@@ -341,6 +341,16 @@ notices.
 
 ## How this repository is maintained
 
+During rapid porting, routine code commits get formatting and compile checks,
+with focused regressions when useful. The broad validation runs daily at
+03:17 America/Chicago in [Daily validation](.github/workflows/daily-validation.yml),
+and is reviewed informally. It is not a merge requirement. Run the same checks
+locally with `scripts/check-daily`, or inspect the commands with `--dry-run`.
+The summary records the tested commit, seed and failed commands. Full unit
+suites, both-feature Clippy, pin/generated checks and differential/assertion
+corpora belong to this daily pass; multiple large seeds are reserved for
+investigating a concrete failure.
+
 This repository is part of the **Eunoia ecosystem** and follows its
 shared repository policy.
 CI checks it against policy contract `1`.
