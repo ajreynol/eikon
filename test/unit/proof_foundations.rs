@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-fn rewriter(nm: &NodeManager) -> Rc<eikon::theory::rewriter::Rewriter> {
+pub(super) fn rewriter(nm: &NodeManager) -> Rc<eikon::theory::rewriter::Rewriter> {
     use eikon::theory::theory_id::*;
     let rr = eikon::theory::rewriter::Rewriter::new(nm);
     let builtin =

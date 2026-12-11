@@ -120,7 +120,7 @@ Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
                               --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter |
-                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils | --quantifiers-rewriter | --bv-inverter-utils | --bv-inverter | --proofs]
+                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils | --quantifiers-rewriter | --bv-inverter-utils | --bv-inverter | --proofs | --proof-database]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -172,6 +172,18 @@ def link_inputs():
 # Pinned, for the comparisons that exercise both versions. Each correction is
 # documented in docs/cvc5-changes.md; the checkout in deps/cvc5 is untouched.
 CORRECTED = [
+    # "Popping a proof step leaves its symmetric conclusion in the uniqueness set"
+    ("proof/proof_step_buffer.cpp", ["ProofStep", "ProofStepBuffer"],
+     [("      d_allSteps.erase(d_steps.back().first);", """      d_allSteps.erase(d_steps.back().first);
+      if (d_autoSym)
+      {
+        Node sym = CDProof::getSymmFact(d_steps.back().first);
+        if (!sym.isNull()) { d_allSteps.erase(sym); }
+      }""")]),
+    # "Buffered proof generation assigns a reversed conclusion to the original step"
+    ("proof/buffered_proof_generator.cpp", ["BufferedProofGenerator"],
+     [("cdp.addStep(fact, *(*it).second, d_mkUniqueAssume);",
+       "cdp.addStep(it->first, *(*it).second, d_mkUniqueAssume);")]),
     # "A shared selector of a tuple prints as that of its first component"
     ("printer/smt2/smt2_printer.cpp", [],
      [('out << "(_ tuple.select " << DType::indexOf(op) << ")";',
@@ -5585,6 +5597,89 @@ def bv_inverter_script(seed,count):
     return "\n".join(lines)+"\n"
 
 
+def proof_database_script(seed,count):
+    """CDProof assembly, contexts, step buffers and generator imports."""
+    rng=random.Random(seed);lines=["RI quantifiers"];nodes=[];proofs=[];dbs=[];buffers=[];gens=[]
+    def node(line):i=len(nodes);nodes.append(line);lines.append(line);return i
+    def n(k,*a):return node(f"N {k} "+" ".join(map(str,a)))
+    def pf(line):i=len(proofs);proofs.append(line);lines.append(line);return i
+    def db(bound=True,sym=True):
+        i=len(dbs);dbs.append((bound,sym));lines.append(f"DB new {int(bound)} {int(sym)} database_{i}");return i
+    def buf(unique=True,sym=True):
+        i=len(buffers);buffers.append((unique,sym));lines.append(f"PB new 1 {int(unique)} {int(sym)}");return i
+    def gen(unique=False,sym=True,assume=False):
+        i=len(gens);gens.append((unique,sym));lines.append("PG assumption" if assume else f"PG buffered {int(unique)} {int(sym)}");return i
+    def step(d,f,r,c=(),a=(),ensure=False,pol="ASSUME_ONLY"):
+        lines.append(f"DB step {d} {f} {r} {int(ensure)} {pol} {len(c)} "+" ".join(map(str,c))+f" {len(a)} "+" ".join(map(str,a)))
+    def bstep(b,f,r,c=(),a=(),trial=False):
+        line=f"PB {'try' if trial else 'add'} {b} {r} {f} {len(c)} "+" ".join(map(str,c))+f" {len(a)} "+" ".join(map(str,a))
+        if trial:return node(line)
+        lines.append(line)
+    def gstep(g,f,r,c=(),a=(),pol="NEVER"):
+        lines.append(f"PG add {g} {f} {r} {pol} {len(c)} "+" ".join(map(str,c))+f" {len(a)} "+" ".join(map(str,a)))
+    def queries(p):lines.extend([f"PF info {p}",f"PA free {p}",f"PA rules {p} ASSUME",f"PA assumptions {p}"])
+    def get(d,f):return pf(f"DB get {d} {f}")
+    def state(d,*fs):lines.extend(f"DB state {d} {f}"for f in fs)
+    for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM"]:lines.append(f"PC register {r} normal")
+    yes,no=node("C 1"),node("C 0")
+    x,y,z=[node(f"S probe_{v} I")for v in "xyz"]
+    xy,yz,xz,yx,zx=[n("EQUAL",a,b)for a,b in [(x,y),(y,z),(x,z),(y,x),(z,x)]]
+    for action,args in [("probe-pop",[xy,yx]),("pinned-pop",[xy,yx]),("probe-bg",[xy,yz,xz,zx]),("pinned-bg",[xy,yz,xz,zx])]:lines.append(f"PB {action} "+" ".join(map(str,args)))
+    for a,b in [(n("NOT",xy),n("NOT",yx))]:lines.append(f"PB pinned-pop {a} {b}")
+    i=0
+    while len(lines)<count:
+        sym=bool(i%2);bound=bool((i//2)%2)
+        pol=["NEVER","ASSUME_ONLY","ALWAYS"][i%3]
+        x,y,z=[node(f"S cd_{i}_{v} I")for v in "xyz"]
+        p,q,r=[node(f"S cd_{i}_{v} B")for v in "pqr"]
+        xy,yz,xz,yx,zx,xx=[n("EQUAL",a,b)for a,b in [(x,y),(y,z),(x,z),(y,x),(z,x),(x,x)]]
+        if i%3==0:xy,yx=n("NOT",xy),n("NOT",yx)
+        d=db(bound,sym);state(d,xy,yx,p)
+        a,b=get(d,xy),get(d,yx);queries(a);queries(b);state(d,xy,yx)
+        snapshot=pf(f"PF clone {a}")
+        # No-check mode deliberately permits arbitrary steps here, so policies
+        # and shared replacement are exercised independently of rule callbacks.
+        step(d,xy,"CONG",a=[x],pol=pol);state(d,xy,yx);queries(a);queries(b);queries(snapshot)
+        step(d,xy,"REFL",a=[y],pol="ASSUME_ONLY");queries(a)
+        step(d,xy,"ASSUME",a=[xy],pol="ALWAYS");queries(a);state(d,xy,yx)
+        # Child discovery failure, followed by successful out-of-order assembly.
+        step(d,p,"CONG",c=[q,r],ensure=True);state(d,p,q,r)
+        step(d,p,"CONG",c=[q,r]);root=get(d,p);queries(root)
+        step(d,q,"REFL",a=[q]);queries(root);step(d,q,"CONG",c=[r],pol="NEVER")
+        lines.append("DB push");step(d,r,"REFL",a=[r]);step(d,no,"CONG",c=[p]);high=get(d,no);queries(high);state(d,no,r)
+        lines.append("DB push");fresh=node(f"S cd_{i}_nested B");get(d,fresh);state(d,fresh);lines.append("DB pop");state(d,fresh)
+        lines.append("DB pop");state(d,no,r);queries(high);queries(root)
+        # Shallow imports share the external root; deep imports rebuild its DAG.
+        target=db(True,sym);lines.append(f"DB proof {target} {root} ASSUME_ONLY 0");alias=get(target,p);queries(alias)
+        copied=db(False,sym);lines.append(f"DB proof {copied} {root} ASSUME_ONLY 1");copy=get(copied,p);queries(copy);lines.append(f"PA hash {root} {copy}")
+        step(copied,p,"REFL",a=[z],pol="ALWAYS");queries(root);queries(copy)
+        bu=buf(bool(i%2),bool((i//2)%2));bstep(bu,xy,"CONG");bstep(bu,yx,"CONG");lines.append(f"PB state {bu}");lines.append(f"PB pop {bu}");bstep(bu,yx,"REFL");lines.append(f"PB state {bu}");lines.append(f"PB clear {bu}")
+        bstep(bu,"-","REFL",a=[x],trial=True);bstep(bu,xx,"REFL",a=[x],trial=True);bstep(bu,"-","REFL",trial=True);lines.append(f"PB state {bu}")
+        destination=buf(True,True);lines.append(f"PB copy {destination} {bu}");lines.append(f"PB state {destination}")
+        lines.append(f"DB buffer {copied} {destination} 1 ASSUME_ONLY");get(copied,xx);state(copied,xx)
+        # Valid equality chains check all proof modes and the corrected reverse
+        # lookup with cvc5's actual equality rule checker in the probe above.
+        u,v,w=[node(f"S cd_{i}_{c} I")for c in "uvw"]
+        uv,vw,uw,wu=[n("EQUAL",a,b)for a,b in [(u,v),(v,w),(u,w),(w,u)]]
+        g=gen(bool(i%2),sym)
+        gstep(g,uw,"TRANS",[uv,vw]);gstep(g,wu,"TRANS",[uv,vw],pol="ASSUME_ONLY")
+        lines.extend([f"PG state {g} {uw}",f"PG state {g} {wu}"])
+        gp=pf(f"PG get {g} {uw}");queries(gp)
+        if sym:
+            gr=pf(f"PG get {g} {wu}");queries(gr)
+        again=pf(f"PG get {g} {uw}");queries(again);lines.append(f"PA hash {gp} {again}")
+        lines.append(f"PG to {g} {uw} {target} ASSUME_ONLY {i%2}");state(target,uw,wu)
+        lines.append("DB push");gstep(g,xx,"REFL",a=[x],pol="ALWAYS");lines.append(f"PG state {g} {xx}");lines.append("DB pop");lines.append(f"PG state {g} {xx}")
+        ag=gen(assume=True);lines.append(f"PG state {ag} {p}");ap=pf(f"PG get {ag} {p}");queries(ap);lines.append(f"PG to {ag} {p} {target} NEVER 1")
+        for mode in ["EAGER_SIMPLE","LAZY","EAGER","NONE"] if i<4 else [rng.choice(["NONE","LAZY","EAGER_SIMPLE","EAGER"])]:
+            lines.append(f"PC mode {mode}");valid=db(True,True)
+            step(valid,uw,"TRANS",[uv,vw]);proof=get(valid,uw);queries(proof)
+            bg=gen(bool(i%2),True);gstep(bg,uw,"TRANS",[uv,vw]);rev=pf(f"PG get {bg} {wu}");queries(rev);lines.append(f"PF ensure {rev}")
+            lines.append("PC mode NONE")
+        i+=1
+    return "\n".join(lines)+"\n"
+
+
 def proofs_script(seed,count):
     """Proof framework callbacks, mutable DAGs, closures and checker dispatch."""
     rng=random.Random(seed); lines=["RI quantifiers"]; nodes=[];proofs=[]
@@ -6170,6 +6265,8 @@ def main():
                     help="compare safe set rewriting, named rules, normal forms, caches and evaluation")
     ap.add_argument("--arrays-rewriter", action="store_true",
                     help="compare array pre/post/full and named rewriting, finite constants, caches and evaluation")
+    ap.add_argument("--proof-database", action="store_true",
+                    help="compare context-dependent proof assembly, step buffers and generators")
     ap.add_argument("--proofs", action="store_true",
                     help="compare proof DAGs, assumption tracking, node management and checker dispatch")
     ap.add_argument("--resources", action="store_true",
@@ -6181,13 +6278,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.quantifiers_rewriter, args.bv_inverter_utils, args.bv_inverter, args.proofs, args.resources]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.quantifiers_rewriter, args.bv_inverter_utils, args.bv_inverter, args.proofs, args.proof_database, args.resources]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.quantifiers_rewriter or args.bv_inverter_utils or args.bv_inverter or args.proofs or args.resources
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.quantifiers_rewriter or args.bv_inverter_utils or args.bv_inverter or args.proofs or args.proof_database or args.resources
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--proofs" if args.proofs else "--quantifiers-rewriter" if args.quantifiers_rewriter else "--bv-inverter" if args.bv_inverter else "--bv-inverter-utils" if args.bv_inverter_utils else "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--proof-database" if args.proof_database else "--proofs" if args.proofs else "--quantifiers-rewriter" if args.quantifiers_rewriter else "--bv-inverter" if args.bv_inverter else "--bv-inverter-utils" if args.bv_inverter_utils else "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -6196,7 +6293,7 @@ def main():
     if not os.path.exists(os.path.join(BUILD, "src", "CMakeFiles", "cvc5.dir", "link.txt")):
         print("compare-nodes: no reference build; run scripts/fetch-cvc5")
         return 2
-    if args.proofs:
+    if args.proofs or args.proof_database:
         reference = os.path.join(BUILD, "bin", "cvc5")
         check = subprocess.run([reference,"--proof-pedantic=1"],input="(set-logic ALL)\n(check-sat)\n",text=True,capture_output=True,timeout=30)
         if check.returncode == 0 or "safe mode" not in check.stdout + check.stderr:
@@ -6242,7 +6339,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (proofs_script(args.seed,args.count) if args.proofs else
+    data = (proof_database_script(args.seed,args.count) if args.proof_database else
+            proofs_script(args.seed,args.count) if args.proofs else
             quantifiers_rewriter_script(args.seed, args.count) if args.quantifiers_rewriter else
             bv_inverter_script(args.seed, args.count) if args.bv_inverter else
             bv_inverter_utils_script(args.seed, args.count) if args.bv_inverter_utils else
@@ -6291,8 +6389,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("PF ", "PC ", "PA ", "PD ", "SZ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
-               or line.startswith(("PC debug ", "PD symm ", "GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("DB ", "PB ", "PG ", "PF ", "PC ", "PA ", "PD ", "SZ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
+               or line.startswith(("PB try ", "PC debug ", "PD symm ", "GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
     made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ", "QS ", "BI ", "BV ")) and " p= " in x for line,x in zip(lines,r))
@@ -6300,7 +6398,7 @@ def main():
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
     builtins = sum(1 for line in lines if line.startswith(("SB ", "SZ ")))
-    skolems = sum(1 for line in lines if line[0] in "FLPI" and not line.startswith(("PN ","PF ","PC ","PA ","PD ")))
+    skolems = sum(1 for line in lines if line[0] in "FLPI" and not line.startswith(("PN ","PF ","PC ","PA ","PD ","PB ","PG ")))
     dropped = sum(1 for line in lines if line.startswith("D "))
     properties = sum(1 for line in lines if line[0] == "X")
     grounds = sum(1 for line in lines if line[0] in "MV")
@@ -6366,6 +6464,12 @@ def main():
 
     expected_differences = 0
     for i, (a, b) in enumerate(zip(r, o)):
+        if lines[i].startswith("PB pinned-pop ") and a == "pbguard= readded:false steps:0" and b == "pbguard= readded:true steps:1":
+            expected_differences += 1
+            continue
+        if lines[i].startswith("PB pinned-bg ") and a == "bgguard= rule:TRANS consistent:false" and b == "bgguard= rule:SYMM consistent:true":
+            expected_differences += 1
+            continue
         if lines[i].startswith("AS mixed "):
             # See "Integer isolation floors a Real expression and weakens an
             # equality" in cvc5-changes.md. These final operations have no id
@@ -6492,7 +6596,7 @@ def main():
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
-          f"{sum(line.startswith(('PF ','PC ','PA ','PD ')) for line in lines)} proof framework operations, "
+          f"{sum(line.startswith(('PF ','PC ','PA ','PD ','DB ','PB ','PG ')) for line in lines)} proof framework operations, "
           f"{inversion} safe BV inverter operations, {invertibility} invertibility conditions, {quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

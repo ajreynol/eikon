@@ -1259,6 +1259,7 @@ fn stringSkolemIdOf(name: &str) -> StringSkolemId {
 
 fn proofRuleOf(name: &str) -> ProofRule {
     match name {
+        "UNKNOWN" => ProofRule::UNKNOWN,
         "ASSUME" => ProofRule::ASSUME,
         "SCOPE" => ProofRule::SCOPE,
         "MACRO_SR_PRED_INTRO" => ProofRule::MACRO_SR_PRED_INTRO,
@@ -1328,7 +1329,7 @@ fn main() {
             contextOp(&f, &live, &mut cs, &mut out);
             continue;
         }
-        if matches!(f[0], "PF" | "PC" | "PA" | "PD") {
+        if matches!(f[0], "PF" | "PC" | "PA" | "PD" | "PB" | "DB" | "PG") {
             let p = proofCases.get_or_insert_with(|| proofs::Cases::new(&nm, &rr, &registry));
             p.op(&f, &mut live, &mut out);
             continue;

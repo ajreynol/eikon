@@ -1,4 +1,5 @@
 static cvc5::ProofRule proofRuleOf(const std::string& s) {
+  if(s=="UNKNOWN")return cvc5::ProofRule::UNKNOWN;
   if(s=="ASSUME")return cvc5::ProofRule::ASSUME;
   if(s=="SCOPE")return cvc5::ProofRule::SCOPE;
   if(s=="MACRO_SR_PRED_INTRO")return cvc5::ProofRule::MACRO_SR_PRED_INTRO;
@@ -44,13 +45,25 @@ class FrameworkRuleChecker : public ProofRuleChecker {
   }
  private:theory::Rewriter* rr;bool fail;
 };
+// Env's proof manager is normally supplied by PfManager. This fixture gives
+// the real CDProof the already constructed manager, without solver startup.
+struct EnvProofManager {using Member=ProofNodeManager* Env::*;};
+EnvProofManager::Member envProofManager(EnvProofManager);
+template<EnvProofManager::Member M>struct EnvProofAccess {friend EnvProofManager::Member envProofManager(EnvProofManager){return M;}};
+template struct EnvProofAccess<&Env::d_proofNodeManager>;
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
-  std::vector<Pf> proofs;std::map<const ProofNode*,size_t> ids;
+  std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
   NodeManager& nm;
+  std::unique_ptr<Env> dbEnv;
+  cvc5::context::Context dbContext;
+  std::vector<std::unique_ptr<CDProof>> dbs;
+  std::vector<std::unique_ptr<ProofStepBuffer>> buffers;
+  std::vector<std::unique_ptr<ProofGenerator>> generators;
+  void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}}
   ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),nm(nm){}
   static const char* tf(bool b){return b?"true":"false";}
-  size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;return i;}
+  size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}
   void describe(const Pf& p){
     std::cout<<"pf= n"<<id(p)<<" "<<p->getRule()<<" "<<p->getResult().getId()<<" closed:"<<tf(p->isClosed())<<" children:";
     for(auto& c:p->getChildren())std::cout<<" n"<<id(c);
@@ -60,6 +73,43 @@ struct ProofCases {
   void op(const std::string& cmd,std::istringstream& in,std::vector<Node>& live){
     std::string action;in>>action;
     auto term=[&](const std::string& s){return s=="-"?Node::null():live[std::stoul(s)];};
+    auto policy=[](const std::string& s){return s=="ALWAYS"?CDPOverwrite::ALWAYS:s=="NEVER"?CDPOverwrite::NEVER:CDPOverwrite::ASSUME_ONLY;};
+    if(cmd=="DB") {
+      ensureEnv();size_t e;std::string fact,rule,pol;
+      if(action=="new"){int bound,sym;std::string name;in>>bound>>sym>>name;dbs.push_back(std::make_unique<CDProof>(*dbEnv,bound?&dbContext:nullptr,name,sym!=0));}
+      else if(action=="push")dbContext.push();
+      else if(action=="pop")dbContext.pop();
+      else if(action=="state"){in>>e>>fact;auto& d=*dbs[e];Node n=term(fact);std::cout<<"db= size:"<<d.getNumProofNodes()<<" fact:"<<tf(d.hasFact(n))<<" step:"<<tf(d.hasStep(n))<<" direct:"<<tf(d.getProof(n)!=nullptr)<<" name:"<<d.identify()<<"\n";return;}
+      else if(action=="get"){in>>e>>fact;Pf p=dbs[e]->getProofFor(term(fact));std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);return;}
+      else if(action=="step"){int ensure;size_t nc,na;in>>e>>fact>>rule>>ensure>>pol>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}bool b=dbs[e]->addStep(term(fact),proofRuleOf(rule),c,a,ensure!=0,policy(pol));std::cout<<"db= added:"<<tf(b)<<"\n";return;}
+      else if(action=="proof"){size_t p;int copy;in>>e>>p>>pol>>copy;std::cout<<"db= added:"<<tf(dbs[e]->addProof(proofs[p],policy(pol),copy!=0))<<"\n";return;}
+      else if(action=="buffer"){size_t b;int ensure;in>>e>>b>>ensure>>pol;std::cout<<"db= added:"<<tf(dbs[e]->addSteps(*buffers[b],ensure!=0,policy(pol)))<<"\n";return;}
+      else throw std::runtime_error("database command");std::cout<<"-\n";return;
+    }
+    if(cmd=="PB") {
+      if(action=="probe-pop"){size_t i,j;in>>i>>j;ProofStepBuffer b(nullptr,true,true);b.addStep(cvc5::ProofRule::REFL,{},{},live[i]);b.popStep();bool added=b.addStep(cvc5::ProofRule::REFL,{},{},live[j]);std::cout<<"pbguard= readded:"<<tf(added)<<" steps:"<<b.getNumSteps()<<"\n";return;}
+      if(action=="probe-bg"){ensureEnv();size_t i,j,k,l;in>>i>>j>>k>>l;cvc5::context::Context ctx;BufferedProofGenerator bg(*dbEnv,&ctx,false,true);bg.addStep(live[k],ProofStep(cvc5::ProofRule::TRANS,{live[i],live[j]},{}));Pf p=bg.getProofFor(live[l]);std::vector<Node> c;for(auto& q:p->getChildren())c.push_back(q->getResult());theory::uf::UfProofRuleChecker realChecker(&nm);Node checked=realChecker.check(p->getRule(),c,p->getArguments());std::cout<<"bgguard= rule:"<<p->getRule()<<" consistent:"<<tf(checked==p->getResult())<<"\n";return;}
+      if(action=="pinned-pop"){size_t i,j;in>>i>>j;ProofStepBufferPinned b(nullptr,true,true);b.addStep(cvc5::ProofRule::REFL,{},{},live[i]);b.popStep();bool added=b.addStep(cvc5::ProofRule::REFL,{},{},live[j]);std::cout<<"pbguard= readded:"<<tf(added)<<" steps:"<<b.getNumSteps()<<"\n";return;}
+      if(action=="pinned-bg"){ensureEnv();size_t i,j,k,l;in>>i>>j>>k>>l;cvc5::context::Context ctx;BufferedProofGeneratorPinned bg(*dbEnv,&ctx,false,true);bg.addStep(live[k],ProofStep(cvc5::ProofRule::TRANS,{live[i],live[j]},{}));Pf p=bg.getProofFor(live[l]);std::vector<Node> c;for(auto& q:p->getChildren())c.push_back(q->getResult());theory::uf::UfProofRuleChecker realChecker(&nm);Node checked=realChecker.check(p->getRule(),c,p->getArguments());std::cout<<"bgguard= rule:"<<p->getRule()<<" consistent:"<<tf(checked==p->getResult())<<"\n";return;}
+      size_t b;std::string r,exp;
+      if(action=="new"){int checker,unique,sym;in>>checker>>unique>>sym;buffers.push_back(std::make_unique<ProofStepBuffer>(checker?&pc:nullptr,unique!=0,sym!=0));}
+      else if(action=="clear"){in>>b;buffers[b]->clear();}
+      else if(action=="pop"){in>>b;buffers[b]->popStep();}
+      else if(action=="copy"){size_t src;in>>b>>src;buffers[b]->addSteps(*buffers[src]);}
+      else if(action=="state"){in>>b;auto& steps=buffers[b]->getSteps();std::cout<<"pb= size:"<<steps.size();for(auto& pair:steps){std::cout<<" "<<pair.first.getId()<<" "<<pair.second.d_rule<<" c:";for(auto& c:pair.second.d_children)std::cout<<" "<<c.getId();std::cout<<" a:";for(auto& a:pair.second.d_args)std::cout<<" "<<a.getId();}std::cout<<"\n";return;}
+      else if(action=="add"||action=="try"){size_t nc,na;in>>b>>r>>exp>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}if(action=="add")std::cout<<"pb= added:"<<tf(buffers[b]->addStep(proofRuleOf(r),c,a,term(exp)))<<"\n";else{bool added=false;Node n=buffers[b]->tryStep(added,proofRuleOf(r),c,a,term(exp));std::cout<<"cv= "<<n.getId()<<" added:"<<tf(added)<<" p= "<<n<<"\n";live.push_back(n);}return;}
+      else throw std::runtime_error("buffer command");std::cout<<"-\n";return;
+    }
+    if(cmd=="PG") {
+      ensureEnv();size_t g;std::string fact,rule,pol;
+      if(action=="assumption")generators.push_back(std::make_unique<AssumptionProofGenerator>(&pnm));
+      else if(action=="buffered"){int unique,sym;in>>unique>>sym;generators.push_back(std::make_unique<BufferedProofGenerator>(*dbEnv,&dbContext,unique!=0,sym!=0));}
+      else if(action=="state"){in>>g>>fact;std::cout<<"pg= has:"<<tf(generators[g]->hasProofFor(term(fact)))<<" name:"<<generators[g]->identify()<<"\n";return;}
+      else if(action=="get"){in>>g>>fact;Pf p=generators[g]->getProofFor(term(fact));if(p){std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);}else std::cout<<"pf= null\n";return;}
+      else if(action=="to"){size_t db;int copy;in>>g>>fact>>db>>pol>>copy;std::cout<<"pg= added:"<<tf(generators[g]->addProofTo(term(fact),dbs[db].get(),policy(pol),copy!=0))<<"\n";return;}
+      else if(action=="add"){size_t nc,na;in>>g>>fact>>rule>>pol>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}auto* bg=static_cast<BufferedProofGenerator*>(generators[g].get());std::cout<<"pg= added:"<<tf(bg->addStep(term(fact),ProofStep(proofRuleOf(rule),c,a),policy(pol)))<<"\n";return;}
+      else throw std::runtime_error("generator command");std::cout<<"-\n";return;
+    }
     if(cmd=="PD"){
       size_t i,j;std::string k;in>>k;
       if(action=="uint"){uint32_t v;in>>v;bool b=ProofRuleChecker::getUInt32(term(k),v);std::cout<<"pd= "<<tf(b)<<" value:"<<v<<"\n";}

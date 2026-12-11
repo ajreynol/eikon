@@ -100,3 +100,5 @@ mod util {
 }
 
 mod proof_foundations;
+
+mod proof_database;

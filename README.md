@@ -53,10 +53,13 @@ core there are the statistics (`src/util/statistics_*`), the identifiers of infe
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
 still waits for its dependencies. The proof DAG, assumption tracking and
 manager/checker framework (`src/proof/proof_node*`, `proof_checker`,
-`proof_rule_checker`) are now ported; rule-specific proof checking, proof
-generators, serialization and the theory solvers remain ahead. The full
-safe-mode port is estimated at about 20% complete
-(15–25%); see the
+`proof_rule_checker`) are now ported. Context-dependent proof assembly,
+step buffers and the generator interface, with assumption and buffered
+proof generators (`src/proof/proof`, `proof_step_buffer`, `proof_generator`,
+`assumption_proof_generator`, `buffered_proof_generator`), are ported too.
+Rule-specific proof checking, the remaining generators, serialization and
+the theory solvers remain ahead. The full safe-mode port is estimated at
+about 20% complete (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).
 The rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -282,6 +285,12 @@ identities and evaluation. Native tests independently enumerate small domains.
 `--bv-inverter` adds restricted equality inversion, paths and failures,
 cached solve variables, the Boolean proof rule and proof-rule lookup.
 Both support `--assertions --self-check`.
+
+`scripts/compare-nodes --proof-database` compares proof assembly, overwrite
+policies, context push/pop, shared and copied imports, step-buffer uniqueness,
+checking and generated proofs. It checks two documented cvc5 defects against
+the original code and compares the corrected behavior. It also supports
+`--assertions --self-check`.
 
 `scripts/compare-nodes --proofs` compares proof DAG sharing and cloning,
 assumption and subproof queries, scope repair, checking modes, registration

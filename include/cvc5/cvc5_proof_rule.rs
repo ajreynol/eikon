@@ -28,6 +28,7 @@ pub enum ProofRule {
     CONCAT_CSPLIT,
     CONCAT_LPROP,
     CONCAT_CPROP,
+    UNKNOWN,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

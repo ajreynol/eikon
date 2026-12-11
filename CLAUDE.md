@@ -167,6 +167,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   failure outputs, cached solve variables and the Boolean inversion proof rule.
   Run it after changing `bv_inverter.rs` or `getBvInvertSolve`; also run
   `--bv-inverter --assertions --self-check`.
+- `scripts/compare-nodes --proof-database` compares `CDProof`, step buffers
+  and the assumption/buffered generators, including backtracking and the two
+  documented cvc5 corrections. Run it after changing these proof classes;
+  also run `--proof-database --assertions --self-check`.
 - `scripts/compare-nodes --proofs` compares proof DAGs, cloning, assumption
   tracking, manager updates/scope repair, checker dispatch and statistics.
   Run it after changing `src/proof/proof*.rs`; also run

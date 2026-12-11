@@ -320,6 +320,16 @@ how the comparisons treat them:
   this valid arithmetic promotion ("Polynomial normalization rejects Int
   monomials in Real polynomials"). The normal forms still match the safe
   build; the comparison retains the mixed case.
+- `ProofStepBuffer::popStep` removes both the conclusion and its symmetric
+  (dis)equality from the uniqueness set ("Popping a proof step leaves its
+  symmetric conclusion in the uniqueness set"). cvc5 leaves the reverse fact
+  present and can reject a valid step after popping. `BufferedProofGenerator`
+  proves the stored orientation before adding symmetry ("Buffered proof
+  generation assigns a reversed conclusion to the original step"). cvc5
+  attaches a reversed conclusion to the original rule. These changes repair
+  internal proof construction; no differing SMT verdict has been established.
+  `--proof-database` links corrected implementations and separately reproduces
+  both pinned failures.
 - `ArithMSum::isolate` returns failure when constructing an equality would
   round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an
@@ -1090,7 +1100,7 @@ compare. Meanwhile:
   abort (using subprocesses), including mismatched conclusions, unclosed
   scopes, invalid trusted levels and cycles under eager checking. Proof
   serialization, the rewrite database link, TrustId's node constructor and
-  the CDProof database/generator layer wait for their dependencies.
+  the remaining proof generators wait for their dependencies.
 
   `proof-pedantic` is expert, defaults to zero and is never set internally;
   its nonzero failure paths are omitted. Trusted rule levels still have to
@@ -1100,6 +1110,30 @@ compare. Meanwhile:
   the comparison sorts these argument lists, and native tests check closure
   and conclusions. Proof text is not required to match cvc5. The mode also
   supports `--assertions --self-check`.
+
+  `scripts/compare-nodes --proof-database` compares `CDProof`'s database in
+  `src/proof/proof.{h,cpp}`, `ProofGenerator` and its overwrite policy,
+  `ProofStep` and `ProofStepBuffer`, `AssumptionProofGenerator` and
+  `BufferedProofGenerator`. It covers out-of-order assembly, assumption-hole
+  replacement, symmetry for equalities and disequalities, all overwrite
+  policies, required-child failures, shallow/root-only and copied/DAG imports,
+  repeated lookups, generator imports, optional premise sharing and all safe
+  proof-check modes. Multiple databases share a push/pop context; independent
+  databases retain their own context. Pop retracts table entries, while
+  updates to already shared proof nodes persist, as in cvc5. Native tests
+  independently verify pointer sharing, clone isolation, map lifetimes and
+  valid reverse TRANS proofs under eager checking.
+
+  cvc5's proof-step buffer and buffered generator are compiled with the two
+  corrections listed above. The original versions are linked under separate
+  names and expected to exhibit the stale uniqueness entry and inconsistent
+  reverse TRANS result; the latter is replayed using cvc5's actual UF rule
+  checker. The rest of the corpus uses the same small callbacks as `--proofs`
+  to test assembly independently of production rule-checker coverage. The
+  source checkout is untouched. This mode supports `--assertions --self-check`.
+  Trusted-step wrappers and theory-rewrite convenience methods still wait for
+  TrustId and rewrite-id encoding; lazy/eager conversion generators, production
+  rule handlers, serialization and pathos integration remain ahead.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
@@ -1810,6 +1844,16 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   a weak reference to the rewriter. This follows the shared rewriter and
   mutable-state conventions above. These internal checkers do not replace
   pathos's required acceptance of every emitted `unsat`.
+- **Proof assembly.** `CDProof` stores `Option<Pf>` in the existing
+  `CDHashMap`, since a default/null shared pointer is `None`. Before `Env` is
+  ported, proof database and generator constructors take the shared
+  `ProofNodeManager` they use; their source only needs Env for that lookup.
+  The dummy context remains owned by `CDProof`, and the map also keeps its
+  context alive under the existing context convention. `ProofGenerator` is a
+  trait with shared (`&self`) methods, since the concrete generators already
+  use context-dependent maps and interior-mutability helpers. Step-buffer
+  getters return snapshots as proof-node getters do. Calls importing another
+  generator do not keep a borrow across its callback.
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as

@@ -434,6 +434,11 @@
 #include "options/printer_options.h"
 #include "proof/unsat_core.h"
 #include "proof/proof.h"
+#include "proof/proof_step_buffer.h"
+#include "proof/proof_generator.h"
+#include "proof/buffered_proof_generator.h"
+#include "proof/assumption_proof_generator.h"
+#include "theory/uf/proof_checker.h"
 #include "proof/proof_node.h"
 #include "proof/proof_node_algorithm.h"
 #include "proof/proof_node_manager.h"
@@ -532,6 +537,17 @@
 #define ExtendedRewriter ExtendedRewriterPinned
 #include "theory/quantifiers/extended_rewrite.h"
 #undef ExtendedRewriter
+
+#undef CVC5__PROOF__PROOF_STEP_BUFFER_H
+#define ProofStep ProofStepPinned
+#define ProofStepBuffer ProofStepBufferPinned
+#include "proof/proof_step_buffer.h"
+#undef ProofStep
+#undef ProofStepBuffer
+#undef CVC5__PROOF__BUFFERED_PROOF_GENERATOR_H
+#define BufferedProofGenerator BufferedProofGeneratorPinned
+#include "proof/buffered_proof_generator.h"
+#undef BufferedProofGenerator
 
 #include "base/listener.h"
 #include "options/base_options.h"
@@ -1759,7 +1775,7 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
-    if(op=="PF" || op=="PC" || op=="PA" || op=="PD") {
+    if(op=="PF" || op=="PC" || op=="PA" || op=="PD" || op=="PB" || op=="DB" || op=="PG") {
       if(!proofCases)proofCases.reset(new ProofCases(nm,rr,registry));
       proofCases->op(op,in,live);continue;
     }

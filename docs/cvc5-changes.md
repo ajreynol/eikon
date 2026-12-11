@@ -1755,3 +1755,73 @@ in both queries.
 the last solver. To report the sum, as the other counters do, the SAT solver
 would have to count in `IntStat`s, or `set` keep the committed value to add to
 it. eikon does the former.
+
+## Popping a proof step leaves its symmetric conclusion in the uniqueness set
+
+`ProofStepBuffer` can discard speculative proof steps. With `ensureUnique` and
+`autoSym` enabled, adding a step records both its conclusion and its symmetric
+(dis)equality. `popStep` removes only the original conclusion
+([proof_step_buffer.cpp:99-121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_step_buffer.cpp#L99-L121),
+[144-156](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_step_buffer.cpp#L144-L156)).
+The stale symmetric entry then rejects a step although the buffer is empty.
+
+This reproducer uses cvc5's classes from the pinned safe build, where `xy` and
+`yx` are the nodes `(= x y)` and `(= y x)` for distinct integer variables:
+
+```cpp
+ProofStepBuffer b(nullptr, true, true);
+b.addStep(ProofRule::REFL, {}, {}, xy); // unchecked buffering, conclusion xy
+b.popStep();
+std::cout << b.addStep(ProofRule::REFL, {}, {}, yx)
+          << " " << b.getNumSteps();
+```
+
+The output is `0 0`; it should be `1 1`. The rule and its arguments are
+irrelevant here: `addStep` is explicitly the unchecked buffering interface.
+The same failure occurs for disequalities. This matters to the safe string
+and set proof reconstruction, which use unique theory proof buffers;
+`TheoryProofStepBuffer::applyEqIntro` and `applyPredElim` call `popStep` when
+abandoning a speculative result
+([theory_proof_step_buffer.cpp:45-59](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/theory_proof_step_buffer.cpp#L45-L59),
+[126-138](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/theory_proof_step_buffer.cpp#L126-L138)).
+
+Remove the symmetric conclusion as well when popping, under the same
+`d_autoSym` guard used for insertion. Since uniqueness excludes having both
+orientations in separate buffered steps, neither entry can belong to another
+remaining step. Eikon makes that correction. `--proof-database` compares the
+corrected implementation and separately checks the pinned failure.
+
+## Buffered proof generation assigns a reversed conclusion to the original step
+
+`BufferedProofGenerator::getProofFor` promises symmetry-aware lookup. If only
+a step for `x = z` exists and `z = x` is requested, it finds the stored step
+but calls `CDProof::addStep` with the requested conclusion and the original
+rule, premises and arguments
+([buffered_proof_generator.cpp:58-116](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/buffered_proof_generator.cpp#L58-L116)).
+With the default `proof-check=none`, this labels a step with a conclusion it
+does not prove.
+
+Using an initialized `Env` and its proof-node manager from the pinned safe
+build, construct `xy = (= x y)`, `yz = (= y z)`, `xz = (= x z)` and
+`zx = (= z x)`, then:
+
+```cpp
+context::Context ctx;
+BufferedProofGenerator g(env, &ctx, false, true);
+g.addStep(xz, ProofStep(ProofRule::TRANS, {xy, yz}, {}));
+auto p = g.getProofFor(zx);
+```
+
+The returned node is `TRANS` with premises `xy`, `yz` and cached conclusion
+`zx`. Replaying that step with cvc5's actual `UfProofRuleChecker` derives
+`xz`, so it disagrees with `p->getResult()`. The comparison harness prints
+`bgguard= rule:TRANS consistent:false`. This is a malformed internal proof;
+this reproducer does not establish an incorrect SMT verdict.
+
+Add the stored step using `it->first` as its conclusion, then return
+`cdp.getProofFor(fact)` as before. `CDProof` will supply the required `SYMM`
+step, and eager checking can check both steps against their actual conclusions.
+Eikon does this. Its result is `SYMM(TRANS(ASSUME(xy), ASSUME(yz)))`, concluding
+`zx`; the harness replays its root with cvc5's UF checker and prints
+`bgguard= rule:SYMM consistent:true`. `--proof-database` retains the original
+implementation under a separate name and checks this difference explicitly.

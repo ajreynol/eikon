@@ -25,6 +25,7 @@ impl ProofRule {
             Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
             Self::CONCAT_LPROP => "CONCAT_LPROP",
             Self::CONCAT_CPROP => "CONCAT_CPROP",
+            Self::UNKNOWN => "UNKNOWN",
         }
     }
 }

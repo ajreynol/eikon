@@ -1,12 +1,17 @@
 //! Fixtures and protocol for comparing the proof infrastructure, not SMT proofs.
+use eikon::context::context::Context;
 use eikon::options::options::Options;
 use eikon::options::proof_options::ProofCheckMode;
+use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
+use eikon::proof::buffered_proof_generator::BufferedProofGenerator;
 use eikon::proof::proof::CDProof;
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use eikon::proof::proof_node::{Pf, ProofNode, ProofNodeHashFunction, ProofNodeKey};
 use eikon::proof::proof_node_algorithm as pa;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
+use eikon::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
 use eikon::theory::rewriter::Rewriter;
 use eikon::util::hash::{HashMap, HashSet};
 use eikon::util::statistics_registry::StatisticsRegistry;
@@ -86,21 +91,38 @@ impl ProofRuleChecker for Fixture {
         }
     }
 }
+enum Generator {
+    Assumption(AssumptionProofGenerator),
+    Buffered(BufferedProofGenerator),
+}
+impl Generator {
+    fn generator(&self) -> &dyn ProofGenerator {
+        match self {
+            Self::Assumption(g) => g,
+            Self::Buffered(g) => g,
+        }
+    }
+}
 pub struct Cases {
     opts: Rc<RefCell<Options>>,
     pc: Rc<ProofChecker>,
-    pnm: ProofNodeManager,
+    pnm: Rc<ProofNodeManager>,
+    context: Rc<Context>,
+    dbs: Vec<CDProof>,
+    buffers: Vec<ProofStepBuffer>,
+    generators: Vec<Generator>,
     normal: Rc<Fixture>,
     fail: Rc<Fixture>,
     proofs: Vec<Pf>,
     ids: HashMap<ProofNodeKey, usize>,
+    idRoots: Vec<Pf>,
     assumptionCache: HashMap<ProofNodeKey, bool>,
 }
 impl Cases {
     pub fn new(nm: &NodeManager, rr: &Rc<Rewriter>, sr: &StatisticsRegistry) -> Self {
         let opts = Rc::new(RefCell::new(Options::default()));
         let pc = Rc::new(ProofChecker::new(sr, ProofCheckMode::NONE));
-        let pnm = ProofNodeManager::new(nm, &opts, rr, &pc);
+        let pnm = Rc::new(ProofNodeManager::new(nm, &opts, rr, &pc));
         let normal = Rc::new(Fixture {
             base: ProofRuleChecker_data::new(nm),
             rr: rr.clone(),
@@ -115,16 +137,26 @@ impl Cases {
             opts,
             pc,
             pnm,
+            context: Context::new(),
+            dbs: Vec::new(),
+            buffers: Vec::new(),
+            generators: Vec::new(),
             normal,
             fail,
             proofs: Vec::new(),
             ids: HashMap::default(),
+            idRoots: Vec::new(),
             assumptionCache: HashMap::default(),
         }
     }
     fn id(&mut self, p: &Pf) -> usize {
-        let next = self.ids.len();
-        *self.ids.entry(Rc::as_ptr(p)).or_insert(next)
+        if let Some(id) = self.ids.get(&Rc::as_ptr(p)) {
+            return *id;
+        }
+        let id = self.ids.len();
+        self.ids.insert(Rc::as_ptr(p), id);
+        self.idRoots.push(p.clone());
+        id
     }
     fn describe(&mut self, p: &Pf, out: &mut dyn Write) {
         let id = self.id(p);
@@ -159,6 +191,236 @@ impl Cases {
                 live[s.parse::<usize>().unwrap()].clone()
             }
         };
+        if f[0] == "DB" {
+            let policy = |s: &str| match s {
+                "ALWAYS" => CDPOverwrite::ALWAYS,
+                "NEVER" => CDPOverwrite::NEVER,
+                _ => CDPOverwrite::ASSUME_ONLY,
+            };
+            match f[1] {
+                "new" => {
+                    self.dbs.push(CDProof::new(
+                        &self.pnm,
+                        if f[2] == "1" {
+                            Some(&self.context)
+                        } else {
+                            None
+                        },
+                        f[4],
+                        f[3] == "1",
+                    ));
+                }
+                "push" => self.context.push(),
+                "pop" => self.context.pop(),
+                "state" => {
+                    let db = &self.dbs[ix(2)];
+                    let n = term(f[3]);
+                    writeln!(
+                        out,
+                        "db= size:{} fact:{} step:{} direct:{} name:{}",
+                        db.getNumProofNodes(),
+                        db.hasFact(&n),
+                        db.hasStep(&n),
+                        db.getProof(&n).is_some(),
+                        db.identify()
+                    )
+                    .unwrap();
+                    return;
+                }
+                "get" => {
+                    let p = self.dbs[ix(2)].getProofFor(&term(f[3]));
+                    let id = self.id(&p);
+                    writeln!(out, "pf= n{id}").unwrap();
+                    self.proofs.push(p);
+                    return;
+                }
+                "step" => {
+                    let db = &self.dbs[ix(2)];
+                    let n = term(f[3]);
+                    let r = super::proofRuleOf(f[4]);
+                    let nc = ix(7);
+                    let children: Vec<Node> = f[8..8 + nc].iter().map(|s| term(s)).collect();
+                    let na = 8 + nc;
+                    let args: Vec<Node> =
+                        f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                    let b = db.addStep(&n, r, &children, &args, f[5] == "1", policy(f[6]));
+                    writeln!(out, "db= added:{b}").unwrap();
+                    return;
+                }
+                "proof" => {
+                    let b =
+                        self.dbs[ix(2)].addProof(&self.proofs[ix(3)], policy(f[4]), f[5] == "1");
+                    writeln!(out, "db= added:{b}").unwrap();
+                    return;
+                }
+                "buffer" => {
+                    let b =
+                        self.dbs[ix(2)].addSteps(&self.buffers[ix(3)], f[4] == "1", policy(f[5]));
+                    writeln!(out, "db= added:{b}").unwrap();
+                    return;
+                }
+                _ => panic!("database command"),
+            }
+            writeln!(out, "-").unwrap();
+            return;
+        }
+        if f[0] == "PB" {
+            if f[1] == "probe-pop" || f[1] == "pinned-pop" {
+                let b = ProofStepBuffer::new(None, true, true);
+                let a = term(f[2]);
+                let c = term(f[3]);
+                b.addStep(ProofRule::REFL, &[], &[], &a);
+                b.popStep();
+                let added = b.addStep(ProofRule::REFL, &[], &[], &c);
+                writeln!(out, "pbguard= readded:{added} steps:{}", b.getNumSteps()).unwrap();
+                return;
+            }
+            if f[1] == "probe-bg" || f[1] == "pinned-bg" {
+                let ctx = Context::new();
+                let bg = BufferedProofGenerator::new(&self.pnm, &ctx, false, true);
+                let children = [term(f[2]), term(f[3])];
+                bg.addStep(
+                    &term(f[4]),
+                    ProofStep::new_rule(ProofRule::TRANS, &children, &[]),
+                    CDPOverwrite::NEVER,
+                );
+                let p = bg.getProofFor(&term(f[5])).unwrap();
+                let c: Vec<Node> = p.getChildren().iter().map(|p| p.getResult()).collect();
+                let checked = self.normal.check(p.getRule(), &c, &p.getArguments());
+                writeln!(
+                    out,
+                    "bgguard= rule:{} consistent:{}",
+                    p.getRule(),
+                    checked == p.getResult()
+                )
+                .unwrap();
+                return;
+            }
+            match f[1] {
+                "new" => self.buffers.push(ProofStepBuffer::new(
+                    if f[2] == "1" { Some(&self.pc) } else { None },
+                    f[3] == "1",
+                    f[4] == "1",
+                )),
+                "clear" => self.buffers[ix(2)].clear(),
+                "pop" => self.buffers[ix(2)].popStep(),
+                "copy" => self.buffers[ix(2)].addSteps(&self.buffers[ix(3)]),
+                "state" => {
+                    let steps = self.buffers[ix(2)].getSteps();
+                    write!(out, "pb= size:{}", steps.len()).unwrap();
+                    for (fact, step) in steps {
+                        write!(out, " {} {} c:", fact.getId(), step.d_rule).unwrap();
+                        for c in &step.d_children {
+                            write!(out, " {}", c.getId()).unwrap();
+                        }
+                        write!(out, " a:").unwrap();
+                        for a in &step.d_args {
+                            write!(out, " {}", a.getId()).unwrap();
+                        }
+                    }
+                    writeln!(out).unwrap();
+                    return;
+                }
+                "add" | "try" => {
+                    let r = super::proofRuleOf(f[3]);
+                    let exp = term(f[4]);
+                    let nc = ix(5);
+                    let c: Vec<Node> = f[6..6 + nc].iter().map(|s| term(s)).collect();
+                    let na = 6 + nc;
+                    let a: Vec<Node> = f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                    let b = &self.buffers[ix(2)];
+                    if f[1] == "add" {
+                        writeln!(out, "pb= added:{}", b.addStep(r, &c, &a, &exp)).unwrap();
+                    } else {
+                        let mut added = false;
+                        let n = b.tryStep_added(&mut added, r, &c, &a, &exp);
+                        writeln!(out, "cv= {} added:{added} p= {}", n.getId(), n.toString())
+                            .unwrap();
+                        live.push(n);
+                    }
+                    return;
+                }
+                _ => panic!("buffer command"),
+            }
+            writeln!(out, "-").unwrap();
+            return;
+        }
+        if f[0] == "PG" {
+            let policy = |s: &str| match s {
+                "ALWAYS" => CDPOverwrite::ALWAYS,
+                "NEVER" => CDPOverwrite::NEVER,
+                _ => CDPOverwrite::ASSUME_ONLY,
+            };
+            match f[1] {
+                "assumption" => {
+                    self.generators
+                        .push(Generator::Assumption(AssumptionProofGenerator::new(
+                            &self.pnm,
+                        )))
+                }
+                "buffered" => {
+                    self.generators
+                        .push(Generator::Buffered(BufferedProofGenerator::new(
+                            &self.pnm,
+                            &self.context,
+                            f[2] == "1",
+                            f[3] == "1",
+                        )))
+                }
+                "state" => {
+                    let g = self.generators[ix(2)].generator();
+                    writeln!(
+                        out,
+                        "pg= has:{} name:{}",
+                        g.hasProofFor(&term(f[3])),
+                        g.identify()
+                    )
+                    .unwrap();
+                    return;
+                }
+                "get" => {
+                    let p = self.generators[ix(2)].generator().getProofFor(&term(f[3]));
+                    if let Some(p) = p {
+                        let id = self.id(&p);
+                        writeln!(out, "pf= n{id}").unwrap();
+                        self.proofs.push(p);
+                    } else {
+                        writeln!(out, "pf= null").unwrap();
+                    }
+                    return;
+                }
+                "to" => {
+                    let b = self.generators[ix(2)].generator().addProofTo(
+                        &term(f[3]),
+                        &self.dbs[ix(4)],
+                        policy(f[5]),
+                        f[6] == "1",
+                    );
+                    writeln!(out, "pg= added:{b}").unwrap();
+                    return;
+                }
+                "add" => {
+                    let Generator::Buffered(g) = &self.generators[ix(2)] else {
+                        panic!("buffered generator required")
+                    };
+                    let nc = ix(6);
+                    let children: Vec<Node> = f[7..7 + nc].iter().map(|s| term(s)).collect();
+                    let na = 7 + nc;
+                    let args: Vec<Node> =
+                        f[na + 1..na + 1 + ix(na)].iter().map(|s| term(s)).collect();
+                    let b = g.addStep(
+                        &term(f[3]),
+                        ProofStep::new_rule(super::proofRuleOf(f[4]), &children, &args),
+                        policy(f[5]),
+                    );
+                    writeln!(out, "pg= added:{b}").unwrap();
+                    return;
+                }
+                _ => panic!("generator command"),
+            }
+            writeln!(out, "-").unwrap();
+            return;
+        }
         if f[0] == "PD" {
             match f[1] {
                 "uint" => {

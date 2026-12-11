@@ -1,9 +1,13 @@
 //! src/proof.
 
+pub mod assumption_proof_generator;
+pub mod buffered_proof_generator;
 pub mod proof;
 pub mod proof_checker;
+pub mod proof_generator;
 pub mod proof_node;
 pub mod proof_node_algorithm;
 pub mod proof_node_manager;
 pub mod proof_rule_checker;
+pub mod proof_step_buffer;
 pub mod unsat_core;
