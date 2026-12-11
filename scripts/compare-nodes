@@ -120,7 +120,7 @@ Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
                               --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter |
-                              --extended-rewriter]
+                              --extended-rewriter | --arrays-rewriter]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -4967,6 +4967,142 @@ def poly_norm_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def arrays_rewriter_script(seed, count):
+    """Array rewriting with scalar and nested values, finite and infinite indices."""
+    rng = random.Random(seed)
+    lines, types, depths, children, kinds = ["RI arrays"], [], [], [], []
+    sorts = ["B", "I", "R", "G", "V2", "V8", "ABI", "ABB", "AII", "AIB", "AIR", "AIG", "AIV8", "ARI", "AGI", "A:V2:I", "A:V8:V8", "AIAII"]
+    pool, constants, variables = ({s: [] for s in sorts} for _ in range(3))
+    rules = ["ARRAYS_SELECT_CONST", "MACRO_ARRAYS_NORMALIZE_OP", "MACRO_ARRAYS_NORMALIZE_CONSTANT"]
+
+    def parts(s):
+        return s[2:].split(":", 1) if s.startswith("A:") else (s[1], s[2:])
+
+    def push(line, t, args=(), k=None, keep=False):
+        lines.append(line)
+        n = len(types)
+        types.append(t)
+        depths.append(1 + max((depths[a] for a in args), default=-1))
+        children.append(args)
+        kinds.append(k)
+        if keep:
+            pool[t].append(n)
+            if len(pool[t]) > 100: pool[t] = pool[t][-80:]
+        return n
+
+    def node(k, *args, keep=False):
+        t = ("B" if k == "EQUAL" else parts(types[args[0]])[1] if k == "SELECT" else
+             types[args[1]] if k == "ITE" else types[args[0]])
+        n = push(f"N {k} " + " ".join(map(str, args)), t, args, k, keep)
+        lines.append(f"G {n} 1")
+        return n
+
+    def rewrite(n, keep=False):
+        r = push(f"RW {n}", types[n], keep=keep)
+        depths[r] = depths[n]
+        lines.append(f"G {r} 1")
+        return r
+
+    def evaluate(n, r):
+        vs = [v for s in sorts for v in variables[s]]
+        subst = " ".join(f"{v} {rng.choice(constants[types[v]])}" for v in vs)
+        lines.extend(f"EVR 196608 {a} {len(vs)} {subst}" for a in [n, r])
+
+    def named(n, rule, success=False):
+        r = push(f"UR x {rule} {n}", types[n])
+        push(f"UR r {rule} {n}", types[n])
+        if success:
+            for mode in ["x", "r"]:
+                for ctx in ["PRE_DSL", "DSL_SUBCALL", "POST_DSL"]:
+                    lines.append(f"RF {mode} {ctx} {n} {r}")
+        evaluate(n, r)
+
+    def check(n, named_rules=False):
+        lines.append(f"RZ p {n}")
+        r = rewrite(n, depths[n] < 5)
+        push(f"RW {n}", types[n])
+        push(f"RW {r}", types[n])
+        # postRewrite's contract requires rewritten children.
+        args = [rewrite(a) for a in children[n]]
+        post = node(kinds[n], *args) if args else n
+        lines.append(f"RZ q {post}")
+        evaluate(n, r)
+        if named_rules:
+            for rule in rules: named(post, rule)
+        return r
+
+    for s, texts in [("B", ["C 0", "C 1"]), ("I", ["Z -1", "Z 0", "Z 1", "Z 2", "Z 5"]),
+                     ("R", ["Q 0 1", "Q 1 2", "Q -1 1", "Q 3 2"]),
+                     ("G", ["A -", "A 97", "A 98,99"]),
+                     ("V2", [f"U CONST_BITVECTOR 2 {i}" for i in range(4)]),
+                     ("V8", ["U CONST_BITVECTOR 8 0", "U CONST_BITVECTOR 8 255"])]:
+        for text in texts: constants[s].append(push(text, s, keep=True))
+    for s in sorts:
+        if s.startswith("A"):
+            for c in constants[parts(s)[1]][:3]: constants[s].append(push(f"AW {s} {c}", s, keep=True))
+        # Keep sort delimiters out of names: the output comparison recognizes
+        # an uppercase name after a colon as an unnamed variable with an id.
+        name = s.replace(":", "_")
+        for i in range(2): variables[s].append(push(f"B array_{name}_{i} {s}", s, keep=True))
+
+    for s in [s for s in sorts if s.startswith("A")]:
+        it, vt = parts(s)
+        a, b = variables[s]
+        i, j = variables[it]
+        c, d = constants[it][:2]
+        v, w = variables[vt]
+        base = constants[s][0]
+        store = node("STORE", a, i, v)
+        for n in [node("SELECT", store, i), node("SELECT", store, j),
+                  node("SELECT", node("STORE", a, c, v), d),
+                  node("STORE", a, i, node("SELECT", a, i)),
+                  node("STORE", store, i, w), node("STORE", store, j, w),
+                  node("EQUAL", a, a), node("EQUAL", b, a),
+                  node("EQUAL", base, constants[s][1]),
+                  node("STORE", base, c, constants[vt][0])]: check(n, True)
+        named(node("SELECT", base, i), rules[0], True)
+        named(node("SELECT", store, i), rules[1], True)
+        named(node("STORE", base, c, constants[vt][0]), rules[2], True)
+        # Store permutations, overwrites behind other stores, and reads back
+        # into the original array exercise full-rewrite responses.
+        chain = a
+        for idx, val in [(d, v), (c, w), (d, w), (i, v), (c, v)]:
+            chain = node("STORE", chain, idx, val)
+            check(chain, True)
+            check(node("SELECT", chain, c), True)
+        for cidx in constants[it][:4]:
+            base = rewrite(node("STORE", base, cidx, constants[vt][1]))
+            constants[s].append(base)
+            check(node("SELECT", base, cidx), True)
+
+    # Equality rewriting proves symbolic indices different, while preRewrite
+    # deliberately stops at that boundary. It must also stop at unknown ones.
+    for it, s in [("I", "AII"), ("R", "ARI")]:
+        x = variables[it][0]
+        one = constants[it][2] if it == "I" else push("Q 1 1", "R", keep=True)
+        plus = node("ADD", x, one, keep=True)
+        a, v = variables[s][0], variables["I"][0]
+        store = node("STORE", a, plus, v)
+        check(node("SELECT", store, x), True)
+        check(node("STORE", store, x, constants["I"][1]), True)
+    negated = node("NOT", variables["B"][0], keep=True)
+    check(node("SELECT", node("STORE", variables["ABI"][0], negated, variables["I"][0]), variables["B"][0]), True)
+
+    while len(lines) < count:
+        s = rng.choice([s for s in sorts if s.startswith("A")])
+        it, vt = parts(s)
+        pick = lambda t: rng.choice([n for n in pool[t] if depths[n] < 4] + variables[t] + constants[t])
+        a, i = pick(s), pick(it)
+        choice = rng.randrange(6)
+        if choice < 2: n = node("STORE", a, i, pick(vt), keep=True)
+        elif choice == 2: n = node("SELECT", a, i, keep=True)
+        elif choice == 3: n = node("EQUAL", a, pick(s), keep=True)
+        elif choice == 4: n = node("STORE", a, i, node("SELECT", a, i), keep=True)
+        else: n = node("ITE", pick("B"), a, pick(s), keep=True)
+        check(n, rng.random() < 0.15)
+    return "\n".join(lines) + "\n"
+
+
 def resources_script(seed, count):
     """Resource managers with limits, terminators, parents and listeners, and
     the statistics that they and others register.
@@ -5076,6 +5212,8 @@ def main():
                     help="compare arithmetic construction, coercion and zero-child helpers")
     ap.add_argument("--arith-ordering", action="store_true",
                     help="compare arithmetic leaf/product comparators and sorted factor/summand order")
+    ap.add_argument("--arrays-rewriter", action="store_true",
+                    help="compare array pre/post/full and named rewriting, finite constants, caches and evaluation")
     ap.add_argument("--resources", action="store_true",
                     help="compare resource managers, their limits, terminators and listeners, and the statistics")
     ap.add_argument("--self-check", action="store_true",
@@ -5085,13 +5223,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.resources]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.resources]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.resources
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.resources
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -5106,7 +5244,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (resources_script(args.seed, args.count) if args.resources else
+    data = (arrays_rewriter_script(args.seed, args.count) if args.arrays_rewriter else
+            resources_script(args.seed, args.count) if args.resources else
             extended_rewriter_script(args.seed,args.count) if args.extended_rewriter else
             strings_rewriter_script(args.seed,args.count) if args.strings_rewriter else
             strings_utils_script(args.seed,args.count) if args.strings_utils else
@@ -5244,7 +5383,7 @@ def main():
         print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
         return 1
     sound = 0
-    if args.strings_rewriter or args.extended_rewriter:
+    if args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter:
         # Consecutive evaluations under the same assignment are of a term and
         # of what it is rewritten to. An evaluation that does not reach a
         # value (of seq.nth out of bounds, say) says nothing.
@@ -5323,7 +5462,7 @@ def main():
           f"{builtins} sygus terms converted or measured, "
           f"{sum(line.startswith(('EV ', 'EVP ')) for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RX ', 'RB ', 'RU ', 'RV ', 'RA ', 'RS ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RX ', 'RB ', 'RU ', 'RV ', 'RA ', 'RS ', 'RZ ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith('PN ') for line in lines)} polynomial operations, "
           f"{sum(line.startswith('AS ') for line in lines)} monomial-sum operations, "

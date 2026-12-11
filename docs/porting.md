@@ -904,10 +904,27 @@ compare. Meanwhile:
   that the others miss, and random ones of Booleans, numbers, bit-vectors,
   strings, sequences, sets, an unnamed sort and quantifiers, with many `ite`
   and few variables. It also checks that values are kept, as above. The
-  rewriters of sets, arrays, datatypes and quantifiers are not ported, and
-  are the identity on both sides here. With two seeds, every named rewrite
+  rewriters of sets, datatypes and quantifiers are not ported. These and the
+  array rewriter are the identity on both sides in this mode; the array mode
+  below enables array rewriting. With two seeds, every named rewrite
   occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
   nothing reaches").
+
+  `scripts/compare-nodes --arrays-rewriter` compares the array rewriter
+  (`src/theory/arrays/theory_arrays_rewriter.{h,cpp}`): pre/post/full rewriting,
+  constant normalization (including changing the default of a finite array),
+  operator normalization, its three named rules and their registration and
+  lookup, and caches. All previously ported theory rewriters are enabled in
+  this mode. Directed terms cover overwrites, redundant stores, store ordering,
+  symbolic index equalities and disequalities, and unknown indices that stop
+  normalization. Random terms include Boolean, bit-vector, integer, real and string indices,
+  scalar values and nested arrays. Post-rewriting is tested on rewritten children,
+  as its contract requires. Both drivers evaluate terms and their rewrites under
+  the same assignments, and compare scalar values whenever evaluation reaches
+  them. Native regressions also check finite-array canonicalization, nested
+  selects, caches and the named rules' failure contracts. The optional conversion
+  proof generator of `computeNormalizeOp` waits for proof support; its term
+  computation is ported. This mode supports `--assertions --self-check`.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
@@ -1570,8 +1587,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   holds the theory rewriters registered with it as `Rc<dyn TheoryRewriter>`,
   or an index into `d_nullTr` for a no-op rewriter that it owns. Whatever
   holds a pointer back to the rewriter (`Evaluator`, `ArithEntail`,
-  `StringsEntail`, `SkolemCache`) holds a `Weak<Rewriter>`, takes an
-  `Option<&Rewriter>` when made, and upgrades it to call it. `ArithEntail` and
+  `StringsEntail`, `SkolemCache`, `TheoryArraysRewriter`) holds a
+  `Weak<Rewriter>`, takes an `Option<&Rewriter>` when made, and upgrades it
+  to call it. `ArithEntail` and
   `StringsEntail`, which the string rewriter and the solvers of the theory
   share by reference in cvc5, are `Rc`s. The reason is a cycle that no
   lifetime can express: the rewriter holds the string rewriter, which holds

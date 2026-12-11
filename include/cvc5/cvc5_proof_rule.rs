@@ -1,6 +1,6 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
 //! ported conclusions of string rules ask for, and the ProofRewriteRule ones
-//! used by the ported UF, Boolean, arithmetic, BV and string named rules, in
+//! used by the ported UF, Boolean, arithmetic, BV, array and string named rules, in
 //! header order.
 //!
 //! This is an incremental port: the other proof rules, the other custom and RARE
@@ -37,6 +37,9 @@ pub enum ProofRewriteRule {
     BETA_REDUCE,
     LAMBDA_ELIM,
     MACRO_LAMBDA_CAPTURE_AVOID,
+    ARRAYS_SELECT_CONST,
+    MACRO_ARRAYS_NORMALIZE_OP,
+    MACRO_ARRAYS_NORMALIZE_CONSTANT,
     MACRO_BV_EXTRACT_CONCAT,
     MACRO_BV_OR_SIMPLIFY,
     MACRO_BV_AND_SIMPLIFY,

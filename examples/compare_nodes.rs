@@ -43,6 +43,7 @@ use eikon::theory::arith::rewriter::addition as aa;
 use eikon::theory::arith::rewriter::node_utils as an;
 use eikon::theory::arith::rewriter::ordering::{LeafNodeComparator, TermComparator};
 use eikon::theory::arith::rewriter::rewrite_atom as ar;
+use eikon::theory::arrays::theory_arrays_rewriter::TheoryArraysRewriter;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
@@ -150,6 +151,9 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "BV_SMULO_ELIM" => ProofRewriteRule::BV_SMULO_ELIM,
         "BV_BITWISE_SLICING" => ProofRewriteRule::BV_BITWISE_SLICING,
         "BV_REPEAT_ELIM" => ProofRewriteRule::BV_REPEAT_ELIM,
+        "ARRAYS_SELECT_CONST" => ProofRewriteRule::ARRAYS_SELECT_CONST,
+        "MACRO_ARRAYS_NORMALIZE_OP" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP,
+        "MACRO_ARRAYS_NORMALIZE_CONSTANT" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_CONSTANT,
         _ => panic!("unknown rewrite rule {s}"),
     }
 }
@@ -162,8 +166,14 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
         "R" => nm.realType(),
         "V" => nm.mkBitVectorType(s[1..].parse().unwrap()),
         "A" => {
-            let index = sortOf(nm, datatypes, &s[1..2]);
-            let elem = sortOf(nm, datatypes, &s[2..]);
+            // A:index:element also permits a multi-character index sort.
+            let (index, elem) = if let Some(spec) = s.strip_prefix("A:") {
+                spec.split_once(':').unwrap()
+            } else {
+                (&s[1..2], &s[2..])
+            };
+            let index = sortOf(nm, datatypes, index);
+            let elem = sortOf(nm, datatypes, elem);
             NodeManager::mkArrayType(&index, &elem)
         }
         "P" => {
@@ -1212,6 +1222,7 @@ fn main() {
     let bv = std::cell::OnceCell::new();
     let arith: std::cell::OnceCell<Rc<ArithRewriter>> = std::cell::OnceCell::new();
     let strings: std::cell::OnceCell<Rc<StringsRewriter>> = std::cell::OnceCell::new();
+    let arrays: std::cell::OnceCell<Rc<TheoryArraysRewriter>> = std::cell::OnceCell::new();
     let mut resourceCases: Vec<ResourceCase> = Vec::new();
     let registry = StatisticsRegistry::new(Some(true), Some(true), Some(false));
     let resourceManager = Rc::new(ResourceManager::new(&registry, &Rc::default()));
@@ -2565,19 +2576,22 @@ fn main() {
                 rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
             }
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
-            if matches!(f.get(1), Some(&("uf" | "bv" | "arith" | "strings"))) {
+            if matches!(
+                f.get(1),
+                Some(&("uf" | "bv" | "arith" | "strings" | "arrays"))
+            ) {
                 let uf = uf.get_or_init(|| Rc::new(TheoryUfRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
             }
-            if matches!(f.get(1), Some(&("bv" | "arith" | "strings"))) {
+            if matches!(f.get(1), Some(&("bv" | "arith" | "strings" | "arrays"))) {
                 let bv = bv.get_or_init(|| Rc::new(TheoryBVRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
             }
-            if matches!(f.get(1), Some(&("arith" | "strings"))) {
+            if matches!(f.get(1), Some(&("arith" | "strings" | "arrays"))) {
                 let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
             }
-            if f.get(1) == Some(&"strings") {
+            if matches!(f.get(1), Some(&("strings" | "arrays"))) {
                 // as TheoryStrings makes them in safe mode, without
                 // strings-rec-arith-approx
                 let strings = strings.get_or_init(|| {
@@ -2587,6 +2601,11 @@ fn main() {
                     Rc::new(StringsRewriter::new(&nm, &ae, &se, Some(statistics), None))
                 });
                 rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
+            }
+            if f.get(1) == Some(&"arrays") {
+                let arrays =
+                    arrays.get_or_init(|| Rc::new(TheoryArraysRewriter::new(&nm, Some(&rr))));
+                rr.registerTheoryRewriter(THEORY_ARRAYS, Some(arrays.clone()));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -2704,6 +2723,8 @@ fn main() {
                 bv.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "a" {
                 arith.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "x" {
+                arrays.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "s" {
                 strings.get().unwrap().findRule(a, b, ctx)
             } else {
@@ -2712,7 +2733,7 @@ fn main() {
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS") {
+        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 &**boolean.get().unwrap()
@@ -2720,6 +2741,8 @@ fn main() {
                 &**uf.get().unwrap()
             } else if f[0] == "RA" {
                 &**arith.get().unwrap()
+            } else if f[0] == "RZ" {
+                &**arrays.get().unwrap()
             } else if f[0] == "RS" {
                 &**strings.get().unwrap()
             } else {
@@ -3086,6 +3109,10 @@ fn main() {
                     TheoryBVRewriter::eliminateOverflows(n)
                 }
             }
+            "AW" => nm.mkConst(&eikon::ArrayStoreAll::new(
+                &sortOf(&nm, &datatypes, f[1]),
+                &live[f[2].parse::<usize>().unwrap()],
+            )),
             "BN" => TheoryBoolRewriter::computeNnfNorm(&nm, &live[f[1].parse::<usize>().unwrap()]),
             "UR" => {
                 let rule = rewriteRuleOf(f[2]);
@@ -3098,6 +3125,8 @@ fn main() {
                     bv.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "a" {
                     arith.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "x" {
+                    arrays.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "s" {
                     strings.get().unwrap().rewriteViaRule(rule, n)
                 } else {

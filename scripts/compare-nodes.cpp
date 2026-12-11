@@ -105,6 +105,9 @@
 //   AC absorb i             isAbsorb with its operator's actual zero element
 //   RI arith                 enable arithmetic, UF, BV, Boolean and builtin rewriting
 //   RI strings               all of these and those of strings
+//   RI arrays                all of these and the array rewriter
+//   AW sort i                constant array of sort, with default live[i]; push
+//   RZ p|q i                 array pre/post response; do not push
 //   HM new                   a ResourceManager with its own Options, registry of
 //                            statistics, listener and other statistics; m below
 //   HM limits m c p          set the cumulative and the per-call resource limit
@@ -302,8 +305,8 @@
 //   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
 //   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
-//   UR <d|b|v|a|s|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
-//   RF <d|b|v|a|s|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
+//   UR <d|b|v|a|s|x|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
+//   RF <d|b|v|a|s|x|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
 //   TU kind <kind>        TermUtil's predicates on kinds
 //   TU info|theory <i>    its predicates on a term; Theory::theoryOf, isLeafOf
 //   TU contains <q> <i>   computeInstConstContainsForQuant
@@ -409,6 +412,8 @@
 #include "smt/env.h"
 #include "theory/arith/operator_elim.h"
 #include "theory/arith/arith_rewriter.h"
+#include "theory/arrays/theory_arrays_rewriter.h"
+#include "expr/array_store_all.h"
 // Compile the pinned definition here so its variadic helper templates are
 // visible for direct tests as well as the rewriter methods.
 #include "theory/arith/arith_rewriter.cpp"
@@ -515,9 +520,13 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
     case 'V': return nm.mkBitVectorType(std::stoul(s.substr(1)));
     case 'A':
     {
+      // A:index:element also permits a multi-character index sort.
+      size_t sep = s[1] == ':' ? s.find(':',2) : std::string::npos;
+      std::string isort = sep == std::string::npos ? s.substr(1,1) : s.substr(2,sep-2);
+      std::string esort = sep == std::string::npos ? s.substr(2) : s.substr(sep+1);
       // in order, as eikon makes them
-      TypeNode index = sortOf(nm, s.substr(1, 1));
-      TypeNode elem = sortOf(nm, s.substr(2));
+      TypeNode index = sortOf(nm, isort);
+      TypeNode elem = sortOf(nm, esort);
       return NodeManager::mkArrayType(index, elem);
     }
     case 'P':
@@ -1282,6 +1291,9 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "BV_SMULO_ELIM") return cvc5::ProofRewriteRule::BV_SMULO_ELIM;
   if (s == "BV_BITWISE_SLICING") return cvc5::ProofRewriteRule::BV_BITWISE_SLICING;
   if (s == "BV_REPEAT_ELIM") return cvc5::ProofRewriteRule::BV_REPEAT_ELIM;
+  if (s == "ARRAYS_SELECT_CONST") return cvc5::ProofRewriteRule::ARRAYS_SELECT_CONST;
+  if (s == "MACRO_ARRAYS_NORMALIZE_OP") return cvc5::ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP;
+  if (s == "MACRO_ARRAYS_NORMALIZE_CONSTANT") return cvc5::ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_CONSTANT;
   std::abort();
 }
 
@@ -1609,6 +1621,7 @@ int main()
   std::unique_ptr<theory::strings::ArithEntail> stringsArithEntail;
   std::unique_ptr<theory::strings::StringsEntail> stringsEntail;
   std::unique_ptr<theory::strings::StringsRewriter> strings;
+  std::unique_ptr<theory::arrays::TheoryArraysRewriter> arrays;
   std::unique_ptr<theory::strings::SequencesStatistics> stringsStatistics;
   std::vector<std::unique_ptr<ResourceCase>> resourceCases;
   // printed with its internal and its unchanged statistics
@@ -2245,21 +2258,21 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings"))
+      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
       }
-      if (mode == "bv" || mode == "arith" || mode == "strings")
+      if (mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays")
       {
         if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
       }
-      if (mode == "arith" || mode == "strings") {
+      if (mode == "arith" || mode == "strings" || mode == "arrays") {
         if (!arith) { arithEnv.reset(new Env(&nm,nullptr)); opElim.reset(new theory::arith::OperatorElim(*arithEnv)); arith.reset(new theory::arith::ArithRewriter(&nm,*opElim,false)); }
         rr.registerTheoryRewriter(theory::THEORY_ARITH,arith.get());
       }
-      if (mode == "strings") {
+      if (mode == "strings" || mode == "arrays") {
         // as TheoryStrings makes them in safe mode, without strings-rec-arith-approx
         if (!strings) {
           stringsArithEntail.reset(new theory::strings::ArithEntail(&nm,nullptr,false));
@@ -2268,6 +2281,10 @@ int main()
           strings.reset(new theory::strings::StringsRewriter(&nm,*stringsArithEntail,*stringsEntail,&stringsStatistics->d_rewrites));
         }
         rr.registerTheoryRewriter(theory::THEORY_STRINGS,strings.get());
+      }
+      if (mode == "arrays") {
+        if (!arrays) arrays.reset(new theory::arrays::TheoryArraysRewriter(&nm,&rr));
+        rr.registerTheoryRewriter(theory::THEORY_ARRAYS,arrays.get());
       }
       std::cout << "-\n";
       continue;
@@ -2307,16 +2324,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 'x' ? arrays->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS")
+    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS" || op == "RZ")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
+      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RZ" ? static_cast<theory::TheoryRewriter*>(arrays.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -2797,7 +2814,7 @@ int main()
       bool skip = mode == 's' && rule.rfind("STR_OVERLAP_", 0) == 0
                   && !overlapsConcatenations(id, live[i]);
       if (skip) n = Node::null();
-      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RX")
     {
@@ -2859,6 +2876,11 @@ int main()
       in >> name >> sort;
       n = op == "S" ? sm->mkDummySkolem(name, sortOf(nm, sort))
                     : NodeManager::mkBoundVar(name, sortOf(nm, sort));
+    }
+    else if (op == "AW")
+    {
+      std::string sort; size_t i; in >> sort >> i;
+      n = nm.mkConst(ArrayStoreAll(sortOf(nm,sort),live[i]));
     }
     else if (op == "O")
     {

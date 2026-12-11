@@ -131,6 +131,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/theory/quantifiers/extended_rewrite.rs`,
   `src/theory/quantifiers/term_util.rs`, `src/theory/theory.rs` or
   `getSubtermsKind`; also run `--extended-rewriter --assertions --self-check`.
+- `scripts/compare-nodes --arrays-rewriter` compares array pre/post/full and
+  named rewriting, constant and operator normalization, caches and evaluation,
+  including finite arrays and symbolic indices. Run it after changing
+  `src/theory/arrays/theory_arrays_rewriter.rs`; also run
+  `--arrays-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing
