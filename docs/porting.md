@@ -489,8 +489,8 @@ compare. Meanwhile:
   It also compares generic node and type conversion, arithmetic subtype
   elimination (including skolem caches), witnesses and shadow elimination,
   including duplicate lambda variables. The core's upstream 4000-level
-  `deepFullRewrite` test uses a test-only rewriter for its two set-membership
-  rules until the set rewriter is ported. Proof production still waits for its
+  `deepFullRewrite` test now uses the ported set rewriter for its two
+  set-membership rules. Proof production still waits for its
   dependencies. Every mode that rewrites also asks both sides for their
   statistics every few operations. They must have spent as many
   `RewriteStep`s, which `--rlimit` counts, and, with the string rewriter,
@@ -904,9 +904,9 @@ compare. Meanwhile:
   that the others miss, and random ones of Booleans, numbers, bit-vectors,
   strings, sequences, sets, an unnamed sort and quantifiers, with many `ite`
   and few variables. It also checks that values are kept, as above. The
-  rewriters of sets, datatypes and quantifiers are not ported. These and the
-  array rewriter are the identity on both sides in this mode; the array mode
-  below enables array rewriting. With two seeds, every named rewrite
+  rewriters of datatypes and quantifiers are not ported. These and the
+  array and set rewriters are the identity on both sides in this mode; their
+  modes below enable their rewriting. With two seeds, every named rewrite
   occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
   nothing reaches").
 
@@ -914,8 +914,8 @@ compare. Meanwhile:
   (`src/theory/arrays/theory_arrays_rewriter.{h,cpp}`): pre/post/full rewriting,
   constant normalization (including changing the default of a finite array),
   operator normalization, its three named rules and their registration and
-  lookup, and caches. All previously ported theory rewriters are enabled in
-  this mode. Directed terms cover overwrites, redundant stores, store ordering,
+  lookup, and caches. The Boolean, builtin, UF, BV, arithmetic and string
+  rewriters are enabled in this mode. Directed terms cover overwrites, redundant stores, store ordering,
   symbolic index equalities and disequalities, and unknown indices that stop
   normalization. Random terms include Boolean, bit-vector, integer, real and string indices,
   scalar values and nested arrays. Post-rewriting is tested on rewritten children,
@@ -925,6 +925,28 @@ compare. Meanwhile:
   selects, caches and the named rules' failure contracts. The optional conversion
   proof generator of `computeNormalizeOp` waits for proof support; its term
   computation is ported. This mode supports `--assertions --self-check`.
+
+  `scripts/compare-nodes --sets-rewriter` compares safe set rewriting
+  (`src/theory/sets/theory_sets_rewriter.{h,cpp}`) and the remaining normal-form
+  helpers (`src/theory/sets/normal_form.h`). The constructor fixes cardinality
+  and relation rewriting off, as `TheorySets` does after safe-mode defaults.
+  Internally introduced `SET_CARD` terms are retained and left unchanged.
+  The excluded relation, complement, comprehension and function-taking
+  operators and their helpers are not ported.
+  This mode enables the scalar and array rewriters too, and compares pre/post
+  responses, full rewriting, caches, relative node ids, resource counts,
+  `SETS_EVAL_OP` dispatch and lookup, membership expansion and equality helpers.
+  It tests both template arguments of `elementsToSet`, extraction, `mkBop`
+  suffixes and empty cases, and characteristic sets. Directed and random terms
+  include nested sets and sets of constant arrays. Post-rewriting is called on
+  rewritten children; subset is eliminated in pre-rewriting, so its unreachable
+  post-rewrite fallback is not called. Evaluation compares scalar results and
+  membership probes under common assignments whenever both reach a value.
+  Native regressions cover set algebra, choice, predicates, opaque cardinality,
+  nested sets and normal-form utilities; the upstream set-rewriter unit test
+  tests only `set.map`, which safe mode excludes. The core's upstream
+  4000-level membership test now uses the real set rewriter. This mode supports
+  `--assertions --self-check`.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,

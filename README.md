@@ -18,7 +18,7 @@ AST), through which nodes, types, kinds, models (`src/smt/model`), unsat
 cores (`src/proof/unsat_core`) and SyGuS grammars (`src/expr/sygus_grammar`)
 print; the evaluator (`src/theory/evaluator`) and conversions of symbolic
 indexed operators; and the core rewriter (`src/theory/rewriter`), with its
-caches, Boolean, builtin, UF, BV, arithmetic and array pre/post rewriting, Boolean
+caches, Boolean, builtin, UF, BV, arithmetic, array and set pre/post rewriting, Boolean
 NNF and ACI normalization, the node converters they use, ordered substitution
 utilities (`src/expr/subs`, `src/theory/arith/arith_subs`), and the BV rules and
 strategies; and arithmetic/BV polynomial normalization (`src/theory/arith/arith_poly_norm`)
@@ -231,6 +231,12 @@ constant and operator normalization, named rules and lookup, caches and evaluati
 It includes symbolic indices, arrays with Boolean indices, and arrays whose values
 are arrays. It also checks that rewriting preserves scalar values under random
 assignments, and supports `--assertions --self-check`.
+
+`scripts/compare-nodes --sets-rewriter` compares safe set pre/post/full rewriting,
+constant-set evaluation and its named rule, normal-form construction and extraction,
+membership expansion, caches and evaluation under random assignments. It includes
+sets of sets and arrays, and preserves the opaque `set.card` terms that safe-mode
+code builds internally. It supports `--assertions --self-check`.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite

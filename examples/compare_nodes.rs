@@ -3,12 +3,11 @@
 //! scripts/compare-nodes.cpp is cvc5's side, and describes the script.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
-use eikon::TermContext;
 use eikon::base::exception::catch;
 use eikon::base::listener::Listener;
 use eikon::base::ostream::stringstream;
@@ -54,6 +53,8 @@ use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
 use eikon::theory::quantifiers::term_util::{InstConstantAttribute, TermUtil};
 use eikon::theory::rewriter::Rewriter;
+use eikon::theory::sets::normal_form::NormalForm;
+use eikon::theory::sets::theory_sets_rewriter::TheorySetsRewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::strings::regexp_entail::RegExpEntail;
 use eikon::theory::strings::rewrites::Rewrite;
@@ -65,8 +66,8 @@ use eikon::theory::strings::utils as su;
 use eikon::theory::strings::word::Word;
 use eikon::theory::theory::Theory;
 use eikon::theory::theory_id::{
-    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_STRINGS, THEORY_UF,
-    TheoryId,
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_SETS, THEORY_STRINGS,
+    THEORY_UF, TheoryId,
 };
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -82,6 +83,7 @@ use eikon::{
     SkolemManager, TypeNode, UninterpretedSortValue, UnsatCore, stream,
 };
 use eikon::{ProofRewriteRule, ProofRule};
+use eikon::{TNode, TermContext};
 
 fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
     match s {
@@ -151,6 +153,7 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "BV_SMULO_ELIM" => ProofRewriteRule::BV_SMULO_ELIM,
         "BV_BITWISE_SLICING" => ProofRewriteRule::BV_BITWISE_SLICING,
         "BV_REPEAT_ELIM" => ProofRewriteRule::BV_REPEAT_ELIM,
+        "SETS_EVAL_OP" => ProofRewriteRule::SETS_EVAL_OP,
         "ARRAYS_SELECT_CONST" => ProofRewriteRule::ARRAYS_SELECT_CONST,
         "MACRO_ARRAYS_NORMALIZE_OP" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP,
         "MACRO_ARRAYS_NORMALIZE_CONSTANT" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_CONSTANT,
@@ -511,6 +514,10 @@ fn kindOf(k: &str) -> Kind {
         "SET_SUBSET" => Kind::SET_SUBSET,
         "SET_MEMBER" => Kind::SET_MEMBER,
         "SET_SINGLETON" => Kind::SET_SINGLETON,
+        "SET_INSERT" => Kind::SET_INSERT,
+        "SET_CHOOSE" => Kind::SET_CHOOSE,
+        "SET_IS_EMPTY" => Kind::SET_IS_EMPTY,
+        "SET_IS_SINGLETON" => Kind::SET_IS_SINGLETON,
         "SET_CARD" => Kind::SET_CARD,
         "SEQ_UNIT" => Kind::SEQ_UNIT,
         "STRING_UNIT" => Kind::STRING_UNIT,
@@ -1223,6 +1230,7 @@ fn main() {
     let arith: std::cell::OnceCell<Rc<ArithRewriter>> = std::cell::OnceCell::new();
     let strings: std::cell::OnceCell<Rc<StringsRewriter>> = std::cell::OnceCell::new();
     let arrays: std::cell::OnceCell<Rc<TheoryArraysRewriter>> = std::cell::OnceCell::new();
+    let sets: std::cell::OnceCell<Rc<TheorySetsRewriter>> = std::cell::OnceCell::new();
     let mut resourceCases: Vec<ResourceCase> = Vec::new();
     let registry = StatisticsRegistry::new(Some(true), Some(true), Some(false));
     let resourceManager = Rc::new(ResourceManager::new(&registry, &Rc::default()));
@@ -1236,6 +1244,71 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "SN" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let n = match f[1] {
+                "normal" => {
+                    writeln!(
+                        out,
+                        "sn= {}",
+                        if NormalForm::checkNormalConstant(&live[idx(2)]) {
+                            "t"
+                        } else {
+                            "f"
+                        }
+                    )
+                    .unwrap();
+                    continue;
+                }
+                "elements" => {
+                    let elements = NormalForm::getElementsFromNormalConstant(&live[idx(2)]);
+                    write!(out, "sn= count:{}", elements.len()).unwrap();
+                    for n in elements {
+                        write!(out, " {}", n.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                    continue;
+                }
+                "empty" => nm.mkConst(&eikon::EmptySet::new(&sortOf(&nm, &datatypes, f[2]))),
+                "from" => {
+                    let tn = sortOf(&nm, &datatypes, f[2]);
+                    if f[3] == "n" {
+                        let elements: BTreeSet<Node> = f[4..]
+                            .iter()
+                            .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                            .collect();
+                        NormalForm::elementsToSet(&elements, &tn)
+                    } else {
+                        let elements: BTreeSet<TNode> = f[4..]
+                            .iter()
+                            .map(|i| (*live[i.parse::<usize>().unwrap()]).clone())
+                            .collect();
+                        NormalForm::elementsToSet(&elements, &tn)
+                    }
+                }
+                "bop" => {
+                    let k = kindOf(f[2]);
+                    let tn = sortOf(&nm, &datatypes, f[3]);
+                    let index = if f[4] == "-" {
+                        None
+                    } else {
+                        Some(f[4].parse().unwrap())
+                    };
+                    let els: Vec<Node> = f[5..]
+                        .iter()
+                        .map(|i| live[i.parse::<usize>().unwrap()].clone())
+                        .collect();
+                    NormalForm::mkBop(k, &els, &tn, index)
+                }
+                "characteristic" => NormalForm::getCharacteristicSet(&nm, &live[idx(2)], idx(3)),
+                "equality" => sets.get().unwrap().rewriteEquality(&live[idx(2)]),
+                "membership" => sets.get().unwrap().rewriteMembershipBinaryOp(&live[idx(2)]),
+                _ => panic!("unknown set normal-form operation {}", f[1]),
+            };
+            writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            live.push(n);
             continue;
         }
         if f[0] == "SW" {
@@ -2578,20 +2651,23 @@ fn main() {
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
             if matches!(
                 f.get(1),
-                Some(&("uf" | "bv" | "arith" | "strings" | "arrays"))
+                Some(&("uf" | "bv" | "arith" | "strings" | "arrays" | "sets"))
             ) {
                 let uf = uf.get_or_init(|| Rc::new(TheoryUfRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
             }
-            if matches!(f.get(1), Some(&("bv" | "arith" | "strings" | "arrays"))) {
+            if matches!(
+                f.get(1),
+                Some(&("bv" | "arith" | "strings" | "arrays" | "sets"))
+            ) {
                 let bv = bv.get_or_init(|| Rc::new(TheoryBVRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
             }
-            if matches!(f.get(1), Some(&("arith" | "strings" | "arrays"))) {
+            if matches!(f.get(1), Some(&("arith" | "strings" | "arrays" | "sets"))) {
                 let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
             }
-            if matches!(f.get(1), Some(&("strings" | "arrays"))) {
+            if matches!(f.get(1), Some(&("strings" | "arrays" | "sets"))) {
                 // as TheoryStrings makes them in safe mode, without
                 // strings-rec-arith-approx
                 let strings = strings.get_or_init(|| {
@@ -2602,10 +2678,14 @@ fn main() {
                 });
                 rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
             }
-            if f.get(1) == Some(&"arrays") {
+            if matches!(f.get(1), Some(&("arrays" | "sets"))) {
                 let arrays =
                     arrays.get_or_init(|| Rc::new(TheoryArraysRewriter::new(&nm, Some(&rr))));
                 rr.registerTheoryRewriter(THEORY_ARRAYS, Some(arrays.clone()));
+            }
+            if f.get(1) == Some(&"sets") {
+                let sets = sets.get_or_init(|| Rc::new(TheorySetsRewriter::new(&nm)));
+                rr.registerTheoryRewriter(THEORY_SETS, Some(sets.clone()));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -2723,6 +2803,8 @@ fn main() {
                 bv.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "a" {
                 arith.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "t" {
+                sets.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "x" {
                 arrays.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "s" {
@@ -2733,7 +2815,7 @@ fn main() {
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ") {
+        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ" | "RT") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 &**boolean.get().unwrap()
@@ -2741,6 +2823,8 @@ fn main() {
                 &**uf.get().unwrap()
             } else if f[0] == "RA" {
                 &**arith.get().unwrap()
+            } else if f[0] == "RT" {
+                &**sets.get().unwrap()
             } else if f[0] == "RZ" {
                 &**arrays.get().unwrap()
             } else if f[0] == "RS" {
@@ -3125,6 +3209,8 @@ fn main() {
                     bv.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "a" {
                     arith.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "t" {
+                    sets.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "x" {
                     arrays.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "s" {

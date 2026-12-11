@@ -91,6 +91,7 @@ impl ProofRewriteRule {
             Self::MACRO_STR_INDEXOF_STRIP_SYM_LENGTH => "macro-str-indexof-strip-sym-length",
             Self::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX => "macro-str-indexof-strip-const-prefix",
             Self::MACRO_STR_CTN_CONST_SPLIT => "macro-str-ctn-const-split",
+            Self::SETS_EVAL_OP => "sets-eval-op",
         }
     }
 }

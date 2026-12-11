@@ -2,6 +2,7 @@
 //! `cvc5::internal::theory::sets`.
 
 pub mod normal_form;
+pub mod theory_sets_rewriter;
 pub mod theory_sets_type_enumerator;
 pub mod theory_sets_type_rules;
 

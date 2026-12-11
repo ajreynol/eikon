@@ -1,11 +1,11 @@
 //! Port of test/unit/theory/rewriter_white.cpp, plus core rewrite regressions.
 //!
-//! eikon: deepFullRewrite uses a test-only theory rewriter implementing the
-//! two membership rewrites the upstream test needs, since the set rewriter
-//! is not ported yet. This isolates the core's explicit full-rewrite stack.
+//! deepFullRewrite uses the ported set rewriter.
 
 use std::rc::Rc;
 
+#[cfg(feature = "assertions")]
+use eikon::TNode;
 use eikon::base::exception::catch;
 use eikon::smt::logic_exception::{LogicException, SafeLogicException};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -13,34 +13,10 @@ use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::rewriter_attributes::RewriteAttibute;
+use eikon::theory::sets::theory_sets_rewriter::TheorySetsRewriter;
 use eikon::theory::theory_id::*;
 use eikon::theory::theory_rewriter::*;
-use eikon::{Kind, Node, NodeManager, Rational, TNode};
-
-struct MembershipRewriter {
-    base: TheoryRewriter_data,
-}
-impl TheoryRewriter for MembershipRewriter {
-    fn TheoryRewriter_data(&self) -> &TheoryRewriter_data {
-        &self.base
-    }
-    fn preRewrite(&self, n: &TNode) -> RewriteResponse {
-        RewriteResponse::new(REWRITE_DONE, Node::from(n))
-    }
-    fn postRewrite(&self, n: &TNode) -> RewriteResponse {
-        if n.getKind() == Kind::SET_MEMBER {
-            if n[1].getKind() == Kind::SET_UNION {
-                let nm = self.nodeManager();
-                let a = nm.mkNode(Kind::SET_MEMBER, (&n[0], &n[1][0]));
-                let b = nm.mkNode(Kind::SET_MEMBER, (&n[0], &n[1][1]));
-                return RewriteResponse::new(REWRITE_AGAIN_FULL, a.orNode(&b));
-            } else if n[1].getKind() == Kind::SET_SINGLETON {
-                return RewriteResponse::new(REWRITE_AGAIN_FULL, n[0].eqNode(&n[1][0]));
-            }
-        }
-        RewriteResponse::new(REWRITE_DONE, Node::from(n))
-    }
-}
+use eikon::{Kind, Node, NodeManager, Rational};
 
 fn register(rr: &Rewriter, builtin: &Rc<TheoryBuiltinRewriter>, boolean: &Rc<TheoryBoolRewriter>) {
     for i in 0..THEORY_LAST.0 {
@@ -54,9 +30,7 @@ fn deepFullRewrite() {
     let nm = NodeManager::new();
     let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
     let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
-    let sets = Rc::new(MembershipRewriter {
-        base: TheoryRewriter_data::new(&nm),
-    });
+    let sets = Rc::new(TheorySetsRewriter::new(&nm));
     let rr = Rewriter::new(&nm);
     register(&rr, &builtin, &boolean);
     rr.registerTheoryRewriter(THEORY_SETS, Some(sets.clone()));

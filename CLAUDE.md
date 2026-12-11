@@ -136,6 +136,11 @@ must match, where a cvc5 file goes, and what is still undecided).
   including finite arrays and symbolic indices. Run it after changing
   `src/theory/arrays/theory_arrays_rewriter.rs`; also run
   `--arrays-rewriter --assertions --self-check`.
+- `scripts/compare-nodes --sets-rewriter` compares safe set pre/post/full and
+  named rewriting, normal forms, membership expansion, caches and evaluation.
+  Run it after changing `src/theory/sets/theory_sets_rewriter.rs` or
+  `src/theory/sets/normal_form.rs`; also run
+  `--sets-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing
