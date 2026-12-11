@@ -105,10 +105,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   generalization and inclusion. Run it after changing
   `src/theory/strings/regexp_entail.rs`, `src/theory/strings/regexp_eval.rs`
   or the regular expression helpers in `theory_strings_utils.rs`; also run
-  `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp` and
-  `evaluator.cpp` are each compiled with one documented correction, for every
-  mode (`CORRECTED` in the script); this one also runs the former as it is at
-  the pin, and expects its missed inclusions, and `--evaluator` the latter.
+  `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp`,
+  `evaluator.cpp`, `arith_msum.cpp` and `extended_rewrite.cpp` are each
+  compiled with one documented correction, for every mode (`CORRECTED` in the
+  script); this one also runs the first as it is at the pin, and expects its
+  missed inclusions, and so do `--evaluator`, `--arith-msum` and
+  `--extended-rewriter` for the others.
 - `scripts/compare-nodes --strings-utils` compares the string utilities, their
   lemmas and rule conclusions, and the skolem cache. Run it after changing
   `src/theory/strings/theory_strings_utils.rs`,
@@ -123,6 +125,12 @@ must match, where a cvc5 file goes, and what is still undecided).
   `src/theory/strings/strings_rewriter.rs` or anything in
   `src/theory/strings/` that they use; also run
   `--strings-rewriter --assertions --self-check`.
+- `scripts/compare-nodes --extended-rewriter` compares the extended rewriter,
+  aggressive and not, `TermUtil` and `Theory::theoryOf` of a node, and
+  evaluates terms and their rewrites under random values. Run it after changing
+  `src/theory/quantifiers/extended_rewrite.rs`,
+  `src/theory/quantifiers/term_util.rs`, `src/theory/theory.rs` or
+  `getSubtermsKind`; also run `--extended-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

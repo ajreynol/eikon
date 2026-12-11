@@ -35,7 +35,9 @@ the utilities of the theory of strings (`src/theory/strings/theory_strings_utils
 and its cache of skolems (`src/theory/strings/skolem_cache`), and the string
 and sequence rewriter with its entailment tests
 (`src/theory/strings/strings_entail`, `src/theory/strings/sequences_rewriter`,
-`src/theory/strings/strings_rewriter`) are also ported. Arithmetic definition expansion
+`src/theory/strings/strings_rewriter`), and the extended rewriter
+(`src/theory/quantifiers/extended_rewrite`) with its utilities
+(`src/theory/quantifiers/term_util`) are also ported. Arithmetic definition expansion
 still waits for its dependencies. Proof production and the remaining theory rewriters
 are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
 
@@ -215,6 +217,11 @@ with and without a rewriter. It supports `--assertions --self-check`.
 `scripts/compare-nodes --strings-rewriter` compares the string and sequence
 rewriter, its named rules and its entailment tests, and checks that a term
 keeps its value when it is rewritten. It supports `--assertions --self-check`.
+
+`scripts/compare-nodes --extended-rewriter` compares the extended rewriter,
+which SyGuS, model-based instantiation and quantifier elimination use, over
+the theories whose rewriters are ported, and checks values in the same way. It
+supports `--assertions --self-check`.
 
 ## The name
 

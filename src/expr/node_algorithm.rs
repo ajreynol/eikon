@@ -10,15 +10,18 @@
 //!
 //! Also ported: hasSubterm (including its vector overload, hasSubterm_nodes)
 //! and hasFreeVar, used by the builtin and UF rewriters; hasSubtermKind(s)
-//! (with hasSubtermKinds_visited), used by arithmetic string entailment.
+//! (with hasSubtermKinds_visited), used by arithmetic string entailment;
+//! getSubtermsKind(s), used by theory/quantifiers/term_util.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `getSubtermsKind(s)`, `hasBoundVar(n, fvs)`,
+//! `hasBoundVar(n, fvs)`,
 //! `hasFreeOrShadowedVar`, `hasClosure`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
 //! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
 //! `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
+
+use std::collections::BTreeMap;
 
 use crate::attribute;
 use crate::expr::kind::Kind;
@@ -142,6 +145,51 @@ pub fn hasSubtermKinds_visited(
         }
     }
     Kind::UNDEFINED_KIND
+}
+
+/// @param k The kind of node to check
+/// @param n The node to search in.
+/// @param ts The subterms of n that have that kind.
+/// @param nested Whether we search beneath other applications of k, true by
+/// default.
+pub fn getSubtermsKind(k: Kind, n: &TNode, ts: &mut HashSet<Node>, nested: Option<bool>) {
+    let ks = HashSet::from_iter([k]);
+    let mut tsm = BTreeMap::new();
+    getSubtermsKinds(&ks, n, &mut tsm, nested);
+    ts.extend(tsm.remove(&k).unwrap_or_default());
+}
+
+/// @param ks The kinds of node to check
+/// @param n The node to search in.
+/// @param ts Maps kinds to the subterms of n that have that kind.
+/// @param nested Whether we search beneath other applications of terms with
+/// kinds in ks, true by default.
+pub fn getSubtermsKinds(
+    ks: &HashSet<Kind>,
+    n: &TNode,
+    ts: &mut BTreeMap<Kind, HashSet<Node>>,
+    nested: Option<bool>,
+) {
+    crate::Assert!(!ks.is_empty());
+    for k in ks {
+        ts.entry(*k).or_default();
+    }
+    let mut visited = HashSet::default();
+    let mut visit = vec![n.clone()];
+    while let Some(cur) = visit.pop() {
+        if visited.insert(cur.clone()) {
+            if let Some(itt) = ts.get_mut(&cur.getKind()) {
+                itt.insert(Node::from(&cur));
+                if !nested.unwrap_or(true) {
+                    continue;
+                }
+            }
+            if cur.hasOperator() {
+                visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
 }
 
 /// Returns true iff the node n contains a bound variable, that is a node of

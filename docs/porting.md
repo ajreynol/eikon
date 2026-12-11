@@ -286,10 +286,14 @@ how the comparisons treat them:
   monomials in Real polynomials"). The normal forms still match the safe
   build; the comparison retains the mixed case.
 - `ArithMSum::isolate` returns failure when constructing an equality would
-  round a Real right side to Int, where cvc5 floors it and can introduce
+  round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an
-  equality"). The coefficient/value overload retains the exact side. The
-  comparison explicitly expects these rejections after its exact id checks.
+  equality"). The extended rewriter uses it, so cvc5 can answer `sat` for an
+  unsatisfiable input with `--mbqi`, and give a wrong answer to `get-qe`. The
+  verdicts then differ, and eikon's is right. The coefficient/value overload
+  retains the exact side. compare-nodes links cvc5's side with the suggested
+  change, and `--arith-msum` also runs the code at the pin, after its exact id
+  checks.
 - The arithmetic safe-approximation named rule returns null when no
   approximation exists, where cvc5 constructs a comparison with a null
   operand and crashes ("Arithmetic safe approximation builds a null operand").
@@ -306,6 +310,13 @@ how the comparisons treat them:
   answer comes, and which model. compare-nodes links cvc5's side with the suggested change, and
   `--regexp-entail` also runs the code at the pin and lets only it miss
   inclusions.
+- The extended rewriter simplifies an equality of clauses whose atoms are one
+  among the other's whichever clause was made first, where cvc5 misses it when
+  the larger was ("Subsumption in an equality chain depends on which clause is
+  older"). eikon can then give a smaller answer to `get-qe`, enumerate fewer
+  equivalent SyGuS terms, or instantiate differently with `--mbqi`.
+  compare-nodes links cvc5's side with the suggested change, and
+  `--extended-rewriter` also runs the code at the pin on the two orders.
 - The four `STR_OVERLAP_*` rules rewrite only concatenations, where cvc5 also
   takes other terms with as many children for them, and can then change a
   term's value, or crash ("The overlap rules take any term for a
@@ -467,8 +478,8 @@ compare. Meanwhile:
   elimination (including skolem caches), witnesses and shadow elimination,
   including duplicate lambda variables. The core's upstream 4000-level
   `deepFullRewrite` test uses a test-only rewriter for its two set-membership
-  rules until the set rewriter is ported. Proof production, resource
-  accounting and extended rewriting still wait for their dependencies.
+  rules until the set rewriter is ported. Proof production and resource
+  accounting still wait for their dependencies.
   Rewriter comparisons use the safe configuration and compare exact relative
   node ids. Assertion checks create extra terms (a witness's bound-variable-
   list type, or an alternative rewrite result), which can change term
@@ -869,11 +880,20 @@ compare. Meanwhile:
   is how the flaw in the overlap rules (above) showed on cvc5's side.
   Inclusion visits a hash set of characters, so the terms for characters are
   made first. Native tests port sequences_rewriter_white.cpp and
-  strings_rewriter_white.cpp. cvc5's compare the results of its extended
-  rewriter, which is not ported: the 57 pairs that need it are marked
-  (`sameExtendedNormalForm`), and for now are tested to differ under the
-  plain rewriter, as they do in cvc5. This mode has the same assertion-only
-  self-check option.
+  strings_rewriter_white.cpp; as in cvc5, the former compares the results of
+  the extended rewriter. This mode has the same assertion-only self-check
+  option.
+  `scripts/compare-nodes --extended-rewriter` compares `ExtendedRewriter`
+  (`Rewriter::extendedRewrite`), aggressive and not, over the rewriters
+  ported so far, with `TermUtil` and `Theory::theoryOf` and `isLeafOf` of a
+  node. The terms are those of `--strings-rewriter`, some made for rewrites
+  that the others miss, and random ones of Booleans, numbers, bit-vectors,
+  strings, sequences, sets, an unnamed sort and quantifiers, with many `ite`
+  and few variables. It also checks that values are kept, as above. The
+  rewriters of sets, arrays, datatypes and quantifiers are not ported, and
+  are the identity on both sides here. With two seeds, every named rewrite
+  occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
+  nothing reaches").
 
 ## Where a cvc5 file is in eikon
 

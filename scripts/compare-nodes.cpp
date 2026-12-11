@@ -274,6 +274,9 @@
 //   RI [uf|bv|arith]            initialize Boolean/builtin (optionally UF, or UF/BV); other
 //                         theories use builtin's identity cases on both sides
 //   RW <i>                rewrite, push and print result id and text
+//   RX <a|n> <i>          extendedRewrite, aggressive or not; push
+//   RXP <a|n> <i>         the same with extended_rewrite.cpp as it is at the
+//                         pin (here only; see CORRECTED in compare-nodes)
 //   RB <p|q> <i>          Boolean pre/postRewrite; print id, status and text
 //   RU <p|q> <i>          UF pre/postRewrite
 //   RV <p|q> <i>          BV pre/postRewrite, including response status
@@ -285,6 +288,15 @@
 //   BN <i>                Boolean NNF normalization; retain result
 //   UR <d|b|v|a|s|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
 //   RF <d|b|v|a|s|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
+//   TU kind <kind>        TermUtil's predicates on kinds
+//   TU info|theory <i>    its predicates on a term; Theory::theoryOf, isLeafOf
+//   TU contains <q> <i>   computeInstConstContainsForQuant
+//   TU variable <q> <i>   getVariableNum
+//   TU value|max|const <sort> [v]  mkTypeValue, mkTypeMaxValue, mkTypeConst; push
+//   TU instconst <q> <sort>  a fresh instantiation constant of q; push
+//   TU simple|negate|ensure|remove|inst <i> [kind|sort]  simpleNegate,
+//                         mkNegate, ensureType, getRemoveQuantifiers,
+//                         getInstConstAttr; push
 //   EVR ...               EV with the configured rewriter
 //   EVP ...               EV, by the evaluator as the pin has it
 //   NC <i>                identity NodeConverter, pushed
@@ -389,6 +401,7 @@
 #include "expr/sequence.h"
 #include "theory/arith/rewriter/rewrite_atom.h"
 #include "theory/arith/arith_utilities.h"
+#include "theory/quantifiers/term_util.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
 #include "theory/bv/theory_bv_rewriter.h"
@@ -415,9 +428,9 @@
 #include "theory/strings/strings_entail.h"
 #include "theory/strings/strings_rewriter.h"
 #include "theory/strings/theory_strings_utils.h"
-// compare-nodes links cvc5's regexp_entail.cpp and evaluator.cpp twice: with
-// one correction under their own names, which is what everything else calls,
-// and as they are under these.
+// compare-nodes links cvc5's regexp_entail.cpp, evaluator.cpp, arith_msum.cpp
+// and extended_rewrite.cpp twice: with one correction each under their own
+// names, which is what everything else calls, and as they are under these.
 #include "theory/strings/regexp_entail.h"
 #undef CVC5__THEORY__STRINGS__REGEXP_ENTAIL_H
 #define RegExpEntail RegExpEntailPinned
@@ -430,6 +443,16 @@
 #include "theory/evaluator.h"
 #undef Evaluator
 #undef EvalResult
+#include "theory/arith/arith_msum.h"
+#undef CVC5__THEORY__ARITH__MSUM_H
+#define ArithMSum ArithMSumPinned
+#include "theory/arith/arith_msum.h"
+#undef ArithMSum
+#include "theory/quantifiers/extended_rewrite.h"
+#undef CVC5__THEORY__QUANTIFIERS__EXTENDED_REWRITE_H
+#define ExtendedRewriter ExtendedRewriterPinned
+#include "theory/quantifiers/extended_rewrite.h"
+#undef ExtendedRewriter
 
 using namespace cvc5::internal;
 
@@ -475,6 +498,7 @@ static TypeNode sortOf(NodeManager& nm, const std::string& s)
     case 'G': return nm.stringType();
     case 'Q': return nm.mkSequenceType(sortOf(nm,s.substr(1)));
     case 'E': return nm.regExpType();
+    case 'Z': return nm.mkSetType(sortOf(nm,s.substr(1)));
     case 'F':
     {
       // F, then the sorts of the arguments and of the range, a letter each
@@ -678,6 +702,13 @@ static Kind kindOf(const std::string& k)
       {"INTS_ISPOW2", Kind::INTS_ISPOW2},
       {"INTS_LOG2", Kind::INTS_LOG2},
       {"CONST_STRING", Kind::CONST_STRING},
+      {"SET_UNION", Kind::SET_UNION},
+      {"SET_INTER", Kind::SET_INTER},
+      {"SET_MINUS", Kind::SET_MINUS},
+      {"SET_SUBSET", Kind::SET_SUBSET},
+      {"SET_MEMBER", Kind::SET_MEMBER},
+      {"SET_SINGLETON", Kind::SET_SINGLETON},
+      {"SET_CARD", Kind::SET_CARD},
       {"SEQ_UNIT", Kind::SEQ_UNIT},
       {"STRING_UNIT", Kind::STRING_UNIT},
       {"SEQ_NTH", Kind::SEQ_NTH},
@@ -1899,7 +1930,8 @@ int main()
       {
         size_t m,v,initial; std::string k; bool doCoeff; in >> m >> v >> k >> doCoeff >> initial;
         Node veq = live[initial];
-        int status = ArithMSum::isolate(live[v],msums[m],veq,kindOf(k),doCoeff);
+        // "mixed" is what cvc5 does at the pin
+        int status = action == "mixed" ? theory::ArithMSumPinned::isolate(live[v],msums[m],veq,kindOf(k),doCoeff) : ArithMSum::isolate(live[v],msums[m],veq,kindOf(k),doCoeff);
         if (action == "mixed")
           std::cout << "asguard= res:" << status << " floor:" << tf(status != 0 && veq.getKind() == Kind::EQUAL && veq[1].getKind() == Kind::TO_INTEGER) << "\n";
         else { std::cout << "as= res:" << status << " " << veq.getId() << " p= " << veq << "\n"; live.push_back(veq); }
@@ -2048,6 +2080,34 @@ int main()
       }
       std::cout << "-\n";
       continue;
+    }
+    if (op == "TU")
+    {
+      using theory::quantifiers::TermUtil;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "kind") {std::string k; in >> k; Kind c=kindOf(k); std::cout << "tu= assoc:" << tf(TermUtil::isAssoc(c)) << tf(TermUtil::isAssoc(c,true)) << " comm:" << tf(TermUtil::isComm(c)) << tf(TermUtil::isComm(c,true)) << " additive:" << tf(TermUtil::isNonAdditive(c)) << " negate:" << tf(TermUtil::isNegate(c)) << " bool:" << tf(TermUtil::isBoolConnective(c)) << "\n"; continue;}
+      if (action == "info") {size_t i; in >> i; const Node& t=live[i]; std::cout << "tu= bool:" << tf(TermUtil::isBoolConnectiveTerm(t)) << " depth:" << TermUtil::getTermDepth(t) << " uconst:" << tf(TermUtil::containsUninterpretedConstant(t)) << " inst:" << tf(TermUtil::hasInstConstAttr(t)) << "\n"; continue;}
+      if (action == "theory") {size_t i; in >> i; auto tb=options::TheoryOfMode::THEORY_OF_TERM_BASED; std::cout << "tu= type:" << theory::Theory::theoryOf(live[i]) << " term:" << theory::Theory::theoryOf(live[i],tb) << " owner:" << theory::Theory::theoryOf(live[i],tb,theory::THEORY_ARRAYS) << " leaf:" << tf(theory::Theory::isLeafOf(live[i],theory::THEORY_UF)) << tf(theory::Theory::isLeafOf(live[i],theory::THEORY_ARITH,tb)) << "\n"; continue;}
+      if (action == "contains") {size_t q,i; in >> q >> i; std::vector<Node> vars; TermUtil::computeInstConstContainsForQuant(live[q],live[i],vars); std::sort(vars.begin(),vars.end()); std::cout << "tu= count:" << vars.size(); for (const Node& v:vars) std::cout << " " << v.getId(); std::cout << "\n"; continue;}
+      if (action == "variable") {size_t q,i; in >> q >> i; std::cout << "tu= number:" << TermUtil::getVariableNum(live[q],live[i]) << "\n"; continue;}
+      Node n;
+      if (action == "value" || action == "max" || action == "const") {
+        std::string t; int v=0; in >> t >> v; TypeNode tn=sortOf(nm,t);
+        n=action == "value" ? TermUtil::mkTypeValue(tn,v) : action == "max" ? TermUtil::mkTypeMaxValue(tn) : TermUtil::mkTypeConst(tn,v != 0);
+      }
+      else if (action == "instconst") {size_t q; std::string t; in >> q >> t; n=NodeManager::mkInstConstant(sortOf(nm,t)); n.setAttribute(theory::InstConstantAttribute(),live[q]);}
+      else {
+        size_t i; std::string k; in >> i;
+        if (action == "simple") n=TermUtil::simpleNegate(live[i]);
+        else if (action == "negate") {in >> k; n=TermUtil::mkNegate(kindOf(k),live[i]);}
+        else if (action == "ensure") {in >> k; n=TermUtil::ensureType(live[i],sortOf(nm,k));}
+        else if (action == "remove") n=TermUtil::getRemoveQuantifiers(live[i]);
+        else if (action == "inst") n=TermUtil::getInstConstAttr(live[i]);
+        else throw std::runtime_error("unknown term utility");
+      }
+      if (n.isNull()) std::cout << "cv= null\n"; else std::cout << "cv= " << n.getId() << " p= " << n << "\n";
+      live.push_back(n); continue;
     }
     if (op == "RF")
     {
@@ -2548,6 +2608,16 @@ int main()
       if (skip) n = Node::null();
       else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
+    else if (op == "RX")
+    {
+      char mode; size_t i; in >> mode >> i;
+      n = rr.extendedRewrite(live[i], mode == 'a');
+    }
+    else if (op == "RXP")
+    {
+      char mode; size_t i; in >> mode >> i;
+      n = theory::quantifiers::ExtendedRewriterPinned(&nm, rr, mode == 'a').extendedRewrite(live[i]);
+    }
     else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
     {
       size_t i;
@@ -2689,7 +2759,7 @@ int main()
       }
       n = nm.mkNode(kindOf(k), children);
     }
-    if (op == "RW" || op == "CS" || op == "SH" || op == "NC" || op == "UR" || op == "BN" || op == "BE")
+    if (op == "RW" || op == "RX" || op == "RXP" || op == "CS" || op == "SH" || op == "NC" || op == "UR" || op == "BN" || op == "BE")
     {
       if (n.isNull()) std::cout << "cv= null\n";
       else std::cout << "cv= " << n.getId() << " p= " << n << "\n";

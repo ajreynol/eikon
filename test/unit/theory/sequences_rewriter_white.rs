@@ -1,10 +1,8 @@
 //! Port of test/unit/theory/sequences_rewriter_white.cpp.
 //!
-//! cvc5's tests compare the results of the extended rewriter, which eikon has
-//! not ported yet. These compare those of the rewriter, and mark the pairs that
-//! need the extended one (`sameExtendedNormalForm`). `scripts/compare-nodes
-//! --strings-rewriter` has the same terms, and cvc5's rewriter gives the same
-//! results for them as eikon's.
+//! As in cvc5, the normal forms are those of the extended rewriter.
+//! `scripts/compare-nodes --strings-rewriter` and `--extended-rewriter` have the
+//! same terms.
 
 #![allow(clippy::many_single_char_names)]
 
@@ -55,30 +53,23 @@ impl TestTheoryWhiteSequencesRewriter {
     }
 
     fn inNormalForm(&self, t: &Node) {
-        assert_eq!(*t, self.rr.rewrite(t));
+        assert_eq!(*t, self.rr.extendedRewrite(t, None));
     }
 
     fn sameNormalForm(&self, t1: &Node, t2: &Node) {
         assert_eq!(
-            self.rr.rewrite(t1),
-            self.rr.rewrite(t2),
+            self.rr.extendedRewrite(t1, None),
+            self.rr.extendedRewrite(t2, None),
             "{} and {}",
             t1.toString(),
             t2.toString()
         );
     }
 
-    /// For the pairs whose normal forms only the extended rewriter makes equal.
-    /// This becomes a comparison of its results once it is ported; until then, it
-    /// checks that the pair does need it.
-    fn sameExtendedNormalForm(&self, t1: &Node, t2: &Node) {
-        self.differentNormalForms(t1, t2);
-    }
-
     fn differentNormalForms(&self, t1: &Node, t2: &Node) {
         assert_ne!(
-            self.rr.rewrite(t1),
-            self.rr.rewrite(t2),
+            self.rr.extendedRewrite(t1, None),
+            self.rr.extendedRewrite(t2, None),
             "{} and {}",
             t1.toString(),
             t2.toString()
@@ -238,7 +229,7 @@ fn rewrite_nth() {
             //
             // x
             let n = n!(nm, SEQ_NTH, xyz, one);
-            test.sameExtendedNormalForm(&n, &y);
+            test.sameNormalForm(&n, &y);
         }
 
         {
@@ -281,7 +272,7 @@ fn rewrite_substr() {
 
         // (str.substr "A" (+ x 1) x) -> ""
         let n = n!(nm, STRING_SUBSTR, a, n!(nm, ADD, x, int(1)), x);
-        test.sameExtendedNormalForm(&n, &empty);
+        test.sameNormalForm(&n, &empty);
 
         // (str.substr "A" (+ x (str.len s2)) x) -> ""
         let n = n!(
@@ -291,7 +282,7 @@ fn rewrite_substr() {
             n!(nm, ADD, x, n!(nm, STRING_LENGTH, s)),
             x
         );
-        test.sameExtendedNormalForm(&n, &empty);
+        test.sameNormalForm(&n, &empty);
 
         // (str.substr "A" x y) -> (str.substr "A" x y)
         let n = n!(nm, STRING_SUBSTR, a, x, y);
@@ -300,7 +291,7 @@ fn rewrite_substr() {
 
         // (str.substr "ABCD" (+ x 3) x) -> ""
         let n = n!(nm, STRING_SUBSTR, abcd, n!(nm, ADD, x, three), x);
-        test.sameExtendedNormalForm(&n, &empty);
+        test.sameNormalForm(&n, &empty);
 
         // (str.substr "ABCD" (+ x 2) x) -> (str.substr "ABCD" (+ x 2) x)
         let n = n!(nm, STRING_SUBSTR, abcd, n!(nm, ADD, x, two), x);
@@ -318,7 +309,7 @@ fn rewrite_substr() {
         // (str.replace "" s (str.substr "B" x x)))
         let lhs = n!(nm, STRING_SUBSTR, n!(nm, STRING_REPLACE, empty, s, b), x, x);
         let rhs = n!(nm, STRING_REPLACE, empty, s, n!(nm, STRING_SUBSTR, b, x, x));
-        test.sameExtendedNormalForm(&lhs, &rhs);
+        test.sameNormalForm(&lhs, &rhs);
 
         // Same normal form:
         //
@@ -349,11 +340,11 @@ fn rewrite_substr() {
             substr_y,
             b
         );
-        test.sameExtendedNormalForm(&substr_repl, &repl_substr);
+        test.sameNormalForm(&substr_repl, &repl_substr);
 
         // (str.substr (str.int.to.str x) x x) ---> empty
         let substr_itos = n!(nm, STRING_SUBSTR, n!(nm, STRING_ITOS, x), x, x);
-        test.sameExtendedNormalForm(&substr_itos, &empty);
+        test.sameNormalForm(&substr_itos, &empty);
 
         // (str.substr s (* (- 1) (str.len s)) 1) ---> empty
         let substr = n!(
@@ -363,7 +354,7 @@ fn rewrite_substr() {
             n!(nm, MULT, negone, n!(nm, STRING_LENGTH, s)),
             one
         );
-        test.sameExtendedNormalForm(&substr, &empty);
+        test.sameNormalForm(&substr, &empty);
     });
 }
 
@@ -402,7 +393,7 @@ fn rewrite_update() {
             //
             // (seq.unit w)
             let n = n!(nm, STRING_UPDATE, sx, zero, sw);
-            test.sameExtendedNormalForm(&n, &sw);
+            test.sameNormalForm(&n, &sw);
         }
 
         {
@@ -416,7 +407,7 @@ fn rewrite_update() {
             // (seq.++ (seq.unit w) (seq.unit y) (seq.unit z))
             let n = n!(nm, STRING_UPDATE, xyz, zero, sw);
             let wyz = n!(nm, STRING_CONCAT, sw, sy, sz);
-            test.sameExtendedNormalForm(&n, &wyz);
+            test.sameNormalForm(&n, &wyz);
         }
 
         {
@@ -430,7 +421,7 @@ fn rewrite_update() {
             // (seq.++ (seq.unit x) (seq.unit w) (seq.unit z))
             let n = n!(nm, STRING_UPDATE, xyz, one, sw);
             let xwz = n!(nm, STRING_CONCAT, sx, sw, sz);
-            test.sameExtendedNormalForm(&n, &xwz);
+            test.sameNormalForm(&n, &xwz);
         }
 
         {
@@ -444,7 +435,7 @@ fn rewrite_update() {
             // (seq.++ (seq.unit x) (seq.unit w) (seq.unit v))
             let n = n!(nm, STRING_UPDATE, xyz, one, wv);
             let xwv = n!(nm, STRING_CONCAT, sx, sw, sv);
-            test.sameExtendedNormalForm(&n, &xwv);
+            test.sameNormalForm(&n, &xwv);
         }
 
         {
@@ -470,7 +461,7 @@ fn rewrite_update() {
             //
             //  (seq.++ (seq.unit x) (seq.unit y) (seq.unit z))
             let n = n!(nm, STRING_UPDATE, xyz, three, sw);
-            test.sameExtendedNormalForm(&n, &xyz);
+            test.sameNormalForm(&n, &xyz);
         }
     });
 }
@@ -500,7 +491,7 @@ fn rewrite_concat() {
         let repl_a_x_e = n!(nm, STRING_REPLACE, a, x, empty);
         let repl_a = n!(nm, STRING_CONCAT, repl_a_x_e, a);
         let a_repl = n!(nm, STRING_CONCAT, a, repl_a_x_e);
-        test.sameExtendedNormalForm(&repl_a, &a_repl);
+        test.sameNormalForm(&repl_a, &a_repl);
 
         // Same normal form for:
         //
@@ -513,7 +504,7 @@ fn rewrite_concat() {
         let repl_e_x_z = n!(nm, STRING_REPLACE, empty, x, z);
         let repl_a = n!(nm, STRING_CONCAT, y, repl_e_x_z, z, a, z);
         let a_repl = n!(nm, STRING_CONCAT, y, z, repl_e_x_z, a, z);
-        test.sameExtendedNormalForm(&repl_a, &a_repl);
+        test.sameNormalForm(&repl_a, &a_repl);
 
         // Same normal form for:
         //
@@ -523,7 +514,7 @@ fn rewrite_concat() {
         let substr_a = n!(nm, STRING_SUBSTR, a, zero, i);
         let a_substr_repl = n!(nm, STRING_CONCAT, a, substr_a, repl_a_x_e);
         let substr_repl_a = n!(nm, STRING_CONCAT, substr_a, repl_a_x_e, a);
-        test.sameExtendedNormalForm(&a_substr_repl, &substr_repl_a);
+        test.sameNormalForm(&a_substr_repl, &substr_repl_a);
 
         // Same normal form for:
         //
@@ -536,7 +527,7 @@ fn rewrite_concat() {
         let repl_e_x_s = n!(nm, STRING_REPLACE, empty, x, substr_a);
         let repl_substr_a = n!(nm, STRING_CONCAT, repl_e_x_s, substr_a, charat_a);
         let a_repl_substr = n!(nm, STRING_CONCAT, charat_a, repl_e_x_s, substr_a);
-        test.sameExtendedNormalForm(&repl_substr_a, &a_repl_substr);
+        test.sameNormalForm(&repl_substr_a, &a_repl_substr);
     });
 }
 
@@ -612,7 +603,7 @@ fn rewrite_indexOf() {
         // (str.indexof (str.++ "AAAD" x) y 3)
         let idof_abcd = n!(nm, STRING_INDEXOF, n!(nm, STRING_CONCAT, abcd, x), y, three);
         let idof_aaad = n!(nm, STRING_INDEXOF, n!(nm, STRING_CONCAT, aaad, x), y, three);
-        test.sameExtendedNormalForm(&idof_abcd, &idof_aaad);
+        test.sameNormalForm(&idof_abcd, &idof_aaad);
 
         // (str.indexof (str.substr x 1 i) "A" i) ---> -1
         let idof_substr = n!(nm, STRING_INDEXOF, n!(nm, STRING_SUBSTR, x, one, i), a, i);
@@ -683,11 +674,11 @@ fn rewrite_replace() {
         let xyz = n!(nm, STRING_CONCAT, x, y, z);
         let repl_x_xyz = n!(nm, STRING_REPLACE, x, xyz, y);
         let repl_x_zyx = n!(nm, STRING_REPLACE, x, xyz, z);
-        test.sameExtendedNormalForm(&repl_x_xyz, &repl_x_zyx);
+        test.sameNormalForm(&repl_x_xyz, &repl_x_zyx);
 
         // (str.replace "" (str.++ x x) x) --> ""
         let repl_empty_xx = n!(nm, STRING_REPLACE, empty, n!(nm, STRING_CONCAT, x, x), x);
-        test.sameExtendedNormalForm(&repl_empty_xx, &empty);
+        test.sameNormalForm(&repl_empty_xx, &empty);
 
         // (str.replace "AB" (str.++ x "A") x) --> (str.replace "AB" (str.++ x "A")
         // "")
@@ -705,7 +696,7 @@ fn rewrite_replace() {
             n!(nm, STRING_CONCAT, x, a),
             empty
         );
-        test.sameExtendedNormalForm(&repl_ab_xa_x, &repl_ab_xa_e);
+        test.sameNormalForm(&repl_ab_xa_x, &repl_ab_xa_e);
 
         // (str.replace "AB" (str.++ x "A") x) -/-> (str.replace "AB" (str.++ "A" x)
         // "")
@@ -726,7 +717,7 @@ fn rewrite_replace() {
             n!(nm, STRING_REPLACE, y, x, a),
             y
         );
-        test.sameExtendedNormalForm(&repl_repl, &empty);
+        test.sameNormalForm(&repl_repl, &empty);
 
         // (str.replace "" (str.replace x y x) x) ---> ""
         let repl_repl = n!(
@@ -736,7 +727,7 @@ fn rewrite_replace() {
             n!(nm, STRING_REPLACE, x, y, x),
             x
         );
-        test.sameExtendedNormalForm(&repl_repl, &empty);
+        test.sameNormalForm(&repl_repl, &empty);
 
         // (str.replace "" (str.substr x 0 1) x) ---> ""
         let repl_repl = n!(
@@ -746,7 +737,7 @@ fn rewrite_replace() {
             n!(nm, STRING_SUBSTR, x, zero, one),
             x
         );
-        test.sameExtendedNormalForm(&repl_repl, &empty);
+        test.sameNormalForm(&repl_repl, &empty);
 
         // Same normal form for:
         //
@@ -761,7 +752,7 @@ fn rewrite_replace() {
             y
         );
         let repl = n!(nm, STRING_REPLACE, empty, x, y);
-        test.sameExtendedNormalForm(&repl_repl, &repl);
+        test.sameNormalForm(&repl_repl, &repl);
 
         // Same normal form:
         //
@@ -770,7 +761,7 @@ fn rewrite_replace() {
         // (str.replace "B" x "B"))
         let repl_repl = n!(nm, STRING_REPLACE, b, n!(nm, STRING_REPLACE, x, a, b), b);
         let repl = n!(nm, STRING_REPLACE, b, x, b);
-        test.sameExtendedNormalForm(&repl_repl, &repl);
+        test.sameNormalForm(&repl_repl, &repl);
 
         // Different normal forms for:
         //
@@ -1086,7 +1077,7 @@ fn rewrite_contains() {
 
         // (str.contains x (str.++ x x)) --> (= x "")
         let x_cnts_x_x = n!(nm, STRING_CONTAINS, x, n!(nm, STRING_CONCAT, x, x));
-        test.sameExtendedNormalForm(&x_cnts_x_x, &n!(nm, EQUAL, x, empty));
+        test.sameNormalForm(&x_cnts_x_x, &n!(nm, EQUAL, x, empty));
 
         // Same normal form for:
         //
@@ -1100,7 +1091,7 @@ fn rewrite_contains() {
             n!(nm, EQUAL, z, empty),
             n!(nm, STRING_CONTAINS, yx, xy)
         );
-        test.sameExtendedNormalForm(&yx_cnts_xzy, &yx_cnts_xy);
+        test.sameNormalForm(&yx_cnts_xzy, &yx_cnts_xy);
 
         // Same normal form for:
         //
@@ -1163,7 +1154,7 @@ fn rewrite_contains() {
         // (= "" y)
         let ctn_x_x_y = n!(nm, STRING_CONTAINS, x, n!(nm, STRING_CONCAT, x, y));
         let eq_emp_y = n!(nm, EQUAL, empty, y);
-        test.sameExtendedNormalForm(&ctn_x_x_y, &eq_emp_y);
+        test.sameNormalForm(&ctn_x_x_y, &eq_emp_y);
 
         // Same normal form for:
         //
@@ -1180,7 +1171,7 @@ fn rewrite_contains() {
 
         // (str.contains (str.replace (str.++ x y) z (str.++ y x)) x) ---> true
         let ctn_repl = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, xy, z, yx), x);
-        test.sameExtendedNormalForm(&ctn_repl, &t);
+        test.sameNormalForm(&ctn_repl, &t);
 
         // (str.contains (str.++ z (str.replace (str.++ x y) z (str.++ y x))) x)
         //   ---> true
@@ -1190,7 +1181,7 @@ fn rewrite_contains() {
             n!(nm, STRING_CONCAT, z, n!(nm, STRING_REPLACE, xy, z, yx)),
             x
         );
-        test.sameExtendedNormalForm(&ctn_repl, &t);
+        test.sameNormalForm(&ctn_repl, &t);
 
         // Same normal form for:
         //
@@ -1232,7 +1223,7 @@ fn rewrite_contains() {
         // (str.contains (str.replace x z y) y)
         let lhs = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, x, y, z), z);
         let rhs = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, x, z, y), y);
-        test.sameExtendedNormalForm(&lhs, &rhs);
+        test.sameNormalForm(&lhs, &rhs);
 
         // Same normal form for:
         //
@@ -1241,7 +1232,7 @@ fn rewrite_contains() {
         // (str.contains (str.replace x "A" "") "A")
         let lhs = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, x, a, b), a);
         let rhs = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, x, a, empty), a);
-        test.sameExtendedNormalForm(&lhs, &rhs);
+        test.sameNormalForm(&lhs, &rhs);
 
         {
             // (str.contains (str.++ x "A") (str.++ "B" x)) ---> false
@@ -1267,7 +1258,7 @@ fn rewrite_contains() {
                 ghi
             );
             let rhs = n!(nm, STRING_CONTAINS, x, ghi);
-            test.sameExtendedNormalForm(&lhs, &rhs);
+            test.sameNormalForm(&lhs, &rhs);
         }
 
         {
@@ -1383,7 +1374,7 @@ fn rewrite_prefix_suffix() {
         // (= y "")
         let p_xy = n!(nm, STRING_PREFIX, xy, x);
         let empty_y = n!(nm, EQUAL, y, empty);
-        test.sameExtendedNormalForm(&p_xy, &empty_y);
+        test.sameNormalForm(&p_xy, &empty_y);
 
         // Same normal form for:
         //
@@ -1392,11 +1383,11 @@ fn rewrite_prefix_suffix() {
         // (= x "")
         let p_xx = n!(nm, STRING_SUFFIX, xx, x);
         let empty_x = n!(nm, EQUAL, x, empty);
-        test.sameExtendedNormalForm(&p_xx, &empty_x);
+        test.sameNormalForm(&p_xx, &empty_x);
 
         // (str.suffix x (str.++ x x "A")) ---> false
         let p_xxa = n!(nm, STRING_SUFFIX, xxa, x);
-        test.sameExtendedNormalForm(&p_xxa, &f);
+        test.sameNormalForm(&p_xxa, &f);
     });
 }
 
@@ -1431,7 +1422,7 @@ fn rewrite_equality_ext() {
         // (not (= x ""))
         let empty_repl = n!(nm, EQUAL, empty, n!(nm, STRING_REPLACE, empty, x, b));
         let empty_x = n!(nm, NOT, n!(nm, EQUAL, x, empty));
-        test.sameExtendedNormalForm(&empty_repl, &empty_x);
+        test.sameNormalForm(&empty_repl, &empty_x);
 
         // Same normal form for:
         //
@@ -1445,11 +1436,11 @@ fn rewrite_equality_ext() {
             n!(nm, EQUAL, x, empty),
             n!(nm, NOT, n!(nm, EQUAL, y, empty))
         );
-        test.sameExtendedNormalForm(&empty_repl_xaa, &empty_xy);
+        test.sameNormalForm(&empty_repl_xaa, &empty_xy);
 
         // (= "" (str.replace (str.++ x x "A") x y)) ---> false
         let empty_repl_xxaxy = n!(nm, EQUAL, empty, n!(nm, STRING_REPLACE, xxa, x, y));
-        test.sameExtendedNormalForm(&empty_repl_xxaxy, &f);
+        test.sameNormalForm(&empty_repl_xxaxy, &f);
 
         // Same normal form for:
         //
@@ -1458,7 +1449,7 @@ fn rewrite_equality_ext() {
         // (= "A" (str.replace "" y x))
         let empty_repl_axy = n!(nm, AND, n!(nm, EQUAL, y, empty), n!(nm, EQUAL, x, a));
         let eq_a_repl = n!(nm, EQUAL, a, n!(nm, STRING_REPLACE, empty, y, x));
-        test.sameExtendedNormalForm(&empty_repl_axy, &eq_a_repl);
+        test.sameNormalForm(&empty_repl_axy, &eq_a_repl);
 
         // Same normal form for:
         //
@@ -1467,7 +1458,7 @@ fn rewrite_equality_ext() {
         // (str.prefix x "A")
         let empty_repl_a = n!(nm, EQUAL, empty, n!(nm, STRING_REPLACE, x, a, empty));
         let prefix_a = n!(nm, STRING_PREFIX, x, a);
-        test.sameExtendedNormalForm(&empty_repl_a, &prefix_a);
+        test.sameNormalForm(&empty_repl_a, &prefix_a);
 
         // Same normal form for:
         //
@@ -1476,7 +1467,7 @@ fn rewrite_equality_ext() {
         // (<= (str.len x) 1)
         let empty_substr = n!(nm, EQUAL, empty, n!(nm, STRING_SUBSTR, x, one, three));
         let leq_len_x = n!(nm, LEQ, n!(nm, STRING_LENGTH, x), one);
-        test.sameExtendedNormalForm(&empty_substr, &leq_len_x);
+        test.sameNormalForm(&empty_substr, &leq_len_x);
 
         // Different normal form for:
         //
@@ -1493,7 +1484,7 @@ fn rewrite_equality_ext() {
         //
         // (<= n 0)
         let empty_substr_a = n!(nm, EQUAL, empty, n!(nm, STRING_SUBSTR, a, zero, n));
-        test.sameExtendedNormalForm(&empty_substr_a, &leq_n);
+        test.sameNormalForm(&empty_substr_a, &leq_n);
 
         // Same normal form for:
         //
@@ -1502,11 +1493,11 @@ fn rewrite_equality_ext() {
         // (= (str.++ x x a) y)
         let eq_xxa_repl_y = n!(nm, EQUAL, xxa, n!(nm, STRING_REPLACE, y, xxa, y));
         let eq_xxa_y = n!(nm, EQUAL, xxa, y);
-        test.sameExtendedNormalForm(&eq_xxa_repl_y, &eq_xxa_y);
+        test.sameNormalForm(&eq_xxa_repl_y, &eq_xxa_y);
 
         // (= (str.++ x x a) (str.replace (str.++ x x a) "A" "B")) ---> false
         let eq_xxa_repl_xxa = n!(nm, EQUAL, xxa, n!(nm, STRING_REPLACE, xxa, a, b));
-        test.sameExtendedNormalForm(&eq_xxa_repl_xxa, &f);
+        test.sameNormalForm(&eq_xxa_repl_xxa, &f);
 
         // Same normal form for:
         //
@@ -1515,7 +1506,7 @@ fn rewrite_equality_ext() {
         // (= x "")
         let eq_repl = n!(nm, EQUAL, n!(nm, STRING_REPLACE, x, a, b), empty);
         let eq_x = n!(nm, EQUAL, x, empty);
-        test.sameExtendedNormalForm(&eq_repl, &eq_x);
+        test.sameNormalForm(&eq_repl, &eq_x);
 
         {
             // Same normal form for:
@@ -1525,7 +1516,7 @@ fn rewrite_equality_ext() {
             // (= (str.replace y "B" "A") "A")
             let lhs = n!(nm, EQUAL, n!(nm, STRING_REPLACE, x, a, b), b);
             let rhs = n!(nm, EQUAL, n!(nm, STRING_REPLACE, x, b, a), a);
-            test.sameExtendedNormalForm(&lhs, &rhs);
+            test.sameNormalForm(&lhs, &rhs);
         }
 
         {
@@ -1546,7 +1537,7 @@ fn rewrite_equality_ext() {
                 n!(nm, STRING_CONCAT, x, y),
                 n!(nm, STRING_CONCAT, n!(nm, STRING_SUBSTR, aaa, zero, n), a)
             );
-            test.sameExtendedNormalForm(&lhs, &rhs);
+            test.sameNormalForm(&lhs, &rhs);
         }
 
         {
@@ -1557,25 +1548,25 @@ fn rewrite_equality_ext() {
             // (= x "")
             let lhs = n!(nm, EQUAL, n!(nm, STRING_CONCAT, a, x), a);
             let rhs = n!(nm, EQUAL, x, empty);
-            test.sameExtendedNormalForm(&lhs, &rhs);
+            test.sameNormalForm(&lhs, &rhs);
         }
 
         {
             // (= (str.++ x "A") "") ---> false
             let eq = n!(nm, EQUAL, n!(nm, STRING_CONCAT, x, a), empty);
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
             // (= (str.++ x "B") "AAA") ---> false
             let eq = n!(nm, EQUAL, n!(nm, STRING_CONCAT, x, b), aaa);
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
             // (= (str.++ x "AAA") "A") ---> false
             let eq = n!(nm, EQUAL, n!(nm, STRING_CONCAT, x, aaa), a);
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
@@ -1591,7 +1582,7 @@ fn rewrite_equality_ext() {
                 ),
                 n!(nm, STRING_CONCAT, x, b)
             );
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
@@ -1613,7 +1604,7 @@ fn rewrite_equality_ext() {
                 n!(nm, STRING_CONCAT, a, x, y),
                 n!(nm, STRING_CONCAT, x, b, z)
             );
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
@@ -1624,7 +1615,7 @@ fn rewrite_equality_ext() {
                 n!(nm, STRING_CONCAT, b, x, y),
                 n!(nm, STRING_CONCAT, x, aaa, z)
             );
-            test.sameExtendedNormalForm(&eq, &f);
+            test.sameNormalForm(&eq, &f);
         }
 
         {
@@ -1660,7 +1651,7 @@ fn rewrite_equality_ext() {
                     n!(nm, STRING_CONCAT, a, z)
                 )
             );
-            test.sameExtendedNormalForm(&lhs, &rhs);
+            test.sameNormalForm(&lhs, &rhs);
         }
     });
 }

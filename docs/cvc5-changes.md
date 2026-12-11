@@ -1022,39 +1022,74 @@ changes. This does not change safe-build normal forms or solver answers.
 
 ## Integer isolation floors a Real expression and weakens an equality
 
-The literal-producing overload of `ArithMSum::isolate` converts a Real
-right side to `TO_INTEGER` when its left side has Int type
-([arith_msum.cpp:263-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_msum.cpp#L263-L279)).
-This is not an equivalence unless the Real side is integral. The helper's
-contract promises an equivalent literal, but it adds no integrality condition.
+**The safe build answers `sat` for an unsatisfiable input.** With `--mbqi`,
+which is a regular option:
 
-We linked a program against the pinned safe build's objects. It creates an
-Int bound variable `x`, makes the equality `(+ x (/ 1 2)) = 0.0`, calls
-`getMonomialSumLit`, and passes the resulting map and `x` to the
-literal-producing `isolate` overload. The input and output both pass
-`getType(true)`. The program prints:
-
-```text
-(= (+ x (/ 1 2)) 0.0) : Bool
-1
-1
-(= x (to_int (* (- 1.0) (/ 1 2)))) : Bool
-at x=-1: original=false isolated=true
+```smt2
+(set-logic ALL)
+(declare-fun p (Real) Bool)
+(assert (forall ((y Real) (w Int))
+  (or (p y) (<= w 0)
+      (= y (+ 0.5 (to_real (ite (> w 0) (to_int (- y 0.5)) w)))))))
+(assert (not (p 0.0)))
+(check-sat)
 ```
 
-The final line evaluates both literals with cvc5's own `Evaluator`, under
-the substitution `x = -1`. Flooring `-1/2` gives `-1`, introducing a
-solution to an equality that has no integer solution. This reproduces the
-helper error; it is not a claim about a demonstrated solver verdict.
+```text
+sat
+```
 
-**Suggested change:** return failure when constructing an equality would
-require rounding a Real right side to Int, or retain the required
-integrality condition in a richer result. eikon conservatively returns 0
-and leaves the output literal unchanged. The coefficient/value overload
-still returns the exact Real side. Native regressions check the rejection
-and exact result, and the differential harness expects twelve documented
-rejections after its exact node-id comparisons; the reference alone
-allocates the invalid floor/equality nodes.
+The formula is false for `y = 0` and `w = 1`: `(p 0.0)` and `(<= 1 0)` are
+false, and the equality is `0 = 0.5 + (-1)`. The safe build says `unsat` if
+that instance is given in place of the quantified formula. Without `--mbqi`
+it says `unknown`.
+
+`get-qe`, without options, gives a wrong answer for the same reason:
+
+```smt2
+(set-logic ALL)
+(declare-const b Bool)
+(declare-const i Int)
+(declare-const r Real)
+(declare-const s Real)
+(get-qe (exists ((x Int))
+  (and (> x 0) (= r (+ s (to_real (ite b (to_int (- r s)) i)))))))
+```
+
+```text
+(or b (= i (to_int (+ r (* (- 1.0) s)))))
+```
+
+This is true for `b = true`, `r = 0.5` and `s = 0`, where the quantified
+formula is false, as `0.5 = 0` is.
+
+The cause is in `ArithMSum::isolate`. Asked to solve an equality for a term
+of type Int, its overload that returns a literal converts a Real right side
+with `TO_INTEGER`
+([arith_msum.cpp:265-280](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_msum.cpp#L265-L280)).
+So `r = s + t` becomes `t = (to_int (- r s))`, which follows from it but is
+weaker, as it also holds where `r - s` is not an integer. The function's
+contract is an equivalent literal. The extended rewriter relies on that: when
+an equality has an `ite` among its monomials, it solves for the `ite` and
+pulls it out of the result
+([extended_rewrite.cpp:332-362](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L332-L362)).
+In the examples, one branch of the `ite` is the same `to_int`, and the
+equality for that branch becomes true. Model-based instantiation then asks
+whether the negated formula has a model, rewrites that query to false, and
+takes the quantified formula for true
+([inst_strategy_mbqi.cpp:286-288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L286-L288)).
+
+It takes an equality whose sides have type Real and that has an `ite` of type
+Int as a monomial. The rewriter makes these, as it removes `to_real` from the
+terms of a Real sum.
+
+**Suggested change:** return 0 when constructing an equality would require
+rounding a Real right side to Int. The other overload, which returns the
+coefficient and the value apart, can still give the exact Real side. eikon
+does this. `scripts/compare-nodes` links cvc5's side with the suggested
+change, where eikon agrees; `--arith-msum` also runs the code at the pin and
+expects it to floor in twelve cases, and `--extended-rewriter` evaluates the
+equalities above and what they are rewritten to under the same values.
 
 ## Code that nothing reaches
 
@@ -1223,6 +1258,45 @@ allocates the invalid floor/equality nodes.
   remain, and the comments of `Options`'s deleted copy constructor and
   assignment still give "an explicit list of Listeners to respond to" as
   their reason.
+- The flag `isXor` of `ExtendedRewriter::extendedRewriteEqRes` and
+  `extendedRewriteEqChain`
+  ([extended_rewrite.h:164](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.h#L164), [180](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.h#L180))
+  and the branches for it: every call passes or defaults to false.
+- `ExtendedRewriter::solveEquality`
+  ([extended_rewrite.cpp:1656-1662](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1656-L1662)):
+  it returns null, so what its caller does with another result
+  ([1679-1683](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1679-L1683))
+  does not happen. In the same function, `r2.isConst()`
+  ([1705](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1705))
+  is never true, since `v` holds only variables.
+- The kinds that `ExtendedRewriter::partialSubstitute` may recurse on, and
+  `bcp_kinds`
+  ([extended_rewrite.cpp:546](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L546),
+  [573](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L573),
+  [611](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L611)):
+  each map is empty, which means every kind.
+- Three rewrites of the extended rewriter that an earlier step always forestalls.
+  "ITE const return"
+  ([extended_rewrite.cpp:412-443](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L412-L443)):
+  the Boolean rewriter, which runs before, leaves no `ite` with a constant
+  branch
+  ([theory_bool_rewriter.cpp:896-921](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/booleans/theory_bool_rewriter.cpp#L896-L921)).
+  "Unit resolution" in an equality chain
+  ([1451-1464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1451-L1464)):
+  it needs a child that is a single atom of another child, and such a pair is
+  eliminated when the atoms are collected
+  ([1307-1345](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1307-L1345)).
+  `CTN_REPL_SELF`
+  ([2070-2082](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L2070-L2082)):
+  the second argument is at least as long as the first, so that the strings
+  rewriter has made the equality already, by `CTN_LEN_INEQ_NSTRICT`
+  ([sequences_rewriter.cpp:3173-3178](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L3173-L3178)).
+- `TermUtil::isAntisymmetric`
+  ([term_util.h:154-157](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_util.h#L154-L157)):
+  never called. (In the same file, the comment of `mkTypeConst`
+  ([206-211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_util.h#L206-L211))
+  has the polarity the wrong way round: the function returns the maximum if
+  `pol` is true.)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1237,10 +1311,13 @@ the `SEQ_NTH` case of `eagerReduce`, the six identifiers and the rest of the
 switch of `SkolemCache`, the twelve `Rewrite` identifiers and
 `RE_EMPTY_IN_STR_STAR` with its case, `canConstantContainConcat`,
 `checkContains` without a rewriter, the undefined `rewriteStringToCode`,
-options_listener.h, `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
-and `RewriteUremTotal`; the others are in files it has not ported yet. It
-keeps the generator's branch, which guards against a kinds file that the
-validator might let through one day, and passes it the file name.
+options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
+`getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
+and `RewriteUremTotal`; the others are in files it has not ported yet. It keeps
+the maps of kinds and the three extended rewrites, which are unreachable only
+because of what other code does today. It also keeps the generator's branch,
+which guards against a kinds file that the validator might let through one day,
+and passes it the file name.
 
 ## Dead BV constant-evaluation rules
 
@@ -1541,3 +1618,59 @@ equal to the length stays with `String::find`, as the empty string occurs
 there. eikon does this. `scripts/compare-nodes` links cvc5's side with the
 suggested change, and `--evaluator` also runs the evaluator at the pin, and
 expects it to differ for such a start only.
+
+## Subsumption in an equality chain depends on which clause is older
+
+The extended rewriter simplifies an equality of two clauses if the atoms of
+one are among the other's: `x | y = ( x | y | z ) ---> ( x | y | ~z )`. It
+finds such pairs with `SimpSubsumeTrie`, which returns the clauses added so
+far whose atoms are a subset of the new one's. So smaller clauses must be
+added first, as its comment says
+([extended_rewrite.cpp:1163-1164](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1163-L1164)).
+`extendedRewriteEqChain` sorts the clauses by their number of atoms for this,
+in `atom_count`
+([1366-1368](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1366-L1368)),
+but then adds them in the order of `cstatus`, a `std::map` by node id
+([1378-1392](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1378-L1392)).
+Only the trace output uses `atom_count`. A larger clause that was made before
+the smaller one is added before it, and the pair is missed.
+
+`get-qe` applies the extended rewriter to its answer, and shows it. The two
+inputs differ only in which disjunction is written first:
+
+```smt2
+(set-logic ALL)
+(declare-const a Bool)
+(declare-const b Bool)
+(declare-const c Bool)
+(get-qe (exists ((x Int)) (and (> x 0) (= (or a b) (or a b c)))))
+```
+
+```smt2
+(set-logic ALL)
+(declare-const a Bool)
+(declare-const b Bool)
+(declare-const c Bool)
+(get-qe (exists ((x Int)) (and (> x 0) (= (or a b c) (or a b)))))
+```
+
+The safe build simplifies the first but not the second:
+
+```text
+(or a b (not c))
+```
+
+```text
+(let ((_let_1 (not b))) (let ((_let_2 (not a))) (= (and _let_2 _let_1 (not c)) (and _let_2 _let_1))))
+```
+
+Both answers are right. But the extended rewriter is there to recognize
+equivalent terms, so that SyGuS enumerates fewer, and here it depends on the
+order in which terms happened to be made.
+
+**Suggested change:** loop over `atom_count` instead of `cstatus`, testing
+`cstatus[c]` for what has been eliminated, and sort it with
+`std::stable_sort`, so that clauses with as many atoms stay in a fixed order.
+eikon does this. `scripts/compare-nodes` links cvc5's side with the suggested
+change, and `--extended-rewriter` also runs the code at the pin on the two
+orders.

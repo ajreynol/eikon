@@ -31,6 +31,7 @@ use eikon::expr::sygus_grammar::SygusGrammar;
 use eikon::options::io_utils;
 use eikon::options::language::Language;
 use eikon::options::printer_options::ModelUninterpPrintMode;
+use eikon::options::theory_options::TheoryOfMode;
 use eikon::smt::model::Model;
 use eikon::theory::arith::arith_poly_norm::PolyNorm;
 use eikon::theory::arith::arith_rewriter::{ArithRewriter, flattenAndCollectSum};
@@ -47,6 +48,7 @@ use eikon::theory::bv::theory_bv_rewrite_rules::*;
 use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
+use eikon::theory::quantifiers::term_util::{InstConstantAttribute, TermUtil};
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::strings::regexp_entail::RegExpEntail;
@@ -56,8 +58,10 @@ use eikon::theory::strings::strings_entail::StringsEntail;
 use eikon::theory::strings::strings_rewriter::StringsRewriter;
 use eikon::theory::strings::utils as su;
 use eikon::theory::strings::word::Word;
+use eikon::theory::theory::Theory;
 use eikon::theory::theory_id::{
-    THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_STRINGS, THEORY_UF, TheoryId,
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_STRINGS, THEORY_UF,
+    TheoryId,
 };
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -174,6 +178,7 @@ fn sortOf(nm: &NodeManager, datatypes: &[TypeNode], s: &str) -> TypeNode {
         "G" => nm.stringType(),
         "Q" => nm.mkSequenceType(&sortOf(nm, datatypes, &s[1..])),
         "E" => nm.regExpType(),
+        "Z" => nm.mkSetType(&sortOf(nm, datatypes, &s[1..])),
         "F" => {
             // F, then the sorts of the arguments and of the range, a letter
             // each
@@ -343,6 +348,13 @@ fn kindOf(k: &str) -> Kind {
         "INTS_ISPOW2" => Kind::INTS_ISPOW2,
         "INTS_LOG2" => Kind::INTS_LOG2,
         "CONST_STRING" => Kind::CONST_STRING,
+        "SET_UNION" => Kind::SET_UNION,
+        "SET_INTER" => Kind::SET_INTER,
+        "SET_MINUS" => Kind::SET_MINUS,
+        "SET_SUBSET" => Kind::SET_SUBSET,
+        "SET_MEMBER" => Kind::SET_MEMBER,
+        "SET_SINGLETON" => Kind::SET_SINGLETON,
+        "SET_CARD" => Kind::SET_CARD,
         "SEQ_UNIT" => Kind::SEQ_UNIT,
         "STRING_UNIT" => Kind::STRING_UNIT,
         "SEQ_NTH" => Kind::SEQ_NTH,
@@ -2419,6 +2431,103 @@ fn main() {
             writeln!(out, "-").unwrap();
             continue;
         }
+        if f[0] == "TU" {
+            let tf = |b| if b { "t" } else { "f" };
+            let node = |i: usize| &live[f[i].parse::<usize>().unwrap()];
+            let n = match f[1] {
+                "kind" => {
+                    let k = kindOf(f[2]);
+                    writeln!(
+                        out,
+                        "tu= assoc:{}{} comm:{}{} additive:{} negate:{} bool:{}",
+                        tf(TermUtil::isAssoc(k, None)),
+                        tf(TermUtil::isAssoc(k, Some(true))),
+                        tf(TermUtil::isComm(k, None)),
+                        tf(TermUtil::isComm(k, Some(true))),
+                        tf(TermUtil::isNonAdditive(k)),
+                        tf(TermUtil::isNegate(k)),
+                        tf(TermUtil::isBoolConnective(k))
+                    )
+                    .unwrap();
+                    continue;
+                }
+                "info" => {
+                    let n = node(2);
+                    writeln!(
+                        out,
+                        "tu= bool:{} depth:{} uconst:{} inst:{}",
+                        tf(TermUtil::isBoolConnectiveTerm(n)),
+                        TermUtil::getTermDepth(n),
+                        tf(TermUtil::containsUninterpretedConstant(n)),
+                        tf(TermUtil::hasInstConstAttr(n))
+                    )
+                    .unwrap();
+                    continue;
+                }
+                "theory" => {
+                    let n = node(2);
+                    let tb = Some(TheoryOfMode::THEORY_OF_TERM_BASED);
+                    writeln!(
+                        out,
+                        "tu= type:{} term:{} owner:{} leaf:{}{}",
+                        Theory::theoryOf_node(n, None, None),
+                        Theory::theoryOf_node(n, tb, None),
+                        Theory::theoryOf_node(n, tb, Some(THEORY_ARRAYS)),
+                        tf(Theory::isLeafOf(n, THEORY_UF, None)),
+                        tf(Theory::isLeafOf(n, THEORY_ARITH, tb))
+                    )
+                    .unwrap();
+                    continue;
+                }
+                "contains" => {
+                    let mut vars: Vec<Node> = Vec::new();
+                    TermUtil::computeInstConstContainsForQuant(node(2), node(3), &mut vars);
+                    vars.sort();
+                    write!(out, "tu= count:{}", vars.len()).unwrap();
+                    for v in &vars {
+                        write!(out, " {}", v.getId()).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                    continue;
+                }
+                "variable" => {
+                    writeln!(
+                        out,
+                        "tu= number:{}",
+                        TermUtil::getVariableNum(node(2), node(3))
+                    )
+                    .unwrap();
+                    continue;
+                }
+                "value" | "max" | "const" => {
+                    let tn = sortOf(&nm, &datatypes, f[2]);
+                    let v: i32 = f.get(3).map_or(0, |v| v.parse().unwrap());
+                    match f[1] {
+                        "value" => TermUtil::mkTypeValue(&tn, v),
+                        "max" => TermUtil::mkTypeMaxValue(&tn),
+                        _ => TermUtil::mkTypeConst(&tn, v != 0),
+                    }
+                }
+                "instconst" => {
+                    let n = NodeManager::mkInstConstant(&sortOf(&nm, &datatypes, f[3]));
+                    n.setAttribute(InstConstantAttribute, node(2).clone());
+                    n
+                }
+                "simple" => TermUtil::simpleNegate(node(2)),
+                "negate" => TermUtil::mkNegate(kindOf(f[3]), node(2)),
+                "ensure" => TermUtil::ensureType(node(2), &sortOf(&nm, &datatypes, f[3])),
+                "remove" => TermUtil::getRemoveQuantifiers(node(2)),
+                "inst" => TermUtil::getInstConstAttr(node(2)),
+                _ => panic!("unknown term utility {}", f[1]),
+            };
+            if n.isNull() {
+                writeln!(out, "cv= null").unwrap();
+            } else {
+                writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+            }
+            live.push(n);
+            continue;
+        }
         if f[0] == "RF" {
             let ctx = match f[2] {
                 "PRE_DSL" => TheoryRewriteCtx::PRE_DSL,
@@ -2835,6 +2944,7 @@ fn main() {
                     rr.rewriteViaRule(rule, n)
                 }
             }
+            "RX" => rr.extendedRewrite(&live[f[2].parse::<usize>().unwrap()], Some(f[1] == "a")),
             "RW" => rr.rewrite(&live[f[1].parse::<usize>().unwrap()]),
             "CS" => SubtypeElimNodeConverter::new(&nm)
                 .convert(&live[f[1].parse::<usize>().unwrap()], None),
@@ -2934,7 +3044,7 @@ fn main() {
                 nm.mkNode(kindOf(f[1]), &children)
             }
         };
-        if matches!(f[0], "RW" | "CS" | "SH" | "NC" | "UR" | "BN" | "BE") {
+        if matches!(f[0], "RW" | "RX" | "CS" | "SH" | "NC" | "UR" | "BN" | "BE") {
             if n.isNull() {
                 writeln!(out, "cv= null").unwrap();
             } else {
