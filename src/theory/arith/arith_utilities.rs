@@ -1,6 +1,7 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: castToReal and the
 //! BV/integer conversion eliminations, isRelationOperator and the safe
-//! isExtendedNonLinearKind predicate. Other utilities wait.
+//! isExtendedNonLinearKind predicate, mkInRange and ubvToIntRange. Other
+//! utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
@@ -18,6 +19,14 @@ pub fn castToReal(nm: &NodeManager, n: &Node) -> Node {
     } else {
         nm.mkNode(Kind::TO_REAL, n)
     }
+}
+
+/// Return a constraint for membership in [start, end).
+pub fn mkInRange(term: &Node, start: &Node, end: &Node) -> Node {
+    let nm = term.getNodeManager();
+    let above_start = nm.mkNode(Kind::LEQ, (start, term));
+    let below_end = nm.mkNode(Kind::LT, (term, end));
+    nm.mkNode(Kind::AND, (&above_start, &below_end))
 }
 
 /// POW and IAND are excluded; POW2 remains for internally generated terms.
@@ -70,4 +79,13 @@ pub fn eliminateInt2Bv(node: &TNode) -> Node {
         let _ = &mut result << child;
     }
     result.constructNode()
+}
+
+pub fn ubvToIntRange(node: &TNode) -> Node {
+    crate::Assert!(node.getKind() == Kind::BITVECTOR_UBV_TO_INT);
+    let size = utils::getSize(&node[0]);
+    let nm = node.getNodeManager();
+    let zero = nm.mkConstInt(&Rational::from(0));
+    let ub = nm.mkConstInt(&Rational::from(Integer::from(2).pow(size)));
+    mkInRange(&Node::from(node), &zero, &ub)
 }

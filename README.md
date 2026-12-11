@@ -64,8 +64,9 @@ Trust-node obligations, trust/rewrite identifier encoding, eager proof caching
 and trusted-step generation (`src/proof/trust_node`, `trust_id`,
 `eager_proof_generator`, `trust_proof_generator`, `src/rewriter/rewrites`)
 are ported, including the previously deferred trusted-step wrappers.
-The Boolean proof-rule checker (`src/theory/booleans/proof_checker`) is ported,
-including resolution, Boolean deductions and CNF clauses. The other rule
+The Boolean and UF proof-rule checkers (`src/theory/{booleans,uf}/proof_checker`)
+are ported, including resolution, Boolean deductions, CNF clauses, equality,
+congruence and unsigned BV conversion bounds. The other rule
 checkers, remaining generators, serialization and theory solvers remain ahead.
 The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
@@ -308,7 +309,7 @@ It supports
 `scripts/compare-nodes --proofs` compares proof DAG sharing and cloning,
 assumption and subproof queries, scope repair, checking modes, registration
 and statistics using small rule-callback fixtures, plus the production Boolean
-proof rules. It also supports `--assertions --self-check`. The remaining rule
+and UF proof rules. It also supports `--assertions --self-check`. The remaining rule
 checkers and CPC output remain ahead.
 
 `scripts/compare-nodes --resources` compares resource managers, with their

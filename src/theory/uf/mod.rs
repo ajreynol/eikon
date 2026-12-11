@@ -2,6 +2,7 @@
 //! `cvc5::internal::theory::uf`.
 
 pub mod function_const;
+pub mod proof_checker;
 pub mod theory_uf_rewriter;
 pub mod theory_uf_type_rules;
 pub mod type_enumerator;

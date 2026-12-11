@@ -64,7 +64,12 @@ static cvc5::ProofRule proofRuleOf(const std::string& s) {
   if(s=="CONG")return cvc5::ProofRule::CONG;
   if(s=="NARY_CONG")return cvc5::ProofRule::NARY_CONG;
   if(s=="PAIRWISE_CONG")return cvc5::ProofRule::PAIRWISE_CONG;
+  if(s=="TRUE_INTRO")return cvc5::ProofRule::TRUE_INTRO;
+  if(s=="TRUE_ELIM")return cvc5::ProofRule::TRUE_ELIM;
+  if(s=="FALSE_INTRO")return cvc5::ProofRule::FALSE_INTRO;
+  if(s=="FALSE_ELIM")return cvc5::ProofRule::FALSE_ELIM;
   if(s=="HO_CONG")return cvc5::ProofRule::HO_CONG;
+  if(s=="UBV_TO_INT_RANGE")return cvc5::ProofRule::UBV_TO_INT_RANGE;
   if(s=="CONCAT_SPLIT")return cvc5::ProofRule::CONCAT_SPLIT;
   if(s=="CONCAT_CSPLIT")return cvc5::ProofRule::CONCAT_CSPLIT;
   if(s=="CONCAT_LPROP")return cvc5::ProofRule::CONCAT_LPROP;
@@ -134,6 +139,7 @@ class TableGenerator : public ProofGenerator {
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
   theory::booleans::BoolProofRuleChecker boolean;
+  theory::uf::UfProofRuleChecker uf;
   std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
   NodeManager& nm;theory::Rewriter& rr;
   std::unique_ptr<Env> dbEnv;
@@ -143,7 +149,7 @@ struct ProofCases {
   std::vector<std::unique_ptr<ProofGenerator>> generators;
   std::vector<TrustNode> trusts;
   void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
-  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),boolean(&nm),nm(nm),rr(rr){}
+  ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),boolean(&nm),uf(&nm),nm(nm),rr(rr){}
   static const char* tf(bool b){return b?"true":"false";}
   size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}
   void describe(const Pf& p){
@@ -258,8 +264,9 @@ struct ProofCases {
       if(action=="mode"){auto m=r=="NONE"?options::ProofCheckMode::NONE:r=="LAZY"?options::ProofCheckMode::LAZY:r=="EAGER"?options::ProofCheckMode::EAGER:options::ProofCheckMode::EAGER_SIMPLE;pc.setProofCheckMode(m);opts.write_proof().proofCheck=m;}
       else if(action=="reset")pc.reset();
       else if(action=="boolean")boolean.registerTo(&pc);
+      else if(action=="uf")uf.registerTo(&pc);
       else if(action=="register"){std::string flavor;in>>flavor;ProofRuleChecker* c=flavor=="normal"?&normal:flavor=="fail"?&fail:nullptr;uint32_t level;if(in>>level)pc.registerTrustedChecker(proofRuleOf(r),c,level);else pc.registerChecker(proofRuleOf(r),c);}
-      else if(action=="inspect"){auto rid=proofRuleOf(r);auto c=pc.getCheckerFor(rid);std::cout<<"pc= "<<(c==&normal?"normal":c==&fail?"fail":c==&boolean?"boolean":"none")<<" level:"<<pc.getPedanticLevel(rid)<<" pedantic:"<<tf(pc.isPedanticFailure(rid,nullptr))<<"\n";return;}
+      else if(action=="inspect"){auto rid=proofRuleOf(r);auto c=pc.getCheckerFor(rid);std::cout<<"pc= "<<(c==&normal?"normal":c==&fail?"fail":c==&boolean?"boolean":c==&uf?"uf":"none")<<" level:"<<pc.getPedanticLevel(rid)<<" pedantic:"<<tf(pc.isPedanticFailure(rid,nullptr))<<"\n";return;}
       else if(action=="debug"){std::string exp,s;size_t nc,na;in>>exp>>nc;std::vector<Node>c,a;for(size_t j=0;j<nc;++j){in>>s;c.push_back(term(s));}in>>na;for(size_t j=0;j<na;++j){in>>s;a.push_back(term(s));}Node n=pc.checkDebug(proofRuleOf(r),c,a,term(exp));std::cout<<"cv= "<<n.getId()<<" p= "<<n<<"\n";live.push_back(n);return;}
       else throw std::runtime_error("proof checker command");std::cout<<"-\n";return;
     }

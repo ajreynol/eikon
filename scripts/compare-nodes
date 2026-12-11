@@ -5819,7 +5819,7 @@ def proof_database_script(seed,count):
 
 
 def proofs_script(seed,count):
-    """Boolean proof rules, framework callbacks, DAGs and checker dispatch."""
+    """Boolean/UF proof rules, framework callbacks, DAGs and checker dispatch."""
     rng=random.Random(seed); lines=["RI quantifiers"]; nodes=[];proofs=[]
     def node(line):
         i=len(nodes);nodes.append(line);lines.append(line);return i
@@ -5896,6 +5896,42 @@ def proofs_script(seed,count):
     debug("CHAIN_M_RESOLUTION",children=clauses,args=[r,pols,lits])
     for rule,args in [("SAT_REFUTATION",[]),("DRAT_REFUTATION",[p,q]),("SAT_EXTERNAL_PROVE",[r])]:
         lines.append(f"PC inspect {rule}");debug(rule,args=args)
+    lines.append("PC reset")
+    lines.append("PC uf")
+    x,y,z=[node(f"S uf_proof_{s} I") for s in "xyz"]
+    xy,yz=n("EQUAL",x,y),n("EQUAL",y,z)
+    debug("REFL",args=[x]);debug("SYMM",children=[xy]);debug("SYMM",children=[n("NOT",xy)])
+    debug("SYMM",children=[p]);debug("TRANS",children=[xy,yz]);debug("TRANS",children=[xy])
+    debug("TRANS",children=[yz,xy]);debug("TRANS",children=[xy,n("NOT",yz)])
+    for rule,term,eqs in [
+        ("NARY_CONG",n("ADD",x,y,z),[xy,yz,n("EQUAL",z,x)]),
+        ("PAIRWISE_CONG",n("DISTINCT",x,y,z),[xy,yz,n("EQUAL",z,x)]),
+        ("CONG",n("APPLY_UF",node("S uf_proof_f FII"),x),[xy]),
+    ]:
+        debug(rule,children=eqs,args=[term]);debug(rule,children=[p],args=[term])
+        debug(rule,children=eqs)
+    u=node("B uf_proof_u B");bvl=n("BOUND_VAR_LIST",u)
+    body=n("OR",u,n("NOT",u));pattern=n("INST_PATTERN_LIST",n("INST_PATTERN",u))
+    quantified=n("FORALL",bvl,body,pattern)
+    debug("CONG",children=[n("EQUAL",body,u),n("EQUAL",pattern,pattern)],args=[quantified])
+    f,g=[node(f"S uf_proof_{s} FII") for s in ["g","h"]]
+    debug("HO_CONG",children=[n("EQUAL",f,g),xy])
+    debug("HO_CONG",children=[p]);debug("HO_CONG",children=[xy],args=[yes])
+    for rule,premise in [
+        ("TRUE_INTRO",p),("FALSE_INTRO",np),
+        ("TRUE_ELIM",n("EQUAL",p,yes)),("FALSE_ELIM",n("EQUAL",p,no)),
+        ("TRUE_ELIM",n("EQUAL",yes,p)),("FALSE_ELIM",n("EQUAL",no,p)),
+        ("TRUE_ELIM",n("EQUAL",p,no)),("FALSE_ELIM",n("EQUAL",p,yes)),
+        ("FALSE_INTRO",p),
+    ]:debug(rule,children=[premise])
+    for width in [1,8,65,129]:
+        bvx,bvy=[node(f"S uf_proof_bv{width}_{s} V{width}") for s in "xy"]
+        conversion=n("BITVECTOR_UBV_TO_INT",bvx)
+        debug("UBV_TO_INT_RANGE",args=[conversion]);debug("UBV_TO_INT_RANGE",args=[x])
+        op=node(f"U BITVECTOR_EXTRACT {width-1} 0")
+        debug("CONG",children=[n("EQUAL",bvx,bvy)],args=[n("BITVECTOR_EXTRACT",op,bvx)])
+    for rule in ["REFL","CONG","NARY_CONG","PAIRWISE_CONG","HO_CONG","UBV_TO_INT_RANGE"]:
+        lines.append(f"PC inspect {rule}")
     lines.append("PC reset")
     core=["SCOPE","REFL","SYMM","TRANS","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM"]
     def register():

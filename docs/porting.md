@@ -1117,8 +1117,8 @@ compare. Meanwhile:
   first-registration wins, trusted callbacks, reset, all four proof-check
   modes, lazy verification and rule-check statistics are covered. Small rule
   callbacks isolate framework behavior; the corpus also registers the
-  production Boolean rule checker on both sides. Native tests check that fatal
-  paths abort (using subprocesses), including mismatched conclusions, unclosed
+  production Boolean and UF rule checkers on both sides. Native tests check that
+  fatal paths abort (using subprocesses), including mismatched conclusions, unclosed
   scopes, invalid trusted levels and cycles under eager checking. Proof
   serialization, the rewrite database link and the remaining conversion
   generators wait for their dependencies.
@@ -1135,7 +1135,23 @@ compare. Meanwhile:
   registrations (`SAT_REFUTATION`, `DRAT_REFUTATION`, `SAT_EXTERNAL_PROVE`)
   retain cvc5's placeholder conclusions; they do not verify an external
   certificate or authorize `unsat`. Every emitted `unsat` still requires
-  pathos acceptance. The next production checker is UF/equality.
+  pathos acceptance.
+
+  `src/theory/uf/proof_checker.{h,cpp}` is ported with 12 safe-mode rules:
+  reflexivity, equality/disequality symmetry, ordered transitivity, congruence
+  (ordinary, n-ary, pairwise and internal application), Boolean equality
+  introduction/elimination, and unsigned BV-to-integer bounds.
+  Congruence preserves parameterized operators and closure variable lists.
+  `src/theory/arith/arith_utilities` now includes `mkInRange` and
+  `ubvToIntRange`, using an arbitrary-precision upper bound of `2^width`.
+  Focused regressions exercise real proof-manager dispatch, indexed BV
+  operators, quantifier patterns, function-operator substitutions and the
+  bounds through 129 bits; the existing daily proof corpus includes the UF
+  rules too. `HO_CONG` is retained: the conversion proof generator uses its
+  explicit `APPLY_UF` kind argument when a function operator changes.
+  `HO_APP_ENCODE` is omitted: its only producer is `HoExtension`, created only
+  in higher-order logic, which the safe binary rejects. The generic internal
+  HO_APPLY conversion utilities remain.
 
   `proof-pedantic` is expert, defaults to zero and is never set internally;
   its nonzero failure paths are omitted. Trusted rule levels still have to
