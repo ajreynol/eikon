@@ -1,6 +1,7 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
 //! ported conclusions of string rules ask for, and the ProofRewriteRule ones
-//! used by the ported UF, Boolean, arithmetic and BV named rules, in header order.
+//! used by the ported UF, Boolean, arithmetic, BV and string named rules, in
+//! header order.
 //!
 //! This is an incremental port: the other proof rules, the other custom and RARE
 //! rewrite identifiers and AnnotationId wait for their users and the rewrite
@@ -49,4 +50,35 @@ pub enum ProofRewriteRule {
     BV_SMULO_ELIM,
     BV_BITWISE_SLICING,
     BV_REPEAT_ELIM,
+    STR_CTN_MULTISET_SUBSET,
+    MACRO_STR_EQ_LEN_UNIFY_PREFIX,
+    MACRO_STR_EQ_LEN_UNIFY,
+    MACRO_STR_SPLIT_CTN,
+    MACRO_STR_STRIP_ENDPOINTS,
+    STR_OVERLAP_SPLIT_CTN,
+    STR_OVERLAP_ENDPOINTS_CTN,
+    STR_OVERLAP_ENDPOINTS_INDEXOF,
+    STR_OVERLAP_ENDPOINTS_REPLACE,
+    MACRO_STR_COMPONENT_CTN,
+    MACRO_STR_CONST_NCTN_CONCAT,
+    MACRO_STR_IN_RE_INCLUSION,
+    MACRO_RE_INTER_UNION_CONST_ELIM,
+    SEQ_EVAL_OP,
+    STR_INDEXOF_RE_EVAL,
+    STR_REPLACE_RE_EVAL,
+    STR_REPLACE_RE_ALL_EVAL,
+    RE_LOOP_ELIM,
+    RE_EQ_ELIM,
+    MACRO_RE_INTER_UNION_INCLUSION,
+    RE_INTER_INCLUSION,
+    RE_UNION_INCLUSION,
+    STR_IN_RE_EVAL,
+    STR_IN_RE_CONSUME,
+    STR_IN_RE_CONCAT_STAR_CHAR,
+    STR_IN_RE_SIGMA,
+    STR_IN_RE_SIGMA_STAR,
+    MACRO_SUBSTR_STRIP_SYM_LENGTH,
+    MACRO_STR_INDEXOF_STRIP_SYM_LENGTH,
+    MACRO_STR_INDEXOF_STRIP_CONST_PREFIX,
+    MACRO_STR_CTN_CONST_SPLIT,
 }

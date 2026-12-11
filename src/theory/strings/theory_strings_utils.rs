@@ -91,11 +91,11 @@ pub mod utils {
     /// when n = "", c is { "" }
     ///
     /// Also applies to regular expressions (re.++ above).
-    pub fn getConcat(n: &Node, c: &mut Vec<Node>) {
+    pub fn getConcat(n: &TNode, c: &mut Vec<Node>) {
         if matches!(n.getKind(), Kind::STRING_CONCAT | Kind::REGEXP_CONCAT) {
             c.extend(n.begin().map(Node::from));
         } else {
-            c.push(n.clone());
+            c.push(Node::from(n));
         }
     }
 

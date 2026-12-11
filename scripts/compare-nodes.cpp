@@ -31,6 +31,29 @@
 //                               print the new skolems
 //   SU overlap c d rev          getSufficientNonEmptyOverlap
 //   SU ext k a b                getExtensionalityConclusion; push
+//   ST action i...              the string rewriter that RI strings makes and
+//                               its StringsEntail, as follows
+//   ST contains|infer a b       checkContains, inferEqsFromContains; push,
+//                               possibly null, like all the results below
+//   ST empty|homogeneous a      getStringOrEmpty, checkHomogeneousString; push
+//   ST nonempty a; lengthone a  checkNonEmpty; checkLengthOne, both ways
+//   ST multiset a b             checkMultisetSubset
+//   ST list c i...              canConstantContainList
+//   ST component ext|base rem|- dir n a... b...     componentContains(Ext) on
+//                               the n components a... and on b...; print what
+//                               is left of a..., the prefix and the suffix
+//   ST strip dir strict|- n a... curr     stripSymbolicLength; push curr
+//   ST endpoints dir n a... b...          stripConstantEndpoints
+//   ST substr i                 StringsEntail::rewriteViaMacroSubstrStripSymLength;
+//                               push, and print the Rewrite and both outputs
+//   ST eqext|lengthpreserve|indexofprefix i     rewriteEqualityExt,
+//                               lengthPreserveRewrite, rewriteIndexofNormPrefix
+//   ST suffix t n               mkSuffixFrom; push
+//   ST match s r                firstMatch
+//   ST stripendpoints i         rewriteViaMacroStrStripEndpoints; push
+//   ST constelim i              rewriteViaMacroReInterUnionConstElim; push
+//   ST indexofsym|indexofconst i ctn|-    rewriteViaMacroStrIndexofStripSymLength
+//                               and ...StripConstPrefix; push
 //   SR new                      a RegExpEntail without a rewriter
 //   SR action engine i          engine is an index or r (temporary, with rewriter)
 //   SR lower|upper engine i     getConstantBoundLengthForRegexp; push, possibly null
@@ -81,7 +104,9 @@
 //   AC identity|zero K type neutral/absorbing element; push, possibly null
 //   AC absorb i             isAbsorb with its operator's actual zero element
 //   RI arith                 enable arithmetic, UF, BV, Boolean and builtin rewriting
-//   RA p|q i                 arithmetic pre/post response, without retaining it
+//   RI strings               all of these and those of strings
+//   RA|RS p|q i              arithmetic/strings pre/post response, without
+//                            retaining it
 //   AX eq|bv i               extended equality / inequality-to-BV rewriting; push
 //   AF can|flat|collect i K... flatten predicate, ordered leaves/coefficient pairs
 //   AF node i K...           flatten node constructor; push
@@ -258,9 +283,10 @@
 //   BC <rule> <kind> <i>  BV ApplyRuleToChildren, kind AND/CONCAT
 //   BL <i>               BV LinearRewriteStrategy with 20 core/eval slots
 //   BN <i>                Boolean NNF normalization; retain result
-//   UR <d|b|v|a|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
-//   RF <d|b|v|a|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
+//   UR <d|b|v|a|s|r> <rule> <i>    named rule, directly (UF/Boolean/BV) or via core; retain result
+//   RF <d|b|v|a|s|r> <ctx> <a> <b> find named rule, directly (UF/Boolean/BV) or via core
 //   EVR ...               EV with the configured rewriter
+//   EVP ...               EV, by the evaluator as the pin has it
 //   NC <i>                identity NodeConverter, pushed
 //   CS <i>                SubtypeElimNodeConverter, pushed
 //   SH <i>                ElimShadowNodeConverter::eliminateShadow, pushed
@@ -386,15 +412,24 @@
 #include "util/string.h"
 #include "util/uninterpreted_sort_value.h"
 #include "theory/strings/skolem_cache.h"
+#include "theory/strings/strings_entail.h"
+#include "theory/strings/strings_rewriter.h"
 #include "theory/strings/theory_strings_utils.h"
-// compare-nodes links cvc5's regexp_entail.cpp twice: with one correction
-// under its own name, which is what everything else calls, and as it is under
-// this one.
+// compare-nodes links cvc5's regexp_entail.cpp and evaluator.cpp twice: with
+// one correction under their own names, which is what everything else calls,
+// and as they are under these.
 #include "theory/strings/regexp_entail.h"
 #undef CVC5__THEORY__STRINGS__REGEXP_ENTAIL_H
 #define RegExpEntail RegExpEntailPinned
 #include "theory/strings/regexp_entail.h"
 #undef RegExpEntail
+#include "theory/evaluator.h"
+#undef CVC5__THEORY__EVALUATOR_H
+#define Evaluator EvaluatorPinned
+#define EvalResult EvalResultPinned
+#include "theory/evaluator.h"
+#undef Evaluator
+#undef EvalResult
 
 using namespace cvc5::internal;
 
@@ -1117,6 +1152,37 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "ARITH_STRING_PRED_ENTAIL") return cvc5::ProofRewriteRule::ARITH_STRING_PRED_ENTAIL;
   if (s == "ARITH_STRING_PRED_SAFE_APPROX") return cvc5::ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX;
 
+  if (s == "RE_LOOP_ELIM") return cvc5::ProofRewriteRule::RE_LOOP_ELIM;
+  if (s == "RE_EQ_ELIM") return cvc5::ProofRewriteRule::RE_EQ_ELIM;
+  if (s == "MACRO_RE_INTER_UNION_INCLUSION") return cvc5::ProofRewriteRule::MACRO_RE_INTER_UNION_INCLUSION;
+  if (s == "STR_IN_RE_EVAL") return cvc5::ProofRewriteRule::STR_IN_RE_EVAL;
+  if (s == "STR_IN_RE_CONSUME") return cvc5::ProofRewriteRule::STR_IN_RE_CONSUME;
+  if (s == "STR_IN_RE_CONCAT_STAR_CHAR") return cvc5::ProofRewriteRule::STR_IN_RE_CONCAT_STAR_CHAR;
+  if (s == "STR_IN_RE_SIGMA") return cvc5::ProofRewriteRule::STR_IN_RE_SIGMA;
+  if (s == "STR_IN_RE_SIGMA_STAR") return cvc5::ProofRewriteRule::STR_IN_RE_SIGMA_STAR;
+  if (s == "MACRO_SUBSTR_STRIP_SYM_LENGTH") return cvc5::ProofRewriteRule::MACRO_SUBSTR_STRIP_SYM_LENGTH;
+  if (s == "MACRO_STR_INDEXOF_STRIP_SYM_LENGTH") return cvc5::ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_SYM_LENGTH;
+  if (s == "MACRO_STR_INDEXOF_STRIP_CONST_PREFIX") return cvc5::ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX;
+  if (s == "MACRO_STR_CTN_CONST_SPLIT") return cvc5::ProofRewriteRule::MACRO_STR_CTN_CONST_SPLIT;
+  if (s == "STR_CTN_MULTISET_SUBSET") return cvc5::ProofRewriteRule::STR_CTN_MULTISET_SUBSET;
+  if (s == "MACRO_STR_EQ_LEN_UNIFY_PREFIX") return cvc5::ProofRewriteRule::MACRO_STR_EQ_LEN_UNIFY_PREFIX;
+  if (s == "MACRO_STR_EQ_LEN_UNIFY") return cvc5::ProofRewriteRule::MACRO_STR_EQ_LEN_UNIFY;
+  if (s == "STR_INDEXOF_RE_EVAL") return cvc5::ProofRewriteRule::STR_INDEXOF_RE_EVAL;
+  if (s == "STR_REPLACE_RE_EVAL") return cvc5::ProofRewriteRule::STR_REPLACE_RE_EVAL;
+  if (s == "STR_REPLACE_RE_ALL_EVAL") return cvc5::ProofRewriteRule::STR_REPLACE_RE_ALL_EVAL;
+  if (s == "MACRO_STR_CONST_NCTN_CONCAT") return cvc5::ProofRewriteRule::MACRO_STR_CONST_NCTN_CONCAT;
+  if (s == "MACRO_STR_IN_RE_INCLUSION") return cvc5::ProofRewriteRule::MACRO_STR_IN_RE_INCLUSION;
+  if (s == "MACRO_STR_STRIP_ENDPOINTS") return cvc5::ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS;
+  if (s == "MACRO_STR_SPLIT_CTN") return cvc5::ProofRewriteRule::MACRO_STR_SPLIT_CTN;
+  if (s == "MACRO_RE_INTER_UNION_CONST_ELIM") return cvc5::ProofRewriteRule::MACRO_RE_INTER_UNION_CONST_ELIM;
+  if (s == "MACRO_STR_COMPONENT_CTN") return cvc5::ProofRewriteRule::MACRO_STR_COMPONENT_CTN;
+  if (s == "SEQ_EVAL_OP") return cvc5::ProofRewriteRule::SEQ_EVAL_OP;
+  if (s == "RE_INTER_INCLUSION") return cvc5::ProofRewriteRule::RE_INTER_INCLUSION;
+  if (s == "RE_UNION_INCLUSION") return cvc5::ProofRewriteRule::RE_UNION_INCLUSION;
+  if (s == "STR_OVERLAP_SPLIT_CTN") return cvc5::ProofRewriteRule::STR_OVERLAP_SPLIT_CTN;
+  if (s == "STR_OVERLAP_ENDPOINTS_CTN") return cvc5::ProofRewriteRule::STR_OVERLAP_ENDPOINTS_CTN;
+  if (s == "STR_OVERLAP_ENDPOINTS_INDEXOF") return cvc5::ProofRewriteRule::STR_OVERLAP_ENDPOINTS_INDEXOF;
+  if (s == "STR_OVERLAP_ENDPOINTS_REPLACE") return cvc5::ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE;
   if (s == "MACRO_BOOL_NNF_NORM") return cvc5::ProofRewriteRule::MACRO_BOOL_NNF_NORM;
   if (s == "MACRO_BOOL_EQ_CONST_EQ") return cvc5::ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ;
   if (s == "NONE") return cvc5::ProofRewriteRule::NONE;
@@ -1143,6 +1209,13 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "BV_BITWISE_SLICING") return cvc5::ProofRewriteRule::BV_BITWISE_SLICING;
   if (s == "BV_REPEAT_ELIM") return cvc5::ProofRewriteRule::BV_REPEAT_ELIM;
   std::abort();
+}
+
+/** Whether the overlap rule id may read n's arguments as concatenations. */
+static bool overlapsConcatenations(cvc5::ProofRewriteRule id, const Node& n)
+{
+  if (n.getNumChildren() < 2 || n[0].getKind() != Kind::STRING_CONCAT) { return false; }
+  return id == cvc5::ProofRewriteRule::STR_OVERLAP_SPLIT_CTN || n[1].getKind() == Kind::STRING_CONCAT;
 }
 
 template <theory::bv::RewriteRuleId RULE>
@@ -1333,6 +1406,9 @@ int main()
   std::unique_ptr<Env> arithEnv;
   std::unique_ptr<theory::arith::OperatorElim> opElim;
   std::unique_ptr<theory::arith::ArithRewriter> arith;
+  std::unique_ptr<theory::strings::ArithEntail> stringsArithEntail;
+  std::unique_ptr<theory::strings::StringsEntail> stringsEntail;
+  std::unique_ptr<theory::strings::StringsRewriter> strings;
   theory::Rewriter rr(&nm);
   std::string line;
   while (std::getline(std::cin, line))
@@ -1453,6 +1529,71 @@ int main()
         }
       }
       std::cout << "su= " << n.getId(); ids("new",newSkolems); std::cout << " p= " << n << "\n"; live.push_back(n); continue;
+    }
+    if (op == "ST") {
+      using theory::strings::StringsEntail;
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      auto ids=[](const char* name,const std::vector<Node>& v) {std::cout << " " << name << ":" << v.size(); for (const Node& n:v) std::cout << " " << n.getId();};
+      auto read=[&](size_t n,std::vector<Node>& a,std::vector<Node>& b) {size_t i; while (in >> i) (a.size() < n ? a : b).push_back(live[i]);};
+      auto retain=[&](const Node& n) {std::cout << " p= " << n << "\n"; live.push_back(n);};
+      StringsEntail& se=*stringsEntail;
+      if (action == "component") {
+        std::string ext,rem; int dir; size_t n; in >> ext >> rem >> dir >> n;
+        std::vector<Node> n1,n2,nb,ne; read(n,n1,n2);
+        int r=ext == "ext" ? se.componentContainsExt(n1,n2,nb,ne,rem == "rem",dir) : se.componentContains(n1,n2,nb,ne,rem == "rem",dir);
+        std::cout << "st= at:" << r; ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
+      }
+      if (action == "endpoints") {
+        int dir; size_t n; in >> dir >> n;
+        std::vector<Node> n1,n2,nb,ne; read(n,n1,n2);
+        bool r=StringsEntail::stripConstantEndpoints(n1,n2,nb,ne,dir);
+        std::cout << "st= " << tf(r); ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
+      }
+      if (action == "strip") {
+        int dir; std::string strict; size_t n; in >> dir >> strict >> n;
+        std::vector<Node> n1,nr,last; read(n,n1,last); Node curr=last[0];
+        bool r=se.stripSymbolicLength(n1,nr,dir,curr,strict == "strict");
+        std::cout << "st= " << tf(r) << " " << curr.getId(); ids("n1",n1); ids("nr",nr); retain(curr); continue;
+      }
+      if (action == "list") {
+        std::vector<Node> c,l; read(1,c,l); int first=0,last=0;
+        bool r=StringsEntail::canConstantContainList(c[0],l,first,last);
+        std::cout << "st= " << tf(r) << " first:" << first << " last:" << last << "\n"; continue;
+      }
+      size_t i,j=0; std::string flag; in >> i;
+      if (action == "nonempty") {std::cout << "st= " << tf(se.checkNonEmpty(live[i])) << "\n"; continue;}
+      if (action == "lengthone") {std::cout << "st= " << tf(se.checkLengthOne(live[i])) << tf(se.checkLengthOne(live[i],true)) << "\n"; continue;}
+      Node n; std::vector<Node> ch1,ch2,ch3;
+      if (action == "substr") {
+        theory::strings::Rewrite rule=theory::strings::Rewrite::NONE;
+        n=se.rewriteViaMacroSubstrStripSymLength(live[i],rule,ch1,ch2);
+        std::cout << "st= " << n.getId() << " rule:" << rule; ids("ch1",ch1); ids("ch2",ch2);
+      }
+      else if (action == "stripendpoints") {n=strings->rewriteViaMacroStrStripEndpoints(live[i],ch1,ch2,ch3); std::cout << "st= " << n.getId(); ids("nb",ch1); ids("nrem",ch2); ids("ne",ch3);}
+      else if (action == "constelim") {Node conflict; n=strings->rewriteViaMacroReInterUnionConstElim(live[i],conflict); std::cout << "st= " << n.getId() << " " << conflict.getId();}
+      else if (action == "indexofsym") {in >> flag; n=strings->rewriteViaMacroStrIndexofStripSymLength(live[i],ch1,ch2,flag == "ctn"); std::cout << "st= " << n.getId(); ids("ch1",ch1); ids("ch2",ch2);}
+      else if (action == "indexofconst") {in >> flag; n=strings->rewriteViaMacroStrIndexofStripConstPrefix(live[i],flag == "ctn"); std::cout << "st= " << n.getId();}
+      else {
+        if (action == "empty") n=se.getStringOrEmpty(live[i]);
+        else if (action == "homogeneous") n=StringsEntail::checkHomogeneousString(live[i]);
+        else if (action == "eqext") n=strings->rewriteEqualityExt(live[i]);
+        else if (action == "lengthpreserve") n=strings->lengthPreserveRewrite(live[i]);
+        else if (action == "indexofprefix") n=strings->rewriteIndexofNormPrefix(live[i]);
+        else {
+          in >> j;
+          if (action == "multiset") {std::cout << "st= " << tf(StringsEntail::checkMultisetSubset(live[i],live[j])) << "\n"; continue;}
+          // only constant regular expressions may be matched, as cvc5's callers check
+          if (action == "match" && !theory::strings::RegExpEntail::isConstRegExp(live[j])) {std::cout << "st= nonconstant\n"; continue;}
+          if (action == "match") {auto m=strings->firstMatch(live[i],live[j]); std::cout << "st= from:" << m.first << " to:" << m.second << "\n"; continue;}
+          if (action == "contains") n=se.checkContains(live[i],live[j]);
+          else if (action == "infer") n=se.inferEqsFromContains(live[i],live[j]);
+          else if (action == "suffix") n=strings->mkSuffixFrom(live[i],live[j]);
+          else throw std::runtime_error("unknown string rewriter operation");
+        }
+        std::cout << "st= " << n.getId();
+      }
+      retain(n); continue;
     }
     if (op == "SR") {
       using theory::strings::RegExpEntail;
@@ -1882,19 +2023,28 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith"))
+      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
       }
-      if (mode == "bv" || mode == "arith")
+      if (mode == "bv" || mode == "arith" || mode == "strings")
       {
         if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
       }
-      if (mode == "arith") {
+      if (mode == "arith" || mode == "strings") {
         if (!arith) { arithEnv.reset(new Env(&nm,nullptr)); opElim.reset(new theory::arith::OperatorElim(*arithEnv)); arith.reset(new theory::arith::ArithRewriter(&nm,*opElim,false)); }
         rr.registerTheoryRewriter(theory::THEORY_ARITH,arith.get());
+      }
+      if (mode == "strings") {
+        // as TheoryStrings makes them in safe mode, without strings-rec-arith-approx
+        if (!strings) {
+          stringsArithEntail.reset(new theory::strings::ArithEntail(&nm,nullptr,false));
+          stringsEntail.reset(new theory::strings::StringsEntail(&rr,*stringsArithEntail));
+          strings.reset(new theory::strings::StringsRewriter(&nm,*stringsArithEntail,*stringsEntail,nullptr));
+        }
+        rr.registerTheoryRewriter(theory::THEORY_STRINGS,strings.get());
       }
       std::cout << "-\n";
       continue;
@@ -1906,16 +2056,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU" || op == "RV" || op == "RA")
+    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
+      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -1928,7 +2078,7 @@ int main()
       std::cout << "nt= " << c.convertType(live[i].getType()).getId() << "\n";
       continue;
     }
-    if (op == "EV" || op == "EVR")
+    if (op == "EV" || op == "EVR" || op == "EVP")
     {
       uint32_t alpha;
       size_t i, count, a, v;
@@ -1942,7 +2092,9 @@ int main()
       }
       std::unordered_map<Node, Node> visited;
       while (in >> a >> v) { visited[live[a]] = live[v]; }
-      Node r = theory::Evaluator(op == "EVR" ? &rr : nullptr, alpha).eval(live[i], args, vals, visited);
+      if (live[i].isNull()) { std::cout << "ev= null\n"; continue; }
+      Node r = op == "EVP" ? theory::EvaluatorPinned(nullptr, alpha).eval(live[i], args, vals, visited)
+                           : theory::Evaluator(op == "EVR" ? &rr : nullptr, alpha).eval(live[i], args, vals, visited);
       if (r.isNull()) { std::cout << "ev= null\n"; }
       else { std::cout << "ev= " << r.getId() << " p= " << r << "\n"; }
       continue;
@@ -2389,7 +2541,12 @@ int main()
       size_t i;
       in >> mode >> rule >> i;
       auto id = rewriteRuleOf(rule);
-      n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      // The correction to "The overlap rules take any term for a concatenation"
+      // (docs/cvc5-changes.md). Mode 'p' runs the rule as it is at the pin.
+      bool skip = mode == 's' && rule.rfind("STR_OVERLAP_", 0) == 0
+                  && !overlapsConcatenations(id, live[i]);
+      if (skip) n = Node::null();
+      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RW" || op == "CS" || op == "SH" || op == "NC")
     {

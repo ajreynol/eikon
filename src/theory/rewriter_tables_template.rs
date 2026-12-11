@@ -1,6 +1,6 @@
 // Port of src/theory/rewriter_tables_template.h. Filled by mkrewriter.py.
 
-impl<'a> Rewriter<'a> {
+impl Rewriter {
     fn getPreRewriteCache(&self, theoryId: TheoryId, node: &TNode) -> Node {
         match theoryId {
 ${pre_rewrite_get_cache}
@@ -25,12 +25,15 @@ ${post_rewrite_set_cache}
             _ => Unreachable!(),
         }
     }
-    pub fn new(nm: &NodeManager) -> Self {
-        Self {
-            d_nm: nm.this(), d_theoryRewriters: [None; THEORY_LAST.0 as usize],
-            d_nullTr: Vec::new(),
+    /// eikon: returned behind the `Rc` that owns it, so that `this` can give
+    /// others a `Weak` to it.
+    pub fn new(nm: &NodeManager) -> Rc<Self> {
+        Rc::new_cyclic(|this| Self {
+            d_self: this.clone(),
+            d_nm: nm.this(),
+            d_theoryRewriters: RefCell::new([const { None }; THEORY_LAST.0 as usize]),
             #[cfg(feature = "assertions")]
             d_rewriteStack: RefCell::default(),
-        }
+        })
     }
 }

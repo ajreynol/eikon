@@ -8,6 +8,8 @@
 //! Additional regressions exercise the
 //! no-rewriter contract and symbolic indexed applications.
 
+use std::rc::Rc;
+
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::evaluator::Evaluator;
 use eikon::util::hash::HashMap;
@@ -45,17 +47,17 @@ fn r#loop() {
     use eikon::theory::theory_id::*;
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let uf = TheoryUfRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
-        rr.registerTheoryRewriter(TheoryId(i), Some(&builtin));
+        rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
-    rr.registerTheoryRewriter(THEORY_BOOL, Some(&boolean));
-    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
+    rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
     let bv64Type = nm.mkBitVectorType(64);
     let w = NodeManager::mkBoundVar("w", &bv64Type);
     let x = NodeManager::mkBoundVar("x", &bv64Type);
@@ -192,4 +194,33 @@ fn real_constants_keep_their_type() {
     let r: Node = Evaluator::new(None, None).eval(&sum, &[], &[], None);
     assert_eq!(r, nm.mkConstReal(&Rational::from(2)));
     assert_eq!(r.getKind(), Kind::CONST_RATIONAL);
+}
+
+/// See "The evaluator takes the start of str.indexof modulo 2^32" in
+/// docs/cvc5-changes.md.
+#[test]
+fn indexof_start_beyond_32_bits() {
+    let nm = NodeManager::new();
+    let ab = nm.mkConst(&String::new_str("AB", None));
+    let b = nm.mkConst(&String::new_str("B", None));
+    let empty = nm.mkConst(&String::new_str("", None));
+    let eval = Evaluator::new(None, None);
+    let indexof = |t: &Node, start: i64| {
+        let start = nm.mkConstInt(&Rational::from(start));
+        let n = nm.mkNode(Kind::STRING_INDEXOF, (&ab, t, &start));
+        eval.eval(&n, &[], &[], None)
+    };
+    let int = |i: i64| nm.mkConstInt(&Rational::from(i));
+    for (start, ofB, ofEmpty) in [
+        (-1, -1, -1),
+        (0, 1, 0),
+        (1, 1, 1),
+        (2, -1, 2),
+        (3, -1, -1),
+        (1 << 32, -1, -1),
+        ((1 << 32) + 1, -1, -1),
+    ] {
+        assert_eq!(indexof(&b, start), int(ofB), "{start}");
+        assert_eq!(indexof(&empty, start), int(ofEmpty), "{start}");
+    }
 }

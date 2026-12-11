@@ -1,5 +1,7 @@
 //! ArithEntail regressions and semantic checks; no upstream test counterpart.
 
+use std::rc::Rc;
+
 use eikon::expr::sequence::Sequence;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::strings::arith_entail::ArithEntail;
@@ -39,13 +41,13 @@ fn recursive_entailment_stops_when_rewriting_restores_the_original_product() {
     use eikon::theory::rewriter::Rewriter;
     use eikon::theory::theory_id::*;
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let arith = ArithRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let arith = Rc::new(ArithRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
-        rr.registerTheoryRewriter(TheoryId(i), Some(&builtin));
+        rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(&arith));
+    rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
     let ae = ArithEntail::new(&nm, Some(&rr), Some(true));
     let x = NodeManager::mkBoundVar("x", &nm.integerType());
     let y = NodeManager::mkBoundVar("y", &nm.integerType());
@@ -179,7 +181,7 @@ fn constant_bounds_and_removable_summands_preserve_failure_outputs() {
         assert_eq!(ae.getConstantBound(&len, None), zero);
         assert!(ae.getConstantBound(&len, Some(false)).isNull());
     }
-    let term = ae.rewriteArith(&nm.mkNode(Kind::ADD, (&one, &len)));
+    let term = ae.rewriteArith(&mut nm.mkNode(Kind::ADD, (&one, &len)));
     assert_eq!(ae.getConstantBound(&term, None), one);
     let mut ys = vec![len.clone(), other.clone(), one.clone()];
     let mut removed = Vec::new();
@@ -233,7 +235,7 @@ fn approximation_witnesses_are_nonnegative_lower_bounds_on_concrete_values() {
     for recursive in [false, true] {
         let ae = ArithEntail::new(&nm, None, Some(recursive));
         for term in &terms {
-            let ar = ae.rewriteArith(term);
+            let ar = ae.rewriteArith(&mut term.clone());
             let witness = ae.findApprox(&ar, None);
             assert!(!witness.isNull(), "no witness for {}", term.toString());
             assert_eq!(ae.findApprox(&ar, None), witness);

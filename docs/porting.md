@@ -306,6 +306,19 @@ how the comparisons treat them:
   answer comes, and which model. compare-nodes links cvc5's side with the suggested change, and
   `--regexp-entail` also runs the code at the pin and lets only it miss
   inclusions.
+- The four `STR_OVERLAP_*` rules rewrite only concatenations, where cvc5 also
+  takes other terms with as many children for them, and can then change a
+  term's value, or crash ("The overlap rules take any term for a
+  concatenation"). No input shows it in cvc5. `--strings-rewriter` asks
+  cvc5's side for these rules on concatenations only, and checks in isolated
+  processes that cvc5 is wrong on two other terms and that eikon does not
+  rewrite them.
+- The evaluator evaluates `str.indexof` from a start beyond the string to -1,
+  where cvc5 takes the start modulo 2^32 ("The evaluator takes the start of
+  `str.indexof` modulo 2^32"). Answers do not change, as the rewriter is
+  right, but eikon can justify a rewrite by evaluation where cvc5's proof has
+  a trusted step. compare-nodes links cvc5's side with the suggested change,
+  and `--evaluator` also runs the evaluator at the pin.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -770,22 +783,19 @@ compare. Meanwhile:
   while the two primitive rules remain unregistered, as in cvc5. Their proof
   rule identifiers and printed names are included in compare-generated.
 
-  Both drivers can supply the ported rewriter or no rewriter; string theory
-  rewriting still uses builtin identity cases. Long-lived no-rewriter engines
-  test cache reuse, while borrowed-rewriter engines are temporary so the
-  driver's mutable registration does not overlap a Rust borrow. Native tests
-  also keep a borrowed rewriter for an entire entailment engine. The class's
-  two lifetimes follow Evaluator's borrowed-rewriter convention, and the
-  caches use the shared-state RefCell convention. The source's first-monomial
+  Both drivers can supply the ported rewriter or no rewriter; in this mode,
+  string terms keep the builtin rewriter. Long-lived engines without a
+  rewriter test cache reuse; engines with one are temporary in the drivers,
+  and last for a whole test in the native tests. The caches use the
+  shared-state RefCell convention. The source's first-monomial
   greedy approximation choice is retained. Conversion-proof bookkeeping in
   rewriteLengthIntro waits for proof generators; the complete term
   transformation is ported, including intermediate flattened-length nodes.
   Native tests port the two ArithEntail cases from sequences_rewriter_white
   and check approximation witnesses under concrete substitutions. The mode
   has the same assertion-only self-check option. It separately reproduces
-  the two documented reference crashes; it excludes recursive borrowed
-  rewriting of nonlinear products from ordinary id comparisons. The string
-  entailment helpers and sequence rewriter are the next consumers.
+  the two documented reference crashes; it excludes recursive rewriting
+  of nonlinear products from ordinary id comparisons.
 
   `scripts/compare-nodes --words` compares all of
   `src/theory/strings/word.{h,cpp}`: empty/flattened constants, lengths,
@@ -803,7 +813,7 @@ compare. Meanwhile:
   Unicode extraction, split direction/ties/failures and empty/nonconstant cases.
   Optional substring lengths and search starts follow the existing String and
   Sequence overload convention. This mode has the same assertion-only
-  self-check option. StringsEntail and SequencesRewriter remain ahead.
+  self-check option.
 
   `scripts/compare-nodes --regexp-entail` compares
   `src/theory/strings/regexp_entail.{h,cpp}` and, through it,
@@ -838,6 +848,32 @@ compare. Meanwhile:
   conclusions on all short strings that satisfy their premises, with each
   skolem replaced by the term it purifies. This mode has the same
   assertion-only self-check option.
+
+  `scripts/compare-nodes --strings-rewriter` compares
+  `src/theory/strings/strings_entail.{h,cpp}`,
+  `sequences_rewriter.{h,cpp}` and `strings_rewriter.{h,cpp}`, which are
+  complete but for the statistics of the rewrites, which wait for the
+  statistics registry. The rewriters are set up as the theory of strings sets
+  them up in safe mode. The terms are those of cvc5's unit tests of these
+  files and some made for rewrites that the others miss, and then random ones
+  of strings, sequences of integers and regular expressions. Each is
+  rewritten in full, post- and pre-rewritten, rewritten by the named rules of
+  its kind, and passed to the entailment tests, always with the results
+  compared by id. With three seeds, 184 of the 188 reasons for a rewrite
+  (`Rewrite`) occur; `CTN_ITOS_NON_DIGIT`,
+  `CTN_SUBSTR`, `REPL_REPL2_INV_ID` and `SS_COMBINE_EQ` do not, as rewrites
+  tried before them apply to every term we tried for them.
+  The mode also checks what rewriting means: a term and what it is
+  rewritten to, also by a named rule, are evaluated under the same random
+  values for the variables, and must agree whenever both reach a value. That
+  is how the flaw in the overlap rules (above) showed on cvc5's side.
+  Inclusion visits a hash set of characters, so the terms for characters are
+  made first. Native tests port sequences_rewriter_white.cpp and
+  strings_rewriter_white.cpp. cvc5's compare the results of its extended
+  rewriter, which is not ported: the 57 pairs that need it are marked
+  (`sameExtendedNormalForm`), and for now are tested to differ under the
+  plain rewriter, as they do in cvc5. This mode has the same assertion-only
+  self-check option.
 
 ## Where a cvc5 file is in eikon
 
@@ -1151,6 +1187,17 @@ the derived order differs (a list truncated from the back, a hash map's
 element dropping its data before its key). src/context does so, and
 compare-nodes checks it with trackers. The term layer has not been audited
 for it yet.
+
+A parameter that C++ takes by value and the function assigns to is destroyed
+with the caller's full expression, not when the function returns, on the ABIs
+of macOS and Linux. The node first passed is freed at the assignment, the one
+last assigned at the end of that expression. In Rust such a parameter is a
+`&mut Node`, and the caller passes a temporary copy, `f(&mut x.clone())`,
+which lives exactly as long (`ArithEntail::rewriteArith`). Likewise a
+variable that C++ assigns again, in a loop for example, is one `let mut` in
+Rust and not a new binding each time, so that its old node dies at the
+assignment (`ArithEntail::inferZerosInSumGeq`). Both orders showed in
+comparisons: a node that dies later can be just past the 5000th.
 
 **Conventions** (decided):
 
@@ -1471,11 +1518,19 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   constructor, assignment and destructor become `Clone`, moves and drop;
   reading its fields uses accessors named for them (`d_rat()`), since safe
   Rust cannot read an inactive union member.
-- A borrowed theory rewriter is a reference with its caller's lifetime.
-  `Rewriter::d_theoryRewriters` stores those references, or an index into
-  `d_nullTr` for a no-op rewriter that it owns, so it holds no reference into
-  itself. The theory engine's mutual references remain undecided. Rewriter
-  cache tags use const generic integers for `TheoryId`'s payload, since a
+- The `Rewriter` is shared: `Rewriter::new` returns an `Rc<Rewriter>`. It
+  holds the theory rewriters registered with it as `Rc<dyn TheoryRewriter>`,
+  or an index into `d_nullTr` for a no-op rewriter that it owns. Whatever
+  holds a pointer back to the rewriter (`Evaluator`, `ArithEntail`,
+  `StringsEntail`, `SkolemCache`) holds a `Weak<Rewriter>`, takes an
+  `Option<&Rewriter>` when made, and upgrades it to call it. `ArithEntail` and
+  `StringsEntail`, which the string rewriter and the solvers of the theory
+  share by reference in cvc5, are `Rc`s. The reason is a cycle that no
+  lifetime can express: the rewriter holds the string rewriter, which holds
+  the entailment utilities, which call the rewriter. It replaces an earlier
+  rule, by which a theory rewriter was a reference with its caller's
+  lifetime. A `Weak` whose rewriter is gone is a bug, and panics.
+- Rewriter cache tags use const generic integers for `TheoryId`'s payload, since a
   user-defined type cannot be a const generic on stable Rust. Their lazy
   attribute ids are indexed by `(pre, theoryId)`: a static in a generic impl
   is shared by all instantiations in Rust.
@@ -1496,7 +1551,8 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
 - **Mutual references.** The theory engine, the theories, their inference
   managers and the equality engine hold pointers or references to one
   another. (A helper that points back to its owner only to be called by it,
-  `OptionsHandler`, is decided, above.)
+  `OptionsHandler`, and the rewriter with the utilities that call it, are
+  decided, above.)
 - **A case of inheritance** that the rule above does not cover: a
   `dynamic_cast` to a derived class. (An override that calls the version of
   a class it derives from, concrete or the trait's own, is decided, among

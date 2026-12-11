@@ -4,6 +4,8 @@
 //! two membership rewrites the upstream test needs, since the set rewriter
 //! is not ported yet. This isolates the core's explicit full-rewrite stack.
 
+use std::rc::Rc;
+
 use eikon::base::exception::catch;
 use eikon::smt::logic_exception::{LogicException, SafeLogicException};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -40,28 +42,24 @@ impl TheoryRewriter for MembershipRewriter {
     }
 }
 
-fn register<'a>(
-    rr: &mut Rewriter<'a>,
-    builtin: &'a dyn TheoryRewriter,
-    boolean: &'a dyn TheoryRewriter,
-) {
+fn register(rr: &Rewriter, builtin: &Rc<TheoryBuiltinRewriter>, boolean: &Rc<TheoryBoolRewriter>) {
     for i in 0..THEORY_LAST.0 {
-        rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
+        rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
-    rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
+    rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
 }
 
 #[test]
 fn deepFullRewrite() {
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let sets = MembershipRewriter {
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let sets = Rc::new(MembershipRewriter {
         base: TheoryRewriter_data::new(&nm),
-    };
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_SETS, Some(&sets));
+    });
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_SETS, Some(sets.clone()));
     let intType = nm.integerType();
     let setType = nm.mkSetType(&intType);
     let x = nm.getSkolemManager().mkDummySkolem("x", &intType, None);
@@ -85,10 +83,10 @@ fn deepFullRewrite() {
 #[test]
 fn boolean_rewrites_and_evaluation() {
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
     let x = NodeManager::mkBoundVar("x", &nm.booleanType());
     let y = NodeManager::mkBoundVar("y", &nm.booleanType());
     let t = nm.mkConst(&true);
@@ -120,10 +118,10 @@ fn boolean_rewrites_and_evaluation() {
 #[test]
 fn evaluation_and_rewriting_can_have_different_normal_forms() {
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
     let p = NodeManager::mkBoundVar("p", &nm.booleanType());
     let np = p.notNode();
     let n = p.iteNode(&nm.mkConst(&true), &np.orNode(&np));
@@ -154,7 +152,7 @@ fn identity_and_theory_specific_caches() {
 #[test]
 fn disabled_theory_exception() {
     let nm = NodeManager::new();
-    let mut rr = Rewriter::new(&nm);
+    let rr = Rewriter::new(&nm);
     rr.registerTheoryRewriter(THEORY_BOOL, None);
     let n = nm.mkNode(Kind::AND, (nm.mkConst(&true), nm.mkConst(&false)));
     let e = catch(|| rr.rewrite(&n)).unwrap_err();
@@ -187,11 +185,11 @@ fn pre_rewrite_type_check_precedes_cache_writes() {
         }
     }
     let nm = NodeManager::new();
-    let bad = TypeChanging {
+    let bad = Rc::new(TypeChanging {
         base: TheoryRewriter_data::new(&nm),
-    };
-    let mut rr = Rewriter::new(&nm);
-    rr.registerTheoryRewriter(THEORY_BOOL, Some(&bad));
+    });
+    let rr = Rewriter::new(&nm);
+    rr.registerTheoryRewriter(THEORY_BOOL, Some(bad.clone()));
     let n = nm.mkNode(Kind::AND, (nm.mkConst(&true), nm.mkConst(&false)));
     crate::ASSERT_DEATH!(1, rr.rewrite(&n), "Pre-rewriting does not preserve type");
 }
@@ -202,12 +200,12 @@ fn uf_beta_reduction_avoids_capture() {
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
     use eikon::util::hash::HashSet;
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let uf = TheoryUfRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
     let x = NodeManager::mkBoundVar("x", &nm.integerType());
     let y = NodeManager::mkBoundVar("y", &nm.integerType());
     let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, &x);
@@ -250,7 +248,7 @@ fn uf_lambda_normalization_and_eta() {
     use eikon::expr::node_algorithm::hasFreeVar;
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
     let nm = NodeManager::new();
-    let uf = TheoryUfRewriter::new(&nm);
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
     let ty = nm.integerType();
     let x = NodeManager::mkBoundVar("x", &ty);
     let y = NodeManager::mkBoundVar("y", &ty);
@@ -295,7 +293,7 @@ fn uf_conversion_elimination_preserves_values() {
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
     use eikon::{BitVector, IntToBitVector, Integer, ProofRewriteRule};
     let nm = NodeManager::new();
-    let uf = TheoryUfRewriter::new(&nm);
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
     let eval = Evaluator::new(None, None);
     let x = NodeManager::mkBoundVar("x", &nm.integerType());
     for width in [1, 4, 8, 64] {
@@ -334,7 +332,7 @@ fn uf_distinct_and_named_rule_contexts() {
     use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
     use eikon::{BitVector, ProofRewriteRule};
     let nm = NodeManager::new();
-    let uf = TheoryUfRewriter::new(&nm);
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
     let vars: Vec<Node> = (0..11)
         .map(|_| NodeManager::mkBoundVar("x", &nm.integerType()))
         .collect();
@@ -366,7 +364,7 @@ fn uf_distinct_and_named_rule_contexts() {
         uf.findRule(&impossible, &f, TheoryRewriteCtx::PRE_DSL),
         ProofRewriteRule::DISTINCT_CARD_CONFLICT
     );
-    let mut rr = Rewriter::new(&nm);
+    let rr = Rewriter::new(&nm);
     assert!(
         rr.rewriteViaRule(ProofRewriteRule::DISTINCT_FALSE, &dupe)
             .isNull()
@@ -375,7 +373,7 @@ fn uf_distinct_and_named_rule_contexts() {
         rr.findRule(&dupe, &f, TheoryRewriteCtx::PRE_DSL),
         ProofRewriteRule::NONE
     );
-    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
+    rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
     assert_eq!(
         rr.rewriteViaRule(ProofRewriteRule::DISTINCT_FALSE, &dupe),
         f
@@ -1463,12 +1461,12 @@ fn bv_full_rewriter_preserves_stage_order_and_deep_caches() {
     use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
     use eikon::{BitVector, BitVectorExtract};
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
     let c = NodeManager::mkBoundVar("c", &nm.mkBitVectorType(1));
     let d = NodeManager::mkBoundVar("d", &nm.mkBitVectorType(1));
     let zero = nm.mkConst(&BitVector::new(8, 0));
@@ -1504,12 +1502,12 @@ fn bv_full_constant_rewrites_match_integer_semantics() {
     use eikon::BitVector;
     use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
     for width in 1..=4 {
         let modulus = 1u64 << width;
         let mask = modulus - 1;
@@ -1623,12 +1621,12 @@ fn bv_named_rule_contexts_and_polynomial_equality() {
     use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
     use eikon::{BitVector, BitVectorRepeat, ProofRewriteRule};
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
     let x = NodeManager::mkBoundVar("x", &nm.mkBitVectorType(8));
     let y = NodeManager::mkBoundVar("y", &nm.mkBitVectorType(8));
     let one = nm.mkConst(&BitVector::new(8, 1));
@@ -1678,12 +1676,12 @@ fn bv_overflow_expansion_preserves_symbolic_and_constant_behavior() {
     use eikon::BitVector;
     use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
-    register(&mut rr, &builtin, &boolean);
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
+    register(&rr, &builtin, &boolean);
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
     let width = 4;
     let ty = nm.mkBitVectorType(width);
     let x = NodeManager::mkBoundVar("x", &ty);

@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use super::theory_strings_utils::utils;
 use crate::expr::bound_var_id::BoundVarId;
@@ -124,11 +124,11 @@ type SkolemCacheMap = BTreeMap<Node, BTreeMap<Node, BTreeMap<StringSkolemId, Nod
 ///
 /// eikon: many parts of the strings solver hold the one cache, so its methods
 /// take `&self`.
-pub struct SkolemCache<'a, 'b> {
+pub struct SkolemCache {
     /// the associated node manager
     d_nm: Rc<NodeManager>,
     /// the optional rewriter
-    d_rr: Option<&'a Rewriter<'b>>,
+    d_rr: Option<Weak<Rewriter>>,
     /// string type
     d_strType: TypeNode,
     /// Constant node zero
@@ -139,16 +139,16 @@ pub struct SkolemCache<'a, 'b> {
     d_allSkolems: RefCell<HashSet<Node>>,
 }
 
-impl<'a, 'b> SkolemCache<'a, 'b> {
+impl SkolemCache {
     /// Constructor.
     ///
     /// @param rr determines if we aggressively share Skolems based on rewriting or
     /// return the constants they are entailed to be equal to. This argument is
     /// optional.
-    pub fn new(nm: &NodeManager, rr: Option<&'a Rewriter<'b>>) -> Self {
+    pub fn new(nm: &NodeManager, rr: Option<&Rewriter>) -> Self {
         Self {
             d_nm: nm.this(),
-            d_rr: rr,
+            d_rr: rr.map(Rewriter::this),
             d_strType: nm.stringType(),
             d_zero: nm.mkConstInt(&Rational::from(0)),
             d_skolemCache: RefCell::default(),
@@ -387,7 +387,7 @@ impl<'a, 'b> SkolemCache<'a, 'b> {
     /// eikon: the rewritten form of a, which may be null, if there is a rewriter;
     /// cvc5 writes this out for each of a and b.
     fn rewrite(&self, a: &Node) -> Node {
-        match self.d_rr {
+        match Rewriter::upgrade(&self.d_rr) {
             Some(rr) if !a.isNull() => rr.rewrite(a),
             _ => a.clone(),
         }

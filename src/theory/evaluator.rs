@@ -10,6 +10,8 @@
 //! rejects string operands (docs/cvc5-changes.md, "Code that nothing reaches").
 //! Trace output is omitted, as in the safe build.
 
+use std::rc::Weak;
+
 use crate::expr::metakind::metakind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
@@ -81,15 +83,15 @@ impl EvalResult {
 }
 
 /// Evaluate a term under a substitution, returning null if it cannot evaluate.
-pub struct Evaluator<'a, 'b> {
-    d_rr: Option<&'a Rewriter<'b>>,
+pub struct Evaluator {
+    d_rr: Option<Weak<Rewriter>>,
     d_alphaCard: u32,
 }
 
-impl<'a, 'b> Evaluator<'a, 'b> {
-    pub fn new(rr: Option<&'a Rewriter<'b>>, alphaCard: Option<u32>) -> Self {
+impl Evaluator {
+    pub fn new(rr: Option<&Rewriter>, alphaCard: Option<u32>) -> Self {
         Self {
-            d_rr: rr,
+            d_rr: rr.map(Rewriter::this),
             d_alphaCard: alphaCard.unwrap_or(196608),
         }
     }
@@ -111,7 +113,7 @@ impl<'a, 'b> Evaluator<'a, 'b> {
                 results.insert(TNode::from(key), r);
                 if invalid {
                     let mut val = evalAsNode[&**value].clone();
-                    if let Some(rr) = self.d_rr {
+                    if let Some(rr) = Rewriter::upgrade(&self.d_rr) {
                         val = rr.rewrite(&val);
                     }
                     evalAsNode.insert(TNode::from(key), val);
@@ -121,7 +123,7 @@ impl<'a, 'b> Evaluator<'a, 'b> {
         let mut ret = self
             .evalInternal(n, args, vals, &mut evalAsNode, &mut results)
             .toNode(&n.getType(None));
-        if let Some(rr) = self.d_rr {
+        if let Some(rr) = Rewriter::upgrade(&self.d_rr) {
             if ret.isNull() {
                 ret = evalAsNode[n].clone();
             }
@@ -135,7 +137,7 @@ impl<'a, 'b> Evaluator<'a, 'b> {
         #[cfg(feature = "assertions")]
         if !ret.isNull()
             && ret.isConst()
-            && let Some(rr) = self.d_rr
+            && let Some(rr) = Rewriter::upgrade(&self.d_rr)
         {
             let expected = rr.rewrite(&n.substitute_iter(args, vals, None));
             Assert!(
@@ -208,7 +210,7 @@ impl<'a, 'b> Evaluator<'a, 'b> {
                     currNodeVal = vals[pos].clone();
                 } else {
                     currNodeVal = self.reconstruct(&currNodeVal, results, evalAsNode);
-                    if let Some(rr) = self.d_rr {
+                    if let Some(rr) = Rewriter::upgrade(&self.d_rr) {
                         currNodeVal = rr.rewrite(&currNodeVal);
                     } else if currNodeVal.getKind() == Kind::APPLY_INDEXED_SYMBOLIC {
                         let rr = TheoryBuiltinRewriter::rewriteApplyIndexedSymbolic(&currNodeVal);
@@ -470,7 +472,10 @@ impl<'a, 'b> Evaluator<'a, 'b> {
                     let s = results[&currNode[0]].d_str();
                     let x = results[&currNode[1]].d_str();
                     let i = results[&currNode[2]].d_rat().getNumerator();
-                    let r = if i.strictlyNegative() {
+                    // cvc5 does not compare i with the length of s, and takes it
+                    // modulo 2^32. See "The evaluator takes the start of
+                    // str.indexof modulo 2^32" in docs/cvc5-changes.md.
+                    let r = if i.strictlyNegative() || i > s.size() as u64 {
                         usize::MAX
                     } else {
                         s.find(x, Some(i.toUnsignedInt() as usize))

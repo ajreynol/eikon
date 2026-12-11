@@ -7,8 +7,8 @@
 //! `RE_INTER_CONST_RE_CONFLICT`, `SS_GEQ_ZERO_START_ENTAILS_EMP_S`,
 //! `SS_NON_ZERO_LEN_ENTAILS_OOB`, `SS_START_ENTAILS_ZERO_LEN`,
 //! `STR_EMP_REPL_EMP_R`, `STR_EMP_SUBSTR_ELIM`, `STR_REV_CONST`,
-//! `SEQ_NTH_EVAL_OOB`, `UNKNOWN` (docs/cvc5-changes.md,
-//! "Code that nothing reaches").
+//! `SEQ_NTH_EVAL_OOB`, `UNKNOWN`; and `RE_EMPTY_IN_STR_STAR`, whose case an
+//! earlier one covers (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::fmt;
 
@@ -76,7 +76,6 @@ pub enum Rewrite {
     RE_CONCAT_OPT,
     RE_CONCAT_PURE_ALLCHAR,
     RE_CONCAT_TO_CONTAINS,
-    RE_EMPTY_IN_STR_STAR,
     RE_IN_DIST_CHAR_STAR,
     RE_IN_SIGMA_STAR,
     RE_IN_CHAR_MODULUS_STAR,
@@ -274,7 +273,6 @@ impl Rewrite {
             Self::RE_CONCAT_OPT => "RE_CONCAT_OPT",
             Self::RE_CONCAT_PURE_ALLCHAR => "RE_CONCAT_PURE_ALLCHAR",
             Self::RE_CONCAT_TO_CONTAINS => "RE_CONCAT_TO_CONTAINS",
-            Self::RE_EMPTY_IN_STR_STAR => "RE_EMPTY_IN_STR_STAR",
             Self::RE_IN_DIST_CHAR_STAR => "RE_IN_DIST_CHAR_STAR",
             Self::RE_IN_SIGMA_STAR => "RE_IN_SIGMA_STAR",
             Self::RE_IN_CHAR_MODULUS_STAR => "RE_IN_CHAR_MODULUS_STAR",

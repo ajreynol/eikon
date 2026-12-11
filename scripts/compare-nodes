@@ -119,7 +119,7 @@ error.
 Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
-                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils]
+                              --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -165,43 +165,66 @@ def link_inputs():
     return inputs
 
 
-def corrected_regexp_entail():
-    """cvc5's regexp_entail.cpp with the change that docs/cvc5-changes.md
-    suggests in "Regular expression inclusion in a star forgets the
-    intersection case", which eikon has: what else is compared would otherwise
-    differ where a rewriter asks for an inclusion."""
-    with open(os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "regexp_entail.cpp")) as f:
-        text = f.read()
-    pinned = """    if (r1[0].getKind() == Kind::REGEXP_ALLCHAR)
+# Files of cvc5 that the driver links twice: corrected under cvc5's own names,
+# which is what the rest of cvc5 calls, and as they are at the pin under names
+# ending in Pinned. eikon has the corrections, so what else is compared would
+# otherwise differ wherever it reaches them. Each: the file, the classes to
+# rename, the text to correct, the corrected text.
+CORRECTED = [
+    # "Regular expression inclusion in a star forgets the intersection case"
+    ("theory/strings/regexp_entail.cpp", ["RegExpEntail"], """    if (r1[0].getKind() == Kind::REGEXP_ALLCHAR)
     {
       ret = true;
     }
     else
     {
-      ret = regExpIncludes("""
+      ret = regExpIncludes(""", """    if (ret || r1[0].getKind() == Kind::REGEXP_ALLCHAR)
+    {
+      ret = true;
+    }
+    else
+    {
+      ret = regExpIncludes("""),
+    # "The evaluator takes the start of str.indexof modulo 2^32"
+    ("theory/evaluator.cpp", ["Evaluator", "EvalResult"], """          Integer i = results[currNode[2]].d_rat.getNumerator();
+
+          if (i.strictlyNegative())
+""", """          Integer i = results[currNode[2]].d_rat.getNumerator();
+
+          if (i.strictlyNegative() || i > s_len)
+"""),
+]
+
+
+def corrected(path, pinned, correction):
+    """cvc5's file path with a change that docs/cvc5-changes.md suggests."""
+    with open(path) as f:
+        text = f.read()
     if text.count(pinned) != 1:
-        raise SystemExit("compare-nodes: regexp_entail.cpp has changed where it is to be corrected")
-    return text.replace(pinned, pinned.replace("if (", "if (ret || ", 1))
+        raise SystemExit(f"compare-nodes: {path} has changed where it is to be corrected")
+    return text.replace(pinned, correction)
 
 
 def build_driver():
     driver = os.path.join(OUT, "driver")
     source = os.path.join(ROOT, "scripts", "compare-nodes.cpp")
-    strings = os.path.join(ROOT, "deps", "cvc5", "src", "theory", "strings", "regexp_entail.cpp")
-    corrected = os.path.join(OUT, "regexp_entail_corrected.cpp")
-    inputs = [i for i in link_inputs() if not i.endswith(("/theory/arith/arith_rewriter.cpp.o", "/theory/strings/regexp_entail.cpp.o"))]
+    src = os.path.join(ROOT, "deps", "cvc5", "src")
+    inputs = [i for i in link_inputs() if not i.endswith(("/theory/arith/arith_rewriter.cpp.o",) + tuple(f"/{c[0]}.o" for c in CORRECTED))]
     os.makedirs(OUT, exist_ok=True)
-    text = corrected_regexp_entail()
-    if not os.path.exists(corrected) or open(corrected).read() != text:
-        with open(corrected, "w") as f:
-            f.write(text)
+    # the corrected files under cvc5's names, and the pinned ones under others
+    units = [(source, "driver.o", [])]
+    for path, classes, pinned, correction in CORRECTED:
+        name = os.path.basename(path)[:-len(".cpp")]
+        file, text = os.path.join(OUT, f"{name}_corrected.cpp"), corrected(os.path.join(src, path), pinned, correction)
+        if not os.path.exists(file) or open(file).read() != text:
+            with open(file, "w") as f:
+                f.write(text)
+        units += [(file, f"{name}_corrected.o", []),
+                  (os.path.join(src, path), f"{name}_pinned.o", [f"-D{c}={c}Pinned" for c in classes])]
     if os.path.exists(driver) and all(
-        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [source, strings, corrected, os.path.join(ROOT,"deps","cvc5","src","theory","arith","arith_rewriter.cpp")]
+        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [u[0] for u in units] + [os.path.join(src, "theory", "arith", "arith_rewriter.cpp")]
     ):
         return driver
-    # the corrected file under cvc5's name, and the pinned one under another
-    units = [(source, "driver.o", []), (corrected, "regexp_entail_corrected.o", []),
-             (strings, "regexp_entail_pinned.o", ["-DRegExpEntail=RegExpEntailPinned"])]
     objs = []
     for unit, name, defines in units:
         objs.append(os.path.join(OUT, name))
@@ -219,7 +242,8 @@ def run_limited(cmd, data, max_mb, timeout, expect_crash=False):
     with tempfile.TemporaryFile("w+") as fin, tempfile.TemporaryFile("w+") as fout:
         fin.write(data)
         fin.seek(0)
-        p = subprocess.Popen(cmd, stdin=fin, stdout=fout, text=True)
+        p = subprocess.Popen(cmd, stdin=fin, stdout=fout, text=True,
+                             stderr=subprocess.DEVNULL if expect_crash else None)
         start = time.time()
         while p.poll() is None:
             rss = subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)],
@@ -1468,6 +1492,14 @@ def evaluator_script(seed, count):
         w = integer(width)
         query(node("CONST_BITVECTOR_SYMBOLIC", val, w))
         query(node("BITVECTOR_SIZE", node("CONST_BITVECTOR_SYMBOLIC", val, w)))
+    # The start of str.indexof at and beyond the length of the string, and
+    # beyond 32 bits, where cvc5 at the pin differs.
+    for s, x in [("66", "66"), ("65,66", "66"), ("66", "-"), ("-", "-")]:
+        s, x = push(f"A {s}"), push(f"A {x}")
+        for start in [-1, 0, 1, 2, 3, 2**32 - 1, 2**32, 2**32 + 1, 2**62]:
+            n = node("STRING_INDEXOF", s, x, push(f"Z {start}"))
+            query(n)
+            lines.append(f"EVP 196608 {n} 0")
     return "\n".join(lines) + "\n"
 
 
@@ -2666,6 +2698,506 @@ def strings_utils_script(seed,count):
             lo=rng.randrange(4); r=rng.choice(res)
             query("repeat",node("REGEXP_REPEAT",push(f"U REGEXP_REPEAT {lo}","O"),r,t="E"))
             query("loop",node("REGEXP_LOOP",push(f"U REGEXP_LOOP {lo} {lo+rng.randrange(3)}","O"),r,t="E"))
+    return "\n".join(lines)+"\n"
+
+
+# The terms of cvc5's unit tests of the string rewriters
+# (test/unit/theory/{sequences,strings}_rewriter_white.cpp), where s0..s3 are
+# strings, i0..i4 integers and q0, q1 sequences of integers; then others that
+# reach rewrites that random terms seldom reach.
+STRINGS_TERMS = r"""
+(and (= "" "") (= s0 "") (= s1 ""))
+(and (= "" s0) (= "" s1))
+(and (= s0 s0) (= "B" "") (= s1 "") (= "A" ""))
+(= s0 s0)
+(= (str.replace s0 "B" "A") s0)
+(= s0 (str.replace s0 "B" "A"))
+(str.++ (str.replace "A" s0 "") "A")
+(str.++ "A" (str.replace "A" s0 ""))
+(let ((_let_1 (str.substr s1 0 3))) (str.++ s1 (str.replace "" s0 _let_1) _let_1 "A" _let_1))
+(let ((_let_1 (str.substr s1 0 3))) (str.++ s1 _let_1 (str.replace "" s0 _let_1) "A" _let_1))
+(str.++ "A" (str.substr "A" 0 i0) (str.replace "A" s0 ""))
+(str.++ (str.substr "A" 0 i0) (str.replace "A" s0 "") "A")
+(let ((_let_1 (str.substr "A" 0 i0))) (str.++ (str.replace "" s0 _let_1) _let_1 (str.at "A" i0)))
+(let ((_let_1 (str.substr "A" 0 i0))) (str.++ (str.at "A" i0) (str.replace "" s0 _let_1) _let_1))
+(str.replace "A" (str.substr s0 1 3) s2)
+(str.replace "A" (str.substr s0 1 4) s2)
+(str.replace "A" (str.++ s1 (str.substr s0 1 3)) s2)
+(str.replace "A" (str.++ s1 (str.substr s0 1 4)) s2)
+(str.contains "A" (str.++ "A" (str.replace "B" s0 "C")))
+(str.contains s0 (str.++ s0 s0))
+(= s0 "")
+(str.contains (str.++ s1 s0) (str.++ s0 s2 s1))
+(and (= s2 "") (str.contains (str.++ s1 s0) (str.++ s0 s1)))
+(str.contains (str.substr s0 i0 (str.len s1)) s1)
+(= (str.substr s0 i0 (str.len s1)) s1)
+(str.contains s0 (str.replace s1 s0 s1))
+(str.contains s0 (str.replace s0 s1 s0))
+(= s0 (str.replace s0 s1 s0))
+(str.contains s0 (str.++ "A" (str.replace s0 s1 s0)))
+(str.contains s0 (str.replace "" s0 s1))
+(= "" (str.replace "" s0 s1))
+(str.contains s0 (str.++ s0 s1))
+(= "" s1)
+(str.contains (str.++ s1 s0) (str.++ s0 s1))
+(= (str.++ s1 s0) (str.++ s0 s1))
+(str.contains (str.replace s0 s1 s0) s0)
+(str.contains (str.replace (str.++ s0 s1) s2 (str.++ s1 s0)) s0)
+(str.contains (str.++ s2 (str.replace (str.++ s0 s1) s2 (str.++ s1 s0))) s0)
+(str.contains (str.replace s0 s1 s0) s1)
+(str.contains s0 s1)
+(str.contains (str.replace s0 s1 s0) "B")
+(str.contains s0 "B")
+(str.contains (str.replace s0 s1 s0) (str.substr s2 i0 1))
+(str.contains s0 (str.substr s2 i0 1))
+(str.contains (str.replace s0 s1 s2) s2)
+(str.contains (str.replace s0 s2 s1) s1)
+(str.contains (str.replace s0 "A" "B") "A")
+(str.contains (str.replace s0 "A" "") "A")
+(str.contains (str.++ s0 "A") (str.++ "B" s0))
+(str.contains (str.replace s0 "ABC" "DEF") "GHI")
+(str.contains s0 "GHI")
+(str.contains (str.replace s0 "ABC" "DEF") "B")
+(str.contains (str.replace s0 "B" "DEF") "ABC")
+(str.contains s0 "ABC")
+(str.contains "ABC" (str.at s0 i0))
+(let ((_let_1 (str.at s0 i0))) (or (= _let_1 "") (= _let_1 "A") (= _let_1 "B") (= _let_1 "C")))
+(= "" (str.replace "" s0 "B"))
+(not (= s0 ""))
+(= "" (str.replace s0 s1 (str.++ s0 s0 "A")))
+(and (= s0 "") (not (= s1 "")))
+(= "" (str.replace (str.++ s0 s0 "A") s0 s1))
+(and (= s1 "") (= s0 "A"))
+(= "A" (str.replace "" s1 s0))
+(= "" (str.replace s0 "A" ""))
+(str.prefixof s0 "A")
+(= "" (str.substr s0 1 3))
+(<= (str.len s0) 1)
+(= "" (str.substr s0 0 i0))
+(<= i0 0)
+(= "" (str.substr "A" 0 i0))
+(let ((_let_1 (str.++ s0 s0 "A"))) (= _let_1 (str.replace s1 _let_1 s1)))
+(= (str.++ s0 s0 "A") s1)
+(let ((_let_1 (str.++ s0 s0 "A"))) (= _let_1 (str.replace _let_1 "A" "B")))
+(= (str.replace s0 "A" "B") "")
+(= (str.replace s0 "A" "B") "B")
+(= (str.replace s0 "B" "A") "A")
+(= (str.++ s0 "A" s1) (str.++ "A" "A" (str.substr "AAA" 0 i0)))
+(= (str.++ s0 s1) (str.++ (str.substr "AAA" 0 i0) "A"))
+(= (str.++ "A" s0) "A")
+(= (str.++ s0 "A") "")
+(= (str.++ s0 "B") "AAA")
+(= (str.++ s0 "AAA") "A")
+(= (str.++ "AAA" (str.++ "A" "A" (str.substr s0 0 i0))) (str.++ s0 "B"))
+(= (str.++ "A" (str.from_int i0)) "A")
+(= (str.++ "A" s0 s1) (str.++ s0 "B" s2))
+(= (str.++ "B" s0 s1) (str.++ s0 "AAA" s2))
+(= (str.++ "B" (str.replace s0 "A" "B") s2 s1 s3) (str.++ s2 s0 "BA" s2))
+(and (= (str.++ "B" (str.replace s0 "A" "B") s2) (str.++ s2 s0 "B")) (= (str.++ s1 s3) (str.++ "A" s2)))
+(str.from_int (str.indexof "A" s0 2))
+(str.from_int (str.indexof "B" s0 2))
+(str.indexof (str.++ "ABCD" s0) s1 3)
+(str.indexof (str.++ "AAAD" s0) s1 3)
+(str.indexof (str.substr s0 1 i0) "A" i0)
+(- 1)
+(str.indexof (str.++ "B" "C" "A" s0 s1) "A" 0)
+(+ 2 (str.indexof (str.++ "A" s0 s1) "A" 0))
+(let ((_let_1 (re.* re.allchar))) (str.in_re s0 (re.++ _let_1 _let_1 (str.to_re "ABC") _let_1)))
+(str.in_re s0 (re.++ (re.* re.allchar) (str.to_re "ABC")))
+(seq.nth (seq.unit i0) 0)
+i0
+(seq.nth (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 0)
+(seq.nth (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 1)
+i1
+(seq.nth (seq.++ (seq.unit 0) (seq.unit 1)) 4294967296)
+(str.prefixof (str.++ s0 s1) s0)
+(= s1 "")
+(str.suffixof (str.++ s0 s0) s0)
+(str.suffixof (str.++ s0 s0 "A") s0)
+(re.++ (re.* re.allchar) (re.union (str.to_re s0) (str.to_re s1)))
+(re.++ (str.to_re s0) (re.* re.allchar))
+(str.replace (str.replace s0 "B" s0) s0 "A")
+(str.replace (str.replace s0 "B" "A") s0 "A")
+(str.replace "A" (str.replace "B" s0 "C") "D")
+(str.replace "A" (str.replace "B" s0 "A") "D")
+(str.replace s0 (str.++ s0 s1 s2) s1)
+(str.replace s0 (str.++ s0 s1 s2) s2)
+(str.replace "" (str.++ s0 s0) s0)
+(str.replace (str.++ "A" "B") (str.++ s0 "A") s0)
+(str.replace (str.++ "A" "B") (str.++ s0 "A") "")
+(str.replace (str.++ "A" "B") (str.++ "A" s0) "")
+(str.replace "" (str.replace s1 s0 "A") s1)
+(str.replace "" (str.replace s0 s1 s0) s0)
+(str.replace "" (str.substr s0 0 1) s0)
+(str.replace "" (str.replace s0 s1 s0) s1)
+(str.replace "" s0 s1)
+(str.replace "B" (str.replace s0 "A" "B") "B")
+(str.replace "B" s0 "B")
+(str.replace "B" (str.replace "" s0 "A") "B")
+(str.replace (str.++ "AB" s0) "C" s1)
+(str.++ "AB" (str.replace s0 "C" s1))
+(str.replace_re_all "AZZZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re_all "ZAZZZBZZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re_all "ZAZZZBZAZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re_all "ZZZ" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re_all "ZZZ" (re.* re.allchar) "FOO")
+(str.replace_re_all "" (re.* re.allchar) "FOO")
+(str.replace_re "AZZZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re "ZAZZZBZZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re "ZAZZZBZAZB" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re "ZZZ" (re.++ (str.to_re "A") (re.* re.allchar) (str.to_re "B")) "FOO")
+(str.replace_re "ZZZ" (re.* re.allchar) "FOO")
+(str.replace_re "" (re.* re.allchar) "FOO")
+(str.substr "A" (+ i0 1) i0)
+(str.substr "A" (+ i0 (str.len s0)) i0)
+(str.substr "ABCD" (+ i0 3) i0)
+(str.substr "ABCD" (+ i0 2) i0)
+(str.substr (str.substr s0 i0 i0) i0 i0)
+(str.substr (str.replace "" s0 "B") i0 i0)
+(str.replace "" s0 (str.substr "B" i0 i0))
+(str.substr (str.replace s0 "A" "B") 0 i0)
+(str.replace (str.substr s0 0 i0) "A" "B")
+(str.substr (str.replace s0 (str.substr (str.++ s1 "A") 0 1) "B") 0 i0)
+(str.replace (str.substr s0 0 i0) (str.substr (str.++ s1 "A") 0 1) "B")
+(str.substr (str.from_int i0) i0 i0)
+(str.substr s0 (* (- 1) (str.len s0)) 1)
+(seq.update (seq.unit i0) 0 (seq.unit i3))
+(seq.unit i3)
+(seq.update (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 0 (seq.unit i3))
+(seq.++ (seq.unit i3) (seq.unit i1) (seq.unit i2))
+(seq.update (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 1 (seq.unit i3))
+(seq.++ (seq.unit i0) (seq.unit i3) (seq.unit i2))
+(seq.update (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 1 (seq.++ (seq.unit i3) (seq.unit i4)))
+(seq.++ (seq.unit i0) (seq.unit i3) (seq.unit i4))
+(seq.update (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) (- 1) (seq.++ (seq.unit i3) (seq.unit i4)))
+(seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2))
+(seq.update (seq.++ (seq.unit i0) (seq.unit i1) (seq.unit i2)) 3 (seq.unit i3))
+(str.<= (str.++ "A" s0) (str.++ "BC" s1))
+(str.<= (str.++ "BC" s1) (str.++ "A" s0))
+(str.contains (str.++ s0 "B" s1) "A")
+(str.contains (str.++ s0 "B" s1) "AB")
+(str.contains (str.++ s0 "" s1) "A")
+(str.contains (str.++ "A" s0 "B") (str.++ "C" s1 "D"))
+(str.contains (str.++ "A" s0 "B") (str.++ "AC" s1 "D"))
+(str.contains (str.replace "A" s0 "B") (str.++ "C" s1 "D"))
+(str.contains (str.++ "A" s0 "B") (str.substr "C" 0 i0))
+(str.contains (str.++ "A" s0 "B") (str.replace "C" s1 "D"))
+(str.contains (str.substr s0 3 i0) "A")
+(str.contains (str.replace s0 "B" s1) "A")
+(str.indexof (str.++ s0 "B") (str.++ s1 "A") 0)
+(str.indexof (str.++ s0 "B") (str.++ s1 "AB") 0)
+(str.indexof (str.at s0 0) (str.++ s1 "A") 0)
+(str.replace (str.++ "A" s0 "B") (str.++ "C" s1 "D") s2)
+(str.replace (str.replace "A" s0 "B") (str.++ "C" s1 "D") s2)
+(str.replace (str.++ "A" s0 "B") (str.replace "C" s1 "D") s2)
+(str.contains (str.from_int i0) "A")
+(str.indexof (str.++ s0 s1 s2) s1 0)
+(str.indexof (str.++ "AB" s0 "C") "C" 0)
+(str.indexof (str.++ (str.from_int i0) "AB" s0 "C") "C" 0)
+(str.indexof (str.++ s0 "ABC" s1) "C" (str.len s0))
+(str.indexof (str.++ s0 "AB" s1 "C") "C" (+ 1 (str.len s0)))
+(str.replace s0 (str.replace s0 "A" "B") s1)
+(str.replace s0 (str.replace s0 s1 s0) s0)
+(str.replace s0 "A" (str.replace "B" s0 s1))
+(str.replace s0 s1 (str.replace s1 s0 s1))
+(str.in_re "A" (re.* (str.to_re s0)))
+(str.in_re s0 (re.* (re.++ re.allchar re.allchar)))
+(str.in_re (str.from_int i0) (re.* (re.range "0" "9")))
+(str.in_re (str.++ s0 "A" s1) (re.* re.allchar))
+(str.in_re (str.++ (str.from_int i0) (str.from_int i1)) (re.* (re.union (re.range "0" "9") (str.to_re "A"))))
+(str.in_re s0 (re.range "AB" "C"))
+(str.in_re s0 (re.range "A" ""))
+(str.in_re s0 (re.* (re.union (str.to_re "") (str.to_re "AB") (str.to_re s1))))
+(str.in_re s0 (re.* (re.union (str.to_re "") (str.to_re "AB"))))
+(= (str.++ s0 "AB" s2) (str.++ "A" s0 s1))
+(str.substr (str.substr s0 1 (+ (str.len s2) 3)) 1 1)
+(str.substr (str.substr s0 (str.len s1) (+ 1 (str.len s2))) 1 (str.len s2))
+(str.substr "ABC" 1 4294967296)
+(str.update (str.++ s0 s1 s2) (str.len s0) s1)
+(str.update (str.++ s0 "B" s2) (str.len s0) "A")
+(str.replace "AB" (str.replace s0 "C" "D") s1)
+(str.in_re s0 (re.* (re.union re.allchar (str.to_re "AB"))))
+(str.substr (str.substr s0 (str.len s1) 2) 1 5)
+(str.to_lower (str.to_lower s0))
+(str.to_upper (str.to_lower s0))
+(= "" (str.replace s0 s1 s0))
+(str.update (str.rev s0) i0 (str.at s1 0))
+(str.update (str.rev s0) i0 "A")
+(= (str.++ "A" s0) (str.++ "B" s1))
+(= (str.++ s0 "BA") (str.++ s1 "AB"))
+(str.indexof s0 s0 0)
+(str.indexof s0 "" (str.len s0))
+(str.indexof s0 "" 0)
+(str.indexof "AB" "B" 4294967296)
+(str.indexof_re s0 (re.* (str.to_re "A")) (str.len s0))
+(str.indexof_re s0 (re.* (str.to_re "A")) 0)
+(str.replace (str.++ s0 "AB") "A" s1)
+(str.replace (str.++ s0 s0) "A" s1)
+(str.in_re s0 (re.inter (re.* (re.range "A" "B")) (re.comp (re.* (re.range "A" "C")))))
+(str.in_re s0 (re.union (re.comp (re.* (re.range "A" "B"))) (re.* (re.range "A" "C"))))
+(str.in_re s0 (re.++ (re.* re.allchar) re.allchar re.allchar))
+(str.in_re s0 (re.++ re.allchar re.allchar))
+(str.in_re s0 (re.comp (str.to_re s1)))
+(str.in_re (str.++ "A" s0) (re.++ (str.to_re "A") (re.* (str.to_re "BC"))))
+(str.len (str.replace s0 "A" "B"))
+(str.len (str.replace_all s0 "A" "B"))
+(str.substr (str.substr s0 (str.len s1) 2) (str.len s2) 5)
+(str.substr (str.substr s0 (str.len s1) (str.len s2)) 1 (str.len s2))
+(str.to_lower (str.from_int i0))
+(str.rev (str.rev s0))
+(str.to_int (str.++ "A" s0))
+(str.update "AB" 4294967296 "A")
+(str.update s0 4294967296 s1)
+(str.replace (str.replace s0 s1 s0) s0 s0)
+"""
+
+
+def strings_rewriter_script(seed,count):
+    """Pre/post/full rewriting of strings and sequences, the extended rewriting
+    of equalities, the named rules and the entailment tests underneath.
+
+    Each rewrite is followed by the evaluation of the term and of its result
+    under the same assignments, which main compares: they must agree.
+
+    Regular expression inclusion visits positions in an order that eikon does
+    not reproduce, and makes the regular expressions of single characters as it
+    goes. They are all made first here, so that no ids depend on that order.
+    """
+    rng=random.Random(seed)
+    lines,types,kinds,kids=["RI strings"],[],[],[]
+    def push(line,t,kind=None,args=()):
+        lines.append(line); i=len(types); types.append(t); kinds.append(kind); kids.append(tuple(args)); return i
+    made={}
+    def node(k,*args,t):
+        """Nodes are kept, so each is made once."""
+        key=(k,*args)
+        if key not in made:
+            made[key]=push(" ".join(["N",k]+[str(a) for a in args]),t,k,args)
+            lines.append(f"G {made[key]} 1")
+        return made[key]
+    def string(w):
+        key=("string",w)
+        if key not in made: made[key]=push("A "+(",".join(str(ord(c)) for c in w) or "-"),"G","const")
+        return made[key]
+    def integer(n):
+        key=("int",n)
+        if key not in made: made[key]=push(f"Z {n}","I","const")
+        return made[key]
+    def sequence(ns):
+        key=("seq",tuple(ns))
+        if key not in made:
+            es=[integer(n) for n in ns]
+            made[key]=push("SW sequence I "+" ".join(map(str,es)) if ns else "SW empty QI","QI","const")
+        return made[key]
+    true,false=push("C 1","B","const"),push("C 0","B","const")
+    variables={"G":[push(f"B s{j} G","G","var") for j in range(4)],"I":[push(f"B i{j} I","I","var") for j in range(5)],
+               "QI":[push(f"B q{j} QI","QI","var") for j in range(2)],"B":[push("B b0 B","B","var")]}
+    for c in sorted(set("".join(re.findall(r'"([^"]*)"',STRINGS_TERMS)))|set("ABCabc019\U0001f642")):
+        node("STRING_TO_REGEXP",string(c),t="E")
+    # The operators by their SMT-LIB names, with their kinds and results.
+    ops={"str.++":("STRING_CONCAT",0),"str.len":("STRING_LENGTH","I"),"str.substr":("STRING_SUBSTR",0),"str.at":("STRING_CHARAT",0),
+         "str.contains":("STRING_CONTAINS","B"),"str.indexof":("STRING_INDEXOF","I"),"str.indexof_re":("STRING_INDEXOF_RE","I"),
+         "str.replace":("STRING_REPLACE",0),"str.replace_all":("STRING_REPLACE_ALL",0),"str.replace_re":("STRING_REPLACE_RE","G"),
+         "str.replace_re_all":("STRING_REPLACE_RE_ALL","G"),"str.prefixof":("STRING_PREFIX","B"),"str.suffixof":("STRING_SUFFIX","B"),
+         "str.from_int":("STRING_ITOS","G"),"str.to_int":("STRING_STOI","I"),"str.to_code":("STRING_TO_CODE","I"),
+         "str.from_code":("STRING_FROM_CODE","G"),"str.unit":("STRING_UNIT","G"),"str.is_digit":("STRING_IS_DIGIT","B"),
+         "str.<":("STRING_LT","B"),"str.<=":("STRING_LEQ","B"),"str.rev":("STRING_REV",0),"str.update":("STRING_UPDATE",0),
+         "str.to_lower":("STRING_TO_LOWER","G"),"str.to_upper":("STRING_TO_UPPER","G"),"str.in_re":("STRING_IN_REGEXP","B"),
+         "str.to_re":("STRING_TO_REGEXP","E"),"seq.unit":("SEQ_UNIT","QI"),"seq.nth":("SEQ_NTH","I"),
+         "re.++":("REGEXP_CONCAT","E"),"re.union":("REGEXP_UNION","E"),"re.inter":("REGEXP_INTER","E"),"re.*":("REGEXP_STAR","E"),
+         "re.+":("REGEXP_PLUS","E"),"re.opt":("REGEXP_OPT","E"),"re.diff":("REGEXP_DIFF","E"),"re.comp":("REGEXP_COMPLEMENT","E"),
+         "re.range":("REGEXP_RANGE","E"),"re.allchar":("REGEXP_ALLCHAR","E"),"re.all":("REGEXP_ALL","E"),"re.none":("REGEXP_NONE","E"),
+         "=":("EQUAL","B"),"not":("NOT","B"),"and":("AND","B"),"or":("OR","B"),"ite":("ITE",1),"+":("ADD","I"),"-":("SUB","I"),
+         "*":("MULT","I"),">=":("GEQ","B"),"<=":("LEQ","B"),">":("GT","B"),"<":("LT","B")}
+    for name in ["++","len","at","contains","indexof","replace","replace_all","prefixof","suffixof","rev","update"]: ops["seq."+name]=ops["str."+name]
+    ops["seq.extract"]=ops["str.substr"]
+    def apply(op,*args):
+        if isinstance(op,tuple):  # an indexed regular expression
+            k={"re.loop":"REGEXP_LOOP","re.^":"REGEXP_REPEAT"}[op[0]]
+            key=("op",*op)
+            if key not in made: made[key]=push(f"U {k} "+" ".join(map(str,op[1:])),"O")
+            return node(k,made[key],*args,t="E")
+        if op == "-" and len(args) == 1: return node("NEG",*args,t="I")
+        k,t=ops[op]
+        return node(k,*args,t=types[args[t]] if isinstance(t,int) else t)
+    def term(text):
+        """The index of the node that text writes in SMT-LIB."""
+        tokens=re.findall(r'"[^"]*"|[()]|[^\s()"]+',text); at=0
+        def parse(env):
+            nonlocal at
+            x=tokens[at]; at+=1
+            if x[0] == '"': return string(x[1:-1])
+            if x.isdigit(): return integer(int(x))
+            if x in env: return env[x]
+            if x in ("true","false"): return true if x == "true" else false
+            if x != "(":
+                m=re.fullmatch(r"([siqb])(\d)",x)
+                return variables[{"s":"G","i":"I","q":"QI","b":"B"}[m[1]]][int(m[2])] if m else apply(x)
+            x=tokens[at]; at+=1
+            if x == "let":
+                at+=1; inner=dict(env)
+                while tokens[at] == "(":
+                    name=tokens[at+1]; at+=2; inner[name]=parse(env); at+=1
+                at+=1; r=parse(inner); at+=1; return r
+            if x == "(":  # (_ op i...)
+                op=tokens[at+1]; at+=2; indices=[]
+                while tokens[at] != ")": indices.append(int(tokens[at])); at+=1
+                at+=1; x=(op,*indices)
+            args=[]
+            while tokens[at] != ")": args.append(parse(env))
+            at+=1
+            if x == "-" and len(args) == 1 and kinds[args[0]] == "const":
+                return integer(-next(k[1] for k,v in made.items() if v == args[0]))
+            return apply(x,*args)
+        return parse({})
+    words=["","A","B","AB","BA","AA","BAB","ABC","AAB","0","10","1A","a"]
+    sequences=[(),(0,),(1,),(0,1),(1,0),(0,0),(0,1,0),(1,0,1,1)]
+    numbers=[0,0,1,1,2,3,-1,4]
+    def constant(t):
+        if t == "G": return string(rng.choice(words))
+        if t == "QI": return sequence(rng.choice(sequences))
+        if t == "I": return integer(rng.choice(numbers) if rng.randrange(25) else rng.choice([1<<32,-7,65,48,196607,196608]))
+        return rng.choice([true,false])
+    pool={t:[] for t in ["G","QI","I","B","E"]}
+    def regexp(d,constant=False):
+        c=rng.randrange(8 if d == 0 else 24)
+        sub=lambda: regexp(d-1,constant)
+        if c < 4: return apply("str.to_re",string(rng.choice(words)))
+        if c == 4: return apply("re.allchar")
+        if c == 5: return apply("re.*",apply("re.allchar"))
+        if c == 6:
+            a,b=rng.choice("AB0"),rng.choice("AB19C"); return apply("re.range",string(a),string(b))
+        if c == 7: return rng.choice([lambda: apply("re.none"),lambda: apply("re.all"),lambda: apply("str.to_re",string("AB") if constant else draw("G",0))])()
+        if c < 14: return apply("re.++",*[sub() for _ in range(rng.randrange(2,4))])
+        if c < 17: return apply(rng.choice(["re.union","re.inter"]),*[sub() for _ in range(rng.randrange(2,4))])
+        if c < 20: return apply("re.*",sub())
+        if c == 20: return apply(rng.choice(["re.+","re.opt","re.comp"]),sub())
+        if c == 21: return apply("re.diff",sub(),sub())
+        if c == 22: return apply(("re.^",rng.randrange(4)),sub())
+        low=rng.randrange(3); return apply(("re.loop",low,rng.randrange(4)),sub())
+    def draw(t,d):
+        """A term of type t, of depth about d."""
+        if t == "E": return regexp(min(d,2))
+        if d == 0 or not rng.randrange(6):
+            if rng.randrange(8) == 0 and pool[t]: return rng.choice(pool[t])
+            return rng.choice(variables[t][:3]) if rng.randrange(5) < 3 else constant(t)
+        sub=lambda u=t: draw(u,d-1)
+        g=rng.choice(["G","G","QI"])
+        if t in ("G","QI"):
+            c=rng.randrange(20 if t == "G" else 15)
+            if c < 5: return apply("str.++",*[sub() for _ in range(rng.randrange(2,4))])
+            if c < 8: return apply("str.substr",sub(),sub("I"),sub("I"))
+            if c == 8: return apply("str.at",sub(),sub("I"))
+            if c < 12: return apply("str.replace",sub(),sub(),sub())
+            if c == 12: return apply("str.replace_all",sub(),sub(),sub())
+            if c == 13: return apply("str.update",sub(),sub("I"),sub())
+            if c == 14: return apply("str.rev",sub()) if t == "G" or rng.randrange(2) else apply("seq.unit",sub("I"))
+            if c == 15: return apply(rng.choice(["str.replace_re","str.replace_re_all"]),sub(),sub("E"),sub())
+            if c == 16: return apply(rng.choice(["str.to_lower","str.to_upper"]),sub())
+            if c == 17: return apply("str.from_int",sub("I"))
+            if c == 18: return apply(rng.choice(["str.from_code","str.unit"]),sub("I"))
+            return apply("ite",sub("B"),sub(),sub())
+        if t == "I":
+            c=rng.randrange(14)
+            if c < 5: return apply("str.len",sub(g))
+            if c < 8: return apply("str.indexof",sub(g),sub(g),sub("I"))
+            if c == 8: return apply("str.indexof_re",sub("G"),sub("E"),sub("I"))
+            if c == 9: return apply(rng.choice(["str.to_int","str.to_code"]),sub("G"))
+            if c == 10: return apply("seq.nth",sub("QI"),sub("I"))
+            if c < 13: return apply(rng.choice("+-"),sub("I"),sub("I"))
+            return apply("*",constant("I"),sub("I"))
+        c=rng.randrange(20)
+        if c < 6: return apply("str.contains",sub(g),sub(g))
+        if c < 11: return apply("=",sub(g),sub(g)) if rng.randrange(5) else apply("=",sub("I"),sub("I"))
+        if c < 13: return apply(rng.choice(["str.prefixof","str.suffixof"]),sub(g),sub(g))
+        if c < 16: return apply("str.in_re",sub("G"),sub("E"))
+        if c == 16: return apply(rng.choice(["str.<=","str.<"]),sub("G"),sub("G"))
+        if c == 17: return rng.choice([lambda: apply("str.is_digit",sub("G")),lambda: apply("not",sub("B"))])()
+        if c == 18: return apply(rng.choice([">=","<="]),sub("I"),sub("I"))
+        return apply(rng.choice(["and","or"]),sub("B"),sub("B"))
+    overlap="MACRO_STR_STRIP_ENDPOINTS"
+    rules={"STRING_CONTAINS":["MACRO_STR_CTN_CONST_SPLIT","STR_CTN_MULTISET_SUBSET","MACRO_STR_CONST_NCTN_CONCAT","MACRO_STR_SPLIT_CTN",
+                              overlap,"MACRO_STR_COMPONENT_CTN","STR_OVERLAP_SPLIT_CTN","STR_OVERLAP_ENDPOINTS_CTN"],
+           "STRING_INDEXOF":["MACRO_STR_INDEXOF_STRIP_SYM_LENGTH","MACRO_STR_INDEXOF_STRIP_CONST_PREFIX",overlap,"STR_OVERLAP_ENDPOINTS_INDEXOF"],
+           "STRING_REPLACE":[overlap,"STR_OVERLAP_ENDPOINTS_REPLACE"],
+           "EQUAL":["MACRO_STR_EQ_LEN_UNIFY","MACRO_STR_EQ_LEN_UNIFY_PREFIX","RE_EQ_ELIM"],
+           "STRING_IN_REGEXP":["STR_IN_RE_EVAL","STR_IN_RE_CONSUME","STR_IN_RE_CONCAT_STAR_CHAR","STR_IN_RE_SIGMA","STR_IN_RE_SIGMA_STAR","MACRO_STR_IN_RE_INCLUSION"],
+           "STRING_SUBSTR":["MACRO_SUBSTR_STRIP_SYM_LENGTH"],"STRING_INDEXOF_RE":["STR_INDEXOF_RE_EVAL"],
+           "STRING_REPLACE_RE":["STR_REPLACE_RE_EVAL"],"STRING_REPLACE_RE_ALL":["STR_REPLACE_RE_ALL_EVAL"],"REGEXP_LOOP":["RE_LOOP_ELIM"],
+           "REGEXP_INTER":["MACRO_RE_INTER_UNION_INCLUSION","MACRO_RE_INTER_UNION_CONST_ELIM","RE_INTER_INCLUSION"],
+           "REGEXP_UNION":["MACRO_RE_INTER_UNION_INCLUSION","MACRO_RE_INTER_UNION_CONST_ELIM","RE_UNION_INCLUSION"]}
+    everything=sorted({r for rs in rules.values() for r in rs}|{"SEQ_EVAL_OP"})
+    rewritten={}
+    def rewrite(n):
+        if n not in rewritten:
+            rewritten[n]=push(f"RW {n}",types[n])
+            lines.append(f"G {rewritten[n]} 1")
+        return rewritten[n]
+    everyVariable=[v for vs in variables.values() for v in vs]
+    def evaluate(n,r,times):
+        if types[n] == "E": return
+        for _ in range(times):
+            values=" ".join(f"{v} {constant(types[v])}" for v in everyVariable)
+            for m in (n,r): lines.append(f"EVR 196608 {m} {len(everyVariable)} {values}")
+    def nested(n): return kinds[n] in ("STRING_CONCAT","REGEXP_CONCAT") and any(kinds[a] == kinds[n] for a in kids[n])
+    def pieces(n): return list(kids[n]) if kinds[n] == "STRING_CONCAT" else [n]
+    def retain(action,*args,t="B"): return push(" ".join(["ST",action]+[str(a) for a in args]),t)
+    def query(action,*args): lines.append(" ".join(["ST",action]+[str(a) for a in args]))
+    def entail(n):
+        """The entailment tests on the arguments of n."""
+        a,b=kids[n][:2]; t=types[a]
+        retain("contains",a,b); query("multiset",a,b)
+        if types[b] != t: return
+        retain("infer",a,b)
+        for x in (a,b):
+            query("nonempty",x); query("lengthone",x); retain("homogeneous",x,t=t); retain("empty",x,t=t)
+            retain("lengthpreserve",x,t=t)
+        p,q=pieces(a),pieces(b); ps,qs=" ".join(map(str,p))," ".join(map(str,q))
+        for ext in ["base","ext"]:
+            query("component",ext,rng.choice(["rem","-"]),rng.choice([-1,0,1]),len(p),ps,qs)
+        for d in [-1,0,1]: query("endpoints",d,len(p),ps,qs)
+        if kinds[a] == "const": query("list",a,qs)
+    def check(n):
+        k=kinds[n]
+        r=rewrite(n)
+        push(f"RW {r}",types[n])
+        for rule in rules.get(k,[])+([rng.choice(everything)] if not rng.randrange(4) else [])+(["SEQ_EVAL_OP"] if "QI" in [types[n]]+[types[a] for a in kids[n]] else []):
+            # RegExpEntail::simpleRegexpConsume asserts that concatenations are flat
+            if rule == "STR_IN_RE_CONSUME" and any(nested(a) for a in kids[n]): continue
+            u=push(f"UR s {rule} {n}",types[n])
+            if rule != "SEQ_EVAL_OP": evaluate(n,u,1)
+        # post-rewriting receives rewritten children
+        args=[rewrite(a) if types[a] != "O" else a for a in kids[n]]
+        m=node(k,*args,t=types[n]) if args else n
+        lines.append(f"RS {rng.choice('pqqqqq')} {m}")
+        if k == "EQUAL":
+            for e in {n,m}:
+                if types[kids[e][0]] in ("G","QI","I"): evaluate(e,retain("eqext",e),1)
+        if k in rules and m != n:
+            for rule in rules[k]: evaluate(m,push(f"UR s {rule} {m}",types[n]),1)
+        if k in ("STRING_CONTAINS","STRING_PREFIX","EQUAL","STRING_REPLACE","STRING_INDEXOF") and types[kids[n][0]] in ("G","QI"):
+            entail(m)
+        if k in ("STRING_CONTAINS","STRING_REPLACE","STRING_INDEXOF"): retain("stripendpoints",m)
+        if k == "STRING_INDEXOF":
+            for flag in ["ctn","-"]: retain("indexofsym",m,flag); retain("indexofconst",m,flag)
+            retain("indexofprefix",m); retain("suffix",args[0],args[2],t=types[args[0]])
+        if k == "STRING_SUBSTR":
+            retain("substr",m); retain("substr",n)
+            p=pieces(args[0])
+            for i in args[1:]: retain("strip",rng.choice([-1,1]),rng.choice(["strict","-"]),len(p),*p,i,t="I")
+        if k in ("REGEXP_INTER","REGEXP_UNION"): retain("constelim",m); retain("constelim",n)
+        if types[n] != "E": evaluate(n,r,3)
+        # what the rewriter was given, for larger terms
+        keep=pool[types[n]]; keep.append(n)
+        if len(keep) > 150: del keep[rng.randrange(len(keep))]
+    for text in STRINGS_TERMS.strip().split("\n"): check(term(text))
+    for _ in range(40):
+        # the rewriter matches constant regular expressions only, rewritten
+        query("match",string("".join(rng.choice("AB") for _ in range(rng.randrange(5)))),rewrite(regexp(1,True)))
+    while len(lines) < count:
+        # the last choices reach constants that make an argument of the right type
+        n=draw(rng.choice(["B","B","B","G","G","QI","I","E"]),rng.choice([1,1,2,2,2,3]))
+        if kinds[n] not in ("const","var"): check(n)
     return "\n".join(lines)+"\n"
 
 
@@ -4196,6 +4728,8 @@ def main():
                     help="compare arithmetic/BV polynomial normalization and relation scaling")
     ap.add_argument("--arith-msum", action="store_true",
                     help="compare arithmetic monomial sums, construction, isolation and output contracts")
+    ap.add_argument("--strings-rewriter", action="store_true",
+                    help="compare string/sequence pre/post/full and named rewriting, their entailment tests and evaluation")
     ap.add_argument("--strings-utils", action="store_true",
                     help="compare the utilities of the theory of strings, its lemmas and its cache of skolems")
     ap.add_argument("--regexp-entail", action="store_true",
@@ -4227,13 +4761,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -4248,7 +4782,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (strings_utils_script(args.seed,args.count) if args.strings_utils else
+    data = (strings_rewriter_script(args.seed,args.count) if args.strings_rewriter else
+            strings_utils_script(args.seed,args.count) if args.strings_utils else
             regexp_entail_script(args.seed,args.count) if args.regexp_entail else
             words_script(args.seed,args.count) if args.words else
             arith_entail_script(args.seed,args.count) if args.arith_entail else
@@ -4279,11 +4814,11 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("SZ", "NT", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ")))
                or line.startswith(("GP ", "GO ", "GC ", "RW ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
-    made += sum(line.startswith("SU ") and " p= " in x for line,x in zip(lines,r))
+    made += sum(line.startswith(("SU ", "ST ")) and " p= " in x for line,x in zip(lines,r))
     made += 2*sum(line.startswith("AR decompose") for line in lines)
     made += 2*sum(line.startswith(("AS isolate ","AS decompose ")) for line in lines)
     grammars = sum(1 for line in lines if line.startswith("GR "))
@@ -4307,7 +4842,7 @@ def main():
     # The ids on a line (a DT prints several), and the first id each side
     # prints, which the others are relative to.
     def ids(x):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ")):
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ", "st= ")):
             x = x.split(" p= ", 1)[0]
         if x.startswith(("p= ", "m= ", "u= ", "g= ")):
             return []
@@ -4322,7 +4857,7 @@ def main():
     base_o = next((ids(x)[0] for x in o if ids(x)), 0)
 
     def rel(x, base):
-        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ")) and " p= " in x:
+        if x.startswith(("ev= ", "cv= ", "rb= ", "as= ", "ar= ", "ss= ", "se= ", "sw= ", "sr= ", "su= ", "st= ")) and " p= " in x:
             head, text = x.split(" p= ", 1)
             return rel(head, base) + " " + rel("p= " + text, base)
         if " g= " in x:
@@ -4357,6 +4892,12 @@ def main():
             # corrected cvc5 the same, and there they must agree.
             expected_differences += 1
             continue
+        if (lines[i].startswith("EVP ") and "p= " in a and not a.endswith("p= (- 1)") and b.endswith("p= (- 1)")
+                and o[i-1] == b and rel(r[i-1], base_r) == rel(b, base_o)):
+            # See "The evaluator takes the start of str.indexof modulo 2^32"
+            # in cvc5-changes.md. The line before asks the corrected cvc5.
+            expected_differences += 1
+            continue
         if rel(a, base_r) != rel(b, base_o):
             print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b} "
                   f"(relative to {base_r} and {base_o})")
@@ -4364,7 +4905,46 @@ def main():
     if len(r) != len(o) or len(r) != len(lines):
         print(f"compare-nodes: {len(lines)} operations, cvc5 answered {len(r)}, eikon {len(o)}")
         return 1
+    sound = 0
+    if args.strings_rewriter:
+        # Consecutive evaluations under the same assignment are of a term and
+        # of what it is rewritten to. An evaluation that does not reach a
+        # value (of seq.nth out of bounds, say) says nothing.
+        value = lambda x: x.split(" p= ", 1)[1] if " p= " in x else None
+        constant = re.compile(r'"[^"]*"|true|false|\d+|\(- \d+\)|\(as seq\.empty [^?]*\)|\(seq\.(?:unit|\+\+)[-() \d]*(?:\(seq\.unit [-() \d]*\)[ )]*)*')
+        for i in range(len(lines)-1):
+            f, g = lines[i].split(), lines[i+1].split()
+            if f[0] != "EVR" or g[0] != "EVR" or f[3:] != g[3:] or f[2] == g[2]: continue
+            x, y = value(r[i]), value(r[i+1])
+            if x is None or y is None or not (constant.fullmatch(x) and constant.fullmatch(y)): continue
+            sound += 1
+            if x != y:
+                print(f"compare-nodes: a rewrite does not keep the value: operations {i} and {i+1}: {x} and {y}")
+                return 1
     last = max((i - base_r for x in r for i in ids(x)), default=0)
+    if args.strings_rewriter:
+        # See "The overlap rules take any term for a concatenation" in
+        # cvc5-changes.md: the comparison runs corrected rules in cvc5's place.
+        # As they are at the pin, they rewrite the first term to
+        # (str.contains s1 (str.++ "C" s2 "D")), whose value is true where the
+        # term's is false, and they abort on the second.
+        case = ("RI strings\nB s1 G\nB s2 G\nA 65\nA 66\nA 67\nA 68\n"
+                "N STRING_REPLACE 2 0 3\nN STRING_CONCAT 4 1 5\nN STRING_CONTAINS 6 7\n"
+                "UR {} STR_OVERLAP_ENDPOINTS_CTN 8\nA 67,68\nA -\n"
+                "EVR 196608 8 2 0 10 1 11\nEVR 196608 9 2 0 10 1 11\n")
+        for command, rules, expected in [(driver, "p", ["p= false", "p= true"]), (driver, "s", ["p= false", "null"]),
+                                         (eikon, "s", ["p= false", "null"])]:
+            values = run_limited([command],case.format(rules),args.max_memory,args.timeout).splitlines()[-2:]
+            if not all(v.endswith(e) for v, e in zip(values, expected)):
+                print(f"compare-nodes: overlap rule without a concatenation: unexpected values: {values}")
+                return 1
+        case = ("RI strings\nB s G\nB i I\nZ 3\nA 65\n"
+                "N STRING_SUBSTR 0 2 1\nN STRING_CONTAINS 4 3\nUR {} STR_OVERLAP_SPLIT_CTN 5\n")
+        run_limited([driver],case.format("p"),args.max_memory,args.timeout,expect_crash=True)
+        if "null" not in run_limited([eikon],case.format("s"),args.max_memory,args.timeout).splitlines()[-1]:
+            print("compare-nodes: overlap rule on a substring: expected no rewrite")
+            return 1
+        expected_differences += 2
     if args.arith_entail:
         # These run in isolated processes: the pinned reference crashes before
         # answering. See the two ArithEntail entries in cvc5-changes.md.
@@ -4389,9 +4969,9 @@ def main():
           f"{models} models and {cores} unsat cores printed, "
           f"{grammars} grammars resolved and printed, "
           f"{builtins} sygus terms converted or measured, "
-          f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
+          f"{sum(line.startswith(('EV ', 'EVP ')) for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
-          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'RV ', 'RA ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
+          f"{sum(line.startswith(('RW ', 'RB ', 'RU ', 'RV ', 'RA ', 'RS ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "
           f"{sum(line.startswith('PN ') for line in lines)} polynomial operations, "
           f"{sum(line.startswith('AS ') for line in lines)} monomial-sum operations, "
@@ -4405,6 +4985,8 @@ def main():
           f"{sum(line.startswith('SE ') for line in lines)} string arithmetic entailment operations, "
           f"{sum(line.startswith('SR ') for line in lines)} regular expression entailment operations, "
           f"{sum(line.startswith('SU ') for line in lines)} string utility operations, "
+          f"{sound} rewrites that kept their values, "
+          f"{sum(line.startswith('ST ') for line in lines)} string rewriter operations, "
           f"{sum(line.startswith('SA ') for line in lines)} arithmetic substitution operations, "
           f"{sum(line.startswith(('NC ', 'CS ', 'SH ', 'NT ')) for line in lines)} conversions, "
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "

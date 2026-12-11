@@ -50,11 +50,14 @@ use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::strings::arith_entail::ArithEntail;
 use eikon::theory::strings::regexp_entail::RegExpEntail;
+use eikon::theory::strings::rewrites::Rewrite;
 use eikon::theory::strings::skolem_cache::{SkolemCache, StringSkolemId};
+use eikon::theory::strings::strings_entail::StringsEntail;
+use eikon::theory::strings::strings_rewriter::StringsRewriter;
 use eikon::theory::strings::utils as su;
 use eikon::theory::strings::word::Word;
 use eikon::theory::theory_id::{
-    THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_UF, TheoryId,
+    THEORY_ARITH, THEORY_BOOL, THEORY_BV, THEORY_LAST, THEORY_STRINGS, THEORY_UF, TheoryId,
 };
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -77,6 +80,41 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "ARITH_STRING_PRED_ENTAIL" => ProofRewriteRule::ARITH_STRING_PRED_ENTAIL,
         "ARITH_STRING_PRED_SAFE_APPROX" => ProofRewriteRule::ARITH_STRING_PRED_SAFE_APPROX,
 
+        "RE_LOOP_ELIM" => ProofRewriteRule::RE_LOOP_ELIM,
+        "RE_EQ_ELIM" => ProofRewriteRule::RE_EQ_ELIM,
+        "MACRO_RE_INTER_UNION_INCLUSION" => ProofRewriteRule::MACRO_RE_INTER_UNION_INCLUSION,
+        "STR_IN_RE_EVAL" => ProofRewriteRule::STR_IN_RE_EVAL,
+        "STR_IN_RE_CONSUME" => ProofRewriteRule::STR_IN_RE_CONSUME,
+        "STR_IN_RE_CONCAT_STAR_CHAR" => ProofRewriteRule::STR_IN_RE_CONCAT_STAR_CHAR,
+        "STR_IN_RE_SIGMA" => ProofRewriteRule::STR_IN_RE_SIGMA,
+        "STR_IN_RE_SIGMA_STAR" => ProofRewriteRule::STR_IN_RE_SIGMA_STAR,
+        "MACRO_SUBSTR_STRIP_SYM_LENGTH" => ProofRewriteRule::MACRO_SUBSTR_STRIP_SYM_LENGTH,
+        "MACRO_STR_INDEXOF_STRIP_SYM_LENGTH" => {
+            ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_SYM_LENGTH
+        }
+        "MACRO_STR_INDEXOF_STRIP_CONST_PREFIX" => {
+            ProofRewriteRule::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX
+        }
+        "MACRO_STR_CTN_CONST_SPLIT" => ProofRewriteRule::MACRO_STR_CTN_CONST_SPLIT,
+        "STR_CTN_MULTISET_SUBSET" => ProofRewriteRule::STR_CTN_MULTISET_SUBSET,
+        "MACRO_STR_EQ_LEN_UNIFY_PREFIX" => ProofRewriteRule::MACRO_STR_EQ_LEN_UNIFY_PREFIX,
+        "MACRO_STR_EQ_LEN_UNIFY" => ProofRewriteRule::MACRO_STR_EQ_LEN_UNIFY,
+        "STR_INDEXOF_RE_EVAL" => ProofRewriteRule::STR_INDEXOF_RE_EVAL,
+        "STR_REPLACE_RE_EVAL" => ProofRewriteRule::STR_REPLACE_RE_EVAL,
+        "STR_REPLACE_RE_ALL_EVAL" => ProofRewriteRule::STR_REPLACE_RE_ALL_EVAL,
+        "MACRO_STR_CONST_NCTN_CONCAT" => ProofRewriteRule::MACRO_STR_CONST_NCTN_CONCAT,
+        "MACRO_STR_IN_RE_INCLUSION" => ProofRewriteRule::MACRO_STR_IN_RE_INCLUSION,
+        "MACRO_STR_STRIP_ENDPOINTS" => ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS,
+        "MACRO_STR_SPLIT_CTN" => ProofRewriteRule::MACRO_STR_SPLIT_CTN,
+        "MACRO_RE_INTER_UNION_CONST_ELIM" => ProofRewriteRule::MACRO_RE_INTER_UNION_CONST_ELIM,
+        "MACRO_STR_COMPONENT_CTN" => ProofRewriteRule::MACRO_STR_COMPONENT_CTN,
+        "SEQ_EVAL_OP" => ProofRewriteRule::SEQ_EVAL_OP,
+        "RE_INTER_INCLUSION" => ProofRewriteRule::RE_INTER_INCLUSION,
+        "RE_UNION_INCLUSION" => ProofRewriteRule::RE_UNION_INCLUSION,
+        "STR_OVERLAP_SPLIT_CTN" => ProofRewriteRule::STR_OVERLAP_SPLIT_CTN,
+        "STR_OVERLAP_ENDPOINTS_CTN" => ProofRewriteRule::STR_OVERLAP_ENDPOINTS_CTN,
+        "STR_OVERLAP_ENDPOINTS_INDEXOF" => ProofRewriteRule::STR_OVERLAP_ENDPOINTS_INDEXOF,
+        "STR_OVERLAP_ENDPOINTS_REPLACE" => ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE,
         "MACRO_BOOL_NNF_NORM" => ProofRewriteRule::MACRO_BOOL_NNF_NORM,
         "MACRO_BOOL_EQ_CONST_EQ" => ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
         "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
@@ -1001,8 +1039,8 @@ fn main() {
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
     let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
-    let mut arith_entails: Vec<Option<ArithEntail<'_, '_>>> = Vec::new();
-    let mut regexp_entails: Vec<RegExpEntail<'_, '_>> = Vec::new();
+    let mut arith_entails: Vec<Option<ArithEntail>> = Vec::new();
+    let mut regexp_entails: Vec<RegExpEntail> = Vec::new();
     let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
@@ -1013,12 +1051,10 @@ fn main() {
     let boolean = std::cell::OnceCell::new();
     let uf = std::cell::OnceCell::new();
     let bv = std::cell::OnceCell::new();
-    let arith: std::cell::OnceCell<ArithRewriter> = std::cell::OnceCell::new();
-    let mut rr = Rewriter::new(&nm);
-    // RI changes rr, so the skolem caches that live on use this one, which
-    // has the same theory rewriters.
-    let lent_rr: std::cell::OnceCell<Rewriter> = std::cell::OnceCell::new();
-    let mut skolem_caches: Vec<SkolemCache<'_, '_>> = Vec::new();
+    let arith: std::cell::OnceCell<Rc<ArithRewriter>> = std::cell::OnceCell::new();
+    let strings: std::cell::OnceCell<Rc<StringsRewriter>> = std::cell::OnceCell::new();
+    let rr = Rewriter::new(&nm);
+    let mut skolem_caches: Vec<SkolemCache> = Vec::new();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -1146,20 +1182,7 @@ fn main() {
             let mut newSkolems: Vec<Node> = Vec::new();
             let text = match f[1] {
                 "new" => {
-                    let r = (f[2] == "r").then(|| {
-                        lent_rr.get_or_init(|| {
-                            let mut rr = Rewriter::new(&nm);
-                            for i in 0..THEORY_LAST.0 {
-                                let builtin = builtin.get().unwrap();
-                                rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
-                            }
-                            rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.get().unwrap()));
-                            rr.registerTheoryRewriter(THEORY_UF, Some(uf.get().unwrap()));
-                            rr.registerTheoryRewriter(THEORY_BV, Some(bv.get().unwrap()));
-                            rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.get().unwrap()));
-                            rr
-                        })
-                    });
+                    let r = (f[2] == "r").then_some(&*rr);
                     skolem_caches.push(SkolemCache::new(&nm, r));
                     "-".to_string()
                 }
@@ -1258,6 +1281,143 @@ fn main() {
                 }
             };
             writeln!(out, "{text}").unwrap();
+            continue;
+        }
+        if f[0] == "ST" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let node = |j: usize| &live[idx(j)];
+            let nodes = |r: std::ops::Range<usize>| r.map(|j| node(j).clone()).collect::<Vec<_>>();
+            let tf = |b| if b { "t" } else { "f" };
+            let ids = |name: &str, v: &[Node]| {
+                let v: Vec<_> = v.iter().map(|n| format!(" {}", n.getId())).collect();
+                format!(" {name}:{}{}", v.len(), v.concat())
+            };
+            let sr = strings.get().unwrap();
+            let se = sr.getStringsEntail();
+            let (mut ch1, mut ch2, mut ch3) = (Vec::new(), Vec::new(), Vec::new());
+            // what is printed, and the node that is retained, if any
+            let (text, n) = match f[1] {
+                "component" => {
+                    let split = 6 + idx(5);
+                    let (mut n1, n2) = (nodes(6..split), nodes(split..f.len()));
+                    let (rem, dir) = (Some(f[3] == "rem"), Some(f[4].parse().unwrap()));
+                    let r = if f[2] == "ext" {
+                        se.componentContainsExt(&mut n1, &n2, &mut ch1, &mut ch2, rem, dir)
+                    } else {
+                        se.componentContains(&mut n1, &n2, &mut ch1, &mut ch2, rem, dir)
+                    };
+                    let lists = ids("n1", &n1) + &ids("nb", &ch1) + &ids("ne", &ch2);
+                    (format!("at:{r}{lists}"), None)
+                }
+                "endpoints" => {
+                    let split = 4 + idx(3);
+                    let (mut n1, n2) = (nodes(4..split), nodes(split..f.len()));
+                    let dir = Some(f[2].parse().unwrap());
+                    let r = StringsEntail::stripConstantEndpoints(
+                        &mut n1, &n2, &mut ch1, &mut ch2, dir,
+                    );
+                    let lists = ids("n1", &n1) + &ids("nb", &ch1) + &ids("ne", &ch2);
+                    // freed before n1, as in cvc5's driver
+                    ch2.clear();
+                    ch1.clear();
+                    (format!("{}{lists}", tf(r)), None)
+                }
+                "strip" => {
+                    let split = 5 + idx(4);
+                    let (mut n1, mut curr) = (nodes(5..split), node(split).clone());
+                    let r = se.stripSymbolicLength(
+                        &mut n1,
+                        &mut ch1,
+                        f[2].parse().unwrap(),
+                        &mut curr,
+                        Some(f[3] == "strict"),
+                    );
+                    let lists = ids("n1", &n1) + &ids("nr", &ch1);
+                    (format!("{} {}{lists}", tf(r), curr.getId()), Some(curr))
+                }
+                "list" => {
+                    let (mut first, mut last) = (0, 0);
+                    let l = nodes(3..f.len());
+                    let r =
+                        StringsEntail::canConstantContainList(node(2), &l, &mut first, &mut last);
+                    (format!("{} first:{first} last:{last}", tf(r)), None)
+                }
+                "nonempty" => (tf(se.checkNonEmpty(node(2))).to_string(), None),
+                "lengthone" => {
+                    let (a, b) = (
+                        se.checkLengthOne(node(2), None),
+                        se.checkLengthOne(node(2), Some(true)),
+                    );
+                    (format!("{}{}", tf(a), tf(b)), None)
+                }
+                "multiset" => {
+                    let r = StringsEntail::checkMultisetSubset(node(2), node(3));
+                    (tf(r).to_string(), None)
+                }
+                "match" if !RegExpEntail::isConstRegExp(node(3)) => ("nonconstant".into(), None),
+                "match" => {
+                    let (from, to) = sr.firstMatch(node(2), node(3));
+                    (format!("from:{from} to:{to}"), None)
+                }
+                "substr" => {
+                    let mut rule = Rewrite::NONE;
+                    let n = se.rewriteViaMacroSubstrStripSymLength(
+                        node(2),
+                        &mut rule,
+                        &mut ch1,
+                        &mut ch2,
+                    );
+                    let lists = ids("ch1", &ch1) + &ids("ch2", &ch2);
+                    (format!("{} rule:{rule}{lists}", n.getId()), Some(n))
+                }
+                "stripendpoints" => {
+                    let n =
+                        sr.rewriteViaMacroStrStripEndpoints(node(2), &mut ch1, &mut ch2, &mut ch3);
+                    let lists = ids("nb", &ch1) + &ids("nrem", &ch2) + &ids("ne", &ch3);
+                    (format!("{}{lists}", n.getId()), Some(n))
+                }
+                "constelim" => {
+                    let mut conflict = Node::null();
+                    let n = sr.rewriteViaMacroReInterUnionConstElim(node(2), &mut conflict);
+                    (format!("{} {}", n.getId(), conflict.getId()), Some(n))
+                }
+                "indexofsym" => {
+                    let ctn = Some(f[3] == "ctn");
+                    let n = sr.rewriteViaMacroStrIndexofStripSymLength(
+                        node(2),
+                        &mut ch1,
+                        &mut ch2,
+                        ctn,
+                    );
+                    let lists = ids("ch1", &ch1) + &ids("ch2", &ch2);
+                    (format!("{}{lists}", n.getId()), Some(n))
+                }
+                action => {
+                    let n = match action {
+                        "indexofconst" => {
+                            let ctn = Some(f[3] == "ctn");
+                            sr.rewriteViaMacroStrIndexofStripConstPrefix(node(2), ctn)
+                        }
+                        "empty" => se.getStringOrEmpty(node(2)),
+                        "homogeneous" => StringsEntail::checkHomogeneousString(node(2)),
+                        "eqext" => sr.rewriteEqualityExt(node(2)),
+                        "lengthpreserve" => sr.lengthPreserveRewrite(node(2)),
+                        "indexofprefix" => sr.rewriteIndexofNormPrefix(node(2)),
+                        "contains" => se.checkContains(node(2), node(3)),
+                        "infer" => se.inferEqsFromContains(node(2), node(3)),
+                        "suffix" => sr.mkSuffixFrom(node(2), node(3)),
+                        _ => panic!("unknown string rewriter operation {action}"),
+                    };
+                    (n.getId().to_string(), Some(n))
+                }
+            };
+            match n {
+                Some(n) => {
+                    writeln!(out, "st= {text} p= {}", n.toString()).unwrap();
+                    live.push(n);
+                }
+                None => writeln!(out, "st= {text}").unwrap(),
+            }
             continue;
         }
         if f[0] == "SR" {
@@ -1467,7 +1627,7 @@ fn main() {
                 }
                 action => {
                     let n = match action {
-                        "arith" => ae.rewriteArith(a),
+                        "arith" => ae.rewriteArith(&mut a.clone()),
                         "length" => ae.rewriteLengthIntro(a),
                         "geq" => ae.normalizeGeq(a),
                         "bound" => ae.getConstantBound(a, flag(f[4])),
@@ -2226,25 +2386,35 @@ fn main() {
             continue;
         }
         if f[0] == "RI" {
-            let builtin = builtin.get_or_init(|| TheoryBuiltinRewriter::new(&nm));
-            let boolean = boolean.get_or_init(|| TheoryBoolRewriter::new(&nm));
+            let builtin = builtin.get_or_init(|| Rc::new(TheoryBuiltinRewriter::new(&nm)));
+            let boolean = boolean.get_or_init(|| Rc::new(TheoryBoolRewriter::new(&nm)));
             // Other theory rewriters wait for their ports. Registering builtin
             // there makes the comparison leave those terms unchanged on both sides.
             for i in 0..THEORY_LAST.0 {
-                rr.registerTheoryRewriter(TheoryId(i), Some(builtin));
+                rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
             }
-            rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean));
-            if matches!(f.get(1), Some(&"uf") | Some(&"bv") | Some(&"arith")) {
-                let uf = uf.get_or_init(|| TheoryUfRewriter::new(&nm));
-                rr.registerTheoryRewriter(THEORY_UF, Some(uf));
+            rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
+            if matches!(f.get(1), Some(&("uf" | "bv" | "arith" | "strings"))) {
+                let uf = uf.get_or_init(|| Rc::new(TheoryUfRewriter::new(&nm)));
+                rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
             }
-            if matches!(f.get(1), Some(&"bv") | Some(&"arith")) {
-                let bv = bv.get_or_init(|| TheoryBVRewriter::new(&nm));
-                rr.registerTheoryRewriter(THEORY_BV, Some(bv));
+            if matches!(f.get(1), Some(&("bv" | "arith" | "strings"))) {
+                let bv = bv.get_or_init(|| Rc::new(TheoryBVRewriter::new(&nm)));
+                rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
             }
-            if f.get(1) == Some(&"arith") {
-                let arith = arith.get_or_init(|| ArithRewriter::new(&nm));
-                rr.registerTheoryRewriter(THEORY_ARITH, Some(arith));
+            if matches!(f.get(1), Some(&("arith" | "strings"))) {
+                let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
+                rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
+            }
+            if f.get(1) == Some(&"strings") {
+                // as TheoryStrings makes them in safe mode, without
+                // strings-rec-arith-approx
+                let strings = strings.get_or_init(|| {
+                    let ae = Rc::new(ArithEntail::new(&nm, None, Some(false)));
+                    let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
+                    Rc::new(StringsRewriter::new(&nm, &ae, &se, None))
+                });
+                rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -2265,22 +2435,26 @@ fn main() {
                 bv.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "a" {
                 arith.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "s" {
+                strings.get().unwrap().findRule(a, b, ctx)
             } else {
                 rr.findRule(a, b, ctx)
             };
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV" | "RA") {
+        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS") {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
-                boolean.get().unwrap()
+                &**boolean.get().unwrap()
             } else if f[0] == "RU" {
-                uf.get().unwrap()
+                &**uf.get().unwrap()
             } else if f[0] == "RA" {
-                arith.get().unwrap()
+                &**arith.get().unwrap()
+            } else if f[0] == "RS" {
+                &**strings.get().unwrap()
             } else {
-                bv.get().unwrap()
+                &**bv.get().unwrap()
             };
             let r = if f[1] == "p" {
                 theory.preRewrite(n)
@@ -2305,7 +2479,7 @@ fn main() {
             writeln!(out, "nt= {}", c.convertType(&ty).getId()).unwrap();
             continue;
         }
-        if f[0] == "EV" || f[0] == "EVR" {
+        if matches!(f[0], "EV" | "EVR" | "EVP") {
             let alpha = f[1].parse().unwrap();
             let i: usize = f[2].parse().unwrap();
             let count: usize = f[3].parse().unwrap();
@@ -2321,6 +2495,10 @@ fn main() {
                     live[pair[0].parse::<usize>().unwrap()].clone(),
                     live[pair[1].parse::<usize>().unwrap()].clone(),
                 );
+            }
+            if live[i].isNull() {
+                writeln!(out, "ev= null").unwrap();
+                continue;
             }
             let r = Evaluator::new(if f[0] == "EVR" { Some(&rr) } else { None }, Some(alpha)).eval(
                 &live[i],
@@ -2651,6 +2829,8 @@ fn main() {
                     bv.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "a" {
                     arith.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "s" {
+                    strings.get().unwrap().rewriteViaRule(rule, n)
                 } else {
                     rr.rewriteViaRule(rule, n)
                 }

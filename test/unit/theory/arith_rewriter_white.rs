@@ -1,5 +1,7 @@
 //! Arithmetic-rewriter regressions; no upstream test-file counterpart.
 
+use std::rc::Rc;
+
 use eikon::expr::algorithm::flatten::canFlatten;
 use eikon::theory::arith::arith_rewriter::{ArithRewriter, flattenAndCollectSum};
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -14,21 +16,21 @@ use eikon::theory::theory_rewriter::{
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::{BitVector, Divisible, Integer, Kind, NodeManager, ProofRewriteRule, Rational};
 
-fn with_rewriter(f: impl FnOnce(&NodeManager, &ArithRewriter, &Rewriter<'_>)) {
+fn with_rewriter(f: impl FnOnce(&NodeManager, &ArithRewriter, &Rewriter)) {
     let nm = NodeManager::new();
-    let builtin = TheoryBuiltinRewriter::new(&nm);
-    let boolean = TheoryBoolRewriter::new(&nm);
-    let uf = TheoryUfRewriter::new(&nm);
-    let bv = TheoryBVRewriter::new(&nm);
-    let arith = ArithRewriter::new(&nm);
-    let mut rr = Rewriter::new(&nm);
+    let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
+    let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
+    let uf = Rc::new(TheoryUfRewriter::new(&nm));
+    let bv = Rc::new(TheoryBVRewriter::new(&nm));
+    let arith = Rc::new(ArithRewriter::new(&nm));
+    let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
-        rr.registerTheoryRewriter(TheoryId(i), Some(&builtin));
+        rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
-    rr.registerTheoryRewriter(THEORY_BOOL, Some(&boolean));
-    rr.registerTheoryRewriter(THEORY_UF, Some(&uf));
-    rr.registerTheoryRewriter(THEORY_BV, Some(&bv));
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(&arith));
+    rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
+    rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
+    rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
+    rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
     f(&nm, &arith, &rr);
 }
 

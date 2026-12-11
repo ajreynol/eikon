@@ -105,15 +105,24 @@ must match, where a cvc5 file goes, and what is still undecided).
   generalization and inclusion. Run it after changing
   `src/theory/strings/regexp_entail.rs`, `src/theory/strings/regexp_eval.rs`
   or the regular expression helpers in `theory_strings_utils.rs`; also run
-  `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp` is
-  compiled with one documented correction, for every mode; this one also runs
-  it as it is at the pin, and expects its missed inclusions.
+  `--regexp-entail --assertions --self-check`. cvc5's `regexp_entail.cpp` and
+  `evaluator.cpp` are each compiled with one documented correction, for every
+  mode (`CORRECTED` in the script); this one also runs the former as it is at
+  the pin, and expects its missed inclusions, and `--evaluator` the latter.
 - `scripts/compare-nodes --strings-utils` compares the string utilities, their
   lemmas and rule conclusions, and the skolem cache. Run it after changing
   `src/theory/strings/theory_strings_utils.rs`,
   `src/theory/strings/skolem_cache.rs` or
   `src/theory/quantifiers/fmf/bounded_integers.rs`; also run
   `--strings-utils --assertions --self-check`.
+- `scripts/compare-nodes --strings-rewriter` compares string and sequence
+  pre/post/full rewriting, named rules, extended equality rewriting and the
+  entailment tests, and evaluates terms and their rewrites under random
+  values. Run it after changing `src/theory/strings/strings_entail.rs`,
+  `src/theory/strings/sequences_rewriter.rs`,
+  `src/theory/strings/strings_rewriter.rs` or anything in
+  `src/theory/strings/` that they use; also run
+  `--strings-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --arith-msum` compares monomial maps, construction,
   decomposition, isolation and failure outputs, with documented corrections
   to unsafe mixed equalities. Run it after changing

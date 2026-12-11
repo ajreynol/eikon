@@ -1188,6 +1188,32 @@ allocates the invalid floor/equality nodes.
   `SEQ_NTH_EVAL_OOB` and `UNKNOWN`. Only `toString` mentions them, and
   `print_enums.cpp` takes `UNKNOWN` as the end of the range it prints. The
   extended rewriter names three of them, but in strings of its own.
+- `StringsEntail::canConstantContainConcat`
+  ([strings_entail.cpp:35-81](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L35-L81)):
+  never called.
+- What `StringsEntail::checkContains` does without a full rewriter
+  ([strings_entail.cpp:707-719](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L707-L719)),
+  and the pointer to the `SequencesRewriter` that only this reads
+  ([strings_entail.h:440](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.h#L440),
+  set in [sequences_rewriter.cpp:102-103](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L102-L103)).
+  The engines that call `checkContains` are the theory's and the extended
+  rewriter's, which have a rewriter. The proof elaborator makes engines
+  without one
+  ([macro_rewrite_elaborator.cpp:1405](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1405)
+  for example), but calls nothing on them that reaches it: `componentContains`
+  asks for containment only in its extended form. This is as well, since the
+  constructor leaves the pointer uninitialized
+  ([strings_entail.cpp:30-33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L30-L33)),
+  and the test for null would read that.
+- `SequencesRewriter::rewriteStringToCode`
+  ([sequences_rewriter.h:393](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.h#L393)):
+  declared, never defined or called; `StringsRewriter` has the one in use.
+- The case of the empty string in a star in
+  `SequencesRewriter::rewriteMembership`, with `Rewrite::RE_EMPTY_IN_STR_STAR`
+  ([sequences_rewriter.cpp:2312-2317](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L2312-L2317)):
+  `rewriteViaStrInReEval`, tried before, decides membership of the empty
+  string in anything known to be nullable, as every star is
+  ([sequences_rewriter.cpp:1457-1467](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L1457-L1467)).
 - `OptionsListener`
   ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
   nothing derives from it or holds one. Only its forward declaration in
@@ -1208,7 +1234,9 @@ three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
 `Rewriter::callRewriteEquality`,
 the `REGEXP_LOOP` case, `isSimpleRegExp`, `mkPrefixExceptLen`, `mkSubstrChain`,
 the `SEQ_NTH` case of `eagerReduce`, the six identifiers and the rest of the
-switch of `SkolemCache`, the twelve `Rewrite` identifiers,
+switch of `SkolemCache`, the twelve `Rewrite` identifiers and
+`RE_EMPTY_IN_STR_STAR` with its case, `canConstantContainConcat`,
+`checkContains` without a rewriter, the undefined `rewriteStringToCode`,
 options_listener.h, `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`; the others are in files it has not ported yet. It
 keeps the generator's branch, which guards against a kinds file that the
@@ -1419,3 +1447,97 @@ star only if nothing was found, which is the same.
 `scripts/compare-nodes --regexp-entail` compares eikon both with cvc5's file
 so changed, where every inclusion agrees, and with the file at the pin,
 where eikon may show inclusions that cvc5 does not, but none the other way.
+
+## The overlap rules take any term for a concatenation
+
+`SequencesRewriter::rewriteViaOverlap` implements
+`STR_OVERLAP_SPLIT_CTN`, `STR_OVERLAP_ENDPOINTS_CTN`,
+`STR_OVERLAP_ENDPOINTS_INDEXOF` and `STR_OVERLAP_ENDPOINTS_REPLACE`, which
+are about concatenations with a given number of children. It checks the
+number, but not that the term is a concatenation
+([sequences_rewriter.cpp:2070-2115](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L2070-L2115)).
+A `str.replace` and a `str.substr` have three children too, and a `str.at` has
+two. With these the rules are wrong:
+
+- `STR_OVERLAP_ENDPOINTS_CTN` rewrites
+
+  ```smt2
+  (str.contains (str.replace "A" s1 "B") (str.++ "C" s2 "D"))
+  ```
+
+  to `(str.contains s1 (str.++ "C" s2 "D"))`. With `s1` = `"CD"` and `s2` =
+  `""`, the first is false and the second true.
+- `STR_OVERLAP_SPLIT_CTN` on `(str.contains (str.substr s 3 i) "A")` asks
+  `Word::hasOverlap` about the integer 3, which aborts
+  ([word.cpp:410](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/word.cpp#L410)):
+
+  ```text
+  Fatal failure within static bool cvc5::internal::theory::strings::Word::hasOverlap(TNode, TNode, bool) at .../src/theory/strings/word.cpp:410
+  Unimplemented code encountered
+  ```
+
+- If the integer comes second, as with `(str.substr "C" i 3)` for the second
+  argument of `STR_OVERLAP_ENDPOINTS_CTN`, the assertion that it is a string
+  is compiled out, and `hasOverlap` reads the integer's value as a string
+  ([word.cpp:380-384](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/word.cpp#L380-L384)).
+  One of our runs crashed in this way.
+
+We called `rewriteViaRule` from a small program linked with the safe build.
+We know of no input to the binary that shows this. The rewriter does not
+register these rules, and the proof elaborator, the one caller besides the
+proof checker, makes the concatenations itself
+([macro_rewrite_elaborator.cpp:1377-1379](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1377-L1379)).
+But the internal proof checker runs a `THEORY_REWRITE` step through the same
+method, so it would accept a wrong step. The Eunoia signature is right: it
+matches `str.++`.
+
+**Suggested change:** test `n[0].getKind() != Kind::STRING_CONCAT` in all four
+cases, and the same of `n[1]` in all but `STR_OVERLAP_SPLIT_CTN`. eikon does.
+`scripts/compare-nodes --strings-rewriter` tests this before it calls cvc5's
+rule, and also runs the first two examples on cvc5 as it is.
+
+## The evaluator takes the start of `str.indexof` modulo 2^32
+
+`Evaluator::evalInternal` converts the start position of `str.indexof` to a
+32-bit integer without comparing it with the length of the string
+([evaluator.cpp:786-810](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L786-L810)),
+so it evaluates `(str.indexof "B" "B" 4294967296)` as if the start were 0:
+to 0, where the value is -1. The length is there, as `s_len`, but nothing
+uses it; the cases of `str.substr`, `str.update` and `str.at` compare theirs.
+
+The rewriter gets this right, and the evaluator is usually given terms that
+have been rewritten, or is followed by it, so that the safe build's answer is
+right for
+
+```smt2
+(set-logic QF_SLIA)
+(assert (= (str.indexof "B" "B" 4294967296) 0))
+(check-sat)
+```
+
+But its proof has a hole. With
+`--dump-proofs --proof-granularity=dsl-rewrite`, the safe build prints
+`unsat` and
+
+```text
+; WARNING: add trust step for TRUST_THEORY_REWRITE
+; trust TRUST_THEORY_REWRITE
+(step @p4 :rule trust :premises () :args ((= @t1 -1)))
+```
+
+where with 5 for 4294967296 it prints
+
+```text
+(step @p4 :rule evaluate :args (@t1))
+```
+
+The reconstruction evaluates the term without the rewriter, gets 0, and so
+cannot use the rule `evaluate`. The internal proof checker, which uses the
+same evaluator for that rule, would accept a step that proves the wrong
+value.
+
+**Suggested change:** return -1 if `i.strictlyNegative() || i > s_len`. A start
+equal to the length stays with `String::find`, as the empty string occurs
+there. eikon does this. `scripts/compare-nodes` links cvc5's side with the
+suggested change, and `--evaluator` also runs the evaluator at the pin, and
+expects it to differ for such a start only.

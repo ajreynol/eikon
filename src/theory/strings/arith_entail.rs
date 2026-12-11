@@ -20,9 +20,10 @@ use crate::util::hash::{HashMap, HashSet};
 use crate::{AlwaysAssert, Assert, Kind, Rational, attribute};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Weak;
 
-pub struct ArithEntail<'a, 'b> {
-    d_rr: Option<&'a Rewriter<'b>>,
+pub struct ArithEntail {
+    d_rr: Option<Weak<Rewriter>>,
     d_recApprox: bool,
     d_zero: Node,
     d_one: Node,
@@ -30,12 +31,12 @@ pub struct ArithEntail<'a, 'b> {
     d_approxCacheSimple: RefCell<BTreeMap<Node, Node>>,
 }
 
-impl<'a, 'b> ArithEntail<'a, 'b> {
-    pub fn new(nm: &NodeManager, r: Option<&'a Rewriter<'b>>, recApprox: Option<bool>) -> Self {
+impl ArithEntail {
+    pub fn new(nm: &NodeManager, r: Option<&Rewriter>, recApprox: Option<bool>) -> Self {
         let one = nm.mkConstInt(&Rational::from(1));
         let zero = nm.mkConstInt(&Rational::from(0));
         Self {
-            d_rr: r,
+            d_rr: r.map(Rewriter::this),
             d_recApprox: recApprox.unwrap_or(false),
             d_zero: zero,
             d_one: one,
@@ -60,14 +61,20 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
                 Kind::SUB,
                 (nm.mkNode(Kind::SUB, (&n[0], &n[1])), &self.d_one),
             );
-            if !self.findApprox(&self.rewriteArith(exp), isSimple).isNull() {
+            if !self
+                .findApprox(&self.rewriteArith(&mut exp.clone()), isSimple)
+                .isNull()
+            {
                 return nm.mkConst(&false);
             }
             *exp = nm.mkNode(
                 Kind::SUB,
                 (nm.mkNode(Kind::SUB, (&n[1], &n[0])), &self.d_one),
             );
-            if !self.findApprox(&self.rewriteArith(exp), isSimple).isNull() {
+            if !self
+                .findApprox(&self.rewriteArith(&mut exp.clone()), isSimple)
+                .isNull()
+            {
                 return nm.mkConst(&false);
             }
             *exp = Node::null();
@@ -76,14 +83,20 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
             }
         } else if n.getKind() == Kind::GEQ {
             *exp = nm.mkNode(Kind::SUB, (&n[0], &n[1]));
-            if !self.findApprox(&self.rewriteArith(exp), isSimple).isNull() {
+            if !self
+                .findApprox(&self.rewriteArith(&mut exp.clone()), isSimple)
+                .isNull()
+            {
                 return nm.mkConst(&true);
             }
             *exp = nm.mkNode(
                 Kind::SUB,
                 (nm.mkNode(Kind::SUB, (&n[1], &n[0])), &self.d_one),
             );
-            if !self.findApprox(&self.rewriteArith(exp), isSimple).isNull() {
+            if !self
+                .findApprox(&self.rewriteArith(&mut exp.clone()), isSimple)
+                .isNull()
+            {
                 return nm.mkConst(&false);
             }
             *exp = Node::null();
@@ -91,16 +104,21 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
         Node::null()
     }
 
-    pub fn rewriteArith(&self, a: &Node) -> Node {
+    /// cvc5 takes `a` by value and assigns to it. C++ destroys that parameter at
+    /// the end of the caller's statement, so here the caller passes a temporary
+    /// copy, which Rust keeps as long. `ar = rewriteArith(ar)` is the statement
+    /// that frees the most nodes, and ids depend on the order.
+    pub fn rewriteArith(&self, a: &mut Node) -> Node {
         AlwaysAssert!(
             a.getType(None).isInteger(),
             "Bad arithmetic entailment term: {:?}",
             a
         );
-        if let Some(rr) = self.d_rr {
+        if let Some(rr) = Rewriter::upgrade(&self.d_rr) {
             return rr.rewrite(a);
         }
-        PolyNorm::getPolyNorm(&self.rewriteLengthIntro(a))
+        *a = self.rewriteLengthIntro(a);
+        PolyNorm::getPolyNorm(a)
     }
 
     pub fn normalizeGeq(&self, n: &Node) -> Node {
@@ -204,16 +222,22 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
         ret.clone()
     }
 
-    pub fn checkEq(&self, a: &Node, b: &Node) -> bool {
+    pub fn checkEq(&self, a: &TNode, b: &TNode) -> bool {
         if a == b {
             return true;
         }
-        let ar = self.rewriteArith(a);
-        let br = self.rewriteArith(b);
+        let ar = self.rewriteArith(&mut Node::from(a));
+        let br = self.rewriteArith(&mut Node::from(b));
         ar == br
     }
 
-    pub fn check(&self, a: &Node, b: &Node, strict: Option<bool>, isSimple: Option<bool>) -> bool {
+    pub fn check(
+        &self,
+        a: &TNode,
+        b: &TNode,
+        strict: Option<bool>,
+        isSimple: Option<bool>,
+    ) -> bool {
         if a == b {
             return !strict.unwrap_or(false);
         }
@@ -221,22 +245,22 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
         self.check_zero(&diff, strict, isSimple)
     }
 
-    pub fn check_zero(&self, a: &Node, strict: Option<bool>, isSimple: Option<bool>) -> bool {
+    pub fn check_zero(&self, a: &TNode, strict: Option<bool>, isSimple: Option<bool>) -> bool {
         let strict = strict.unwrap_or(false);
         let isSimple = isSimple.unwrap_or(false);
         if a.isConst() {
             return a.getConst::<Rational>().sgn() >= i32::from(strict);
         }
         let mut ar = if strict {
-            a.getNodeManager().mkNode(Kind::SUB, (a, &self.d_one))
+            a.getNodeManager().mkNode(Kind::SUB, (a, &*self.d_one))
         } else {
-            a.clone()
+            Node::from(a)
         };
         if isSimple {
             ar = PolyNorm::getPolyNorm(&ar);
             return Self::checkSimple(&ar);
         }
-        ar = self.rewriteArith(&ar);
+        ar = self.rewriteArith(&mut ar.clone());
         !self.findApprox(&ar, Some(isSimple)).isNull()
     }
 
@@ -429,7 +453,7 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
             // cvc5 can alternate MULT and NONLINEAR_MULT and recurse on ar
             // again before caching it. See "Recursive arithmetic entailment
             // loops between nonlinear product forms" in cvc5-changes.md.
-            aar = self.rewriteArith(&aar);
+            aar = self.rewriteArith(&mut aar.clone());
             if aar == *ar {
                 return Node::null();
             }
@@ -607,7 +631,7 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
             let s = NodeManager::mkBoundVar("slackVal", &nm.stringType());
             let slen = nm.mkNode(Kind::STRING_LENGTH, &s);
             let sleny = nm.mkNode(Kind::ADD, (&y, &slen));
-            let rr = self.rewriteArith(&nm.mkNode(Kind::SUB, (&x, &sleny)));
+            let rr = self.rewriteArith(&mut nm.mkNode(Kind::SUB, (&x, &sleny)));
             assumption = if rr.isConst() {
                 nm.mkConst(&(rr.getConst::<Rational>().sgn() == 0))
             } else {
@@ -664,7 +688,7 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
 
     pub fn getConstantBound(&self, a: &Node, isLower: Option<bool>) -> Node {
         let isLower = isLower.unwrap_or(true);
-        Assert!(self.rewriteArith(a) == *a);
+        Assert!(self.rewriteArith(&mut a.clone()) == *a);
         let mut ret = Node::null();
         if Self::getConstantBoundCache(a, isLower, &mut ret) {
             return ret;
@@ -702,7 +726,10 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
                 ret = match children.len() {
                     0 => self.d_zero.clone(),
                     1 => children[0].clone(),
-                    _ => self.rewriteArith(&a.getNodeManager().mkNode(a.getKind(), &children)),
+                    _ => {
+                        ret = a.getNodeManager().mkNode(a.getKind(), &children);
+                        self.rewriteArith(&mut ret.clone())
+                    }
                 };
             }
         }
@@ -777,7 +804,8 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
     pub fn inferZerosInSumGeq(&self, x: &Node, ys: &mut Vec<Node>, zeroYs: &mut Vec<Node>) -> bool {
         Assert!(zeroYs.is_empty());
         let nm = x.getNodeManager();
-        let sum = if ys.len() > 1 {
+        // reassigned below, so that each sum is freed when the next is made
+        let mut sum = if ys.len() > 1 {
             nm.mkNode(Kind::ADD, &*ys)
         } else {
             ys[0].clone()
@@ -788,7 +816,7 @@ impl<'a, 'b> ArithEntail<'a, 'b> {
         let mut i = 0;
         while i < ys.len() {
             let yi = ys.remove(i);
-            let sum = match ys.len() {
+            sum = match ys.len() {
                 0 => self.d_zero.clone(),
                 1 => ys[0].clone(),
                 _ => nm.mkNode(Kind::ADD, &*ys),
@@ -809,7 +837,7 @@ attribute!(ArithEntailConstantBoundLower = Attribute<ArithEntailConstantBoundLow
 struct ArithEntailConstantBoundUpperId;
 attribute!(ArithEntailConstantBoundUpper = Attribute<ArithEntailConstantBoundUpperId,Node>);
 
-impl Drop for ArithEntail<'_, '_> {
+impl Drop for ArithEntail {
     fn drop(&mut self) {
         // Member order is reversed in C++; each map entry releases its value
         // before its key. The standard map convention supplies key ordering.

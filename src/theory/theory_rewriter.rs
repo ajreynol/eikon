@@ -81,7 +81,7 @@ impl TheoryRewriter_data {
 
 pub trait TheoryRewriter {
     fn TheoryRewriter_data(&self) -> &TheoryRewriter_data;
-    fn registerRewrites(&self, _rewriter: &Rewriter<'_>) {}
+    fn registerRewrites(&self, _rewriter: &Rewriter) {}
     fn postRewrite(&self, node: &TNode) -> RewriteResponse;
     fn preRewrite(&self, node: &TNode) -> RewriteResponse;
     fn rewriteEqualityExt(&self, node: &Node) -> Node {

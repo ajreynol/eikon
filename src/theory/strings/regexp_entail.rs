@@ -20,16 +20,16 @@ use crate::util::hash::HashSet;
 use crate::util::string::String;
 use crate::{Assert, DebugUnhandled, Kind, Rational, attribute};
 
-pub struct RegExpEntail<'a, 'b> {
+pub struct RegExpEntail {
     /// Arithmetic entailment module
-    d_aent: ArithEntail<'a, 'b>,
+    d_aent: ArithEntail,
     /// Common constants
     d_zero: Node,
     d_one: Node,
 }
 
-impl<'a, 'b> RegExpEntail<'a, 'b> {
-    pub fn new(nm: &NodeManager, r: Option<&'a Rewriter<'b>>) -> Self {
+impl RegExpEntail {
+    pub fn new(nm: &NodeManager, r: Option<&Rewriter>) -> Self {
         let d_aent = ArithEntail::new(nm, r, None);
         Self {
             d_aent,
