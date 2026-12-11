@@ -121,8 +121,12 @@
 //   QP state p; query p i    print ordered maps / query a literal's required phase
 //   QP polarity|entail i child hasPol pol    get[Entail]Polarity, both outputs
 //   QS i index               split one datatype variable of quantifier i; push
+//   BV new; variable engine sort    default inverter / cached solve variable (push)
+//   BV path engine lit pv initial...   append the reversed path (push rebuilt literal)
+//   BV solve engine pv lit          consume the stored path without a query (push)
+//   BV invert lit pv                Boolean helper, CONCAT excluded (push)
 //   BI mode pol litkind index x s t parent   BV invertibility condition; push
-//                            mode is ult/slt/mult/urem/udiv/and/or/lshr/ashr/shl/concat/sext
+//                            positive equality only; mult/urem/udiv/and/or/lshr/ashr/shl/sext
 //   RD p|q i                 datatype pre/post response; do not push
 //   DP name sort             create a parametric List(T) and its instance; append both types
 //   DH options flag          update dt-share-sel
@@ -463,6 +467,7 @@
 #include "theory/quantifiers/quantifiers_attributes.h"
 #include "theory/quantifiers/quant_util.h"
 #include "theory/quantifiers/bv_inverter_utils.h"
+#include "theory/quantifiers/bv_inverter.h"
 #include "theory/quantifiers/quant_split.h"
 #include "theory/quantifiers/fmf/bounded_integers.h"
 #include "theory/rewriter.h"
@@ -1324,6 +1329,7 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "STR_OVERLAP_ENDPOINTS_REPLACE") return cvc5::ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE;
   if (s == "MACRO_BOOL_NNF_NORM") return cvc5::ProofRewriteRule::MACRO_BOOL_NNF_NORM;
   if (s == "MACRO_BOOL_EQ_CONST_EQ") return cvc5::ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ;
+  if (s == "MACRO_BOOL_BV_INVERT_SOLVE") return cvc5::ProofRewriteRule::MACRO_BOOL_BV_INVERT_SOLVE;
   if (s == "NONE") return cvc5::ProofRewriteRule::NONE;
   if (s == "DISTINCT_ELIM") return cvc5::ProofRewriteRule::DISTINCT_ELIM;
   if (s == "DISTINCT_CARD_CONFLICT") return cvc5::ProofRewriteRule::DISTINCT_CARD_CONFLICT;
@@ -1683,6 +1689,8 @@ int main()
   auto quantAttributes = std::make_unique<theory::quantifiers::QuantAttributes>(&quantContext);
   theory::quantifiers::QAttributes qa;
   std::vector<std::unique_ptr<theory::QuantPhaseReq>> phaseRequirements;
+  std::vector<std::unique_ptr<theory::quantifiers::BvInverter>> bvInverters;
+  std::vector<std::vector<uint32_t>> bvPaths;
   std::unique_ptr<theory::builtin::TheoryBuiltinRewriter> builtin;
   std::unique_ptr<theory::booleans::TheoryBoolRewriter> boolean;
   std::unique_ptr<theory::uf::TheoryUfRewriter> uf;
@@ -1717,14 +1725,26 @@ int main()
       contextOp(op, in, live, cs);
       continue;
     }
+    if (op == "BV") {
+      std::string action; in >> action;
+      if (action=="new") { bvInverters.push_back(std::make_unique<theory::quantifiers::BvInverter>()); bvPaths.emplace_back(); std::cout << "-\n"; continue; }
+      Node n; size_t e=0,i,j;
+      if (action=="variable") { std::string sort; in >> e >> sort; n=bvInverters[e]->getSolveVariable(sortOf(nm,sort)); }
+      else if (action=="path") { in >> e >> i >> j; bvPaths[e].clear(); uint32_t p; while(in >> p) bvPaths[e].push_back(p); n=bvInverters[e]->getPathToPv(live[i],live[j],bvPaths[e]); }
+      else if (action=="solve") { in >> e >> i >> j; n=bvInverters[e]->solveBvLit(live[i],live[j],bvPaths[e],nullptr); }
+      else if (action=="invert") { in >> i >> j; std::unordered_set<Kind> disallowed{Kind::BITVECTOR_CONCAT}; n=theory::booleans::TheoryBoolRewriter::getBvInvertSolve(&nm,live[i],live[j],disallowed); }
+      else throw std::runtime_error("unknown inverter command " + action);
+      std::cout << "cv= " << n.getId() << " path:";
+      if (action=="path" || action=="solve") { for(size_t p=0;p<bvPaths[e].size();p++) {if(p) std::cout << ","; std::cout << bvPaths[e][p];} }
+      else std::cout << "-";
+      std::cout << " p= " << n << "\n"; live.push_back(n); continue;
+    }
     if (op == "BI") {
       namespace bi = theory::quantifiers::utils;
       std::string mode,kind; int pol; size_t i,xi,si,ti,vi;
       in >> mode >> pol >> kind >> i >> xi >> si >> ti >> vi;
       Kind litk=kindOf(kind); Node x=live[xi],s=live[si],t=live[ti],sv_t=live[vi],n;
-      if (mode=="ult") n=bi::getICBvUltUgt(pol!=0,litk,x,t);
-      else if (mode=="slt") n=bi::getICBvSltSgt(pol!=0,litk,x,t);
-      else if (mode=="mult") n=bi::getICBvMult(pol!=0,litk,Kind::BITVECTOR_MULT,i,x,s,t);
+      if (mode=="mult") n=bi::getICBvMult(pol!=0,litk,Kind::BITVECTOR_MULT,i,x,s,t);
       else if (mode=="urem") n=bi::getICBvUrem(pol!=0,litk,Kind::BITVECTOR_UREM,i,x,s,t);
       else if (mode=="udiv") n=bi::getICBvUdiv(pol!=0,litk,Kind::BITVECTOR_UDIV,i,x,s,t);
       else if (mode=="and") n=bi::getICBvAndOr(pol!=0,litk,Kind::BITVECTOR_AND,i,x,s,t);
@@ -1732,7 +1752,6 @@ int main()
       else if (mode=="lshr") n=bi::getICBvLshr(pol!=0,litk,Kind::BITVECTOR_LSHR,i,x,s,t);
       else if (mode=="ashr") n=bi::getICBvAshr(pol!=0,litk,Kind::BITVECTOR_ASHR,i,x,s,t);
       else if (mode=="shl") n=bi::getICBvShl(pol!=0,litk,Kind::BITVECTOR_SHL,i,x,s,t);
-      else if (mode=="concat") n=bi::getICBvConcat(pol!=0,litk,i,x,sv_t,t);
       else if (mode=="sext") n=bi::getICBvSext(pol!=0,litk,i,x,sv_t,t);
       else throw std::runtime_error("unknown inversion condition " + mode);
       std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;

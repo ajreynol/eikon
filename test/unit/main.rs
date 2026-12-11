@@ -59,6 +59,7 @@ mod theory {
     mod arith_rewriter_white;
     mod arith_subs_white;
     mod bv_inverter_utils_white;
+    mod bv_inverter_white;
     mod datatypes_rewriter_white;
     mod evaluator_white;
     mod extended_rewrite_white;

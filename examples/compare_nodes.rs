@@ -55,6 +55,7 @@ use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::quantifiers::bv_inverter::BvInverter;
 use eikon::theory::quantifiers::bv_inverter_utils as bi;
 use eikon::theory::quantifiers::quant_split::QuantDSplit;
 use eikon::theory::quantifiers::quantifiers_attributes::{
@@ -142,6 +143,7 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "STR_OVERLAP_ENDPOINTS_REPLACE" => ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE,
         "MACRO_BOOL_NNF_NORM" => ProofRewriteRule::MACRO_BOOL_NNF_NORM,
         "MACRO_BOOL_EQ_CONST_EQ" => ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
+        "MACRO_BOOL_BV_INVERT_SOLVE" => ProofRewriteRule::MACRO_BOOL_BV_INVERT_SOLVE,
         "DISTINCT_ELIM" => ProofRewriteRule::DISTINCT_ELIM,
         "DISTINCT_CARD_CONFLICT" => ProofRewriteRule::DISTINCT_CARD_CONFLICT,
         "UBV_TO_INT_ELIM" => ProofRewriteRule::UBV_TO_INT_ELIM,
@@ -1257,6 +1259,8 @@ fn main() {
     let mut quantAttributes = QuantAttributes::new();
     let mut qa = QAttributes::new();
     let mut phaseRequirements: Vec<Option<QuantPhaseReq>> = Vec::new();
+    let mut bvInverters: Vec<BvInverter> = Vec::new();
+    let mut bvPaths: Vec<Vec<u32>> = Vec::new();
     let mut datatypes: Vec<TypeNode> = Vec::new();
     let builtin = std::cell::OnceCell::new();
     let boolean = std::cell::OnceCell::new();
@@ -1284,6 +1288,54 @@ fn main() {
             contextOp(&f, &live, &mut cs, &mut out);
             continue;
         }
+        if f[0] == "BV" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            if f[1] == "new" {
+                bvInverters.push(BvInverter::new());
+                bvPaths.push(Vec::new());
+                writeln!(out, "-").unwrap();
+                continue;
+            }
+            let n = match f[1] {
+                "variable" => bvInverters[idx(2)].getSolveVariable(&sortOf(&nm, &datatypes, f[3])),
+                "path" => {
+                    bvPaths[idx(2)] = f[5..].iter().map(|v| v.parse().unwrap()).collect();
+                    bvInverters[idx(2)].getPathToPv(
+                        &live[idx(3)],
+                        &live[idx(4)],
+                        &mut bvPaths[idx(2)],
+                    )
+                }
+                "solve" => bvInverters[idx(2)].solveBvLit(
+                    &live[idx(3)],
+                    &live[idx(4)],
+                    &mut bvPaths[idx(2)],
+                ),
+                "invert" => {
+                    let mut disallowed = eikon::util::hash::HashSet::default();
+                    disallowed.insert(Kind::BITVECTOR_CONCAT);
+                    TheoryBoolRewriter::getBvInvertSolve(
+                        &nm,
+                        &live[idx(2)],
+                        &live[idx(3)],
+                        &mut disallowed,
+                    )
+                }
+                _ => panic!("unknown inverter command {}", f[1]),
+            };
+            let path = if matches!(f[1], "path" | "solve") {
+                bvPaths[idx(2)]
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            } else {
+                "-".to_owned()
+            };
+            writeln!(out, "cv= {} path:{} p= {}", n.getId(), path, n.toString()).unwrap();
+            live.push(n);
+            continue;
+        }
         if f[0] == "BI" {
             let idx = |j: usize| f[j].parse::<usize>().unwrap();
             let pol = f[2] != "0";
@@ -1294,8 +1346,6 @@ fn main() {
             let t = &live[idx(7)];
             let sv_t = &live[idx(8)];
             let n = match f[1] {
-                "ult" => bi::getICBvUltUgt(pol, litk, x, t),
-                "slt" => bi::getICBvSltSgt(pol, litk, x, t),
                 "mult" => bi::getICBvMult(pol, litk, Kind::BITVECTOR_MULT, i, x, s, t),
                 "urem" => bi::getICBvUrem(pol, litk, Kind::BITVECTOR_UREM, i, x, s, t),
                 "udiv" => bi::getICBvUdiv(pol, litk, Kind::BITVECTOR_UDIV, i, x, s, t),
@@ -1304,7 +1354,6 @@ fn main() {
                 "lshr" => bi::getICBvLshr(pol, litk, Kind::BITVECTOR_LSHR, i, x, s, t),
                 "ashr" => bi::getICBvAshr(pol, litk, Kind::BITVECTOR_ASHR, i, x, s, t),
                 "shl" => bi::getICBvShl(pol, litk, Kind::BITVECTOR_SHL, i, x, s, t),
-                "concat" => bi::getICBvConcat(pol, litk, i, x, sv_t, t),
                 "sext" => bi::getICBvSext(pol, litk, i, x, sv_t, t),
                 _ => panic!("unknown inversion condition {}", f[1]),
             };

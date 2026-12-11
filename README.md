@@ -42,9 +42,10 @@ layer (`src/theory/quantifiers/quantifiers_attributes`) classifies annotations,
 caches names and instantiation settings, and marks formulas whose structure
 must be preserved. Polarity analysis (`src/theory/quantifiers/quant_util`) and
 datatype splitting (`src/theory/quantifiers/quant_split`) are also ported;
-the bit-vector invertibility condition builders
-(`src/theory/quantifiers/bv_inverter_utils`) are ported too. The inverter
-that uses them and quantifier rewriting itself are still ahead. Of the solver's
+the restricted bit-vector equality inverter and its condition builders
+(`src/theory/quantifiers/bv_inverter`, `bv_inverter_utils`), including the
+Boolean inversion proof rule, are ported too. CEGQI's word-level BV inversion
+is excluded by safe mode. Quantifier rewriting itself is still ahead. Of the solver's
 core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
@@ -262,11 +263,12 @@ ordinary and entailed polarity, and splitting datatype quantifiers over
 their constructors. It covers annotations, parametric and recursive types,
 cached variable identities, and supports `--assertions --self-check`.
 
-`scripts/compare-nodes --bv-inverter-utils` compares all eleven bit-vector
-invertibility condition builders, their printed formulas, node identities and
-evaluation. It covers both polarities, operand positions and wide constants,
-and supports `--assertions --self-check`. Native tests independently check
-solution existence by enumerating small bit-vector domains.
+`scripts/compare-nodes --bv-inverter-utils` compares the positive-equality
+condition builders reached in safe mode, their printed formulas, node
+identities and evaluation. Native tests independently enumerate small domains.
+`--bv-inverter` adds restricted equality inversion, paths and failures,
+cached solve variables, the Boolean proof rule and proof-rule lookup.
+Both support `--assertions --self-check`.
 
 `scripts/compare-nodes --resources` compares resource managers, with their
 limits, terminators and listeners, and the statistics. The modes that rewrite

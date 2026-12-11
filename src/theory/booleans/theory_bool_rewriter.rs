@@ -1,8 +1,8 @@
 //! Port of src/theory/booleans/theory_bool_rewriter.{h,cpp}.
 //!
 //! Ported: ordinary pre/post rewriting, NNF normalization and the independent
-//! Boolean named rules. getBvInvertSolve and MACRO_BOOL_BV_INVERT_SOLVE wait
-//! for the bit-vector inverter; proof production waits for proof generators.
+//! Boolean named rules and safe equality inversion. Proof production waits
+//! for proof generators.
 //! Trace output is omitted, as in the safe build.
 
 use std::collections::BTreeMap;
@@ -12,6 +12,7 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_value::NodeValue;
+use crate::theory::quantifiers::bv_inverter::BvInverter;
 use crate::theory::theory_rewriter::*;
 use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, Kind, ProofRewriteRule, attribute};
@@ -35,6 +36,10 @@ impl TheoryBoolRewriter {
         ret.registerProofRewriteRule(
             ProofRewriteRule::MACRO_BOOL_NNF_NORM,
             TheoryRewriteCtx::PRE_DSL,
+        );
+        ret.registerProofRewriteRule(
+            ProofRewriteRule::MACRO_BOOL_BV_INVERT_SOLVE,
+            TheoryRewriteCtx::POST_DSL,
         );
         ret.registerProofRewriteRule(
             ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ,
@@ -217,6 +222,35 @@ impl TheoryBoolRewriter {
         visited[&TNode::from(n)].clone()
     }
 
+    /// Equality inversion without witness terms. Safe callers exclude CONCAT
+    /// to retain equivalence of the source and solved equalities. The optional
+    /// CDProof reconstruction is not yet ported.
+    pub fn getBvInvertSolve(
+        _nm: &NodeManager,
+        lit: &Node,
+        var: &Node,
+        disallowedKinds: &mut HashSet<Kind>,
+    ) -> Node {
+        let mut binv = BvInverter::new();
+        let mut path = Vec::new();
+        let mut slit = binv.getPathToPv(lit, var, &mut path);
+        if !disallowedKinds.is_empty() {
+            let mut curr = lit.clone();
+            for i in 0..path.len() {
+                if disallowedKinds.contains(&curr.getKind()) {
+                    slit = Node::null();
+                    break;
+                }
+                curr = Node::from(&curr[path[path.len() - i - 1] as usize]);
+            }
+            Assert!(slit.isNull() || curr == *var);
+        }
+        if slit.isNull() {
+            return Node::null();
+        }
+        binv.solveBvLit(var, lit, &mut path)
+    }
+
     fn flattenNode(&self, n: &TNode, trivialNode: &TNode, skipNode: &TNode) -> RewriteResponse {
         let mut visited = HashSet::default();
         visited.insert(skipNode.clone());
@@ -345,6 +379,30 @@ impl TheoryRewriter for TheoryBoolRewriter {
                 let nn = Self::computeNnfNorm(self.nodeManager(), n);
                 if nn != *n {
                     return nn;
+                }
+            }
+            ProofRewriteRule::MACRO_BOOL_BV_INVERT_SOLVE => {
+                if n.getKind() != Kind::EQUAL
+                    || n[0].getKind() != Kind::EQUAL
+                    || n[1].getKind() != Kind::EQUAL
+                {
+                    return Node::null();
+                }
+                let v = Node::from(&n[1][0]);
+                let tn = v.getType(None);
+                if !v.isVar() || !tn.isBitVector() {
+                    return Node::null();
+                }
+                let mut disallowedKinds = HashSet::default();
+                disallowedKinds.insert(Kind::BITVECTOR_CONCAT);
+                let slv = Self::getBvInvertSolve(
+                    self.nodeManager(),
+                    &Node::from(&n[0]),
+                    &v,
+                    &mut disallowedKinds,
+                );
+                if slv == n[1][1] {
+                    return self.nodeManager().mkConst(&true);
                 }
             }
             ProofRewriteRule::MACRO_BOOL_EQ_CONST_EQ if n.getKind() == Kind::EQUAL => {

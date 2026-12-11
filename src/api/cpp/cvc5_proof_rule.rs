@@ -34,6 +34,7 @@ impl ProofRewriteRule {
             Self::INT_TO_BV_ELIM => "int-to-bv-elim",
             Self::MACRO_BOOL_NNF_NORM => "macro-bool-nnf-norm",
             Self::MACRO_BOOL_EQ_CONST_EQ => "macro-bool-eq-const-eq",
+            Self::MACRO_BOOL_BV_INVERT_SOLVE => "macro-bool-bv-invert-solve",
             Self::MACRO_ARITH_INT_EQ_CONFLICT => "macro-arith-int-eq-conflict",
             Self::MACRO_ARITH_INT_GEQ_TIGHTEN => "macro-arith-int-geq-tighten",
             Self::MACRO_ARITH_STRING_PRED_ENTAIL => "macro-arith-string-pred-entail",

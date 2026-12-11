@@ -155,10 +155,14 @@ must match, where a cvc5 file goes, and what is still undecided).
   polarity analysis and the datatype quantifier splitting computation. Run it
   after changing `src/theory/quantifiers/quant_util.rs` or `quant_split.rs`;
   also run `--quantifiers-utils --assertions --self-check`.
-- `scripts/compare-nodes --bv-inverter-utils` compares the bit-vector inversion
-  condition builders, node identities and evaluation. Run it after changing
-  `src/theory/quantifiers/bv_inverter_utils.rs`, `mkMaxSigned` or `mkDec`;
+- `scripts/compare-nodes --bv-inverter-utils` compares the positive-equality
+  condition builders reached in safe mode, node identities and evaluation.
+  Run it after changing `src/theory/quantifiers/bv_inverter_utils.rs`;
   also run `--bv-inverter-utils --assertions --self-check`.
+- `scripts/compare-nodes --bv-inverter` adds safe equality inversion, paths,
+  failure outputs, cached solve variables and the Boolean inversion proof rule.
+  Run it after changing `bv_inverter.rs` or `getBvInvertSolve`; also run
+  `--bv-inverter --assertions --self-check`.
 - `scripts/compare-nodes --resources` compares resource managers (limits per
   call and in all, terminators, parents, listeners) and the statistics, with
   every ported `Resource` and `InferenceId`. Run it after changing

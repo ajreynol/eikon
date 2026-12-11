@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/quantifiers/`, and its namespace
 //! `cvc5::internal::theory::quantifiers`.
 
+pub mod bv_inverter;
 pub mod bv_inverter_utils;
 pub mod extended_rewrite;
 pub mod fmf;

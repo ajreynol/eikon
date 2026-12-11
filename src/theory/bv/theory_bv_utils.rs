@@ -6,7 +6,7 @@
 //! `crate::theory::bv` re-exports.
 //!
 //! Ported: size/extract/extension accessors, isBvConstTerm, Boolean and BV
-//! constant constructors, mkExtract, mkConcat and mkDec, used by the evaluator,
+//! constant constructors, mkExtract and mkConcat, used by the evaluator,
 //! UF rewriter, BV rewrite rules, enumerator and invertibility conditions. The
 //! other utilities wait.
 //! Of the overloads of `mkConst`, the two that take a size and a value are
@@ -198,10 +198,5 @@ pub mod utils {
         let nm = node.getNodeManager();
         let rop = nm.mkConst(&BitVectorRepeat::new(repeat));
         nm.mkNode(&rop, node)
-    }
-
-    pub fn mkDec(t: &TNode) -> Node {
-        let nm = t.getNodeManager();
-        nm.mkNode(Kind::BITVECTOR_SUB, (t, &mkOne(&nm, getSize(t))))
     }
 }

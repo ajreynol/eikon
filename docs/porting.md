@@ -99,6 +99,31 @@ developer finds everything else where cvc5 has it. In detail:
   A branch for an option value that safe mode never has when the handler
   runs goes too (`checkBvSatSolver`'s check of a bit-vector solver other
   than `bitblast`, as `--bv-solver` does not support proofs).
+- **BV inversion is restricted.** Safe mode forces `cegqiBv` and
+  `varEntEqElimQuant` off
+  ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
+  The CEGQI inverter in `TermRegistry`, its model queries, witness generation,
+  nonlinear projection and inequality solving are excluded. Equality inversion
+  remains reachable through `QuantifiersRewriter::getVarElimEqBv`, the Boolean
+  `MACRO_BOOL_BV_INVERT_SOLVE` rule and its proof reconstruction. These all call
+  `TheoryBoolRewriter::getBvInvertSolve` on positive equalities, exclude CONCAT
+  and construct `BvInverter` without a rewriter or witness query. Only those
+  paths and the positive-equality condition-building branches are ported;
+  standalone comparison conditions, negative-polarity branches, CONCAT solving
+  and `mkDec` have no remaining safe caller. `mkMaxSigned` is retained: SyGuS
+  instantiation also uses it. For example, the safe binary simplifies:
+
+  ```smt2
+  (set-logic ALL)
+  (declare-const a (_ BitVec 8))
+  (declare-const b (_ BitVec 8))
+  (declare-fun P ((_ BitVec 8)) Bool)
+  (simplify (forall ((x (_ BitVec 8)))
+    (or (not (= (bvadd x a) b)) (P x))))
+  ```
+
+  to `(P (bvadd b (bvneg a)))`, while `--cegqi-bv` and
+  `--var-ent-eq-elim-quant` are refused for lacking proof support.
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
   `set.card` (bounded integers under finite model finding), `int.pow2`,
@@ -524,10 +549,9 @@ compare. Meanwhile:
   named rules are now compared by `--rewriter`, including attribute caches,
   flattening, complementary literals, negated connectives and the boundary
   at theory atoms. Native tests check truth tables and 8000 nested negations.
-  Boolean `MACRO_BOOL_BV_INVERT_SOLVE` and its POST_DSL registration still
-  wait for the bit-vector inverter; the Boolean lookup comparison therefore
-  covers PRE_DSL and DSL_SUBCALL. Proof-producing normalization still waits
-  for its proof generators.
+  Boolean `MACRO_BOOL_BV_INVERT_SOLVE` and its POST_DSL registration are
+  compared by `--bv-inverter`, described below. Proof-producing normalization
+  and inversion reconstruction still wait for their proof generators.
   `scripts/compare-nodes --bv-rules` compares the BV rules directly: their
   applicability predicates, checked and unchecked `run`, child adapters,
   and a linear strategy using all 20 slots. It covers the ten core rules
@@ -1005,24 +1029,31 @@ compare. Meanwhile:
   the quantifier solver infrastructure. Quantifier rewriting itself is still
   ahead. This mode supports `--assertions --self-check`.
 
-  `scripts/compare-nodes --bv-inverter-utils` compares all eleven condition
-  builders in `src/theory/quantifiers/bv_inverter_utils.{h,cpp}` and the private
-  shift-condition helper. It covers equality and signed and unsigned strict
-  comparisons, both polarities and operand positions, variable shift amounts,
-  width-one special cases, mixed symbolic and constant operands, and widths
-  through 128 bits. Concatenations have two to four fields, with every solve
-  position, unequal field widths and fields wider than a machine word.
-  Sign extension covers positive amounts, as after BV rewriting. It compares
-  exact printed formulas, relative node ids, types, rewrites, resource counts
-  and evaluation under common assignments, including repeated construction.
-  The drivers accept arbitrary-precision `CONST_BITVECTOR` numerals, which the
-  previous unsigned-machine-word input could not express. Native regressions
-  independently enumerate small domains and check that each condition is true
-  exactly when a solution exists; they also check its implication under concrete
-  assignments, including division by zero and shifts beyond the width.
-  The BV `mkMaxSigned` and `mkDec` helpers are ported with these builders.
-  `BvInverter` itself, the Boolean inversion rule and quantifier rewriting
-  remain ahead. This mode supports `--assertions --self-check`.
+  `scripts/compare-nodes --bv-inverter-utils` compares the eight positive-
+  equality condition builders retained from
+  `src/theory/quantifiers/bv_inverter_utils.{h,cpp}` and their private shift
+  helper. It covers operand positions, variable shifts, width-one cases,
+  symbolic and constant operands, sign extension and widths through 128 bits.
+  Exact formulas, relative node ids, types, resource counts and evaluations
+  agree with cvc5. Native tests enumerate small domains to check solution
+  existence and the implications, including division by zero and large shifts.
+  Arbitrary-precision constant numerals remain supported by both drivers.
+
+  `scripts/compare-nodes --bv-inverter` also compares the safe subset of
+  `src/theory/quantifiers/bv_inverter.{h,cpp}` and Boolean `getBvInvertSolve` and
+  `MACRO_BOOL_BV_INVERT_SOLVE`: positive equality inversion without a rewriter
+  or witness query, reversed paths and destructive consumption, cached solve
+  variables, success and failure outputs, and POST_DSL rule registration and
+  lookup. Direct inverses cover NOT, negation, addition, XOR and multiplication
+  by odd constants. Paths requiring conditions still build their implications before
+  failing, preserving cvc5's node construction. Conditions never become
+  equalities without the excluded CEGQI rewriter, so no witness-requiring
+  operation succeeds. CONCAT paths are rejected before solving. Native tests
+  independently enumerate equalities to check equivalence. The comparison also
+  runs the safe binary to confirm that CEGQI BV and entailed-equality elimination
+  options are refused, while restricted equality inversion is active.
+  Both modes support `--assertions --self-check`. Proof generation and the
+  quantifier rewriter itself remain ahead.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,

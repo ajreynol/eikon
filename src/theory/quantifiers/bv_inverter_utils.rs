@@ -1,106 +1,19 @@
 //! Port of src/theory/quantifiers/bv_inverter_utils.{h,cpp}.
 //!
-//! Invertibility conditions for bit-vector operators. A result is L[x] or
-//! S => L[x], where S holds exactly when some x can satisfy L[x].
+//! The positive-equality conditions reached by safe-mode rewriting. Safe mode
+//! disables CEGQI BV and varEntEqElimQuant. Its remaining callers pass a
+//! positive equality to an inverter without a rewriter or witness query, and
+//! exclude CONCAT paths. Inequality, negative-polarity and concatenation
+//! conditions, and the two standalone comparison helpers, are excluded.
 //!
-//! eikon: the namespace quantifiers::utils is re-exported by quantifiers.
+//! These conditions are still built for paths that fail without a witness;
+//! retaining them preserves cvc5's term construction and node identities.
+//! The namespace quantifiers::utils is re-exported by quantifiers.
 
 use crate::expr::node::Node;
 use crate::expr::node_builder::NodeBuilder;
 use crate::theory::bv::utils as bv_utils;
 use crate::{Assert, Kind};
-
-pub fn getICBvUltUgt(pol: bool, k: Kind, x: &Node, t: &Node) -> Node {
-    Assert!(k == Kind::BITVECTOR_ULT || k == Kind::BITVECTOR_UGT);
-    let nm = t.getNodeManager();
-
-    let w: u32 = bv_utils::getSize(t);
-    let ic: Node;
-
-    if k == Kind::BITVECTOR_ULT {
-        if pol {
-            /* x < t
-             * with invertibility condition:
-             * (distinct t z)
-             * where
-             * z = 0 with getSize(z) = w  */
-            let scl = nm.mkNode(Kind::DISTINCT, (t, &(bv_utils::mkZero(&nm, w))));
-            let scr = nm.mkNode(k, (x, t));
-            ic = nm.mkNode(Kind::IMPLIES, (&scl, &scr));
-        } else {
-            /* x >= t
-             * with invertibility condition:
-             * true (no invertibility condition)  */
-            ic = nm.mkNode(Kind::NOT, nm.mkNode(k, (x, t)));
-        }
-    } else {
-        Assert!(k == Kind::BITVECTOR_UGT);
-        if pol {
-            /* x > t
-             * with invertibility condition:
-             * (distinct t ones)
-             * where
-             * ones = ~0 with getSize(ones) = w  */
-            let scl = nm.mkNode(Kind::DISTINCT, (t, &(bv_utils::mkOnes(&nm, w))));
-            let scr = nm.mkNode(k, (x, t));
-            ic = nm.mkNode(Kind::IMPLIES, (&scl, &scr));
-        } else {
-            /* x <= t
-             * with invertibility condition:
-             * true (no invertibility condition)  */
-            ic = nm.mkNode(Kind::NOT, nm.mkNode(k, (x, t)));
-        }
-    }
-
-    ic
-}
-
-pub fn getICBvSltSgt(pol: bool, k: Kind, x: &Node, t: &Node) -> Node {
-    Assert!(k == Kind::BITVECTOR_SLT || k == Kind::BITVECTOR_SGT);
-
-    let w: u32 = bv_utils::getSize(t);
-    let ic: Node;
-
-    let nm = t.getNodeManager();
-    if k == Kind::BITVECTOR_SLT {
-        if pol {
-            /* x < t
-             * with invertibility condition:
-             * (distinct t min)
-             * where
-             * min is the minimum signed value with getSize(min) = w  */
-            let min = bv_utils::mkMinSigned(&nm, w);
-            let scl = nm.mkNode(Kind::DISTINCT, (&min, t));
-            let scr = nm.mkNode(k, (x, t));
-            ic = nm.mkNode(Kind::IMPLIES, (&scl, &scr));
-        } else {
-            /* x >= t
-             * with invertibility condition:
-             * true (no invertibility condition)  */
-            ic = nm.mkNode(Kind::NOT, nm.mkNode(k, (x, t)));
-        }
-    } else {
-        Assert!(k == Kind::BITVECTOR_SGT);
-        if pol {
-            /* x > t
-             * with invertibility condition:
-             * (distinct t max)
-             * where
-             * max is the signed maximum value with getSize(max) = w  */
-            let max = bv_utils::mkMaxSigned(&nm, w);
-            let scl = nm.mkNode(Kind::DISTINCT, (t, &max));
-            let scr = nm.mkNode(k, (x, t));
-            ic = nm.mkNode(Kind::IMPLIES, (&scl, &scr));
-        } else {
-            /* x <= t
-             * with invertibility condition:
-             * true (no invertibility condition)  */
-            ic = nm.mkNode(Kind::NOT, nm.mkNode(k, (x, t)));
-        }
-    }
-
-    ic
-}
 
 pub fn getICBvMult(
     pol: bool,
@@ -112,23 +25,18 @@ pub fn getICBvMult(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_MULT);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
-    let mut scl: Node;
+    let scl: Node;
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
 
-    if litk == Kind::EQUAL {
+    {
         let z = bv_utils::mkZero(&nm, w);
+        let _ = &z;
 
-        if pol {
+        {
             /* x * s = t
              * with invertibility condition (synthesized):
              * (= (bvand (bvor (bvneg s) s) t) t)
@@ -148,106 +56,6 @@ pub fn getICBvMult(
                 (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), s),
             );
             scl = nm.mkNode(Kind::EQUAL, (&(nm.mkNode(Kind::BITVECTOR_AND, (&o, t))), t));
-        } else {
-            /* x * s != t
-             * with invertibility condition:
-             * (or (distinct t z) (distinct s z))
-             * where
-             * z = 0 with getSize(z) = w  */
-            scl = nm.mkNode(
-                Kind::OR,
-                (&(t.eqNode(&z).notNode()), &(s.eqNode(&z).notNode())),
-            );
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if pol {
-            /* x * s < t
-             * with invertibility condition (synthesized):
-             * (distinct t z)
-             * where
-             * z = 0 with getSize(z) = w  */
-            let z = bv_utils::mkZero(&nm, w);
-            scl = nm.mkNode(Kind::DISTINCT, (t, &z));
-        } else {
-            /* x * s >= t
-             * with invertibility condition (synthesized):
-             * (bvuge (bvor (bvneg s) s) t)  */
-            let o = nm.mkNode(
-                Kind::BITVECTOR_OR,
-                (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), s),
-            );
-            scl = nm.mkNode(Kind::BITVECTOR_UGE, (&o, t));
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if pol {
-            /* x * s > t
-             * with invertibility condition (synthesized):
-             * (bvult t (bvor (bvneg s) s))  */
-            let o = nm.mkNode(
-                Kind::BITVECTOR_OR,
-                (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), s),
-            );
-            scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &o));
-        } else {
-            /* x * s <= t
-             * true (no invertibility condition)  */
-            scl = nm.mkConst(&true);
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if pol {
-            /* x * s < t
-             * with invertibility condition (synthesized):
-             * (bvslt (bvand (bvnot (bvneg t)) (bvor (bvneg s) s)) t)  */
-            let a1 = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, t));
-            let a2 = nm.mkNode(
-                Kind::BITVECTOR_OR,
-                (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), s),
-            );
-            scl = nm.mkNode(
-                Kind::BITVECTOR_SLT,
-                (&(nm.mkNode(Kind::BITVECTOR_AND, (&a1, &a2))), t),
-            );
-        } else {
-            /* x * s >= t
-             * with invertibility condition (synthesized):
-             * (bvsge (bvand (bvor (bvneg s) s) max) t)
-             * where
-             * max is the signed maximum value with getSize(max) = w  */
-            let max = bv_utils::mkMaxSigned(&nm, w);
-            let o = nm.mkNode(
-                Kind::BITVECTOR_OR,
-                (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), s),
-            );
-            let a = nm.mkNode(Kind::BITVECTOR_AND, (&o, &max));
-            scl = nm.mkNode(Kind::BITVECTOR_SGE, (&a, t));
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if pol {
-            /* x * s > t
-             * with invertibility condition (synthesized):
-             * (bvslt t (bvsub t (bvor (bvor s t) (bvneg s))))  */
-            let o = nm.mkNode(
-                Kind::BITVECTOR_OR,
-                (
-                    &(nm.mkNode(Kind::BITVECTOR_OR, (s, t))),
-                    &(nm.mkNode(Kind::BITVECTOR_NEG, s)),
-                ),
-            );
-            let sub = nm.mkNode(Kind::BITVECTOR_SUB, (t, &o));
-            scl = nm.mkNode(Kind::BITVECTOR_SLT, (t, &sub));
-        } else {
-            /* x * s <= t
-             * with invertibility condition (synthesized):
-             * (not (and (= s z) (bvslt t s)))
-             * where
-             * z = 0 with getSize(z) = w  */
-            let z = bv_utils::mkZero(&nm, w);
-            scl = nm.mkNode(
-                Kind::AND,
-                (&(s.eqNode(&z)), &(nm.mkNode(Kind::BITVECTOR_SLT, (t, s)))),
-            );
-            scl = scl.notNode();
         }
     }
 
@@ -263,10 +71,7 @@ pub fn getICBvMult(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvUrem(
@@ -279,22 +84,16 @@ pub fn getICBvUrem(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_UREM);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let scl: Node;
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
 
-    if litk == Kind::EQUAL {
+    {
         if idx == 0 {
-            if pol {
+            {
                 /* x % s = t
                  * with invertibility condition (synthesized):
                  * (bvuge (bvnot (bvneg s)) t)  */
@@ -303,23 +102,9 @@ pub fn getICBvUrem(
                     Kind::BITVECTOR_UGE,
                     (&(nm.mkNode(Kind::BITVECTOR_NOT, &neg)), t),
                 );
-            } else {
-                /* x % s != t
-                 * with invertibility condition:
-                 * (or (distinct s (_ bv1 w)) (distinct t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (
-                        &(s.eqNode(&(bv_utils::mkOne(&nm, w))).notNode()),
-                        &(t.eqNode(&z).notNode()),
-                    ),
-                );
             }
         } else {
-            if pol {
+            {
                 /* s % x = t
                  * with invertibility condition (synthesized):
                  * (bvuge (bvand (bvsub (bvadd t t) s) s) t)
@@ -335,252 +120,6 @@ pub fn getICBvUrem(
                 let sub = nm.mkNode(Kind::BITVECTOR_SUB, (&add, s));
                 let a = nm.mkNode(Kind::BITVECTOR_AND, (&sub, s));
                 scl = nm.mkNode(Kind::BITVECTOR_UGE, (&a, t));
-            } else {
-                /* s % x != t
-                 * with invertibility condition:
-                 * (or (distinct s z) (distinct t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&z).notNode()), &(t.eqNode(&z).notNode())),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if idx == 0 {
-            if pol {
-                /* x % s < t
-                 * with invertibility condition:
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* x % s >= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge (bvnot (bvneg s)) t)  */
-                let neg = nm.mkNode(Kind::BITVECTOR_NEG, s);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_UGE,
-                    (&(nm.mkNode(Kind::BITVECTOR_NOT, &neg)), t),
-                );
-            }
-        } else {
-            if pol {
-                /* s % x < t
-                 * with invertibility condition:
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* s % x >= t
-                 * with invertibility condition (combination of = and >):
-                 * (or
-                 *   (bvuge (bvand (bvsub (bvadd t t) s) s) t)  ; eq, synthesized
-                 *   (bvult t s))                               ; ugt, synthesized  */
-                let add = nm.mkNode(Kind::BITVECTOR_ADD, (t, t));
-                let sub = nm.mkNode(Kind::BITVECTOR_SUB, (&add, s));
-                let a = nm.mkNode(Kind::BITVECTOR_AND, (&sub, s));
-                let sceq = nm.mkNode(Kind::BITVECTOR_UGE, (&a, t));
-                let scugt = nm.mkNode(Kind::BITVECTOR_ULT, (t, s));
-                scl = nm.mkNode(Kind::OR, (&sceq, &scugt));
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if idx == 0 {
-            if pol {
-                /* x % s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t (bvnot (bvneg s)))  */
-                let nt = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, s));
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &nt));
-            } else {
-                /* x % s <= t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s % x > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t s)  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, s));
-            } else {
-                /* s % x <= t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if idx == 0 {
-            if pol {
-                /* x % s < t
-                 * with invertibility condition (synthesized):
-                 * (bvslt (bvnot t) (bvor (bvneg s) (bvneg t)))  */
-                let o1 = nm.mkNode(Kind::BITVECTOR_NEG, s);
-                let o2 = nm.mkNode(Kind::BITVECTOR_NEG, t);
-                let o = nm.mkNode(Kind::BITVECTOR_OR, (&o1, &o2));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (&(nm.mkNode(Kind::BITVECTOR_NOT, t)), &o),
-                );
-            } else {
-                /* x % s >= t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt t s) (bvsge z s))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                let s1 = nm.mkNode(Kind::BITVECTOR_SLT, (t, s));
-                let s2 = nm.mkNode(Kind::BITVECTOR_SGE, (&z, s));
-                scl = nm.mkNode(Kind::OR, (&s1, &s2));
-            }
-        } else {
-            let z = bv_utils::mkZero(&nm, w);
-
-            if pol {
-                /* s % x < t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt s t) (bvslt z t))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let slt1 = nm.mkNode(Kind::BITVECTOR_SLT, (s, t));
-                let slt2 = nm.mkNode(Kind::BITVECTOR_SLT, (&z, t));
-                scl = nm.mkNode(Kind::OR, (&slt1, &slt2));
-            } else {
-                /* s % x >= t
-                 * with invertibility condition:
-                 * (and
-                 *   (=> (bvsge s z) (bvsge s t))
-                 *   (=> (and (bvslt s z) (bvsge t z)) (bvugt (bvsub s t) t)))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let i1 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(Kind::BITVECTOR_SGE, (s, &z))),
-                        &(nm.mkNode(Kind::BITVECTOR_SGE, (s, t))),
-                    ),
-                );
-                let i2 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(
-                            Kind::AND,
-                            (
-                                &(nm.mkNode(Kind::BITVECTOR_SLT, (s, &z))),
-                                &(nm.mkNode(Kind::BITVECTOR_SGE, (t, &z))),
-                            ),
-                        )),
-                        &(nm.mkNode(
-                            Kind::BITVECTOR_UGT,
-                            (&(nm.mkNode(Kind::BITVECTOR_SUB, (s, t))), t),
-                        )),
-                    ),
-                );
-                scl = nm.mkNode(Kind::AND, (&i1, &i2));
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if idx == 0 {
-            let z = bv_utils::mkZero(&nm, w);
-
-            if pol {
-                /* x % s > t
-                 * with invertibility condition:
-                 *
-                 * (and
-                 *   (and
-                 *     (=> (bvsgt s z) (bvslt t (bvnot (bvneg s))))
-                 *     (=> (bvsle s z) (distinct t max)))
-                 *   (or (distinct t z) (distinct s (_ bv1 w))))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and max is the maximum signed value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let nt = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, s));
-                let i1 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(Kind::BITVECTOR_SGT, (s, &z))),
-                        &(nm.mkNode(Kind::BITVECTOR_SLT, (t, &nt))),
-                    ),
-                );
-                let i2 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(Kind::BITVECTOR_SLE, (s, &z))),
-                        &(t.eqNode(&max).notNode()),
-                    ),
-                );
-                let a1 = nm.mkNode(Kind::AND, (&i1, &i2));
-                let a2 = nm.mkNode(
-                    Kind::OR,
-                    (
-                        &(t.eqNode(&z).notNode()),
-                        &(s.eqNode(&(bv_utils::mkOne(&nm, w))).notNode()),
-                    ),
-                );
-                scl = nm.mkNode(Kind::AND, (&a1, &a2));
-            } else {
-                /* x % s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvslt ones (bvand (bvneg s) t))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and ones = ~0 with getSize(ones) = w  */
-                let a = nm.mkNode(
-                    Kind::BITVECTOR_AND,
-                    (&(nm.mkNode(Kind::BITVECTOR_NEG, s)), t),
-                );
-                scl = nm.mkNode(Kind::BITVECTOR_SLT, (&(bv_utils::mkOnes(&nm, w)), &a));
-            }
-        } else {
-            if pol {
-                /* s % x > t
-                 * with invertibility condition:
-                 * (and
-                 *   (=> (bvsge s z) (bvsgt s t))
-                 *   (=> (bvslt s z)
-                 *    (bvsgt (bvlshr (bvsub s (_ bv1 w)) (_ bv1 w)) t)))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                let i1 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(Kind::BITVECTOR_SGE, (s, &z))),
-                        &(nm.mkNode(Kind::BITVECTOR_SGT, (s, t))),
-                    ),
-                );
-                let shr = nm.mkNode(
-                    Kind::BITVECTOR_LSHR,
-                    (&(bv_utils::mkDec(s)), &(bv_utils::mkOne(&nm, w))),
-                );
-                let i2 = nm.mkNode(
-                    Kind::IMPLIES,
-                    (
-                        &(nm.mkNode(Kind::BITVECTOR_SLT, (s, &z))),
-                        &(nm.mkNode(Kind::BITVECTOR_SGT, (&shr, t))),
-                    ),
-                );
-                scl = nm.mkNode(Kind::AND, (&i1, &i2));
-            } else {
-                /* s % x <= t
-                 * with invertibility condition (synthesized):
-                 * (or (bvult t min) (bvsge t s))
-                 * where
-                 * min is the minimum signed value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let o1 = nm.mkNode(Kind::BITVECTOR_ULT, (t, &min));
-                let o2 = nm.mkNode(Kind::BITVECTOR_SGE, (t, s));
-                scl = nm.mkNode(Kind::OR, (&o1, &o2));
             }
         }
     }
@@ -597,10 +136,7 @@ pub fn getICBvUrem(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvUdiv(
@@ -613,23 +149,18 @@ pub fn getICBvUdiv(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_UDIV);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
     let scl: Node;
     let z = bv_utils::mkZero(&nm, w);
+    let _ = &z;
 
-    if litk == Kind::EQUAL {
+    {
         if idx == 0 {
-            if pol {
+            {
                 /* x udiv s = t
                  * with invertibility condition (synthesized):
                  * (= (bvudiv (bvmul s t) s) t)
@@ -648,21 +179,9 @@ pub fn getICBvUdiv(
                 let mul = nm.mkNode(Kind::BITVECTOR_MULT, (s, t));
                 let div = nm.mkNode(Kind::BITVECTOR_UDIV, (&mul, s));
                 scl = nm.mkNode(Kind::EQUAL, (&div, t));
-            } else {
-                /* x udiv s != t
-                 * with invertibility condition:
-                 * (or (distinct s z) (distinct t ones))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and ones = ~0 with getSize(ones) = w  */
-                let ones = bv_utils::mkOnes(&nm, w);
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&z).notNode()), &(t.eqNode(&ones).notNode())),
-                );
             }
         } else {
-            if pol {
+            {
                 /* s udiv x = t
                  * with invertibility condition (synthesized):
                  * (= (bvudiv s (bvudiv s t)) t)
@@ -686,273 +205,6 @@ pub fn getICBvUdiv(
                     Kind::EQUAL,
                     (&(nm.mkNode(Kind::BITVECTOR_UDIV, (s, &div))), t),
                 );
-            } else {
-                /* s udiv x != t
-                 * with invertibility condition (w > 1):
-                 * true (no invertibility condition)
-                 *
-                 * with invertibility condition (w == 1):
-                 * (= (bvand s t) z)
-                 *
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                if w > 1 {
-                    scl = nm.mkConst(&true);
-                } else {
-                    scl = nm.mkNode(Kind::BITVECTOR_AND, (s, t)).eqNode(&z);
-                }
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if idx == 0 {
-            if pol {
-                /* x udiv s < t
-                 * with invertibility condition (synthesized):
-                 * (and (bvult z s) (bvult z t))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let u1 = nm.mkNode(Kind::BITVECTOR_ULT, (&z, s));
-                let u2 = nm.mkNode(Kind::BITVECTOR_ULT, (&z, t));
-                scl = nm.mkNode(Kind::AND, (&u1, &u2));
-            } else {
-                /* x udiv s >= t
-                 * with invertibility condition (synthesized):
-                 * (= (bvand (bvudiv (bvmul s t) t) s) s)  */
-                let mul = nm.mkNode(Kind::BITVECTOR_MULT, (s, t));
-                let div = nm.mkNode(Kind::BITVECTOR_UDIV, (&mul, t));
-                scl = nm.mkNode(
-                    Kind::EQUAL,
-                    (&(nm.mkNode(Kind::BITVECTOR_AND, (&div, s))), s),
-                );
-            }
-        } else {
-            if pol {
-                /* s udiv x < t
-                 * with invertibility condition (synthesized):
-                 * (and (bvult z (bvnot (bvand (bvneg t) s))) (bvult z t))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let a = nm.mkNode(
-                    Kind::BITVECTOR_AND,
-                    (&(nm.mkNode(Kind::BITVECTOR_NEG, t)), s),
-                );
-                let u1 = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (&z, &(nm.mkNode(Kind::BITVECTOR_NOT, &a))),
-                );
-                let u2 = nm.mkNode(Kind::BITVECTOR_ULT, (&z, t));
-                scl = nm.mkNode(Kind::AND, (&u1, &u2));
-            } else {
-                /* s udiv x >= t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if idx == 0 {
-            if pol {
-                /* x udiv s > t
-                 * with invertibility condition:
-                 * (bvugt (bvudiv ones s) t)
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                let ones = bv_utils::mkOnes(&nm, w);
-                let div = nm.mkNode(Kind::BITVECTOR_UDIV, (&ones, s));
-                scl = nm.mkNode(Kind::BITVECTOR_UGT, (&div, t));
-            } else {
-                /* x udiv s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge (bvor s t) (bvnot (bvneg s)))  */
-                let u1 = nm.mkNode(Kind::BITVECTOR_OR, (s, t));
-                let u2 = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, s));
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (&u1, &u2));
-            }
-        } else {
-            if pol {
-                /* s udiv x > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t ones)
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                let ones = bv_utils::mkOnes(&nm, w);
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &ones));
-            } else {
-                /* s udiv x <= t
-                 * with invertibility condition (synthesized):
-                 * (bvult z (bvor (bvnot s) t))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (
-                        &z,
-                        &(nm.mkNode(
-                            Kind::BITVECTOR_OR,
-                            (&(nm.mkNode(Kind::BITVECTOR_NOT, s)), t),
-                        )),
-                    ),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if idx == 0 {
-            if pol {
-                /* x udiv s < t
-                 * with invertibility condition:
-                 * (=> (bvsle t z) (bvslt (bvudiv min s) t))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and min is the minimum signed value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let sle = nm.mkNode(Kind::BITVECTOR_SLE, (t, &z));
-                let div = nm.mkNode(Kind::BITVECTOR_UDIV, (&min, s));
-                let slt = nm.mkNode(Kind::BITVECTOR_SLT, (&div, t));
-                scl = nm.mkNode(Kind::IMPLIES, (&sle, &slt));
-            } else {
-                /* x udiv s >= t
-                 * with invertibility condition:
-                 * (or
-                 *   (bvsge (bvudiv ones s) t)
-                 *   (bvsge (bvudiv max s) t))
-                 * where
-                 * ones = ~0 with getSize(ones) = w
-                 * and max is the maximum signed value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let ones = bv_utils::mkOnes(&nm, w);
-                let udiv1 = nm.mkNode(Kind::BITVECTOR_UDIV, (&ones, s));
-                let udiv2 = nm.mkNode(Kind::BITVECTOR_UDIV, (&max, s));
-                let sge1 = nm.mkNode(Kind::BITVECTOR_SGE, (&udiv1, t));
-                let sge2 = nm.mkNode(Kind::BITVECTOR_SGE, (&udiv2, t));
-                scl = nm.mkNode(Kind::OR, (&sge1, &sge2));
-            }
-        } else {
-            if pol {
-                /* s udiv x < t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt s t) (bvsge t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let slt = nm.mkNode(Kind::BITVECTOR_SLT, (s, t));
-                let sge = nm.mkNode(Kind::BITVECTOR_SGE, (t, &z));
-                scl = nm.mkNode(Kind::OR, (&slt, &sge));
-            } else {
-                /* s udiv x >= t
-                 * with invertibility condition (w > 1):
-                 * (and
-                 *   (=> (bvsge s z) (bvsge s t))
-                 *   (=> (bvslt s z) (bvsge (bvlshr s (_ bv1 w)) t)))
-                 *
-                 * with invertibility condition (w == 1):
-                 * (bvsge s t)
-                 *
-                 * where
-                 * z = 0 with getSize(z) = w  */
-
-                if w > 1 {
-                    let div = nm.mkNode(Kind::BITVECTOR_LSHR, (s, &(bv_utils::mkConst(&nm, w, 1))));
-                    let i1 = nm.mkNode(
-                        Kind::IMPLIES,
-                        (
-                            &(nm.mkNode(Kind::BITVECTOR_SGE, (s, &z))),
-                            &(nm.mkNode(Kind::BITVECTOR_SGE, (s, t))),
-                        ),
-                    );
-                    let i2 = nm.mkNode(
-                        Kind::IMPLIES,
-                        (
-                            &(nm.mkNode(Kind::BITVECTOR_SLT, (s, &z))),
-                            &(nm.mkNode(Kind::BITVECTOR_SGE, (&div, t))),
-                        ),
-                    );
-                    scl = nm.mkNode(Kind::AND, (&i1, &i2));
-                } else {
-                    scl = nm.mkNode(Kind::BITVECTOR_SGE, (s, t));
-                }
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if idx == 0 {
-            if pol {
-                /* x udiv s > t
-                 * with invertibility condition:
-                 * (or
-                 *   (bvsgt (bvudiv ones s) t)
-                 *   (bvsgt (bvudiv max s) t))
-                 * where
-                 * ones = ~0 with getSize(ones) = w
-                 * and max is the maximum signed value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let ones = bv_utils::mkOnes(&nm, w);
-                let div1 = nm.mkNode(Kind::BITVECTOR_UDIV, (&ones, s));
-                let sgt1 = nm.mkNode(Kind::BITVECTOR_SGT, (&div1, t));
-                let div2 = nm.mkNode(Kind::BITVECTOR_UDIV, (&max, s));
-                let sgt2 = nm.mkNode(Kind::BITVECTOR_SGT, (&div2, t));
-                scl = nm.mkNode(Kind::OR, (&sgt1, &sgt2));
-            } else {
-                /* x udiv s <= t
-                 * with invertibility condition (combination of = and <):
-                 * (or
-                 *   (= (bvudiv (bvmul s t) s) t)                ; eq, synthesized
-                 *   (=> (bvsle t z) (bvslt (bvudiv min s) t)))  ; slt
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and min is the minimum signed value with getSize(min) = w  */
-                let mul = nm.mkNode(Kind::BITVECTOR_MULT, (s, t));
-                let div1 = nm.mkNode(Kind::BITVECTOR_UDIV, (&mul, s));
-                let o1 = nm.mkNode(Kind::EQUAL, (&div1, t));
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let sle = nm.mkNode(Kind::BITVECTOR_SLE, (t, &z));
-                let div2 = nm.mkNode(Kind::BITVECTOR_UDIV, (&min, s));
-                let slt = nm.mkNode(Kind::BITVECTOR_SLT, (&div2, t));
-                let o2 = nm.mkNode(Kind::IMPLIES, (&sle, &slt));
-                scl = nm.mkNode(Kind::OR, (&o1, &o2));
-            }
-        } else {
-            if pol {
-                /* s udiv x > t
-                 * with invertibility condition (w > 1):
-                 * (and
-                 *   (=> (bvsge s z) (bvsgt s t))
-                 *   (=> (bvslt s z) (bvsgt (bvlshr s (_ bv1 w)) t)))
-                 *
-                 * with invertibility condition (w == 1):
-                 * (bvsgt s t)
-                 *
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                if w > 1 {
-                    let div = nm.mkNode(Kind::BITVECTOR_LSHR, (s, &(bv_utils::mkConst(&nm, w, 1))));
-                    let i1 = nm.mkNode(
-                        Kind::IMPLIES,
-                        (
-                            &(nm.mkNode(Kind::BITVECTOR_SGE, (s, &z))),
-                            &(nm.mkNode(Kind::BITVECTOR_SGT, (s, t))),
-                        ),
-                    );
-                    let i2 = nm.mkNode(
-                        Kind::IMPLIES,
-                        (
-                            &(nm.mkNode(Kind::BITVECTOR_SLT, (s, &z))),
-                            &(nm.mkNode(Kind::BITVECTOR_SGT, (&div, t))),
-                        ),
-                    );
-                    scl = nm.mkNode(Kind::AND, (&i1, &i2));
-                } else {
-                    scl = nm.mkNode(Kind::BITVECTOR_SGT, (s, t));
-                }
-            } else {
-                /* s udiv x <= t
-                 * with invertibility condition (synthesized):
-                 * (not (and (bvslt t (bvnot #x0)) (bvslt t s)))
-                 * <->
-                 * (or (bvsge t ones) (bvsge t s))
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                let ones = bv_utils::mkOnes(&nm, w);
-                let sge1 = nm.mkNode(Kind::BITVECTOR_SGE, (t, &ones));
-                let sge2 = nm.mkNode(Kind::BITVECTOR_SGE, (t, s));
-                scl = nm.mkNode(Kind::OR, (&sge1, &sge2));
             }
         }
     }
@@ -969,10 +221,7 @@ pub fn getICBvUdiv(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvAndOr(
@@ -985,203 +234,26 @@ pub fn getICBvAndOr(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_AND || k == Kind::BITVECTOR_OR);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
     let scl: Node;
 
-    if litk == Kind::EQUAL {
-        if pol {
+    {
+        {
             /* x & s = t
              * x | s = t
              * with invertibility condition:
              * (= (bvand t s) t)
              * (= (bvor t s) t)  */
             scl = nm.mkNode(Kind::EQUAL, (t, &(nm.mkNode(k, (t, s)))));
-        } else {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s = t
-                 * with invertibility condition:
-                 * (or (distinct s z) (distinct t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&z).notNode()), &(t.eqNode(&z).notNode())),
-                );
-            } else {
-                /* x | s = t
-                 * with invertibility condition:
-                 * (or (distinct s ones) (distinct t ones))
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                let n = bv_utils::mkOnes(&nm, w);
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&n).notNode()), &(t.eqNode(&n).notNode())),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if pol {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s < t
-                 * with invertibility condition (synthesized):
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = 0  */
-                let z = bv_utils::mkZero(&nm, w);
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* x | s < t
-                 * with invertibility condition (synthesized):
-                 * (bvult s t)  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (s, t));
-            }
-        } else {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s >= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge s t)  */
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (s, t));
-            } else {
-                /* x | s >= t
-                 * with invertibility condition (synthesized):
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if pol {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t s)  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, s));
-            } else {
-                /* x | s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t ones)
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &(bv_utils::mkOnes(&nm, w))));
-            }
-        } else {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s <= t
-                 * with invertibility condition (synthesized):
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            } else {
-                /* x | s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge t s)  */
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (t, s));
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if pol {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s < t
-                 * with invertibility condition (synthesized):
-                 * (bvslt (bvand (bvnot (bvneg t)) s) t)  */
-                let nnt = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, t));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (&(nm.mkNode(Kind::BITVECTOR_AND, (&nnt, s))), t),
-                );
-            } else {
-                /* x | s < t
-                 * with invertibility condition (synthesized):
-                 * (bvslt (bvor (bvnot (bvsub s t)) s) t)  */
-                let st = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_SUB, (s, t)));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (&(nm.mkNode(Kind::BITVECTOR_OR, (&st, s))), t),
-                );
-            }
-        } else {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s >= t
-                 * with invertibility condition (case = combined with synthesized
-                 * bvsgt): (or
-                 *  (= (bvand s t) t)
-                 *  (bvslt t (bvand (bvsub t s) s)))  */
-                let sc_sgt = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (
-                        t,
-                        &(nm.mkNode(
-                            Kind::BITVECTOR_AND,
-                            (&(nm.mkNode(Kind::BITVECTOR_SUB, (t, s))), s),
-                        )),
-                    ),
-                );
-                let sc_eq = nm.mkNode(Kind::BITVECTOR_AND, (s, t)).eqNode(t);
-                scl = sc_eq.orNode(&sc_sgt);
-            } else {
-                /* x | s >= t
-                 * with invertibility condition (synthesized):
-                 * (bvsge s (bvand s t))  */
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (s, &(nm.mkNode(Kind::BITVECTOR_AND, (s, t)))),
-                );
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if pol {
-            /* x & s > t
-             * x | s > t
-             * with invertibility condition (synthesized):
-             * (bvslt t (bvand s max))
-             * (bvslt t (bvor s max))
-             * where
-             * max is the signed maximum value with getSize(max) = w  */
-            let max = bv_utils::mkMaxSigned(&nm, w);
-            scl = nm.mkNode(Kind::BITVECTOR_SLT, (t, &(nm.mkNode(k, (s, &max)))));
-        } else {
-            if k == Kind::BITVECTOR_AND {
-                /* x & s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge s (bvand t min))
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_UGE,
-                    (s, &(nm.mkNode(Kind::BITVECTOR_AND, (t, &min)))),
-                );
-            } else {
-                /* x | s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvsge t (bvor s min))
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (t, &(nm.mkNode(Kind::BITVECTOR_OR, (s, &min)))),
-                );
-            }
         }
     }
     let scr = nm.mkNode(litk, (&(nm.mkNode(k, (x, s))), t));
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 fn defaultShiftIC(litk: Kind, shk: Kind, s: &Node, t: &Node) -> Node {
@@ -1201,6 +273,7 @@ fn defaultShiftIC(litk: Kind, shk: Kind, s: &Node, t: &Node) -> Node {
     }
     nb.constructNode()
 }
+
 pub fn getICBvLshr(
     pol: bool,
     litk: Kind,
@@ -1211,220 +284,35 @@ pub fn getICBvLshr(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_LSHR);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let scl: Node;
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
     let z = bv_utils::mkZero(&nm, w);
+    let _ = &z;
 
-    if litk == Kind::EQUAL {
+    {
         if idx == 0 {
             let ww = bv_utils::mkConst(&nm, w, w);
+            let _ = &ww;
 
-            if pol {
+            {
                 /* x >> s = t
                  * with invertibility condition (synthesized):
                  * (= (bvlshr (bvshl t s) s) t)  */
                 let shl = nm.mkNode(Kind::BITVECTOR_SHL, (t, s));
                 let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&shl, s));
                 scl = lshr.eqNode(t);
-            } else {
-                /* x >> s != t
-                 * with invertibility condition:
-                 * (or (distinct t z) (bvult s w))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and w = getSize(s) = getSize(t)  */
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (
-                        &(t.eqNode(&z).notNode()),
-                        &(nm.mkNode(Kind::BITVECTOR_ULT, (s, &ww))),
-                    ),
-                );
             }
         } else {
-            if pol {
+            {
                 /* s >> x = t
                  * with invertibility condition:
                  * (or (= (bvlshr s i) t) ...)
                  * for i in 0..w  */
                 scl = defaultShiftIC(Kind::EQUAL, Kind::BITVECTOR_LSHR, s, t);
-            } else {
-                /* s >> x != t
-                 * with invertibility condition:
-                 * (or (distinct s z) (distinct t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&z).notNode()), &(t.eqNode(&z).notNode())),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if idx == 0 {
-            if pol {
-                /* x >> s < t
-                 * with invertibility condition (synthesized):
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* x >> s >= t
-                 * with invertibility condition (synthesized):
-                 * (= (bvlshr (bvshl t s) s) t)  */
-                let ts = nm.mkNode(Kind::BITVECTOR_SHL, (t, s));
-                scl = nm.mkNode(Kind::BITVECTOR_LSHR, (&ts, s)).eqNode(t);
-            }
-        } else {
-            if pol {
-                /* s >> x < t
-                 * with invertibility condition (synthesized):
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* s >> x >= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge s t)  */
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (s, t));
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if idx == 0 {
-            if pol {
-                /* x >> s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t (bvlshr (bvnot s) s))  */
-                let lshr = nm.mkNode(
-                    Kind::BITVECTOR_LSHR,
-                    (&(nm.mkNode(Kind::BITVECTOR_NOT, s)), s),
-                );
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &lshr));
-            } else {
-                /* x >> s <= t
-                 * with invertibility condition:
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s >> x > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t s)  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, s));
-            } else {
-                /* s >> x <= t
-                 * with invertibility condition:
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if idx == 0 {
-            if pol {
-                /* x >> s < t
-                 * with invertibility condition (synthesized):
-                 * (bvslt (bvlshr (bvnot (bvneg t)) s) t)  */
-                let nnt = nm.mkNode(Kind::BITVECTOR_NOT, nm.mkNode(Kind::BITVECTOR_NEG, t));
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&nnt, s));
-                scl = nm.mkNode(Kind::BITVECTOR_SLT, (&lshr, t));
-            } else {
-                /* x >> s >= t
-                 * with invertibility condition:
-                 * (=> (not (= s z)) (bvsge (bvlshr ones s) t))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and ones = ~0 with getSize(ones) = w  */
-                let ones = bv_utils::mkOnes(&nm, w);
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&ones, s));
-                let nz = s.eqNode(&z).notNode();
-                scl = nz.impNode(&(nm.mkNode(Kind::BITVECTOR_SGE, (&lshr, t))));
-            }
-        } else {
-            if pol {
-                /* s >> x < t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt s t) (bvslt z t))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let st = nm.mkNode(Kind::BITVECTOR_SLT, (s, t));
-                let zt = nm.mkNode(Kind::BITVECTOR_SLT, (&z, t));
-                scl = st.orNode(&zt);
-            } else {
-                /* s >> x >= t
-                 * with invertibility condition:
-                 * (and
-                 *  (=> (bvslt s z) (bvsge (bvlshr s (_ bv1 w)) t))
-                 *  (=> (bvsge s z) (bvsge s t)))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let one = bv_utils::mkConst(&nm, w, 1);
-                let sz = nm.mkNode(Kind::BITVECTOR_SLT, (s, &z));
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (s, &one));
-                let sge1 = nm.mkNode(Kind::BITVECTOR_SGE, (&lshr, t));
-                let sge2 = nm.mkNode(Kind::BITVECTOR_SGE, (s, t));
-                scl = sz.impNode(&sge1).andNode(&(sz.notNode().impNode(&sge2)));
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if idx == 0 {
-            if pol {
-                /* x >> s > t
-                 * with invertibility condition (synthesized):
-                 * (bvslt t (bvlshr (bvshl max s) s))
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&max, s));
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&shl, s));
-                scl = nm.mkNode(Kind::BITVECTOR_SLT, (t, &lshr));
-            } else {
-                /* x >> s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvsge t (bvlshr t s))  */
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (t, &(nm.mkNode(Kind::BITVECTOR_LSHR, (t, s)))),
-                );
-            }
-        } else {
-            if pol {
-                /* s >> x > t
-                 * with invertibility condition:
-                 * (and
-                 *  (=> (bvslt s z) (bvsgt (bvlshr s one) t))
-                 *  (=> (bvsge s z) (bvsgt s t)))
-                 * where
-                 * z = 0 and getSize(z) = w  */
-                let one = bv_utils::mkOne(&nm, w);
-                let sz = nm.mkNode(Kind::BITVECTOR_SLT, (s, &z));
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (s, &one));
-                let sgt1 = nm.mkNode(Kind::BITVECTOR_SGT, (&lshr, t));
-                let sgt2 = nm.mkNode(Kind::BITVECTOR_SGT, (s, t));
-                scl = sz.impNode(&sgt1).andNode(&(sz.notNode().impNode(&sgt2)));
-            } else {
-                /* s >> x <= t
-                 * with invertibility condition (synthesized):
-                 * (or (bvult t min) (bvsge t s))
-                 * where
-                 * min is the minimum signed value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let ult = nm.mkNode(Kind::BITVECTOR_ULT, (t, &min));
-                let sge = nm.mkNode(Kind::BITVECTOR_SGE, (t, s));
-                scl = ult.orNode(&sge);
             }
         }
     }
@@ -1440,10 +328,7 @@ pub fn getICBvLshr(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvAshr(
@@ -1456,24 +341,19 @@ pub fn getICBvAshr(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_ASHR);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let scl: Node;
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
     let z = bv_utils::mkZero(&nm, w);
+    let _ = &z;
     let n = bv_utils::mkOnes(&nm, w);
 
-    if litk == Kind::EQUAL {
+    {
         if idx == 0 {
-            if pol {
+            {
                 /* x >> s = t
                  * with invertibility condition:
                  * (and
@@ -1485,6 +365,7 @@ pub fn getICBvAshr(
                  * and ones = ~0 with getSize(ones) = w
                  * and w = getSize(t) = getSize(s)  */
                 let ww = bv_utils::mkConst(&nm, w, w);
+                let _ = &ww;
                 let shl = nm.mkNode(Kind::BITVECTOR_SHL, (t, s));
                 let ashr = nm.mkNode(Kind::BITVECTOR_ASHR, (&shl, s));
                 let ult = nm.mkNode(Kind::BITVECTOR_ULT, (s, &ww));
@@ -1493,210 +374,14 @@ pub fn getICBvAshr(
                 let tz = t.eqNode(&z);
                 let imp2 = ult.notNode().impNode(&(to.orNode(&tz)));
                 scl = imp1.andNode(&imp2);
-            } else {
-                /* x >> s != t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
             }
         } else {
-            if pol {
+            {
                 /* s >> x = t
                  * with invertibility condition:
                  * (or (= (bvashr s i) t) ...)
                  * for i in 0..w  */
                 scl = defaultShiftIC(Kind::EQUAL, Kind::BITVECTOR_ASHR, s, t);
-            } else {
-                /* s >> x != t
-                 * with invertibility condition:
-                 * (and
-                 *  (or (not (= t z)) (not (= s z)))
-                 *  (or (not (= t ones)) (not (= s ones))))
-                 * where
-                 * z = 0 with getSize(z) = w
-                 * and ones = ~0 with getSize(ones) = w  */
-                scl = nm.mkNode(
-                    Kind::AND,
-                    (
-                        &(nm.mkNode(
-                            Kind::OR,
-                            (&(t.eqNode(&z).notNode()), &(s.eqNode(&z).notNode())),
-                        )),
-                        &(nm.mkNode(
-                            Kind::OR,
-                            (&(t.eqNode(&n).notNode()), &(s.eqNode(&n).notNode())),
-                        )),
-                    ),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if idx == 0 {
-            if pol {
-                /* x >> s < t
-                 * with invertibility condition (synthesized):
-                 * (distinct t z)
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* x >> s >= t
-                 * with invertibility condition (synthesized):
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s >> x < t
-                 * with invertibility condition (synthesized):
-                 * (and (not (and (bvuge s t) (bvslt s z))) (not (= t z)))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                let st = nm.mkNode(Kind::BITVECTOR_UGE, (s, t));
-                let sz = nm.mkNode(Kind::BITVECTOR_SLT, (s, &z));
-                let tz = t.eqNode(&z).notNode();
-                scl = st.andNode(&sz).notNode().andNode(&tz);
-            } else {
-                /* s >> x >= t
-                 * with invertibility condition (synthesized):
-                 * (not (and (bvult s (bvnot s)) (bvult s t)))  */
-                let ss = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (s, &(nm.mkNode(Kind::BITVECTOR_NOT, s))),
-                );
-                let st = nm.mkNode(Kind::BITVECTOR_ULT, (s, t));
-                scl = ss.andNode(&st).notNode();
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if idx == 0 {
-            if pol {
-                /* x >> s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t ones)
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &(bv_utils::mkOnes(&nm, w))));
-            } else {
-                /* x >> s <= t
-                 * with invertibility condition (synthesized):
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s >> x > t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt s (bvlshr s (bvnot t))) (bvult t s))  */
-                let lshr = nm.mkNode(
-                    Kind::BITVECTOR_LSHR,
-                    (s, &(nm.mkNode(Kind::BITVECTOR_NOT, t))),
-                );
-                let ts = nm.mkNode(Kind::BITVECTOR_ULT, (t, s));
-                let slt = nm.mkNode(Kind::BITVECTOR_SLT, (s, &lshr));
-                scl = slt.orNode(&ts);
-            } else {
-                /* s >> x <= t
-                 * with invertibility condition (synthesized):
-                 * (or (bvult s min) (bvuge t s))
-                 * where
-                 * min is the minimum signed value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let ult = nm.mkNode(Kind::BITVECTOR_ULT, (s, &min));
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (t, s));
-                scl = ult.orNode(&uge);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if idx == 0 {
-            if pol {
-                /* x >> s < t
-                 * with invertibility condition:
-                 * (bvslt (bvashr min s) t)
-                 * where
-                 * min is the minimum signed value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (&(nm.mkNode(Kind::BITVECTOR_ASHR, (&min, s))), t),
-                );
-            } else {
-                /* x >> s >= t
-                 * with invertibility condition:
-                 * (bvsge (bvlshr max s) t)
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (&(nm.mkNode(Kind::BITVECTOR_LSHR, (&max, s))), t),
-                );
-            }
-        } else {
-            if pol {
-                /* s >> x < t
-                 * with invertibility condition (synthesized):
-                 * (or (bvslt s t) (bvslt z t))
-                 * where
-                 * z = 0 and getSize(z) = w  */
-                let st = nm.mkNode(Kind::BITVECTOR_SLT, (s, t));
-                let zt = nm.mkNode(Kind::BITVECTOR_SLT, (&z, t));
-                scl = st.orNode(&zt);
-            } else {
-                /* s >> x >= t
-                 * with invertibility condition (synthesized):
-                 * (not (and (bvult t (bvnot t)) (bvslt s t)))  */
-                let tt = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (t, &(nm.mkNode(Kind::BITVECTOR_NOT, t))),
-                );
-                let st = nm.mkNode(Kind::BITVECTOR_SLT, (s, t));
-                scl = tt.andNode(&st).notNode();
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        let max = bv_utils::mkMaxSigned(&nm, w);
-        if idx == 0 {
-            let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&max, s));
-            if pol {
-                /* x >> s > t
-                 * with invertibility condition (synthesized):
-                 * (bvslt t (bvlshr max s)))
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                scl = nm.mkNode(Kind::BITVECTOR_SLT, (t, &lshr));
-            } else {
-                /* x >> s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvsge t (bvnot (bvlshr max s)))
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (t, &(nm.mkNode(Kind::BITVECTOR_NOT, &lshr))),
-                );
-            }
-        } else {
-            if pol {
-                /* s >> x > t
-                 * with invertibility condition (synthesized):
-                 * (and (bvslt t (bvand s max)) (bvslt t (bvor s max)))
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                let sam = nm.mkNode(Kind::BITVECTOR_AND, (s, &max));
-                let som = nm.mkNode(Kind::BITVECTOR_OR, (s, &max));
-                let slta = nm.mkNode(Kind::BITVECTOR_SLT, (t, &sam));
-                let slto = nm.mkNode(Kind::BITVECTOR_SLT, (t, &som));
-                scl = slta.andNode(&slto);
-            } else {
-                /* s >> x <= t
-                 * with invertibility condition (synthesized):
-                 * (or (bvsge t z) (bvsge t s))
-                 * where
-                 * z = 0 and getSize(z) = w  */
-                let tz = nm.mkNode(Kind::BITVECTOR_SGE, (t, &z));
-                let ts = nm.mkNode(Kind::BITVECTOR_SGE, (t, s));
-                scl = tz.orNode(&ts);
             }
         }
     }
@@ -1712,10 +397,7 @@ pub fn getICBvAshr(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvShl(
@@ -1728,213 +410,35 @@ pub fn getICBvShl(
     t: &Node,
 ) -> Node {
     Assert!(k == Kind::BITVECTOR_SHL);
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let scl: Node;
     let w: u32 = bv_utils::getSize(s);
     Assert!(w == bv_utils::getSize(t));
     let z = bv_utils::mkZero(&nm, w);
+    let _ = &z;
 
-    if litk == Kind::EQUAL {
+    {
         if idx == 0 {
             let ww = bv_utils::mkConst(&nm, w, w);
+            let _ = &ww;
 
-            if pol {
+            {
                 /* x << s = t
                  * with invertibility condition (synthesized):
                  * (= (bvshl (bvlshr t s) s) t)  */
                 let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (t, s));
                 let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&lshr, s));
                 scl = shl.eqNode(t);
-            } else {
-                /* x << s != t
-                 * with invertibility condition:
-                 * (or (distinct t z) (bvult s w))
-                 * with
-                 * w = getSize(s) = getSize(t)
-                 * and z = 0 with getSize(z) = w  */
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (
-                        &(t.eqNode(&z).notNode()),
-                        &(nm.mkNode(Kind::BITVECTOR_ULT, (s, &ww))),
-                    ),
-                );
             }
         } else {
-            if pol {
+            {
                 /* s << x = t
                  * with invertibility condition:
                  * (or (= (bvshl s i) t) ...)
                  * for i in 0..w  */
                 scl = defaultShiftIC(Kind::EQUAL, Kind::BITVECTOR_SHL, s, t);
-            } else {
-                /* s << x != t
-                 * with invertibility condition:
-                 * (or (distinct s z) (distinct t z))
-                 * where
-                 * z = 0 with getSize(z) = w  */
-                scl = nm.mkNode(
-                    Kind::OR,
-                    (&(s.eqNode(&z).notNode()), &(t.eqNode(&z).notNode())),
-                );
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if idx == 0 {
-            if pol {
-                /* x << s < t
-                 * with invertibility condition (synthesized):
-                 * (not (= t z))  */
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* x << s >= t
-                 * with invertibility condition (synthesized):
-                 * (bvuge (bvshl ones s) t)  */
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&(bv_utils::mkOnes(&nm, w)), s));
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (&shl, t));
-            }
-        } else {
-            if pol {
-                /* s << x < t
-                 * with invertibility condition (synthesized):
-                 * (not (= t z))  */
-                scl = t.eqNode(&z).notNode();
-            } else {
-                /* s << x >= t
-                 * with invertibility condition:
-                 * (or (bvuge (bvshl s i) t) ...)
-                 * for i in 0..w  */
-                scl = defaultShiftIC(Kind::BITVECTOR_UGE, Kind::BITVECTOR_SHL, s, t);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if idx == 0 {
-            if pol {
-                /* x << s > t
-                 * with invertibility condition (synthesized):
-                 * (bvult t (bvshl ones s))
-                 * where
-                 * ones = ~0 with getSize(ones) = w  */
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&(bv_utils::mkOnes(&nm, w)), s));
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (t, &shl));
-            } else {
-                /* x << s <= t
-                 * with invertibility condition:
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s << x > t
-                 * with invertibility condition:
-                 * (or (bvugt (bvshl s i) t) ...)
-                 * for i in 0..w  */
-                scl = defaultShiftIC(Kind::BITVECTOR_UGT, Kind::BITVECTOR_SHL, s, t);
-            } else {
-                /* s << x <= t
-                 * with invertibility condition:
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if idx == 0 {
-            if pol {
-                /* x << s < t
-                 * with invertibility condition (synthesized):
-                 * (bvslt (bvshl (bvlshr min s) s) t)
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let lshr = nm.mkNode(Kind::BITVECTOR_LSHR, (&min, s));
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&lshr, s));
-                scl = nm.mkNode(Kind::BITVECTOR_SLT, (&shl, t));
-            } else {
-                /* x << s >= t
-                 * with invertibility condition (synthesized):
-                 * (bvsge (bvand (bvshl max s) max) t)
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&max, s));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SGE,
-                    (&(nm.mkNode(Kind::BITVECTOR_AND, (&shl, &max))), t),
-                );
-            }
-        } else {
-            if pol {
-                /* s << x < t
-                 * with invertibility condition (synthesized):
-                 * (bvult (bvshl min s) (bvadd t min))
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&min, s));
-                let add = nm.mkNode(Kind::BITVECTOR_ADD, (t, &min));
-                scl = nm.mkNode(Kind::BITVECTOR_ULT, (&shl, &add));
-            } else {
-                /* s << x >= t
-                 * with invertibility condition:
-                 * (or (bvsge (bvshl s i) t) ...)
-                 * for i in 0..w  */
-                scl = defaultShiftIC(Kind::BITVECTOR_SGE, Kind::BITVECTOR_SHL, s, t);
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if idx == 0 {
-            if pol {
-                /* x << s > t
-                 * with invertibility condition (synthesized):
-                 * (bvslt t (bvand (bvshl max s) max))
-                 * where
-                 * max is the signed maximum value with getSize(max) = w  */
-                let max = bv_utils::mkMaxSigned(&nm, w);
-                let shl = nm.mkNode(Kind::BITVECTOR_SHL, (&max, s));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_SLT,
-                    (t, &(nm.mkNode(Kind::BITVECTOR_AND, (&shl, &max)))),
-                );
-            } else {
-                /* x << s <= t
-                 * with invertibility condition (synthesized):
-                 * (bvult (bvlshr t (bvlshr t s)) min)
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                let ts = nm.mkNode(Kind::BITVECTOR_LSHR, (t, s));
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (&(nm.mkNode(Kind::BITVECTOR_LSHR, (t, &ts))), &min),
-                );
-            }
-        } else {
-            if pol {
-                /* s << x > t
-                 * with invertibility condition:
-                 * (or (bvsgt (bvshl s i) t) ...)
-                 * for i in 0..w  */
-                scl = defaultShiftIC(Kind::BITVECTOR_SGT, Kind::BITVECTOR_SHL, s, t);
-            } else {
-                /* s << x <= t
-                 * with invertibility condition (synthesized):
-                 * (bvult (bvlshr t s) min)
-                 * where
-                 * min is the signed minimum value with getSize(min) = w  */
-                let min = bv_utils::mkMinSigned(&nm, w);
-                scl = nm.mkNode(
-                    Kind::BITVECTOR_ULT,
-                    (&(nm.mkNode(Kind::BITVECTOR_LSHR, (t, s))), &min),
-                );
             }
         }
     }
@@ -1950,437 +454,11 @@ pub fn getICBvShl(
         ),
     );
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
-}
-
-pub fn getICBvConcat(pol: bool, litk: Kind, idx: usize, x: &Node, sv_t: &Node, t: &Node) -> Node {
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
-
-    let k = sv_t.getKind();
-    Assert!(k == Kind::BITVECTOR_CONCAT);
-    let nm = x.getNodeManager();
-    let nchildren: usize = sv_t.getNumChildren();
-    let mut w1: u32 = 0;
-    let mut w2: u32 = 0;
-    let w: u32 = bv_utils::getSize(t);
-    let wx: u32 = bv_utils::getSize(x);
-    let mut nbs1 = NodeBuilder::new(&nm, Some(Kind::BITVECTOR_CONCAT));
-    let mut nbs2 = NodeBuilder::new(&nm, Some(Kind::BITVECTOR_CONCAT));
-    let mut s1 = Node::null();
-    let mut s2 = Node::null();
-    let mut t1 = Node::null();
-    let mut t2 = Node::null();
-    let tx: Node;
-    let scl: Node;
-    let mut scr: Node;
-
-    if idx != 0 {
-        if idx == 1 {
-            s1 = Node::from(&sv_t[0]);
-        } else {
-            for i in 0..idx {
-                nbs1 <<= &sv_t[i];
-            }
-            s1 = nbs1.constructNode();
-        }
-        w1 = bv_utils::getSize(&s1);
-        t1 = bv_utils::mkExtract(t, w - 1, w - w1);
-    }
-
-    tx = bv_utils::mkExtract(t, w - w1 - 1, w - w1 - wx);
-
-    if idx != nchildren - 1 {
-        if idx == nchildren - 2 {
-            s2 = Node::from(&sv_t[nchildren - 1]);
-        } else {
-            for i in idx + 1..nchildren {
-                nbs2 <<= &sv_t[i];
-            }
-            s2 = nbs2.constructNode();
-        }
-        w2 = bv_utils::getSize(&s2);
-        Assert!(w2 == w - w1 - wx);
-        t2 = bv_utils::mkExtract(t, w2 - 1, 0);
-    }
-
-    Assert!(!s1.isNull() || t1.isNull());
-    Assert!(!s2.isNull() || t2.isNull());
-    Assert!(!s1.isNull() || !s2.isNull());
-    Assert!(s1.isNull() || w1 == bv_utils::getSize(&t1));
-    Assert!(s2.isNull() || w2 == bv_utils::getSize(&t2));
-
-    if litk == Kind::EQUAL {
-        if s1.isNull() {
-            if pol {
-                /* x o s2 = t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (= s2 t2)  */
-                scl = s2.eqNode(&t2);
-            } else {
-                /* x o s2 != t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else if s2.isNull() {
-            if pol {
-                /* s1 o x = t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (= s1 t1)  */
-                scl = s1.eqNode(&t1);
-            } else {
-                /* s1 o x != t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        } else {
-            if pol {
-                /* s1 o x o s2 = t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and (= s1 t1) (= s2 t2)) */
-                scl = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(s2.eqNode(&t2))));
-            } else {
-                /* s1 o x o s2 != t
-                 * true (no invertibility condition)  */
-                scl = nm.mkConst(&true);
-            }
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if s1.isNull() {
-            if pol {
-                /* x o s2 < t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx z) (bvult s2 t2))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let ult = nm.mkNode(Kind::BITVECTOR_ULT, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&z)), &ult));
-            } else {
-                /* x o s2 >= t  (interpret t as tx o t2)
-                 * (=> (= tx ones) (bvuge s2 t2))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&n)), &uge));
-            }
-        } else if s2.isNull() {
-            if pol {
-                /* s1 o x < t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (and (bvule s1 t1) (=> (= s1 t1) (distinct tx z)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let ule = nm.mkNode(Kind::BITVECTOR_ULE, (&s1, &t1));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&(s1.eqNode(&t1)), &(tx.eqNode(&z).notNode())),
-                );
-                scl = nm.mkNode(Kind::AND, (&ule, &imp));
-            } else {
-                /* s1 o x >= t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (bvuge s1 t1)  */
-                scl = nm.mkNode(Kind::BITVECTOR_UGE, (&s1, &t1));
-            }
-        } else {
-            if pol {
-                /* s1 o x o s2 < t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvule s1 t1)
-                 *   (=> (and (= s1 t1) (= tx z)) (bvult s2 t2)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let ule = nm.mkNode(Kind::BITVECTOR_ULE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&z))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_ULT, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&ule, &imp));
-            } else {
-                /* s1 o x o s2 >= t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvuge s1 t1)
-                 *   (=> (and (= s1 t1) (= tx ones)) (bvuge s2 t2)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&n))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_UGE, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&uge, &imp));
-            }
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if s1.isNull() {
-            if pol {
-                /* x o s2 > t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx ones) (bvugt s2 t2))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let ugt = nm.mkNode(Kind::BITVECTOR_UGT, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&n)), &ugt));
-            } else {
-                /* x o s2 <= t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx z) (bvule s2 t2))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let ule = nm.mkNode(Kind::BITVECTOR_ULE, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&z)), &ule));
-            }
-        } else if s2.isNull() {
-            if pol {
-                /* s1 o x > t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (and (bvuge s1 t1) (=> (= s1 t1) (distinct tx ones)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (&s1, &t1));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&(s1.eqNode(&t1)), &(tx.eqNode(&n).notNode())),
-                );
-                scl = nm.mkNode(Kind::AND, (&uge, &imp));
-            } else {
-                /* s1 o x <= t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (bvule s1 t1)  */
-                scl = nm.mkNode(Kind::BITVECTOR_ULE, (&s1, &t1));
-            }
-        } else {
-            if pol {
-                /* s1 o x o s2 > t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvuge s1 t1)
-                 *   (=> (and (= s1 t1) (= tx ones)) (bvugt s2 t2)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&n))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_UGT, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&uge, &imp));
-            } else {
-                /* s1 o x o s2 <= t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvule s1 t1)
-                 *   (=> (and (= s1 t1) (= tx z)) (bvule s2 t2)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let ule = nm.mkNode(Kind::BITVECTOR_ULE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&z))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_ULE, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&ule, &imp));
-            }
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if s1.isNull() {
-            if pol {
-                /* x o s2 < t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx min) (bvult s2 t2))
-                 * where
-                 * min is the signed minimum value with getSize(min) = wx  */
-                let min = bv_utils::mkMinSigned(&nm, wx);
-                let ult = nm.mkNode(Kind::BITVECTOR_ULT, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&min)), &ult));
-            } else {
-                /* x o s2 >= t  (interpret t as tx o t2)
-                 * (=> (= tx max) (bvuge s2 t2))
-                 * where
-                 * max is the signed maximum value with getSize(max) = wx  */
-                let max = bv_utils::mkMaxSigned(&nm, wx);
-                let uge = nm.mkNode(Kind::BITVECTOR_UGE, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&max)), &uge));
-            }
-        } else if s2.isNull() {
-            if pol {
-                /* s1 o x < t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (and (bvsle s1 t1) (=> (= s1 t1) (distinct tx z)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let sle = nm.mkNode(Kind::BITVECTOR_SLE, (&s1, &t1));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&(s1.eqNode(&t1)), &(tx.eqNode(&z).notNode())),
-                );
-                scl = nm.mkNode(Kind::AND, (&sle, &imp));
-            } else {
-                /* s1 o x >= t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (bvsge s1 t1)  */
-                scl = nm.mkNode(Kind::BITVECTOR_SGE, (&s1, &t1));
-            }
-        } else {
-            if pol {
-                /* s1 o x o s2 < t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvsle s1 t1)
-                 *   (=> (and (= s1 t1) (= tx z)) (bvult s2 t2)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let sle = nm.mkNode(Kind::BITVECTOR_SLE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&z))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_ULT, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&sle, &imp));
-            } else {
-                /* s1 o x o s2 >= t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvsge s1 t1)
-                 *   (=> (and (= s1 t1) (= tx ones)) (bvuge s2 t2)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let sge = nm.mkNode(Kind::BITVECTOR_SGE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&n))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_UGE, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&sge, &imp));
-            }
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if s1.isNull() {
-            if pol {
-                /* x o s2 > t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx max) (bvugt s2 t2))
-                 * where
-                 * max is the signed maximum value with getSize(max) = wx  */
-                let max = bv_utils::mkMaxSigned(&nm, wx);
-                let ugt = nm.mkNode(Kind::BITVECTOR_UGT, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&max)), &ugt));
-            } else {
-                /* x o s2 <= t  (interpret t as tx o t2)
-                 * with invertibility condition:
-                 * (=> (= tx min) (bvule s2 t2))
-                 * where
-                 * min is the signed minimum value with getSize(min) = wx  */
-                let min = bv_utils::mkMinSigned(&nm, wx);
-                let ule = nm.mkNode(Kind::BITVECTOR_ULE, (&s2, &t2));
-                scl = nm.mkNode(Kind::IMPLIES, (&(tx.eqNode(&min)), &ule));
-            }
-        } else if s2.isNull() {
-            if pol {
-                /* s1 o x > t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (and (bvsge s1 t1) (=> (= s1 t1) (distinct tx ones)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let sge = nm.mkNode(Kind::BITVECTOR_SGE, (&s1, &t1));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&(s1.eqNode(&t1)), &(tx.eqNode(&n).notNode())),
-                );
-                scl = nm.mkNode(Kind::AND, (&sge, &imp));
-            } else {
-                /* s1 o x <= t  (interpret t as t1 o tx)
-                 * with invertibility condition:
-                 * (bvsle s1 t1)  */
-                scl = nm.mkNode(Kind::BITVECTOR_SLE, (&s1, &t1));
-            }
-        } else {
-            if pol {
-                /* s1 o x o s2 > t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvsge s1 t1)
-                 *   (=> (and (= s1 t1) (= tx ones)) (bvugt s2 t2)))
-                 * where
-                 * ones = ~0 with getSize(ones) = wx  */
-                let n = bv_utils::mkOnes(&nm, wx);
-                let sge = nm.mkNode(Kind::BITVECTOR_SGE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&n))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_UGT, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&sge, &imp));
-            } else {
-                /* s1 o x o s2 <= t  (interpret t as t1 o tx o t2)
-                 * with invertibility condition:
-                 * (and
-                 *   (bvsle s1 t1)
-                 *   (=> (and (= s1 t1) (= tx z)) (bvule s2 t2)))
-                 * where
-                 * z = 0 with getSize(z) = wx  */
-                let z = bv_utils::mkZero(&nm, wx);
-                let sle = nm.mkNode(Kind::BITVECTOR_SLE, (&s1, &t1));
-                let a = nm.mkNode(Kind::AND, (&(s1.eqNode(&t1)), &(tx.eqNode(&z))));
-                let imp = nm.mkNode(
-                    Kind::IMPLIES,
-                    (&a, &(nm.mkNode(Kind::BITVECTOR_ULE, (&s2, &t2)))),
-                );
-                scl = nm.mkNode(Kind::AND, (&sle, &imp));
-            }
-        }
-    }
-    scr = if s1.isNull() {
-        x.clone()
-    } else {
-        bv_utils::mkConcat_pair(&s1, x)
-    };
-    if !s2.isNull() {
-        scr = bv_utils::mkConcat_pair(&scr, &s2);
-    }
-    scr = nm.mkNode(litk, (&scr, t));
-
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
 
 pub fn getICBvSext(pol: bool, litk: Kind, idx: usize, x: &Node, sv_t: &Node, t: &Node) -> Node {
-    Assert!(
-        litk == Kind::EQUAL
-            || litk == Kind::BITVECTOR_ULT
-            || litk == Kind::BITVECTOR_SLT
-            || litk == Kind::BITVECTOR_UGT
-            || litk == Kind::BITVECTOR_SGT
-    );
+    Assert!(pol && litk == Kind::EQUAL);
 
     let nm = x.getNodeManager();
     let scl: Node;
@@ -2389,8 +467,8 @@ pub fn getICBvSext(pol: bool, litk: Kind, idx: usize, x: &Node, sv_t: &Node, t: 
     let ws: u32 = bv_utils::getSignExtendAmount(sv_t);
     let w: u32 = bv_utils::getSize(t);
 
-    if litk == Kind::EQUAL {
-        if pol {
+    {
+        {
             /* x sext ws = t
              * with invertibility condition:
              * (or (= ((_ extract u l) t) z)
@@ -2402,103 +480,12 @@ pub fn getICBvSext(pol: bool, litk: Kind, idx: usize, x: &Node, sv_t: &Node, t: 
              * ones = ~0 with getSize(ones) = ws + 1  */
             let ext = bv_utils::mkExtract(t, w - 1, w - 1 - ws);
             let z = bv_utils::mkZero(&nm, ws + 1);
+            let _ = &z;
             let n = bv_utils::mkOnes(&nm, ws + 1);
             scl = nm.mkNode(Kind::OR, (&(ext.eqNode(&z)), &(ext.eqNode(&n))));
-        } else {
-            /* x sext ws != t
-             * true (no invertibility condition)  */
-            scl = nm.mkConst(&true);
-        }
-    } else if litk == Kind::BITVECTOR_ULT {
-        if pol {
-            /* x sext ws < t
-             * with invertibility condition:
-             * (distinct t z)
-             * where
-             * z = 0 with getSize(z) = w  */
-            let z = bv_utils::mkZero(&nm, w);
-            scl = t.eqNode(&z).notNode();
-        } else {
-            /* x sext ws >= t
-             * true (no invertibility condition)  */
-            scl = nm.mkConst(&true);
-        }
-    } else if litk == Kind::BITVECTOR_UGT {
-        if pol {
-            /* x sext ws > t
-             * with invertibility condition:
-             * (distinct t ones)
-             * where
-             * ones = ~0 with getSize(ones) = w  */
-            let n = bv_utils::mkOnes(&nm, w);
-            scl = t.eqNode(&n).notNode();
-        } else {
-            /* x sext ws <= t
-             * true (no invertibility condition)  */
-            scl = nm.mkConst(&true);
-        }
-    } else if litk == Kind::BITVECTOR_SLT {
-        if pol {
-            /* x sext ws < t
-             * with invertibility condition:
-             * (bvslt ((_ sign_extend ws) min) t)
-             * where
-             * min is the signed minimum value with getSize(min) = w - ws  */
-            let min = bv_utils::mkMinSigned(&nm, w - ws);
-            let ext = bv_utils::mkSignExtend(&min, ws);
-            scl = nm.mkNode(Kind::BITVECTOR_SLT, (&ext, t));
-        } else {
-            /* x sext ws >= t
-             * with invertibility condition (combination of sgt and eq):
-             *
-             * (or
-             *   (or (= ((_ extract u l) t) z)         ; eq
-             *       (= ((_ extract u l) t) ones))
-             *   (bvslt t ((_ zero_extend ws) max)))   ; sgt
-             * where
-             * u = w - 1
-             * l = w - 1 - ws
-             * z = 0 with getSize(z) = ws + 1
-             * ones = ~0 with getSize(ones) = ws + 1
-             * max is the signed maximum value with getSize(max) = w - ws  */
-            let ext1 = bv_utils::mkExtract(t, w - 1, w - 1 - ws);
-            let z = bv_utils::mkZero(&nm, ws + 1);
-            let n = bv_utils::mkOnes(&nm, ws + 1);
-            let o1 = nm.mkNode(Kind::OR, (&(ext1.eqNode(&z)), &(ext1.eqNode(&n))));
-            let max = bv_utils::mkMaxSigned(&nm, w - ws);
-            let ext2 = bv_utils::mkConcat_pair(&(bv_utils::mkZero(&nm, ws)), &max);
-            let o2 = nm.mkNode(Kind::BITVECTOR_SLT, (t, &ext2));
-            scl = nm.mkNode(Kind::OR, (&o1, &o2));
-        }
-    } else {
-        Assert!(litk == Kind::BITVECTOR_SGT);
-        if pol {
-            /* x sext ws > t
-             * with invertibility condition:
-             * (bvslt t ((_ zero_extend ws) max))
-             * where
-             * max is the signed maximum value with getSize(max) = w - ws  */
-            let max = bv_utils::mkMaxSigned(&nm, w - ws);
-            let ext = bv_utils::mkConcat_pair(&(bv_utils::mkZero(&nm, ws)), &max);
-            scl = nm.mkNode(Kind::BITVECTOR_SLT, (t, &ext));
-        } else {
-            /* x sext ws <= t
-             * with invertibility condition:
-             * (bvsge t (bvnot ((_ zero_extend ws) max)))
-             * where
-             * max is the signed maximum value with getSize(max) = w - ws  */
-            let max = bv_utils::mkMaxSigned(&nm, w - ws);
-            let ext = bv_utils::mkConcat_pair(&(bv_utils::mkZero(&nm, ws)), &max);
-            scl = nm.mkNode(
-                Kind::BITVECTOR_SGE,
-                (t, &(nm.mkNode(Kind::BITVECTOR_NOT, &ext))),
-            );
         }
     }
     let scr = nm.mkNode(litk, (&(bv_utils::mkSignExtend(x, ws)), t));
 
-    nm.mkNode(
-        Kind::IMPLIES,
-        (&scl, &(if pol { scr } else { scr.notNode() })),
-    )
+    nm.mkNode(Kind::IMPLIES, (&scl, &scr))
 }
