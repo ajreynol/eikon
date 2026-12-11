@@ -4,8 +4,11 @@ use eikon::options::options::Options;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
 use eikon::proof::buffered_proof_generator::BufferedProofGenerator;
+use eikon::proof::lazy_proof::LazyCDProof;
+use eikon::proof::lazy_proof_chain::LazyCDProofChain;
 use eikon::proof::proof::CDProof;
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_ensure_closed::{pfgEnsureClosedWrt, pfnEnsureClosedWrt};
 use eikon::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use eikon::proof::proof_node::{Pf, ProofNode, ProofNodeHashFunction, ProofNodeKey};
 use eikon::proof::proof_node_algorithm as pa;
@@ -92,14 +95,64 @@ impl ProofRuleChecker for Fixture {
     }
 }
 enum Generator {
-    Assumption(AssumptionProofGenerator),
-    Buffered(BufferedProofGenerator),
+    Assumption(Rc<AssumptionProofGenerator>),
+    Buffered(Rc<BufferedProofGenerator>),
+    Table(Rc<TableGenerator>),
 }
 impl Generator {
     fn generator(&self) -> &dyn ProofGenerator {
         match self {
-            Self::Assumption(g) => g,
-            Self::Buffered(g) => g,
+            Self::Assumption(g) => g.as_ref(),
+            Self::Buffered(g) => g.as_ref(),
+            Self::Table(g) => g.as_ref(),
+        }
+    }
+    fn shared(&self) -> Rc<dyn ProofGenerator> {
+        match self {
+            Self::Assumption(g) => g.clone(),
+            Self::Buffered(g) => g.clone(),
+            Self::Table(g) => g.clone(),
+        }
+    }
+}
+#[derive(Default)]
+struct TableGenerator {
+    proofs: RefCell<BTreeMap<Node, Pf>>,
+    calls: RefCell<Vec<Node>>,
+}
+impl ProofGenerator for TableGenerator {
+    fn getProofFor(&self, f: &Node) -> Option<Pf> {
+        self.calls.borrow_mut().push(f.clone());
+        self.proofs.borrow().get(f).cloned()
+    }
+    fn hasProofFor(&self, f: &Node) -> bool {
+        self.proofs.borrow().contains_key(f)
+    }
+    fn identify(&self) -> String {
+        "TableGenerator".to_string()
+    }
+}
+enum Database {
+    Plain(CDProof),
+    Lazy(LazyCDProof),
+    Chain(LazyCDProofChain),
+}
+impl std::ops::Deref for Database {
+    type Target = CDProof;
+    fn deref(&self) -> &CDProof {
+        match self {
+            Self::Plain(d) => d,
+            Self::Lazy(d) => d,
+            Self::Chain(d) => d,
+        }
+    }
+}
+impl Database {
+    fn getProofFor(&self, f: &Node) -> Option<Pf> {
+        match self {
+            Self::Plain(d) => Some(d.getProofFor(f)),
+            Self::Lazy(d) => Some(d.getProofFor(f)),
+            Self::Chain(d) => d.getProofFor(f),
         }
     }
 }
@@ -108,7 +161,7 @@ pub struct Cases {
     pc: Rc<ProofChecker>,
     pnm: Rc<ProofNodeManager>,
     context: Rc<Context>,
-    dbs: Vec<CDProof>,
+    dbs: Vec<Database>,
     buffers: Vec<ProofStepBuffer>,
     generators: Vec<Generator>,
     normal: Rc<Fixture>,
@@ -199,7 +252,7 @@ impl Cases {
             };
             match f[1] {
                 "new" => {
-                    self.dbs.push(CDProof::new(
+                    self.dbs.push(Database::Plain(CDProof::new(
                         &self.pnm,
                         if f[2] == "1" {
                             Some(&self.context)
@@ -208,7 +261,39 @@ impl Cases {
                         },
                         f[4],
                         f[3] == "1",
-                    ));
+                    )));
+                }
+                "lazy" | "chain" => {
+                    let bound = if f[2] == "1" {
+                        Some(self.context.as_ref())
+                    } else {
+                        None
+                    };
+                    let default = if f[5] == "-" {
+                        None
+                    } else {
+                        Some(self.generators[ix(5)].shared())
+                    };
+                    let d = if f[1] == "lazy" {
+                        Database::Lazy(LazyCDProof::new(
+                            &self.pnm,
+                            default.as_ref(),
+                            bound,
+                            f[6],
+                            f[3] == "1",
+                            f[4] == "1",
+                        ))
+                    } else {
+                        Database::Chain(LazyCDProofChain::new(
+                            &self.pnm,
+                            f[3] == "1",
+                            bound,
+                            default.as_ref(),
+                            f[4] == "1",
+                            f[6],
+                        ))
+                    };
+                    self.dbs.push(d);
                 }
                 "push" => self.context.push(),
                 "pop" => self.context.pop(),
@@ -228,10 +313,84 @@ impl Cases {
                     return;
                 }
                 "get" => {
-                    let p = self.dbs[ix(2)].getProofFor(&term(f[3]));
-                    let id = self.id(&p);
-                    writeln!(out, "pf= n{id}").unwrap();
-                    self.proofs.push(p);
+                    if let Some(p) = self.dbs[ix(2)].getProofFor(&term(f[3])) {
+                        let id = self.id(&p);
+                        writeln!(out, "pf= n{id}").unwrap();
+                        self.proofs.push(p);
+                    } else {
+                        writeln!(out, "pf= null").unwrap();
+                    }
+                    return;
+                }
+                "lazy-step" => {
+                    let pg = self.generators[ix(4)].shared();
+                    match &self.dbs[ix(2)] {
+                        Database::Lazy(d) => {
+                            d.addLazyStep(&term(f[3]), &pg, f[5] == "1", "fixture", f[6] == "1")
+                        }
+                        Database::Chain(d) => {
+                            if f[5] == "1" {
+                                let allowed: Vec<_> = f[7..].iter().map(|s| term(s)).collect();
+                                d.addLazyStep_assumptions(&term(f[3]), &pg, &allowed, "fixture");
+                            } else {
+                                d.addLazyStep(&term(f[3]), &pg);
+                            }
+                        }
+                        _ => panic!("lazy database required"),
+                    }
+                }
+                "lazy-state" => {
+                    let fact = term(f[3]);
+                    match &self.dbs[ix(2)] {
+                        Database::Lazy(d) => writeln!(
+                            out,
+                            "lazy= has:{} any:{}",
+                            d.hasGenerator(&fact),
+                            d.hasGenerators()
+                        )
+                        .unwrap(),
+                        Database::Chain(d) => writeln!(
+                            out,
+                            "chain= has:{} found:{}",
+                            d.hasGenerator(&fact),
+                            d.getGeneratorFor(&fact).is_some()
+                        )
+                        .unwrap(),
+                        _ => panic!("lazy database required"),
+                    }
+                    return;
+                }
+                "links" => {
+                    let Database::Chain(d) = &self.dbs[ix(2)] else {
+                        panic!("chain required")
+                    };
+                    let links = d.getLinks();
+                    write!(out, "links=").unwrap();
+                    for (fact, p) in links {
+                        write!(out, " {} :n{}", fact.getId(), self.id(&p)).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                    return;
+                }
+                "expand" => {
+                    if let Some(p) = self.dbs[ix(2)].getProofFor(&term(f[3])) {
+                        let mut free = Vec::new();
+                        pa::getFreeAssumptions(&p, &mut free);
+                        write!(
+                            out,
+                            "expanded= n{} {} {} free:",
+                            self.id(&p),
+                            p.getRule(),
+                            p.getResult().getId()
+                        )
+                        .unwrap();
+                        for a in free {
+                            write!(out, " {}", a.getId()).unwrap();
+                        }
+                        writeln!(out).unwrap();
+                    } else {
+                        writeln!(out, "expanded= null").unwrap();
+                    }
                     return;
                 }
                 "step" => {
@@ -352,21 +511,68 @@ impl Cases {
                 _ => CDPOverwrite::ASSUME_ONLY,
             };
             match f[1] {
-                "assumption" => {
-                    self.generators
-                        .push(Generator::Assumption(AssumptionProofGenerator::new(
-                            &self.pnm,
-                        )))
-                }
+                "assumption" => self.generators.push(Generator::Assumption(Rc::new(
+                    AssumptionProofGenerator::new(&self.pnm),
+                ))),
                 "buffered" => {
                     self.generators
-                        .push(Generator::Buffered(BufferedProofGenerator::new(
+                        .push(Generator::Buffered(Rc::new(BufferedProofGenerator::new(
                             &self.pnm,
                             &self.context,
                             f[2] == "1",
                             f[3] == "1",
-                        )))
+                        ))))
                 }
+                "table" => self
+                    .generators
+                    .push(Generator::Table(Rc::new(TableGenerator::default()))),
+                "set" | "unset" | "calls" => {
+                    let Generator::Table(g) = &self.generators[ix(2)] else {
+                        panic!("table generator required")
+                    };
+                    if f[1] == "set" {
+                        g.proofs
+                            .borrow_mut()
+                            .insert(term(f[3]), self.proofs[ix(4)].clone());
+                    } else if f[1] == "unset" {
+                        g.proofs.borrow_mut().remove(&term(f[3]));
+                    } else {
+                        write!(out, "calls=").unwrap();
+                        for n in g.calls.borrow().iter() {
+                            write!(out, " {}", n.getId()).unwrap();
+                        }
+                        writeln!(out).unwrap();
+                        return;
+                    }
+                }
+                "closed" | "proof-closed" => {
+                    let allowed: Vec<_> = f[4..].iter().map(|s| term(s)).collect();
+                    if f[1] == "closed" {
+                        let pg = if f[2] == "-" {
+                            None
+                        } else {
+                            Some(self.generators[ix(2)].shared())
+                        };
+                        pfgEnsureClosedWrt(
+                            &self.opts.borrow(),
+                            &term(f[3]),
+                            pg.as_deref(),
+                            &allowed,
+                            "fixture",
+                            "fixture",
+                            false,
+                        );
+                    } else {
+                        pfnEnsureClosedWrt(
+                            &self.opts.borrow(),
+                            Some(&self.proofs[ix(2)]),
+                            &allowed,
+                            "fixture",
+                            "fixture",
+                        );
+                    }
+                }
+                "enabled" => self.opts.borrow_mut().write_smt().produceProofs = f[2] == "1",
                 "state" => {
                     let g = self.generators[ix(2)].generator();
                     writeln!(

@@ -29,6 +29,10 @@ pub struct ProofNodeManager {
     d_true: Node,
 }
 impl ProofNodeManager {
+    // EnvObj::options access for generators until Env supplies their manager.
+    pub(super) fn options(&self) -> Rc<RefCell<Options>> {
+        self.d_opts.clone()
+    }
     pub fn new(
         nm: &NodeManager,
         opts: &Rc<RefCell<Options>>,

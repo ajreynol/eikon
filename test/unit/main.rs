@@ -101,4 +101,5 @@ mod util {
 
 mod proof_foundations;
 
+mod lazy_proofs;
 mod proof_database;

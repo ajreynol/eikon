@@ -2,8 +2,11 @@
 
 pub mod assumption_proof_generator;
 pub mod buffered_proof_generator;
+pub mod lazy_proof;
+pub mod lazy_proof_chain;
 pub mod proof;
 pub mod proof_checker;
+pub mod proof_ensure_closed;
 pub mod proof_generator;
 pub mod proof_node;
 pub mod proof_node_algorithm;

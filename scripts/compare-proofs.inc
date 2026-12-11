@@ -51,6 +51,14 @@ struct EnvProofManager {using Member=ProofNodeManager* Env::*;};
 EnvProofManager::Member envProofManager(EnvProofManager);
 template<EnvProofManager::Member M>struct EnvProofAccess {friend EnvProofManager::Member envProofManager(EnvProofManager){return M;}};
 template struct EnvProofAccess<&Env::d_proofNodeManager>;
+class TableGenerator : public ProofGenerator {
+ public:
+  std::map<Node,Pf> proofs;
+  std::vector<Node> calls;
+  Pf getProofFor(Node f) override {calls.push_back(f);auto it=proofs.find(f);return it==proofs.end()?nullptr:it->second;}
+  bool hasProofFor(Node f) override{return proofs.find(f)!=proofs.end();}
+  std::string identify() const override{return "TableGenerator";}
+};
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
   std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
@@ -60,7 +68,7 @@ struct ProofCases {
   std::vector<std::unique_ptr<CDProof>> dbs;
   std::vector<std::unique_ptr<ProofStepBuffer>> buffers;
   std::vector<std::unique_ptr<ProofGenerator>> generators;
-  void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}}
+  void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
   ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),nm(nm){}
   static const char* tf(bool b){return b?"true":"false";}
   size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}
@@ -77,10 +85,15 @@ struct ProofCases {
     if(cmd=="DB") {
       ensureEnv();size_t e;std::string fact,rule,pol;
       if(action=="new"){int bound,sym;std::string name;in>>bound>>sym>>name;dbs.push_back(std::make_unique<CDProof>(*dbEnv,bound?&dbContext:nullptr,name,sym!=0));}
+      else if(action=="lazy"||action=="chain"){int bound,a,b;std::string gen,name;in>>bound>>a>>b>>gen>>name;ProofGenerator* pg=gen=="-"?nullptr:generators[std::stoul(gen)].get();if(action=="lazy")dbs.push_back(std::make_unique<LazyCDProof>(*dbEnv,pg,bound?&dbContext:nullptr,name,a!=0,b!=0));else dbs.push_back(std::make_unique<LazyCDProofChain>(*dbEnv,a!=0,bound?&dbContext:nullptr,pg,b!=0,name));}
       else if(action=="push")dbContext.push();
       else if(action=="pop")dbContext.pop();
       else if(action=="state"){in>>e>>fact;auto& d=*dbs[e];Node n=term(fact);std::cout<<"db= size:"<<d.getNumProofNodes()<<" fact:"<<tf(d.hasFact(n))<<" step:"<<tf(d.hasStep(n))<<" direct:"<<tf(d.getProof(n)!=nullptr)<<" name:"<<d.identify()<<"\n";return;}
-      else if(action=="get"){in>>e>>fact;Pf p=dbs[e]->getProofFor(term(fact));std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);return;}
+      else if(action=="get"){in>>e>>fact;Pf p=dbs[e]->getProofFor(term(fact));if(p){std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);}else std::cout<<"pf= null\n";return;}
+      else if(action=="lazy-step"){size_t g;int closed,force;in>>e>>fact>>g>>closed>>force;if(auto* d=dynamic_cast<LazyCDProof*>(dbs[e].get()))d->addLazyStep(term(fact),generators[g].get(),TrustId::NONE,closed!=0,"fixture",force!=0);else if(auto* d=dynamic_cast<LazyCDProofChain*>(dbs[e].get())){if(closed){std::vector<Node>allowed;std::string s;while(in>>s)allowed.push_back(term(s));d->addLazyStep(term(fact),generators[g].get(),allowed,"fixture");}else d->addLazyStep(term(fact),generators[g].get());}else throw std::runtime_error("lazy database required");}
+      else if(action=="lazy-state"){in>>e>>fact;if(auto* d=dynamic_cast<LazyCDProof*>(dbs[e].get()))std::cout<<"lazy= has:"<<tf(d->hasGenerator(term(fact)))<<" any:"<<tf(d->hasGenerators())<<"\n";else if(auto* d=dynamic_cast<LazyCDProofChain*>(dbs[e].get()))std::cout<<"chain= has:"<<tf(d->hasGenerator(term(fact)))<<" found:"<<tf(d->getGeneratorFor(term(fact))!=nullptr)<<"\n";else throw std::runtime_error("lazy database required");return;}
+      else if(action=="links"){in>>e;auto* d=dynamic_cast<LazyCDProofChain*>(dbs[e].get());if(!d)throw std::runtime_error("chain required");auto links=d->getLinks();std::cout<<"links=";for(auto& link:links)std::cout<<" "<<link.first.getId()<<" :n"<<id(link.second);std::cout<<"\n";return;}
+      else if(action=="expand"){in>>e>>fact;Pf p=dbs[e]->getProofFor(term(fact));if(p){std::vector<Node>free;expr::getFreeAssumptions(p.get(),free);std::cout<<"expanded= n"<<id(p)<<" "<<p->getRule()<<" "<<p->getResult().getId()<<" free:";for(auto& a:free)std::cout<<" "<<a.getId();std::cout<<"\n";}else std::cout<<"expanded= null\n";return;}
       else if(action=="step"){int ensure;size_t nc,na;in>>e>>fact>>rule>>ensure>>pol>>nc;std::vector<Node>c,a;std::string s;for(size_t i=0;i<nc;++i){in>>s;c.push_back(term(s));}in>>na;for(size_t i=0;i<na;++i){in>>s;a.push_back(term(s));}bool b=dbs[e]->addStep(term(fact),proofRuleOf(rule),c,a,ensure!=0,policy(pol));std::cout<<"db= added:"<<tf(b)<<"\n";return;}
       else if(action=="proof"){size_t p;int copy;in>>e>>p>>pol>>copy;std::cout<<"db= added:"<<tf(dbs[e]->addProof(proofs[p],policy(pol),copy!=0))<<"\n";return;}
       else if(action=="buffer"){size_t b;int ensure;in>>e>>b>>ensure>>pol;std::cout<<"db= added:"<<tf(dbs[e]->addSteps(*buffers[b],ensure!=0,policy(pol)))<<"\n";return;}
@@ -103,6 +116,10 @@ struct ProofCases {
     if(cmd=="PG") {
       ensureEnv();size_t g;std::string fact,rule,pol;
       if(action=="assumption")generators.push_back(std::make_unique<AssumptionProofGenerator>(&pnm));
+      else if(action=="table")generators.push_back(std::make_unique<TableGenerator>());
+      else if(action=="set"||action=="unset"||action=="calls"){in>>g;auto* t=dynamic_cast<TableGenerator*>(generators[g].get());if(!t)throw std::runtime_error("table generator required");if(action=="calls"){std::cout<<"calls=";for(auto& n:t->calls)std::cout<<" "<<n.getId();std::cout<<"\n";return;}in>>fact;if(action=="set"){size_t p;in>>p;t->proofs[term(fact)]=proofs[p];}else t->proofs.erase(term(fact));}
+      else if(action=="enabled"){int enabled;in>>enabled;opts.write_smt().produceProofs=enabled!=0;}
+      else if(action=="closed"||action=="proof-closed"){std::string target,s;in>>target>>fact;std::vector<Node>allowed;while(in>>s)allowed.push_back(term(s));if(action=="closed")pfgEnsureClosedWrt(opts,term(fact),target=="-"?nullptr:generators[std::stoul(target)].get(),allowed,"fixture","fixture",false);else pfnEnsureClosedWrt(opts,proofs[std::stoul(target)].get(),allowed,"fixture","fixture");}
       else if(action=="buffered"){int unique,sym;in>>unique>>sym;generators.push_back(std::make_unique<BufferedProofGenerator>(*dbEnv,&dbContext,unique!=0,sym!=0));}
       else if(action=="state"){in>>g>>fact;std::cout<<"pg= has:"<<tf(generators[g]->hasProofFor(term(fact)))<<" name:"<<generators[g]->identify()<<"\n";return;}
       else if(action=="get"){in>>g>>fact;Pf p=generators[g]->getProofFor(term(fact));if(p){std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);}else std::cout<<"pf= null\n";return;}

@@ -5598,7 +5598,7 @@ def bv_inverter_script(seed,count):
 
 
 def proof_database_script(seed,count):
-    """CDProof assembly, contexts, step buffers and generator imports."""
+    """CDProof assembly, contexts, step buffers, lazy generators and chains."""
     rng=random.Random(seed);lines=["RI quantifiers"];nodes=[];proofs=[];dbs=[];buffers=[];gens=[]
     def node(line):i=len(nodes);nodes.append(line);lines.append(line);return i
     def n(k,*a):return node(f"N {k} "+" ".join(map(str,a)))
@@ -5620,6 +5620,68 @@ def proof_database_script(seed,count):
     def queries(p):lines.extend([f"PF info {p}",f"PA free {p}",f"PA rules {p} ASSUME",f"PA assumptions {p}"])
     def get(d,f):return pf(f"DB get {d} {f}")
     def state(d,*fs):lines.extend(f"DB state {d} {f}"for f in fs)
+    def table():
+        g=len(gens);gens.append(None);lines.append("PG table");return g
+    def lazy(kind="lazy",bound=True,sym=True,cache=True,default="-"):
+        d=len(dbs);dbs.append((bound,sym));lines.append(f"DB {kind} {int(bound)} {int(sym)} {int(cache)} {default} {kind}_{d}");return d
+    def link(d,f,g,closed=False,force=False,allowed=()):
+        lines.append(f"DB lazy-step {d} {f} {g} {int(closed)} {int(force)} "+" ".join(map(str,allowed)))
+    def concrete(f,children=()):
+        return pf(f"PF node CONG {f} {len(children)} "+" ".join(map(str,children))+" 0")
+    def lazy_cases(i):
+        # Cache/late registration, replacement policy, default generators,
+        # nonrecursive expansion and shared owned assumptions.
+        g,h=table(),table();p,q,r=[node(f"S lazy_{i}_{v} B")for v in "pqr"]
+        closed=concrete(q);opened=concrete(q,[pf(f"PF assume {r}")]);root=concrete(p,[pf(f"PF assume {q}")])
+        lines.extend([f"PG set {g} {q} {opened}",f"PG set {g} {r} {concrete(r)}",f"PG set {h} {q} {closed}"])
+        for cache in [False,True]:
+            d=lazy(bound=bool(i%2),sym=bool(i%3),cache=cache)
+            step(d,p,"CONG",[q,q]);a=get(d,p);queries(a)
+            link(d,q,g);link(d,r,g)
+            a=get(d,p);queries(a);lines.append(f"PG calls {g}")
+            link(d,q,h);link(d,q,h,force=True);get(d,p);lines.append(f"PG calls {h}")
+            # An unowned child's assumption is not expanded on a later call.
+            d2=lazy(cache=False);lines.append(f"DB proof {d2} {root} ASSUME_ONLY 0");link(d2,q,h)
+            get(d2,p);queries(root);lines.append(f"PG calls {h}")
+        # Retry a null result and check whether cache entries roll back at pop.
+        empty=table();d=lazy(cache=bool(i%2),bound=True,default=empty)
+        lines.append("DB push");a=get(d,p);lines.append(f"PG set {empty} {p} {concrete(p)}");get(d,p);queries(a)
+        lines.append("DB pop");a=get(d,p);queries(a);lines.append(f"PG calls {empty}")
+        # Symmetry lookup, including cancellation when the generator supplies SYMM.
+        x,y=[node(f"S lazy_{i}_{v} I")for v in "xy"]
+        eq,rev=n("EQUAL",x,y),n("EQUAL",y,x)
+        if i%2:eq,rev=n("NOT",eq),n("NOT",rev)
+        base=concrete(eq);reverse=pf(f"PF symm {base} {rev}");lines.append(f"PG set {g} {rev} {reverse}")
+        for sym in [False,True]:
+            d=lazy(sym=sym,cache=False);link(d,rev,g)
+            lines.append(f"DB lazy-state {d} {eq}");a=get(d,eq);queries(a)
+        # Fresh graph links per chain: connection intentionally mutates the
+        # generators' returned proofs. Include scope-local assumptions.
+        for cyclic in [False,True]:
+            size=rng.randrange(3,9);facts=[node(f"S chain_{i}_{int(cyclic)}_{j} B")for j in range(size)]
+            g=table();d=lazy("chain",bound=bool(i%2),sym=cyclic,cache=bool(i%3),default=g if i%3 else "-")
+            for j,f in enumerate(facts):
+                candidates=facts if cyclic else facts[j+1:]
+                children=[pf(f"PF assume {a}")for a in rng.sample(candidates,min(len(candidates),rng.randrange(4)))]
+                p=concrete(f,children);lines.append(f"PG set {g} {f} {p}")
+                if i%3==0 or j%2:link(d,f,g)
+            lines.append(f"DB links {d}")
+            for f in rng.sample(facts,len(facts)):
+                lines.extend([f"DB lazy-state {d} {f}",f"DB expand {d} {f}"])
+            lines.append(f"PG calls {g}")
+        g=table();d=lazy("chain");local=pf(f"PF assume {q}");imp=n("IMPLIES",q,q)
+        scoped=pf(f"PF node SCOPE {imp} 1 {local} 1 {q}")
+        lines.extend([f"PG set {g} {imp} {scoped}",f"PG set {g} {q} {closed}"])
+        link(d,imp,g);link(d,q,g);a=get(d,imp);queries(a);lines.append(f"PG calls {g}")
+        # Closedness checks use the same enabling options as the safe binary.
+        for mode in ["NONE","EAGER_SIMPLE","LAZY","EAGER"]:
+            lines.extend([f"PC mode {mode}","PG enabled 1"])
+            g=table();f=n("EQUAL",x,x);p=pf(f"PF node REFL {f} 0 1 {x}")
+            lines.append(f"PG set {g} {f} {p}")
+            d=lazy();link(d,f,g,closed=True);a=get(d,f);queries(a)
+            lines.extend([f"PG closed {g} {f}",f"PG proof-closed {p} -",f"PG calls {g}"])
+            d=lazy("chain");link(d,f,g,closed=True);a=get(d,f);queries(a)
+            lines.extend(["PG enabled 0","PC mode NONE"])
     for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM"]:lines.append(f"PC register {r} normal")
     yes,no=node("C 1"),node("C 0")
     x,y,z=[node(f"S probe_{v} I")for v in "xyz"]
@@ -5676,6 +5738,7 @@ def proof_database_script(seed,count):
             step(valid,uw,"TRANS",[uv,vw]);proof=get(valid,uw);queries(proof)
             bg=gen(bool(i%2),True);gstep(bg,uw,"TRANS",[uv,vw]);rev=pf(f"PG get {bg} {wu}");queries(rev);lines.append(f"PF ensure {rev}")
             lines.append("PC mode NONE")
+        lazy_cases(i)
         i+=1
     return "\n".join(lines)+"\n"
 

@@ -18,7 +18,6 @@ use std::rc::Rc;
 
 pub struct CDProof {
     // Retained as the source's backing context; derived lazy proofs use it.
-    #[allow(dead_code)]
     pub(super) d_context: Rc<Context>,
     pub(super) d_nodes: CDHashMap<Node, Option<Pf>>,
     pub(super) d_name: String,

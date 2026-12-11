@@ -1132,8 +1132,25 @@ compare. Meanwhile:
   to test assembly independently of production rule-checker coverage. The
   source checkout is untouched. This mode supports `--assertions --self-check`.
   Trusted-step wrappers and theory-rewrite convenience methods still wait for
-  TrustId and rewrite-id encoding; lazy/eager conversion generators, production
+  TrustId and rewrite-id encoding; eager/conversion generators, production
   rule handlers, serialization and pathos integration remain ahead.
+
+  The same mode also compares `LazyCDProof` and `LazyCDProofChain`
+  (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks
+  (`proof_ensure_closed`). A controllable generator fixture records requests
+  and supplies shared proofs or null. The corpus checks late registration,
+  forced replacement, default generators, automatic symmetry and cancellation,
+  cache retries and rollback, ownership boundaries, recursive/nonrecursive
+  defaults, chain links and random graphs with and without cycles. Lazy
+  expansion only fills owned leaves: returned generator subproofs are final.
+  Chain expansion instead mutates the returned shared proof DAGs, connects
+  transitive free assumptions and cuts cyclic dependencies. Scoped assumptions
+  are handled by the existing free-assumption queries. Native regressions also
+  check that generator links do not create ownership cycles, cached identities
+  do not retain proof terms, and closure failures abort. All four safe
+  proof-check modes are retained; closure checks require both proof production
+  and EAGER checking, because the safe build has no tracing. The null-generator
+  TRUST branch of `LazyCDProof::addLazyStep` still waits for TrustId.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
@@ -1854,6 +1871,17 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   use context-dependent maps and interior-mutability helpers. Step-buffer
   getters return snapshots as proof-node getters do. Calls importing another
   generator do not keep a borrow across its callback.
+- **Lazy proof generators.** Nonowning generator links in `LazyCDProof` and
+  `LazyCDProofChain` use `Weak<dyn ProofGenerator>`, following the rewriter's
+  callback convention: owners must retain their generators, and an expired
+  link is a bug and panics. Inheritance of `CDProof` is composition with
+  `Deref`, as with other ported base classes. The persistent visited-node set
+  is a context-dependent map from identity pointers to weak proof references.
+  A weak reference reserves the allocation's identity without retaining the
+  proof's children or terms, preventing address reuse from confusing the
+  cache. Closure checks snapshot their enabling option values before calling
+  a generator. Derived maps are cleared before dropping the base database,
+  matching cvc5's destruction order.
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as
@@ -1914,10 +1942,18 @@ that is trusted, in the same way pathos's own front end is trusted: eikon's
 parser and the step that turns the input into the proof's assumptions are
 tested, not verified.
 
+The intended integration is a direct, in-process call to pathos's structured
+Rust checker API: eikon adapts its proof DAG to CPC terms, assumptions and
+commands and calls `Store::check_proof`. CPC text remains an export format and
+a way to cross-check that adapter against pathos's existing front end; the
+normal checking path need not print and reparse a proof. The adapter, including
+the connection from active input assertions to proof assumptions, is trusted
+and must be tested. This integration is not implemented yet.
+
 Open, each to be settled before eikon first answers `unsat`:
 
-- how pathos is called: linked as a library (pathos's crates, pinned by
-  commit) or run as a binary on the printed proof;
+- the supported structured API and its resource/error handling, and the build
+  conditions required by pathos's theorem (including overflow checking);
 - how "no other path" is checked. One cheap way is a result type whose
   `unsat` can be built only from pathos's `correct`, which keeps the
   argument inside one module;

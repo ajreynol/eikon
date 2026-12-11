@@ -57,6 +57,9 @@ manager/checker framework (`src/proof/proof_node*`, `proof_checker`,
 step buffers and the generator interface, with assumption and buffered
 proof generators (`src/proof/proof`, `proof_step_buffer`, `proof_generator`,
 `assumption_proof_generator`, `buffered_proof_generator`), are ported too.
+Lazy assumption expansion and recursive proof-chain connection
+(`src/proof/lazy_proof`, `lazy_proof_chain`), including cycle handling and
+eager closure checks (`proof_ensure_closed`), are also ported.
 Rule-specific proof checking, the remaining generators, serialization and
 the theory solvers remain ahead. The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
@@ -289,7 +292,9 @@ Both support `--assertions --self-check`.
 `scripts/compare-nodes --proof-database` compares proof assembly, overwrite
 policies, context push/pop, shared and copied imports, step-buffer uniqueness,
 checking and generated proofs. It checks two documented cvc5 defects against
-the original code and compares the corrected behavior. It also supports
+the original code and compares the corrected behavior. It also compares lazy
+expansion, generated proof chains, cycles, cache rollback and closure checks.
+It supports
 `--assertions --self-check`.
 
 `scripts/compare-nodes --proofs` compares proof DAG sharing and cloning,
