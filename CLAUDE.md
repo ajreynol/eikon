@@ -151,6 +151,10 @@ must match, where a cvc5 file goes, and what is still undecided).
   classification and caching, names, internal markers and instantiation levels.
   Run it after changing `src/theory/quantifiers/quantifiers_attributes.rs`;
   also run `--quantifiers-attributes --assertions --self-check`.
+- `scripts/compare-nodes --quantifiers-rewriter` compares safe quantifier
+  pre/post/full and named rewriting, annotations, safe option variations and
+  capture checks. Run it after changing `quantifiers_rewriter.rs` or its node
+  algorithm helpers; also run `--quantifiers-rewriter --assertions --self-check`.
 - `scripts/compare-nodes --quantifiers-utils` compares phase requirements and
   polarity analysis and the datatype quantifier splitting computation. Run it
   after changing `src/theory/quantifiers/quant_util.rs` or `quant_split.rs`;

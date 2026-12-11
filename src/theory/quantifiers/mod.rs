@@ -9,6 +9,7 @@ pub mod inst_strategy_pool;
 pub mod quant_split;
 pub mod quant_util;
 pub mod quantifiers_attributes;
+pub mod quantifiers_rewriter;
 pub mod term_util;
 pub mod theory_quantifiers_type_rules;
 

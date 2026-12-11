@@ -928,9 +928,8 @@ compare. Meanwhile:
   node. The terms are those of `--strings-rewriter`, some made for rewrites
   that the others miss, and random ones of Booleans, numbers, bit-vectors,
   strings, sequences, sets, an unnamed sort and quantifiers, with many `ite`
-  and few variables. It also checks that values are kept, as above. The
-  quantifier rewriter is not ported. It and the datatype,
-  array and set rewriters are the identity on both sides in this mode; their
+  and few variables. It also checks that values are kept, as above. The quantifier,
+  datatype, array and set rewriters are the identity on both sides in this mode; their
   modes below enable their rewriting. With two seeds, every named rewrite
   occurs but for the three that nothing reaches (cvc5-changes.md, "Code that
   nothing reaches").
@@ -1011,7 +1010,7 @@ compare. Meanwhile:
   finite-model-finding attribute for recursive definitions are excluded.
   With the context-dependent function-definition set excluded, `QuantAttributes`
   needs no context argument; its ordinary cache remains. This mode supports
-  `--assertions --self-check`. Quantifier rewriting itself remains ahead.
+  `--assertions --self-check`.
 
   `scripts/compare-nodes --quantifiers-utils` compares `QuantPhaseReq` from
   `src/theory/quantifiers/quant_util.{h,cpp}` and the static `QuantDSplit::split`
@@ -1026,8 +1025,8 @@ compare. Meanwhile:
   independently enumerate finite datatype and Boolean domains to check that
   splitting preserves truth. The `QuantifiersUtil` interface waits for `EnvObj`;
   dynamic split ownership, scheduling, inference and proof generation wait for
-  the quantifier solver infrastructure. Quantifier rewriting itself is still
-  ahead. This mode supports `--assertions --self-check`.
+  the quantifier solver infrastructure. This mode supports
+  `--assertions --self-check`.
 
   `scripts/compare-nodes --bv-inverter-utils` compares the eight positive-
   equality condition builders retained from
@@ -1052,8 +1051,32 @@ compare. Meanwhile:
   independently enumerate equalities to check equivalence. The comparison also
   runs the safe binary to confirm that CEGQI BV and entailed-equality elimination
   options are refused, while restricted equality inversion is active.
-  Both modes support `--assertions --self-check`. Proof generation and the
-  quantifier rewriter itself remain ahead.
+  Both modes support `--assertions --self-check`. Proof generation remains ahead.
+
+  `scripts/compare-nodes --quantifiers-rewriter` compares the safe computation
+  in `src/theory/quantifiers/quantifiers_rewriter.{h,cpp}`: eager merging,
+  existential elimination, shadow removal, NNF, conjunctive and free-variable
+  miniscoping, aggressive miniscoping, cached prenex renaming, equality and
+  infinite-projection variable elimination, ITE lifting, array select/store
+  expansion, fully applied HO_APPLY conversion, conditional splitting and
+  datatype expansion. All 17 named rules and their registration contexts are
+  compared, with terms, relative node identities, statuses, types and resource
+  counts. The corpus covers patterns, pool additions, preserved structure,
+  duplicate binders, capture hazards and each safe option variation, including
+  NONE prenexing set internally by `--fmf-bound`. Random bodies combine Boolean
+  structure and nonlinear arithmetic. Native tests independently interpret
+  finite Boolean and bit-vector quantifiers to check preservation of truth.
+  `hasClosure` and the capture check `hasBoundVar(n, fvs)` in
+  `src/expr/node_algorithm.{h,cpp}` are ported too. This mode supports
+  `--assertions --self-check`.
+
+  Safe mode excludes extended quantifier-body rewriting, entailed equality
+  elimination, Leibniz elimination, datatype-tester ITE splitting and global
+  prenexing. The rewriter therefore needs no pointer back to `Rewriter` (its
+  only consumer was extended body rewriting). The global-prenex helpers
+  `mkForall`, their internal markers and `isPrenexNormalForm` have no safe
+  caller and are omitted. Proof production and reconstruction wait for proof
+  infrastructure, as for the other theory rewriters.
 
   `scripts/compare-nodes --resources` compares `src/util/resource_manager.{h,cpp}`
   and the statistics (`src/util/statistics_registry.{h,cpp}`,
@@ -1068,6 +1091,31 @@ compare. Meanwhile:
   and the names of the inferences. Native tests port
   stats_black.cpp; cvc5's resource_manager_white.cpp tests only
   `getRemainingTime`, which is left out.
+
+## Progress assessment (2026-12-11)
+
+**About 20% complete, with a 15–25% range**, for the full safe-mode port,
+including proof production and the checked-`unsat` requirement. This estimates
+engineering effort; it is not a measured percentage of solver functionality.
+Eikon still produces no solver verdicts.
+
+The foundations and most rewriting are in place: terms and types, constants,
+contexts, options and generators, printing, evaluation, normalization and the
+safe theory rewriters. The work remaining is concentrated in harder,
+interdependent subsystems: the equality and theory engines; theory solvers
+and quantifier instantiation; preprocessing and SMT control; SAT integration
+and the safe MiniSat port; proof infrastructure, CPC output and pathos
+integration; and the parser, public API, CLI and end-to-end regression parity.
+CaDiCaL is also required; its port is expected from outside eikon, as described
+under “What must match”.
+
+For a reproducible scale check, at `d588f21`, immediately before quantifier
+rewriting, `src/` contained 216 Rust files and 63,399 lines. “Port of” headers
+referenced 330 of upstream's 1,675 C++ source/header files (105,696 of 524,895
+lines). These figures include partial ports and upstream code excluded by safe
+mode, so they cannot measure completion. They also omit the separate CaDiCaL
+and checker work. The estimate should be revisited after solver integration
+and after the first CPC proof is accepted by pathos.
 
 ## Where a cvc5 file is in eikon
 

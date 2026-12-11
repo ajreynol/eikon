@@ -120,6 +120,9 @@
 //   QP init p i eq           initialize, retaining prior requirements as cvc5 does
 //   QP state p; query p i    print ordered maps / query a literal's required phase
 //   QP polarity|entail i child hasPol pol    get[Entail]Polarity, both outputs
+//   QO key value            quantifier option (reset, or one safe variation)
+//   QW info i; safe i j      literal/closure/standard and capture-safety checks
+//   RQ p|q i                 quantifier pre/post response; do not push
 //   QS i index               split one datatype variable of quantifier i; push
 //   BV new; variable engine sort    default inverter / cached solve variable (push)
 //   BV path engine lit pv initial...   append the reversed path (push rebuilt literal)
@@ -469,6 +472,7 @@
 #include "theory/quantifiers/bv_inverter_utils.h"
 #include "theory/quantifiers/bv_inverter.h"
 #include "theory/quantifiers/quant_split.h"
+#include "theory/quantifiers/quantifiers_rewriter.h"
 #include "theory/quantifiers/fmf/bounded_integers.h"
 #include "theory/rewriter.h"
 #include "theory/bv/theory_bv_rewrite_rules.h"
@@ -1353,6 +1357,23 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "BV_SMULO_ELIM") return cvc5::ProofRewriteRule::BV_SMULO_ELIM;
   if (s == "BV_BITWISE_SLICING") return cvc5::ProofRewriteRule::BV_BITWISE_SLICING;
   if (s == "BV_REPEAT_ELIM") return cvc5::ProofRewriteRule::BV_REPEAT_ELIM;
+  if (s == "EXISTS_ELIM") return cvc5::ProofRewriteRule::EXISTS_ELIM;
+  if (s == "QUANT_UNUSED_VARS") return cvc5::ProofRewriteRule::QUANT_UNUSED_VARS;
+  if (s == "MACRO_QUANT_ELIM_SHADOW") return cvc5::ProofRewriteRule::MACRO_QUANT_ELIM_SHADOW;
+  if (s == "MACRO_QUANT_MERGE_PRENEX") return cvc5::ProofRewriteRule::MACRO_QUANT_MERGE_PRENEX;
+  if (s == "QUANT_MERGE_PRENEX") return cvc5::ProofRewriteRule::QUANT_MERGE_PRENEX;
+  if (s == "MACRO_QUANT_PRENEX") return cvc5::ProofRewriteRule::MACRO_QUANT_PRENEX;
+  if (s == "MACRO_QUANT_MINISCOPE") return cvc5::ProofRewriteRule::MACRO_QUANT_MINISCOPE;
+  if (s == "QUANT_MINISCOPE_AND") return cvc5::ProofRewriteRule::QUANT_MINISCOPE_AND;
+  if (s == "QUANT_MINISCOPE_OR") return cvc5::ProofRewriteRule::QUANT_MINISCOPE_OR;
+  if (s == "QUANT_MINISCOPE_ITE") return cvc5::ProofRewriteRule::QUANT_MINISCOPE_ITE;
+  if (s == "QUANT_DT_SPLIT") return cvc5::ProofRewriteRule::QUANT_DT_SPLIT;
+  if (s == "MACRO_QUANT_DT_VAR_EXPAND") return cvc5::ProofRewriteRule::MACRO_QUANT_DT_VAR_EXPAND;
+  if (s == "MACRO_QUANT_PARTITION_CONNECTED_FV") return cvc5::ProofRewriteRule::MACRO_QUANT_PARTITION_CONNECTED_FV;
+  if (s == "MACRO_QUANT_VAR_ELIM_EQ") return cvc5::ProofRewriteRule::MACRO_QUANT_VAR_ELIM_EQ;
+  if (s == "QUANT_VAR_ELIM_EQ") return cvc5::ProofRewriteRule::QUANT_VAR_ELIM_EQ;
+  if (s == "MACRO_QUANT_VAR_ELIM_INEQ") return cvc5::ProofRewriteRule::MACRO_QUANT_VAR_ELIM_INEQ;
+  if (s == "MACRO_QUANT_REWRITE_BODY") return cvc5::ProofRewriteRule::MACRO_QUANT_REWRITE_BODY;
   if (s == "MACRO_DT_INST") return cvc5::ProofRewriteRule::MACRO_DT_INST;
   if (s == "DT_COLLAPSE_SELECTOR") return cvc5::ProofRewriteRule::DT_COLLAPSE_SELECTOR;
   if (s == "DT_COLLAPSE_TESTER") return cvc5::ProofRewriteRule::DT_COLLAPSE_TESTER;
@@ -1707,6 +1728,9 @@ int main()
   Options dtOptions;
   theory::Evaluator dtEvaluator(nullptr);
   std::unique_ptr<theory::datatypes::DatatypesRewriter> datatypesRewriter;
+  Options quantOptions;
+  quantOptions.write_quantifiers().varEntEqElimQuant = false;
+  std::unique_ptr<theory::quantifiers::QuantifiersRewriter> quantRewriter;
   std::vector<std::unique_ptr<ResourceCase>> resourceCases;
   // printed with its internal and its unchanged statistics
   StatisticsRegistry registry(true, true, false);
@@ -1755,6 +1779,32 @@ int main()
       else if (mode=="sext") n=bi::getICBvSext(pol!=0,litk,i,x,sv_t,t);
       else throw std::runtime_error("unknown inversion condition " + mode);
       std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n); continue;
+    }
+    if (op == "QO") {
+      std::string key,val; in >> key >> val;
+      if (key == "reset") quantOptions.copyValues(Options());
+      else {
+        auto& q = quantOptions.write_quantifiers();
+        if (key == "miniscope") q.miniscopeQuant = val == "off" ? options::MiniscopeQuantMode::OFF : val == "conj" ? options::MiniscopeQuantMode::CONJ : val == "fv" ? options::MiniscopeQuantMode::FV : val == "agg" ? options::MiniscopeQuantMode::AGG : options::MiniscopeQuantMode::CONJ_AND_FV;
+        else if (key == "ite") q.iteLiftQuant = val == "none" ? options::IteLiftQuantMode::NONE : val == "all" ? options::IteLiftQuantMode::ALL : options::IteLiftQuantMode::SIMPLE;
+        else if (key == "strict") q.userPatternsQuant = val == "1" ? options::UserPatMode::STRICT : options::UserPatMode::TRUST;
+        else if (key == "fmf") q.prenexQuant = options::PrenexQuantMode::NONE;
+        else if (key == "miniscopeUser") q.miniscopeQuantUser = val == "1";
+        else if (key == "prenexUser") q.prenexQuantUser = val == "1";
+        else if (key == "var") q.varElimQuant = val == "1";
+        else if (key == "ineq") q.varIneqElimQuant = val == "1";
+        else throw std::runtime_error("unknown quantifier option");
+      }
+      quantOptions.write_quantifiers().varEntEqElimQuant = false;
+      std::cout << "-\n"; continue;
+    }
+    if (op == "QW") {
+      using theory::quantifiers::QuantifiersRewriter;
+      std::string key; size_t i,j; in >> key >> i; const Node& n=live[i];
+      auto tf=[](bool b) { return b ? "t" : "f"; };
+      if (key == "info") std::cout << "qw= literal:" << tf(QuantifiersRewriter::isLiteral(n)) << " closure:" << tf(expr::hasClosure(n)) << " standard:" << tf(n.getKind() == Kind::FORALL && QuantifiersRewriter::isStandard(n,quantOptions)) << "\n";
+      else {in >> j; std::cout << "qw= safe:" << tf(QuantifiersRewriter::isSafeSubsTerm(n,live[j])) << "\n";}
+      continue;
     }
     if (op == "QS") {
       size_t i,index; in >> i >> index;
@@ -2533,21 +2583,21 @@ int main()
         rr.registerTheoryRewriter(static_cast<theory::TheoryId>(i), builtin.get());
       rr.registerTheoryRewriter(theory::THEORY_BOOL, boolean.get());
       std::string mode;
-      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes"))
+      if (in >> mode && (mode == "uf" || mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes" || mode == "quantifiers"))
       {
         if (!uf) uf.reset(new theory::uf::TheoryUfRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_UF, uf.get());
       }
-      if (mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes")
+      if (mode == "bv" || mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes" || mode == "quantifiers")
       {
         if (!bv) bv.reset(new theory::bv::TheoryBVRewriter(&nm));
         rr.registerTheoryRewriter(theory::THEORY_BV, bv.get());
       }
-      if (mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes") {
+      if (mode == "arith" || mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes" || mode == "quantifiers") {
         if (!arith) { arithEnv.reset(new Env(&nm,nullptr)); opElim.reset(new theory::arith::OperatorElim(*arithEnv)); arith.reset(new theory::arith::ArithRewriter(&nm,*opElim,false)); }
         rr.registerTheoryRewriter(theory::THEORY_ARITH,arith.get());
       }
-      if (mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes") {
+      if (mode == "strings" || mode == "arrays" || mode == "sets" || mode == "datatypes" || mode == "quantifiers") {
         // as TheoryStrings makes them in safe mode, without strings-rec-arith-approx
         if (!strings) {
           stringsArithEntail.reset(new theory::strings::ArithEntail(&nm,nullptr,false));
@@ -2557,17 +2607,21 @@ int main()
         }
         rr.registerTheoryRewriter(theory::THEORY_STRINGS,strings.get());
       }
-      if (mode == "arrays" || mode == "sets" || mode == "datatypes") {
+      if (mode == "arrays" || mode == "sets" || mode == "datatypes" || mode == "quantifiers") {
         if (!arrays) arrays.reset(new theory::arrays::TheoryArraysRewriter(&nm,&rr));
         rr.registerTheoryRewriter(theory::THEORY_ARRAYS,arrays.get());
       }
-      if (mode == "sets" || mode == "datatypes") {
+      if (mode == "sets" || mode == "datatypes" || mode == "quantifiers") {
         if (!sets) sets.reset(new theory::sets::TheorySetsRewriter(&nm,false,false));
         rr.registerTheoryRewriter(theory::THEORY_SETS,sets.get());
       }
-      if (mode == "datatypes") {
+      if (mode == "datatypes" || mode == "quantifiers") {
         if (!datatypesRewriter) datatypesRewriter.reset(new theory::datatypes::DatatypesRewriter(&nm,&dtEvaluator,dtOptions));
         rr.registerTheoryRewriter(theory::THEORY_DATATYPES,datatypesRewriter.get());
+      }
+      if (mode == "quantifiers") {
+        if (!quantRewriter) quantRewriter.reset(new theory::quantifiers::QuantifiersRewriter(&nm,&rr,quantOptions));
+        rr.registerTheoryRewriter(theory::THEORY_QUANTIFIERS,quantRewriter.get());
       }
       std::cout << "-\n";
       continue;
@@ -2607,16 +2661,16 @@ int main()
       size_t a, b;
       in >> mode >> ctx >> a >> b;
       auto c = ctx == "PRE_DSL" ? theory::TheoryRewriteCtx::PRE_DSL : ctx == "DSL_SUBCALL" ? theory::TheoryRewriteCtx::DSL_SUBCALL : theory::TheoryRewriteCtx::POST_DSL;
-      auto r = mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 'c' ? datatypesRewriter->findRule(live[a],live[b],c) : mode == 't' ? sets->findRule(live[a],live[b],c) : mode == 'x' ? arrays->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
+      auto r = mode == 'q' ? quantRewriter->findRule(live[a],live[b],c) : mode == 'd' ? uf->findRule(live[a], live[b], c) : mode == 'b' ? boolean->findRule(live[a], live[b], c) : mode == 'v' ? bv->findRule(live[a], live[b], c) : mode == 'a' ? arith->findRule(live[a],live[b],c) : mode == 'c' ? datatypesRewriter->findRule(live[a],live[b],c) : mode == 't' ? sets->findRule(live[a],live[b],c) : mode == 'x' ? arrays->findRule(live[a],live[b],c) : mode == 's' ? strings->findRule(live[a],live[b],c) : rr.findRule(live[a], live[b], c);
       std::cout << "rule= " << r << "\n";
       continue;
     }
-    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS" || op == "RZ" || op == "RT" || op == "RD")
+    if (op == "RB" || op == "RU" || op == "RV" || op == "RA" || op == "RS" || op == "RZ" || op == "RT" || op == "RD" || op == "RQ")
     {
       char phase;
       size_t i;
       in >> phase >> i;
-      theory::TheoryRewriter* tr = op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RD" ? static_cast<theory::TheoryRewriter*>(datatypesRewriter.get()) : op == "RT" ? static_cast<theory::TheoryRewriter*>(sets.get()) : op == "RZ" ? static_cast<theory::TheoryRewriter*>(arrays.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
+      theory::TheoryRewriter* tr = op == "RQ" ? static_cast<theory::TheoryRewriter*>(quantRewriter.get()) : op == "RB" ? static_cast<theory::TheoryRewriter*>(boolean.get()) : op == "RU" ? static_cast<theory::TheoryRewriter*>(uf.get()) : op == "RA" ? static_cast<theory::TheoryRewriter*>(arith.get()) : op == "RD" ? static_cast<theory::TheoryRewriter*>(datatypesRewriter.get()) : op == "RT" ? static_cast<theory::TheoryRewriter*>(sets.get()) : op == "RZ" ? static_cast<theory::TheoryRewriter*>(arrays.get()) : op == "RS" ? static_cast<theory::TheoryRewriter*>(strings.get()) : static_cast<theory::TheoryRewriter*>(bv.get());
       auto r = phase == 'p' ? tr->preRewrite(live[i]) : tr->postRewrite(live[i]);
       std::cout << "rb= " << r.d_node.getId() << " s=" << r.d_status << " p= " << r.d_node << "\n";
       continue;
@@ -3097,7 +3151,7 @@ int main()
       bool skip = mode == 's' && rule.rfind("STR_OVERLAP_", 0) == 0
                   && !overlapsConcatenations(id, live[i]);
       if (skip) n = Node::null();
-      else n = mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'c' ? datatypesRewriter->rewriteViaRule(id,live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      else n = mode == 'q' ? quantRewriter->rewriteViaRule(id,live[i]) : mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'c' ? datatypesRewriter->rewriteViaRule(id,live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RX")
     {

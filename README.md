@@ -45,12 +45,17 @@ datatype splitting (`src/theory/quantifiers/quant_split`) are also ported;
 the restricted bit-vector equality inverter and its condition builders
 (`src/theory/quantifiers/bv_inverter`, `bv_inverter_utils`), including the
 Boolean inversion proof rule, are ported too. CEGQI's word-level BV inversion
-is excluded by safe mode. Quantifier rewriting itself is still ahead. Of the solver's
+is excluded by safe mode. The quantifier rewriter
+(`src/theory/quantifiers/quantifiers_rewriter`) is also ported: miniscoping,
+prenexing, variable elimination, datatype expansion and named rules. Of the solver's
 core there are the statistics (`src/util/statistics_*`), the identifiers of inferences
 (`src/theory/inference_id`) and the resource manager
 (`src/util/resource_manager`), which counts the rewriter's steps. Arithmetic definition expansion
-still waits for its dependencies. Proof production and the remaining theory rewriters
-are ahead. The rules of the port are in [docs/porting.md](docs/porting.md).
+still waits for its dependencies. Proof production and the theory solvers
+are ahead. The full safe-mode port is estimated at about 20% complete
+(15–25%); see the
+[progress assessment](docs/porting.md#progress-assessment-2026-12-11).
+The rules of the port are in [docs/porting.md](docs/porting.md).
 
 ## What it is for
 
@@ -158,7 +163,7 @@ node ids. It also supports `--assertions --self-check`. Use
 `scripts/compare-nodes --bv-rewriter` adds BV pre/post/full rewriting,
 response statuses, named-rule dispatch/lookup, overflow expansion, caches and
 evaluation with rewriting. This mode also supports `--assertions --self-check`.
-Proof production and the remaining theory rewriters remain ahead.
+Proof production remains ahead.
 `scripts/compare-nodes --poly-norm` compares polynomial operations and
 normal forms for Int, Real and BV terms, relation scaling, premises and
 attribute caches. This mode also supports `--assertions --self-check`;
@@ -257,6 +262,11 @@ It supports `--assertions --self-check`.
 cached classification, names, internal markers and instantiation levels. It
 checks reused attribute records, mutable markers, repeated computation and
 integer boundaries, and supports `--assertions --self-check`.
+
+`scripts/compare-nodes --quantifiers-rewriter` compares safe quantifier
+rewriting, all 17 named rules, annotations, option variations and capture
+checks, with independent finite-domain truth tests. It also supports
+`--assertions --self-check`.
 
 `scripts/compare-nodes --quantifiers-utils` compares phase requirements,
 ordinary and entailed polarity, and splitting datatype quantifiers over

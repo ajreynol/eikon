@@ -3,7 +3,7 @@
 //! The theory rewriter interface, without proof production. Not yet ported:
 //! TrustRewriteResponse and the WithProof methods, which wait for proof
 //! generators. Named rewrite dispatch and registration are ported for UF,
-//! BV, arithmetic, strings, arrays, sets, datatypes and independent Boolean rules; the remaining
+//! BV, arithmetic, strings, arrays, sets, datatypes, quantifiers and independent Boolean rules; the remaining
 //! implementations wait.
 //! The class and its data follow the inheritance convention in docs/porting.md.
 

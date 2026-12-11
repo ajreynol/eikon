@@ -32,6 +32,9 @@ use eikon::options::io_utils;
 use eikon::options::language::Language;
 use eikon::options::options::Options;
 use eikon::options::printer_options::ModelUninterpPrintMode;
+use eikon::options::quantifiers_options::{
+    IteLiftQuantMode, MiniscopeQuantMode, PrenexQuantMode, UserPatMode,
+};
 use eikon::options::theory_options::TheoryOfMode;
 use eikon::smt::model::Model;
 use eikon::theory::QuantPhaseReq;
@@ -61,6 +64,7 @@ use eikon::theory::quantifiers::quant_split::QuantDSplit;
 use eikon::theory::quantifiers::quantifiers_attributes::{
     QAttributes, QuantAttributes, mkNamedQuant,
 };
+use eikon::theory::quantifiers::quantifiers_rewriter::QuantifiersRewriter;
 use eikon::theory::quantifiers::term_util::QuantIdNumAttribute;
 use eikon::theory::quantifiers::term_util::{InstConstantAttribute, TermUtil};
 use eikon::theory::rewriter::Rewriter;
@@ -78,7 +82,7 @@ use eikon::theory::strings::word::Word;
 use eikon::theory::theory::Theory;
 use eikon::theory::theory_id::{
     THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BV, THEORY_DATATYPES, THEORY_LAST,
-    THEORY_SETS, THEORY_STRINGS, THEORY_UF, TheoryId,
+    THEORY_QUANTIFIERS, THEORY_SETS, THEORY_STRINGS, THEORY_UF, TheoryId,
 };
 use eikon::theory::theory_rewriter::{TheoryRewriteCtx, TheoryRewriter};
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -166,6 +170,25 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "BV_SMULO_ELIM" => ProofRewriteRule::BV_SMULO_ELIM,
         "BV_BITWISE_SLICING" => ProofRewriteRule::BV_BITWISE_SLICING,
         "BV_REPEAT_ELIM" => ProofRewriteRule::BV_REPEAT_ELIM,
+        "EXISTS_ELIM" => ProofRewriteRule::EXISTS_ELIM,
+        "QUANT_UNUSED_VARS" => ProofRewriteRule::QUANT_UNUSED_VARS,
+        "MACRO_QUANT_ELIM_SHADOW" => ProofRewriteRule::MACRO_QUANT_ELIM_SHADOW,
+        "MACRO_QUANT_MERGE_PRENEX" => ProofRewriteRule::MACRO_QUANT_MERGE_PRENEX,
+        "QUANT_MERGE_PRENEX" => ProofRewriteRule::QUANT_MERGE_PRENEX,
+        "MACRO_QUANT_PRENEX" => ProofRewriteRule::MACRO_QUANT_PRENEX,
+        "MACRO_QUANT_MINISCOPE" => ProofRewriteRule::MACRO_QUANT_MINISCOPE,
+        "QUANT_MINISCOPE_AND" => ProofRewriteRule::QUANT_MINISCOPE_AND,
+        "QUANT_MINISCOPE_OR" => ProofRewriteRule::QUANT_MINISCOPE_OR,
+        "QUANT_MINISCOPE_ITE" => ProofRewriteRule::QUANT_MINISCOPE_ITE,
+        "QUANT_DT_SPLIT" => ProofRewriteRule::QUANT_DT_SPLIT,
+        "MACRO_QUANT_DT_VAR_EXPAND" => ProofRewriteRule::MACRO_QUANT_DT_VAR_EXPAND,
+        "MACRO_QUANT_PARTITION_CONNECTED_FV" => {
+            ProofRewriteRule::MACRO_QUANT_PARTITION_CONNECTED_FV
+        }
+        "MACRO_QUANT_VAR_ELIM_EQ" => ProofRewriteRule::MACRO_QUANT_VAR_ELIM_EQ,
+        "QUANT_VAR_ELIM_EQ" => ProofRewriteRule::QUANT_VAR_ELIM_EQ,
+        "MACRO_QUANT_VAR_ELIM_INEQ" => ProofRewriteRule::MACRO_QUANT_VAR_ELIM_INEQ,
+        "MACRO_QUANT_REWRITE_BODY" => ProofRewriteRule::MACRO_QUANT_REWRITE_BODY,
         "MACRO_DT_INST" => ProofRewriteRule::MACRO_DT_INST,
         "DT_COLLAPSE_SELECTOR" => ProofRewriteRule::DT_COLLAPSE_SELECTOR,
         "DT_COLLAPSE_TESTER" => ProofRewriteRule::DT_COLLAPSE_TESTER,
@@ -1273,6 +1296,8 @@ fn main() {
     let dtOptions = Rc::new(RefCell::new(Options::default()));
     let dtEvaluator = Rc::new(Evaluator::new(None, None));
     let datatypesRewriter: std::cell::OnceCell<Rc<DatatypesRewriter>> = std::cell::OnceCell::new();
+    let quantOptions = Rc::new(RefCell::new(Options::default()));
+    let quantRewriter: std::cell::OnceCell<Rc<QuantifiersRewriter>> = std::cell::OnceCell::new();
     let mut resourceCases: Vec<ResourceCase> = Vec::new();
     let registry = StatisticsRegistry::new(Some(true), Some(true), Some(false));
     let resourceManager = Rc::new(ResourceManager::new(&registry, &Rc::default()));
@@ -1359,6 +1384,71 @@ fn main() {
             };
             writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
             live.push(n);
+            continue;
+        }
+        if f[0] == "QO" {
+            let mut opts = quantOptions.borrow_mut();
+            if f[1] == "reset" {
+                *opts = Options::default();
+            } else {
+                let q = opts.write_quantifiers();
+                match f[1] {
+                    "miniscope" => {
+                        q.miniscopeQuant = match f[2] {
+                            "off" => MiniscopeQuantMode::OFF,
+                            "conj" => MiniscopeQuantMode::CONJ,
+                            "fv" => MiniscopeQuantMode::FV,
+                            "agg" => MiniscopeQuantMode::AGG,
+                            _ => MiniscopeQuantMode::CONJ_AND_FV,
+                        }
+                    }
+                    "ite" => {
+                        q.iteLiftQuant = match f[2] {
+                            "none" => IteLiftQuantMode::NONE,
+                            "all" => IteLiftQuantMode::ALL,
+                            _ => IteLiftQuantMode::SIMPLE,
+                        }
+                    }
+                    "strict" => {
+                        q.userPatternsQuant = if f[2] == "1" {
+                            UserPatMode::STRICT
+                        } else {
+                            UserPatMode::TRUST
+                        }
+                    }
+                    "fmf" => q.prenexQuant = PrenexQuantMode::NONE,
+                    "miniscopeUser" => q.miniscopeQuantUser = f[2] == "1",
+                    "prenexUser" => q.prenexQuantUser = f[2] == "1",
+                    "var" => q.varElimQuant = f[2] == "1",
+                    "ineq" => q.varIneqElimQuant = f[2] == "1",
+                    _ => panic!("unknown quantifier option"),
+                }
+            }
+            writeln!(out, "-").unwrap();
+            continue;
+        }
+        if f[0] == "QW" {
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let tf = |b| if b { "t" } else { "f" };
+            if f[1] == "info" {
+                writeln!(
+                    out,
+                    "qw= literal:{} closure:{} standard:{}",
+                    tf(QuantifiersRewriter::isLiteral(n)),
+                    tf(eikon::expr::node_algorithm::hasClosure(n)),
+                    tf(n.getKind() == Kind::FORALL
+                        && QuantifiersRewriter::isStandard(n, &quantOptions.borrow()))
+                )
+                .unwrap();
+            } else {
+                let t = &live[f[3].parse::<usize>().unwrap()];
+                writeln!(
+                    out,
+                    "qw= safe:{}",
+                    tf(QuantifiersRewriter::isSafeSubsTerm(n, t))
+                )
+                .unwrap();
+            }
             continue;
         }
         if f[0] == "QS" {
@@ -3007,28 +3097,39 @@ fn main() {
             rr.registerTheoryRewriter(THEORY_BOOL, Some(boolean.clone()));
             if matches!(
                 f.get(1),
-                Some(&("uf" | "bv" | "arith" | "strings" | "arrays" | "sets" | "datatypes"))
+                Some(
+                    &("uf"
+                        | "bv"
+                        | "arith"
+                        | "strings"
+                        | "arrays"
+                        | "sets"
+                        | "datatypes"
+                        | "quantifiers")
+                )
             ) {
                 let uf = uf.get_or_init(|| Rc::new(TheoryUfRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_UF, Some(uf.clone()));
             }
             if matches!(
                 f.get(1),
-                Some(&("bv" | "arith" | "strings" | "arrays" | "sets" | "datatypes"))
+                Some(
+                    &("bv" | "arith" | "strings" | "arrays" | "sets" | "datatypes" | "quantifiers")
+                )
             ) {
                 let bv = bv.get_or_init(|| Rc::new(TheoryBVRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_BV, Some(bv.clone()));
             }
             if matches!(
                 f.get(1),
-                Some(&("arith" | "strings" | "arrays" | "sets" | "datatypes"))
+                Some(&("arith" | "strings" | "arrays" | "sets" | "datatypes" | "quantifiers"))
             ) {
                 let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
             }
             if matches!(
                 f.get(1),
-                Some(&("strings" | "arrays" | "sets" | "datatypes"))
+                Some(&("strings" | "arrays" | "sets" | "datatypes" | "quantifiers"))
             ) {
                 // as TheoryStrings makes them in safe mode, without
                 // strings-rec-arith-approx
@@ -3040,20 +3141,28 @@ fn main() {
                 });
                 rr.registerTheoryRewriter(THEORY_STRINGS, Some(strings.clone()));
             }
-            if matches!(f.get(1), Some(&("arrays" | "sets" | "datatypes"))) {
+            if matches!(
+                f.get(1),
+                Some(&("arrays" | "sets" | "datatypes" | "quantifiers"))
+            ) {
                 let arrays =
                     arrays.get_or_init(|| Rc::new(TheoryArraysRewriter::new(&nm, Some(&rr))));
                 rr.registerTheoryRewriter(THEORY_ARRAYS, Some(arrays.clone()));
             }
-            if matches!(f.get(1), Some(&("sets" | "datatypes"))) {
+            if matches!(f.get(1), Some(&("sets" | "datatypes" | "quantifiers"))) {
                 let sets = sets.get_or_init(|| Rc::new(TheorySetsRewriter::new(&nm)));
                 rr.registerTheoryRewriter(THEORY_SETS, Some(sets.clone()));
             }
-            if f.get(1) == Some(&"datatypes") {
+            if matches!(f.get(1), Some(&("datatypes" | "quantifiers"))) {
                 let dt = datatypesRewriter.get_or_init(|| {
                     Rc::new(DatatypesRewriter::new(&nm, Some(&dtEvaluator), &dtOptions))
                 });
                 rr.registerTheoryRewriter(THEORY_DATATYPES, Some(dt.clone()));
+            }
+            if f.get(1) == Some(&"quantifiers") {
+                let q = quantRewriter
+                    .get_or_init(|| Rc::new(QuantifiersRewriter::new(&nm, &quantOptions)));
+                rr.registerTheoryRewriter(THEORY_QUANTIFIERS, Some(q.clone()));
             }
             writeln!(out, "-").unwrap();
             continue;
@@ -3171,6 +3280,8 @@ fn main() {
                 bv.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "a" {
                 arith.get().unwrap().findRule(a, b, ctx)
+            } else if f[1] == "q" {
+                quantRewriter.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "c" {
                 datatypesRewriter.get().unwrap().findRule(a, b, ctx)
             } else if f[1] == "t" {
@@ -3185,7 +3296,10 @@ fn main() {
             writeln!(out, "rule= {r}").unwrap();
             continue;
         }
-        if matches!(f[0], "RB" | "RU" | "RV" | "RA" | "RS" | "RZ" | "RT" | "RD") {
+        if matches!(
+            f[0],
+            "RB" | "RU" | "RV" | "RA" | "RS" | "RZ" | "RT" | "RD" | "RQ"
+        ) {
             let n = &live[f[2].parse::<usize>().unwrap()];
             let theory: &dyn TheoryRewriter = if f[0] == "RB" {
                 &**boolean.get().unwrap()
@@ -3193,6 +3307,8 @@ fn main() {
                 &**uf.get().unwrap()
             } else if f[0] == "RA" {
                 &**arith.get().unwrap()
+            } else if f[0] == "RQ" {
+                &**quantRewriter.get().unwrap()
             } else if f[0] == "RD" {
                 &**datatypesRewriter.get().unwrap()
             } else if f[0] == "RT" {
@@ -3581,6 +3697,8 @@ fn main() {
                     bv.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "a" {
                     arith.get().unwrap().rewriteViaRule(rule, n)
+                } else if f[1] == "q" {
+                    quantRewriter.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "c" {
                     datatypesRewriter.get().unwrap().rewriteViaRule(rule, n)
                 } else if f[1] == "t" {

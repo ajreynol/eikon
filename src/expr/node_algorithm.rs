@@ -11,10 +11,10 @@
 //! Also ported: hasSubterm (including its vector overload, hasSubterm_nodes)
 //! and hasFreeVar, used by the builtin and UF rewriters; hasSubtermKind(s)
 //! (with hasSubtermKinds_visited), used by arithmetic string entailment;
-//! getSubtermsKind(s), used by theory/quantifiers/term_util.
+//! getSubtermsKind(s), used by theory/quantifiers/term_util; hasClosure and
+//! hasBoundVar(n, fvs) (hasBoundVar_fvs), used by quantifier rewriting.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `hasBoundVar(n, fvs)`,
-//! `hasFreeOrShadowedVar`, `hasClosure`,
+//! `hasFreeOrShadowedVar`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
 //! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
 //! `hasAbstractSubterm`).
@@ -219,6 +219,33 @@ pub fn hasBoundVar(n: &TNode) -> bool {
     n.getAttribute(HasBoundVarAttr)
 }
 
+/// Whether a closure anywhere in n binds a member of fvs.
+pub fn hasBoundVar_fvs(n: &TNode, fvs: &HashSet<Node>) -> bool {
+    if fvs.is_empty() {
+        return false;
+    }
+    let mut visited = HashSet::default();
+    let mut toProcess = vec![n.clone()];
+    let mut i = 0;
+    while i < toProcess.len() {
+        let current = toProcess[i].clone();
+        i += 1;
+        if current.isClosure() && current[0].begin().any(|v| fvs.contains(&Node::from(v))) {
+            return true;
+        }
+        for child in current.begin().cloned().chain(
+            current
+                .hasOperator()
+                .then(|| TNode::from(&current.getOperator())),
+        ) {
+            if visited.insert(child.clone()) {
+                toProcess.push(child);
+            }
+        }
+    }
+    false
+}
+
 /// Check variables internal, which is used as a helper to implement many of the
 /// methods in this file.
 ///
@@ -327,6 +354,28 @@ pub fn hasFreeVar(n: &TNode) -> bool {
     let mut fvs = HashSet::default();
     let mut scope = HashSet::default();
     getVariablesInternal(n, &mut fvs, &mut scope, Some(false))
+}
+
+struct HasClosureTag;
+struct HasClosureComputedTag;
+attribute!(HasClosureAttr = Attribute<HasClosureTag, bool>);
+attribute!(HasClosureComputedAttr = Attribute<HasClosureComputedTag, bool>);
+
+/// Whether n contains a closure, including in its operator.
+pub fn hasClosure(n: &Node) -> bool {
+    if !n.getAttribute(HasClosureComputedAttr) {
+        let mut hasC = n.isClosure();
+        if !hasC {
+            hasC = n.begin().any(|nc| hasClosure(&Node::from(nc)));
+        }
+        if !hasC && n.hasOperator() {
+            hasC = hasClosure(&n.getOperator());
+        }
+        n.setAttribute(HasClosureAttr, hasC);
+        n.setAttribute(HasClosureComputedAttr, true);
+        return hasC;
+    }
+    n.getAttribute(HasClosureAttr)
 }
 
 /// Get the free variables in n, that is, the subterms of n of kind
