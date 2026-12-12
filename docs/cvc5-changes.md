@@ -1590,6 +1590,61 @@ cases, and the same of `n[1]` in all but `STR_OVERLAP_SPLIT_CTN`. eikon does.
 `scripts/compare-nodes --strings-rewriter` tests this before it calls cvc5's
 rule, and also runs the first two examples on cvc5 as it is.
 
+## Stripping endpoints reads a character of the empty string
+
+`StringsEntail::stripConstantEndpoints` compares the components at the ends
+of two concatenations. When the component of the first is `(str.from_int i)`,
+that of the second is a string constant, and the first has more than one
+component, it reads the first or last character of the constant to see
+whether it is a digit
+([strings_entail.cpp:642-658](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L642-L658)).
+It asserts that the constant is not empty, which the safe build compiles out,
+and for the empty string reads `tvec[0]` or `tvec[size() - 1]` of an empty
+vector. A program linked with the safe build that calls
+
+```c++
+std::vector<Node> n1{x, (str.from_int i)}, n2{""}, nb, ne;
+StringsEntail::stripConstantEndpoints(n1, n2, nb, ne, -1);
+```
+
+crashes:
+
+```text
+Segmentation fault (core dumped)
+```
+
+`MACRO_STR_STRIP_ENDPOINTS` gets there through
+`rewriteViaMacroStrStripEndpoints`
+([sequences_rewriter.cpp:1645-1729](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L1645-L1729)),
+for example on `(str.contains (str.++ x (str.from_int i)) "")`, which
+strips from the end first because the pattern is a constant.
+`scripts/compare-nodes --strings-rewriter` found it on
+`(str.contains (str.++ s2 s1 "ABC" (str.to_lower s2) (str.from_int i2)) "")`.
+
+We know of no input to the binary that shows this. The rewriter answers
+`str.contains`, `str.indexof` and `str.replace` with an empty pattern before
+it strips endpoints (for `str.contains`,
+[sequences_rewriter.cpp:3035-3043](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L3035-L3043)),
+a rewritten concatenation has no empty component, and RARE proves those
+rewrites (`str-contains-emp`, `str-indexof-find-emp`, `str-replace-empty`).
+But proof reconstruction tries the rule on rewrites that RARE does not prove:
+`BasicRewriteRCons::postProve` has `findRule` apply each rule registered for
+`POST_DSL`, as this one is
+([sequences_rewriter.cpp:90-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L90-L91)),
+to the left side
+([basic_rewrite_rcons.cpp:113-134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L113-L134),
+[theory_rewriter.cpp:98-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_rewriter.cpp#L98-L111)). And
+the internal proof checker runs a `THEORY_REWRITE` step through the same
+method.
+
+**Suggested change:** the empty string has no first or last character, so
+nothing follows from it: drop the assertion and test
+`!tvec.empty() && !String::isDigit(tvec[i])`. The function then strips
+nothing, as it already does for the empty string against a constant
+component. eikon does. `scripts/compare-nodes --strings-rewriter` compiles
+cvc5's function with this change, and checks that the pinned function still
+crashes on the example.
+
 ## The evaluator takes the start of `str.indexof` modulo 2^32
 
 `Evaluator::evalInternal` converts the start position of `str.indexof` to a

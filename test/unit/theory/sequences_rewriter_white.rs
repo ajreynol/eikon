@@ -1910,3 +1910,40 @@ fn overlap_rules_need_concatenations() {
         assert!(rewrite(id, &n!(nm, STRING_INDEXOF, at, ya, zero)).isNull());
     });
 }
+
+/// Not in cvc5's tests: the empty string says nothing about whether
+/// (str.from_int n) can be dropped. See "Stripping endpoints reads a
+/// character of the empty string" in docs/cvc5-changes.md.
+#[test]
+fn strip_constant_endpoints_empty_string() {
+    with_rewriter(|test, nm| {
+        let empty = nm.mkConst(&String::new_str("", None));
+        let x = NodeManager::mkBoundVar("x", &nm.stringType());
+        let n = NodeManager::mkBoundVar("n", &nm.integerType());
+        let itos = n!(nm, STRING_ITOS, n);
+
+        // in either direction, with (str.from_int n) at that end
+        for (dir, n1) in [
+            (1, vec![itos.clone(), x.clone()]),
+            (-1, vec![x.clone(), itos.clone()]),
+        ] {
+            let mut n1r = n1.clone();
+            let n2 = vec![empty.clone()];
+            let mut nb = Vec::new();
+            let mut ne = Vec::new();
+            let res =
+                StringsEntail::stripConstantEndpoints(&mut n1r, &n2, &mut nb, &mut ne, Some(dir));
+            assert!(!res);
+            assert_eq!(n1r, n1);
+            assert!(nb.is_empty() && ne.is_empty());
+        }
+
+        // and through the rule, which strips from the end first
+        let ctn = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, itos), empty);
+        assert!(
+            test.strRewriter
+                .rewriteViaRule(ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS, &ctn)
+                .isNull()
+        );
+    });
+}

@@ -702,7 +702,6 @@ impl StringsEntail {
                         }
                     } else {
                         let tvec = t.getVec();
-                        Assert!(!tvec.is_empty());
 
                         // if n1.size()>1, then if the first (resp. last) character of
                         // n2[index1]
@@ -711,9 +710,16 @@ impl StringsEntail {
                         //    str.contains( y, "a12" )
                         //    str.contains( str.++( y, int.to.str(x) ), "a0b") -->
                         //    str.contains( y, "a0b" )
-                        let i = if r == 0 { 0 } else { tvec.len() - 1 };
-                        if !String::isDigit(tvec[i]) {
-                            removeComponent = true;
+                        // cvc5 asserts that the constant is not empty, and reads
+                        // past its end when it is. The empty word has no first or
+                        // last character, so nothing is concluded from it. See
+                        // "Stripping endpoints reads a character of the empty
+                        // string" in docs/cvc5-changes.md.
+                        if !tvec.is_empty() {
+                            let i = if r == 0 { 0 } else { tvec.len() - 1 };
+                            if !String::isDigit(tvec[i]) {
+                                removeComponent = true;
+                            }
                         }
                     }
                 }

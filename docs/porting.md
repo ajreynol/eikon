@@ -406,6 +406,13 @@ how the comparisons treat them:
   cvc5's side for these rules on concatenations only, and checks in isolated
   processes that cvc5 is wrong on two other terms and that eikon does not
   rewrite them.
+- `StringsEntail::stripConstantEndpoints` concludes nothing from the empty
+  string where `(str.from_int i)` ends one of several components; cvc5 reads
+  past the end of its characters and crashes ("Stripping endpoints reads a
+  character of the empty string"). No input shows it in cvc5.
+  `--strings-rewriter` compiles cvc5's function with the change, checks in
+  isolated processes that the pinned function crashes, and that cvc5's
+  corrected function and eikon's strip nothing.
 - The evaluator evaluates `str.indexof` from a start beyond the string to -1,
   where cvc5 takes the start modulo 2^32 ("The evaluator takes the start of
   `str.indexof` modulo 2^32"). Answers do not change, as the rewriter is

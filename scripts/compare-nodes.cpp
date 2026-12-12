@@ -44,6 +44,7 @@
 //                               is left of a..., the prefix and the suffix
 //   ST strip dir strict|- n a... curr     stripSymbolicLength; push curr
 //   ST endpoints dir n a... b...          stripConstantEndpoints
+//   ST endpoints-pinned dir n a... b...   the same, as it is at the pin
 //   ST substr i                 StringsEntail::rewriteViaMacroSubstrStripSymLength;
 //                               push, and print the Rewrite and both outputs
 //   ST eqext|lengthpreserve|indexofprefix i     rewriteEqualityExt,
@@ -521,14 +522,18 @@
 #include "theory/strings/strings_entail.h"
 #include "theory/strings/strings_rewriter.h"
 #include "theory/strings/theory_strings_utils.h"
-// compare-nodes links cvc5's regexp_entail.cpp, evaluator.cpp, arith_msum.cpp
-// and extended_rewrite.cpp twice: with one correction each under their own
+// compare-nodes links cvc5's regexp_entail.cpp, strings_entail.cpp,
+// evaluator.cpp, arith_msum.cpp and extended_rewrite.cpp twice: with one correction each under their own
 // names, which is what everything else calls, and as they are under these.
 #include "theory/strings/regexp_entail.h"
 #undef CVC5__THEORY__STRINGS__REGEXP_ENTAIL_H
 #define RegExpEntail RegExpEntailPinned
 #include "theory/strings/regexp_entail.h"
 #undef RegExpEntail
+#undef CVC5__THEORY__STRINGS__STRING_ENTAIL_H
+#define StringsEntail StringsEntailPinned
+#include "theory/strings/strings_entail.h"
+#undef StringsEntail
 #include "theory/evaluator.h"
 #undef CVC5__THEORY__EVALUATOR_H
 #define Evaluator EvaluatorPinned
@@ -2141,10 +2146,11 @@ int main()
         int r=ext == "ext" ? se.componentContainsExt(n1,n2,nb,ne,rem == "rem",dir) : se.componentContains(n1,n2,nb,ne,rem == "rem",dir);
         std::cout << "st= at:" << r; ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
       }
-      if (action == "endpoints") {
+      if (action == "endpoints" || action == "endpoints-pinned") {
         int dir; size_t n; in >> dir >> n;
         std::vector<Node> n1,n2,nb,ne; read(n,n1,n2);
-        bool r=StringsEntail::stripConstantEndpoints(n1,n2,nb,ne,dir);
+        bool r=action == "endpoints" ? StringsEntail::stripConstantEndpoints(n1,n2,nb,ne,dir)
+                                     : theory::strings::StringsEntailPinned::stripConstantEndpoints(n1,n2,nb,ne,dir);
         std::cout << "st= " << tf(r); ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
       }
       if (action == "strip") {

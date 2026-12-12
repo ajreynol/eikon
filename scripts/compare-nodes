@@ -269,6 +269,11 @@ CORRECTED = [
     ("printer/smt2/smt2_printer.cpp", [],
      [('out << "(_ tuple.select " << DType::indexOf(op) << ")";',
        'out << "(_ tuple.select " << dt[0].getSelectorIndexInternal(op) << ")";')]),
+    # "Stripping endpoints reads a character of the empty string"
+    ("theory/strings/strings_entail.cpp", ["StringsEntail"],
+     [("            Assert(tvec.size() > 0);\n", ""),
+      ("            if (!String::isDigit(tvec[i]))",
+       "            if (!tvec.empty() && !String::isDigit(tvec[i]))")]),
     # "Regular expression inclusion in a star forgets the intersection case"
     ("theory/strings/regexp_entail.cpp", ["RegExpEntail"], [("""    if (r1[0].getKind() == Kind::REGEXP_ALLCHAR)
     {
@@ -7118,6 +7123,21 @@ def main():
             print("compare-nodes: overlap rule on a substring: expected no rewrite")
             return 1
         expected_differences += 2
+        # See "Stripping endpoints reads a character of the empty string" in
+        # cvc5-changes.md: the comparison runs the corrected function in
+        # cvc5's place. As it is at the pin, it reads past the end of "" when
+        # (str.from_int i) ends the first list.
+        case = ("RI strings\nB s G\nB i I\nN STRING_ITOS 1\nA -\n"
+                "N STRING_CONCAT 0 2\nN STRING_CONTAINS 4 3\nUR s MACRO_STR_STRIP_ENDPOINTS 5\n"
+                "ST {} -1 2 0 2 3\n")
+        run_limited([driver],case.format("endpoints-pinned"),args.max_memory,args.timeout,expect_crash=True)
+        answers = [run_limited([command],case.format("endpoints"),args.max_memory,args.timeout).splitlines()[-2:]
+                   for command in (driver, eikon)]
+        # the node ids differ: nothing is stripped, and both lists stay as they were
+        if not all(a[0] == "cv= null" and re.fullmatch(r"st= f n1:2 \d+ \d+ nb:0 ne:0", a[1]) for a in answers):
+            print(f"compare-nodes: stripping endpoints with an empty constant: unexpected answers: {answers}")
+            return 1
+        expected_differences += 1
     if args.extended_rewriter:
         # See "Subsumption in an equality chain depends on which clause is
         # older" in cvc5-changes.md: the comparison runs corrected code in
