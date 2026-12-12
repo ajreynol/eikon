@@ -2,6 +2,7 @@
 //! engines, their EqProof explanations, and ProofEqEngine. It answers as
 //! scripts/compare-equality.inc does, which describes the protocol.
 use eikon::options::proof_options::ProofCheckMode;
+use eikon::proof::method_id::MethodId;
 use eikon::proof::proof::CDProof;
 use eikon::proof::proof_checker::ProofChecker;
 use eikon::proof::proof_generator::{CDPOverwrite, ProofGenerator};
@@ -10,6 +11,7 @@ use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::proof_step_buffer::ProofStepBuffer;
+use eikon::proof::theory_proof_step_buffer::TheoryProofStepBuffer;
 use eikon::proof::trust_id::{TrustId, mkTrustId};
 use eikon::proof::trust_node::{TrustNode, TrustNodeKind};
 use eikon::smt::env::Env;
@@ -46,6 +48,31 @@ fn theoryOf(s: &str) -> TheoryId {
         "THEORY_ARITH" => THEORY_ARITH,
         _ => THEORY_ARRAYS,
     }
+}
+
+fn tf(b: bool) -> String {
+    if b { "t" } else { "f" }.to_owned()
+}
+
+/// A method identifier by its number, as cvc5 casts it.
+fn methodOf(k: &str) -> MethodId {
+    use MethodId::*;
+    [
+        RW_REWRITE,
+        RW_EXT_REWRITE,
+        RW_EXT_REWRITE_AGG,
+        RW_REWRITE_EQ_EXT,
+        RW_EVALUATE,
+        RW_IDENTITY,
+        RW_REWRITE_THEORY_PRE,
+        RW_REWRITE_THEORY_POST,
+        SB_DEFAULT,
+        SB_LITERAL,
+        SB_FORMULA,
+        SBA_SEQUENTIAL,
+        SBA_SIMUL,
+        SBA_FIXPOINT,
+    ][k.parse::<usize>().unwrap()]
 }
 
 fn text(n: &TNode) -> String {
@@ -241,6 +268,7 @@ pub struct Cases {
     d_keep: Vec<Node>,
     d_log: Rc<RefCell<Vec<String>>>,
     d_reject: Rc<Cell<i64>>,
+    d_tpsb: Option<TheoryProofStepBuffer>,
 }
 
 impl Cases {
@@ -255,6 +283,7 @@ impl Cases {
             d_keep: Vec::new(),
             d_log: Rc::default(),
             d_reject: Rc::new(Cell::new(-1)),
+            d_tpsb: None,
         }
     }
 
@@ -293,6 +322,78 @@ impl Cases {
         self.d_setup = Some(Setup { env, checker, pnm });
     }
 
+    /// A TheoryProofStepBuffer on the checker: made anew, then a builtin
+    /// rule utility or a clause normalization, answered with its result and
+    /// the buffer's steps.
+    fn tpsb(&mut self, f: &[&str], live: &[Node]) -> String {
+        let setup = self.d_setup.as_ref().expect("EQ init comes first");
+        if f[1] == "new" {
+            self.d_tpsb = Some(TheoryProofStepBuffer::new(
+                Some(&setup.checker),
+                Some(f[2] == "1"),
+                Some(f[3] == "1"),
+            ));
+            return "-".to_owned();
+        }
+        // the arguments, read in order
+        let pos = Cell::new(2);
+        let token = || {
+            pos.set(pos.get() + 1);
+            f[pos.get() - 1]
+        };
+        let node = || live[token().parse::<usize>().unwrap()].clone();
+        let b = self.d_tpsb.as_ref().unwrap();
+        let res = match f[1] {
+            "eqintro" | "transform" | "intro" | "elim" => {
+                let src = node();
+                let tgt = if f[1] == "eqintro" || f[1] == "transform" {
+                    node()
+                } else {
+                    Node::null()
+                };
+                let n = token().parse::<usize>().unwrap();
+                let exp: Vec<Node> = (0..n).map(|_| node()).collect();
+                let ids = Some(methodOf(token()));
+                let ida = Some(methodOf(token()));
+                let idr = Some(methodOf(token()));
+                match f[1] {
+                    "eqintro" => {
+                        let useExpected = Some(token() == "1");
+                        tf(b.applyEqIntro(&src, &tgt, &exp, ids, ida, idr, useExpected))
+                    }
+                    "transform" => {
+                        let useExpected = Some(token() == "1");
+                        tf(b.applyPredTransform(&src, &tgt, &exp, ids, ida, idr, useExpected))
+                    }
+                    "intro" => {
+                        let useExpected = Some(token() == "1");
+                        tf(b.applyPredIntro(&src, &exp, ids, ida, idr, useExpected))
+                    }
+                    _ => text(&TNode::from(&b.applyPredElim(&src, &exp, ids, ida, idr))),
+                }
+            }
+            "factor" => text(&TNode::from(&b.factorReorderElimDoubleNeg(&node()))),
+            "negelim" => text(&TNode::from(&b.elimDoubleNegLit(&node()))),
+            "clear" => {
+                b.clear();
+                "-".to_owned()
+            }
+            _ => panic!("unknown proof step buffer command"),
+        };
+        let mut line = format!("{res} steps:{}", b.getNumSteps());
+        for (fact, step) in b.getSteps() {
+            line += &format!(" / {} <- {}", text(&TNode::from(&fact)), step.d_rule);
+            for c in &step.d_children {
+                line += &format!(" {}", text(&TNode::from(c)));
+            }
+            line += " ;";
+            for a in &step.d_args {
+                line += &format!(" {}", text(&TNode::from(a)));
+            }
+        }
+        line
+    }
+
     fn run(&mut self, f: &[&str], live: &[Node]) -> String {
         let idx = |j: usize| f[j].parse::<usize>().unwrap();
         if f[0] == "init" {
@@ -304,6 +405,7 @@ impl Cases {
         let sat = env.getContext();
         let user = env.getUserContext();
         match f[0] {
+            "tpsb" => return self.tpsb(f, live),
             "check" => {
                 // a step, checked by the builtin, Boolean and UF checkers
                 let nc = idx(2);

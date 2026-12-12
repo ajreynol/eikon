@@ -13,6 +13,7 @@
 #include <deque>
 
 #include "proof/proof_node_algorithm.h"
+#include "proof/theory_proof_step_buffer.h"
 #include "theory/arith/arith_rewriter.h"
 #include "theory/builtin/proof_checker.h"
 #include "theory/uf/eq_proof.h"
@@ -254,6 +255,92 @@ class Cases
     }
     cvc5::context::Context* sat = d_env->getContext();
     cvc5::context::UserContext* user = d_env->getUserContext();
+    if (op == "tpsb")
+    {
+      // a TheoryProofStepBuffer on the checker: made anew, then a builtin
+      // rule utility or a clause normalization, answered with its result
+      // and the buffer's steps
+      std::string action;
+      in >> action;
+      if (action == "new")
+      {
+        int unique, sym;
+        in >> unique >> sym;
+        d_tpsb.reset(new TheoryProofStepBuffer(d_checker.get(), unique != 0, sym != 0));
+        return "-";
+      }
+      auto node = [&]() {
+        size_t i;
+        in >> i;
+        return live[i];
+      };
+      auto nodes = [&]() {
+        size_t n;
+        in >> n;
+        std::vector<Node> v;
+        for (size_t j = 0; j < n; j++) v.push_back(node());
+        return v;
+      };
+      auto method = [&]() {
+        uint32_t k;
+        in >> k;
+        return static_cast<MethodId>(k);
+      };
+      std::string res;
+      if (action == "eqintro" || action == "transform")
+      {
+        Node src = node();
+        Node tgt = node();
+        std::vector<Node> exp = nodes();
+        MethodId ids = method();
+        MethodId ida = method();
+        MethodId idr = method();
+        int useExpected;
+        in >> useExpected;
+        bool ok = action == "eqintro"
+                      ? d_tpsb->applyEqIntro(src, tgt, exp, ids, ida, idr, useExpected != 0)
+                      : d_tpsb->applyPredTransform(src, tgt, exp, ids, ida, idr, useExpected != 0);
+        res = ok ? "t" : "f";
+      }
+      else if (action == "intro")
+      {
+        Node tgt = node();
+        std::vector<Node> exp = nodes();
+        MethodId ids = method();
+        MethodId ida = method();
+        MethodId idr = method();
+        int useExpected;
+        in >> useExpected;
+        res = d_tpsb->applyPredIntro(tgt, exp, ids, ida, idr, useExpected != 0) ? "t" : "f";
+      }
+      else if (action == "elim")
+      {
+        Node src = node();
+        std::vector<Node> exp = nodes();
+        MethodId ids = method();
+        MethodId ida = method();
+        MethodId idr = method();
+        res = text(d_tpsb->applyPredElim(src, exp, ids, ida, idr));
+      }
+      else if (action == "factor") res = text(d_tpsb->factorReorderElimDoubleNeg(node()));
+      else if (action == "negelim") res = text(d_tpsb->elimDoubleNegLit(node()));
+      else if (action == "clear")
+      {
+        d_tpsb->clear();
+        res = "-";
+      }
+      else throw std::runtime_error("unknown proof step buffer command");
+      std::ostringstream ss;
+      ss << res << " steps:" << d_tpsb->getNumSteps();
+      for (const auto& [fact, step] : d_tpsb->getSteps())
+      {
+        ss << " / " << text(fact) << " <- " << step.d_rule;
+        for (const Node& c : step.d_children) ss << " " << text(c);
+        ss << " ;";
+        for (const Node& a : step.d_args) ss << " " << text(a);
+      }
+      return ss.str();
+    }
     if (op == "check")
     {
       // a step, checked by the builtin, Boolean and UF checkers
@@ -636,6 +723,7 @@ class Cases
   std::unique_ptr<ProofChecker> d_checker;
   std::unique_ptr<ProofNodeManager> d_pnm;
   std::unique_ptr<theory::builtin::BuiltinProofRuleChecker> d_builtinChecker;
+  std::unique_ptr<TheoryProofStepBuffer> d_tpsb;
   std::unique_ptr<theory::booleans::BoolProofRuleChecker> d_boolChecker;
   std::unique_ptr<theory::uf::UfProofRuleChecker> d_ufChecker;
   std::vector<size_t> d_satLevels;

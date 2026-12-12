@@ -18,6 +18,7 @@ pub mod proof_node_algorithm;
 pub mod proof_node_manager;
 pub mod proof_rule_checker;
 pub mod proof_step_buffer;
+pub mod theory_proof_step_buffer;
 pub mod trust_id;
 pub mod trust_node;
 pub mod trust_proof_generator;

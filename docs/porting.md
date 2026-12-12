@@ -1371,6 +1371,16 @@ compare. Meanwhile:
   declines a number that names no method or annotation, as for `MethodId`
   (below). `ITE_EQ` waits for `RemoveTermFormulas`, and `ENCODE_EQ_INTRO` and
   `DSL_REWRITE` for the rewrite database; they are not registered yet.
+  Among these checks, `EQ tpsb` drives a `TheoryProofStepBuffer`
+  (`src/proof/theory_proof_step_buffer.{h,cpp}`) over the same checker:
+  `applyEqIntro`, `applyPredTransform`, `applyPredIntro` and `applyPredElim`
+  under the same constraints, with and without the expected conclusion, and
+  `factorReorderElimDoubleNeg` and `elimDoubleNegLit` on clauses with double
+  negations and repeated literals; each answer has the result and every step
+  in the buffer (conclusion, rule, premises, arguments). A buffer that keeps
+  its steps unique does not also make them symmetric, where eikon's
+  `popStep` is corrected (above), and no caller of this class keeps them
+  unique.
 
   The drivers ask only what cvc5's callers ask. An explanation is asked for
   what holds, of an engine that is no other's master: a slave forwards its

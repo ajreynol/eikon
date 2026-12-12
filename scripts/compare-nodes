@@ -6741,6 +6741,13 @@ def equality_engine_script(seed, count):
       EQ check rule n c.. m a..   ProofChecker::checkDebug of a step, by the
                                   builtin, Boolean and UF checkers: its
                                   conclusion, or null
+      EQ tpsb new unique sym      a TheoryProofStepBuffer on that checker
+      EQ tpsb eqintro|transform src tgt n exp.. ids ida idr expected
+      EQ tpsb intro tgt n exp.. ids ida idr expected
+      EQ tpsb elim src n exp.. ids ida idr
+      EQ tpsb factor|negelim n    factorReorderElimDoubleNeg, elimDoubleNegLit
+      EQ tpsb clear               each answered with its result and the
+                                  buffer's steps
 
     The drivers ask only what cvc5's callers ask, and answer - otherwise:
     explanations of what holds, and from an engine that is no other's
@@ -6824,6 +6831,13 @@ def equality_engine_script(seed, count):
     formulas = ps + preds + nots + conj + [node(f"N OR {rng.choice(atoms)} {rng.choice(ps)}")
                                            for _ in range(4)]
     truth = [node("C 0"), node("C 1")]
+    # clauses to normalize: double negations and repeated literals
+    notnots = [node(f"N NOT {n}") for n in nots]
+    lits = ps + nots + notnots + preds
+    clauses = [node("N OR " + " ".join(str(rng.choice(lits)) for _ in range(rng.randint(2, 5))))
+               for _ in range(10)]
+    clauses += [node(f"N OR {ps[0]} {ps[0]}"), node(f"N OR {notnots[0]} {ps[0]} {ps[1]}"),
+                node(f"N OR {notnots[1]} {notnots[1]}")]
     # equalities turned around, which only rewriting makes the same
     swapped = {atom: node(f"N EQUAL {b} {a}") for (a, b), atom in rng.sample(sorted(eq.items()), 12)}
     sums = [node(f"N ADD {a} {b}") for a, b in [(cs[1], cs[2]), (cs[0], cs[1])]]
@@ -6870,13 +6884,79 @@ def equality_engine_script(seed, count):
                 out.append(e)
         return out
 
+    code = list(mid)
+
+    def buffer():
+        # a step of the proof step buffer, under the constraints of checks;
+        # a buffer that ensures unique steps does not make them symmetric,
+        # where eikon's popStep differs ("Popping a proof step leaves its
+        # symmetric conclusion in the uniqueness set"), and no caller of
+        # TheoryProofStepBuffer ensures unique steps
+        r = rng.random()
+        if r < 0.06:
+            unique, sym = rng.choice([(0, 1), (0, 1), (0, 0), (1, 0)])
+            lines.append(f"EQ tpsb new {unique} {sym}")
+            return
+        if r < 0.08:
+            lines.append("EQ tpsb clear")
+            return
+        if r < 0.2:
+            lines.append(f"EQ tpsb factor {rng.choice(clauses + lits)}")
+            return
+        if r < 0.25:
+            lines.append(f"EQ tpsb negelim {rng.choice(lits)}")
+            return
+        expected = str(int(rng.random() < 0.5))
+        if r < 0.45:
+            src = rng.choice(ints + formulas + atoms)
+            tgt, exp = src, []
+            ranks = [(k, e) for k, e in ranked if k in xs]
+            if rng.random() < 0.4:
+                k, e = rng.choice(ranks)
+                src, exp, tgt = k, [e], sides[e][1]
+            elif rng.random() < 0.3:
+                tgt = rng.choice(ints + formulas + atoms)
+            ids, ida, idr = (rng.choice(["SB_DEFAULT", "SB_LITERAL", "SB_FORMULA"]),
+                             rng.choice(["SBA_SEQUENTIAL", "SBA_SIMUL", "SBA_FIXPOINT"]),
+                             rng.choice(["RW_REWRITE", "RW_EXT_REWRITE", "RW_IDENTITY"]))
+            if exp:
+                ids = "SB_DEFAULT"
+            else:
+                exp = substitution(ids, ida, rng.randint(0, 2))
+            op = ["eqintro", src, tgt]
+        else:
+            f = rng.choice(formulas + atoms)
+            ids = rng.choice(["SB_DEFAULT", "SB_DEFAULT", "SB_LITERAL", "SB_FORMULA"])
+            ida = rng.choice(["SBA_SEQUENTIAL", "SBA_SIMUL", "SBA_FIXPOINT"])
+            idr = rng.choice(["RW_REWRITE", "RW_EXT_REWRITE", "RW_IDENTITY"])
+            exp = substitution(ids, ida, rng.randint(0, 2))
+            if r < 0.65:
+                g = rng.choice([f, swapped.get(f, f), rng.choice(formulas + atoms)])
+                if exp and rng.random() < 0.3 and (ids != "SB_DEFAULT" or exp[0] in atoms):
+                    g = exp[0]
+                op = ["transform", f, g]
+            elif r < 0.85:
+                if rng.random() < 0.4 and ida != "SBA_FIXPOINT":
+                    exp.append(f)
+                op = ["intro", f]
+            else:
+                op = ["elim", f]
+                expected = None
+        words = ["EQ tpsb", *map(str, op), str(len(exp)), *map(str, exp),
+                 str(code.index(ids)), str(code.index(ida)), str(code.index(idr))]
+        lines.append(" ".join(words + ([expected] if expected is not None else [])))
+
     def check(rule, children, args):
         lines.append(" ".join(["EQ check", rule, str(len(children)), *map(str, children),
                                str(len(args)), *map(str, args)]))
 
     # the checks come first, while the nodes they make are made in the same
     # order by both: the rewriter orders an equality by its sides' ids
+    lines.append("EQ tpsb new 0 1")
     while len(lines) < count // 5:
+        if rng.random() < 0.25:
+            buffer()
+            continue
         r = rng.random()
         if r < 0.2:
             t = rng.choice(ints + formulas + atoms)
