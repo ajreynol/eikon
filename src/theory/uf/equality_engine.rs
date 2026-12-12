@@ -2,8 +2,8 @@
 //!
 //! Term registration, congruence closure, interpreted applications, triggers
 //! and the explanation graph. The engine restores its tables after the
-//! context restores their counters. It can reconstruct intermediate EqProofs.
-//! The conversion to CDProof and solver proof generators wait for their ports.
+//! context restores their counters. It reconstructs intermediate equality
+//! proofs for conversion to CDProof in eq_proof.rs.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

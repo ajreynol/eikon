@@ -93,6 +93,24 @@ fn builtin_rewrite_rules_use_the_environment_and_reject_invalid_normalizations()
         pc.checkDebug(MACRO_REWRITE, &[], &args, &Node::null()),
         p.eqNode(&p)
     );
+    assert!(
+        pc.checkDebug(
+            MACRO_SR_PRED_INTRO,
+            &[],
+            std::slice::from_ref(&p),
+            &Node::null()
+        )
+        .isNull()
+    );
+    assert!(
+        pc.checkDebug(
+            MACRO_SR_PRED_TRANSFORM,
+            std::slice::from_ref(&p),
+            std::slice::from_ref(&t),
+            &Node::null()
+        )
+        .isNull()
+    );
     assert_eq!(
         pc.checkDebug(DISTINCT_VALUES, &[], &[t.clone(), f], &Node::null()),
         t.eqNode(&nm.mkConst(&false)).notNode()

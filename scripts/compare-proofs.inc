@@ -84,6 +84,7 @@ static TrustId trustIdOf(const std::string& s) {
   if(s=="PREPROCESSED_INPUT")return TrustId::PREPROCESSED_INPUT;
   if(s=="THEORY_LEMMA")return TrustId::THEORY_LEMMA;
   if(s=="BV_BITBLAST_CONFLICT")return TrustId::BV_BITBLAST_CONFLICT;
+  if(s=="FLATTENING_REWRITE")return TrustId::FLATTENING_REWRITE;
   if(s=="SUBS_MAP")return TrustId::SUBS_MAP;
   if(s=="STRINGS_PP_STATIC_REWRITE")return TrustId::STRINGS_PP_STATIC_REWRITE;
   throw std::runtime_error("unknown trust identifier");

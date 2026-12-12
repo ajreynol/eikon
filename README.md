@@ -78,8 +78,9 @@ The equality engine (`src/theory/uf/equality_engine`) now registers terms,
 closes congruence, explains equalities and disequalities, and backtracks with
 the SAT context. It propagates predicate and tagged-term triggers, forwards
 terms and merges to a master engine, and exposes class iterators. It also
-reconstructs intermediate equality proofs (`EqProof`). Converting those proofs
-to checked proof steps (`CDProof`) remains ahead.
+reconstructs intermediate equality proofs (`EqProof`) and expands them into
+checked `CDProof` steps. `ProofEqEngine` and the solver proof pipeline remain
+ahead.
 The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).

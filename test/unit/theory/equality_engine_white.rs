@@ -3,14 +3,68 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use eikon::options::proof_options::ProofCheckMode;
+use eikon::proof::proof::CDProof;
+use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_node_algorithm::getFreeAssumptions;
+use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::smt::env::Env;
+use eikon::theory::arith::arith_rewriter::ArithRewriter;
+use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::uf::eq_proof::EqProof;
 use eikon::theory::uf::equality_engine::EqualityEngine;
 use eikon::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIterator};
 use eikon::theory::uf::equality_engine_notify::EqualityEngineNotify;
 use eikon::theory::uf::equality_engine_types::MergeReasonType::*;
-use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_UF, TheoryId};
+use eikon::theory::uf::proof_checker::UfProofRuleChecker;
+use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::theory::{
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF, TheoryId,
+};
 use eikon::{Kind, Node, NodeManager, Rational, TNode};
+
+fn checkEqProof(env: &Rc<Env>, proof: &EqProof, fact: &Node, allowed: &[Node]) {
+    let options = env.getOptions();
+    options.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
+    let nm = env.getNodeManager();
+    let checker = Rc::new(ProofChecker::new(
+        &env.getStatisticsRegistry(),
+        ProofCheckMode::EAGER,
+    ));
+    Rc::new(BuiltinProofRuleChecker::new(env)).registerTo(&checker);
+    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&checker);
+    Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&checker);
+    let rewriter = env.getRewriter();
+    rewriter.registerTheoryRewriter(
+        THEORY_BUILTIN,
+        Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+    );
+    let manager = Rc::new(ProofNodeManager::new(&nm, &options, &rewriter, &checker));
+    let db = CDProof::new(&manager, None, "eq", true);
+    let result = proof.addToProof(&db).expect("equality proof conversion");
+    assert!(
+        CDProof::isSame(&result, fact),
+        "converted {result:?}, expected {fact:?}"
+    );
+    let root = db.getProofFor(&result);
+    let mut assumptions = Vec::new();
+    getFreeAssumptions(&root, &mut assumptions);
+    assert!(
+        assumptions
+            .iter()
+            .all(|a| allowed.iter().any(|b| CDProof::isSame(a, b))),
+        "unexpected assumptions {assumptions:?}"
+    );
+    assert!(
+        allowed
+            .iter()
+            .all(|a| assumptions.iter().any(|b| CDProof::isSame(a, b)))
+    );
+}
 
 #[test]
 fn curried_congruence_disequality_and_nested_backtracking() {
@@ -56,6 +110,7 @@ fn curried_congruence_disequality_and_nested_backtracking() {
     assert_eq!(proof.d_node, deq);
     assert_eq!(proof.d_children[0].d_node, ac);
     assert_eq!(proof.d_children[1].d_node, nm.mkConst(&false).eqNode(&ab));
+    checkEqProof(&env, &proof, &deq, &[ac.clone(), not_ab.clone()]);
     let mut reversed = Vec::new();
     ee.explainLit(&b.eqNode(&c).notNode(), &mut reversed);
     assert_eq!(reversed, assumptions);
@@ -76,6 +131,7 @@ fn curried_congruence_disequality_and_nested_backtracking() {
     assert_eq!(proof.d_children[0].d_id, MERGED_THROUGH_CONGRUENCE);
     assert!(proof.d_children[0].d_node.isNull());
     assert_eq!(proof.d_children[1].d_node, d.eqNode(&b));
+    checkEqProof(&env, &proof, &eq_apps, &[ac.clone(), bd.clone()]);
     assert!(ee.assertEquality(&eq_apps, false, &not_eq_apps));
     assert!(!ee.consistent());
     context.pop();
@@ -164,6 +220,7 @@ fn interpreted_applications_evaluate_again_after_pop() {
     assert_eq!(proof.d_id, MERGED_THROUGH_CONSTANTS);
     assert_eq!(proof.d_node, np.eqNode(&falsity));
     assert_eq!(proofAssumptions, [TNode::from(&p)]);
+    checkEqProof(&env, &proof, &np.notNode(), &[p.clone()]);
     context.pop();
     assert!(!ee.areEqual(&np, &falsity));
 
@@ -480,6 +537,10 @@ fn class_iterators_follow_registration_and_circular_member_order() {
 fn explains_disequality_against_a_constant_with_both_required_steps() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
+    env.getRewriter()
+        .registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    env.getRewriter()
+        .registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
     let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
     let x = NodeManager::mkDummySkolem("x", &nm.integerType(), None);
     let one = nm.mkConstInt(&Rational::from(1));
@@ -499,6 +560,15 @@ fn explains_disequality_against_a_constant_with_both_required_steps() {
         proof.d_children[1].d_node,
         two.eqNode(&one).eqNode(&nm.mkConst(&false))
     );
+    checkEqProof(
+        &env,
+        &proof,
+        &x.eqNode(&two).notNode(),
+        std::slice::from_ref(&xIsOne),
+    );
+    assert!(ee.areDisequal(&one, &two, true));
+    let proof = ee.explainEquality_proof(&one, &two, false, &mut Vec::new());
+    checkEqProof(&env, &proof, &one.eqNode(&two).notNode(), &[]);
 }
 
 #[test]
@@ -527,4 +597,90 @@ fn reconstructs_nary_prefix_conclusions_when_they_are_well_formed() {
         nm.mkOr(&[p.clone(), q]).eqNode(&nm.mkOr(&[p, s]))
     );
     assert!(proof.d_children[0].d_children[0].d_node.isNull());
+    checkEqProof(&env, &proof, &left.eqNode(&right), &[qs, rt]);
+}
+
+#[test]
+fn checks_a_theory_disequality_with_false_on_the_left() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let rewriter = env.getRewriter();
+    rewriter.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rewriter.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    let x = NodeManager::mkDummySkolem("x", &nm.integerType(), None);
+    let y = NodeManager::mkDummySkolem("y", &nm.integerType(), None);
+    let one = nm.mkConstInt(&Rational::from(1));
+    let two = nm.mkConstInt(&Rational::from(2));
+    let xy = x.eqNode(&y);
+    let premises = [x.eqNode(&one), y.eqNode(&two)];
+    let proof = coarseTransitivity(nm.mkConst(&false).eqNode(&xy), &premises);
+    checkEqProof(&env, &proof, &xy.notNode(), &premises);
+}
+
+fn coarseTransitivity(conclusion: Node, premises: &[Node]) -> EqProof {
+    EqProof {
+        d_id: MERGED_THROUGH_TRANS,
+        d_node: conclusion,
+        d_children: premises
+            .iter()
+            .map(|eq| {
+                Rc::new(EqProof {
+                    d_id: MERGED_THROUGH_EQUALITY,
+                    d_node: eq.clone(),
+                    d_children: Vec::new(),
+                })
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn checks_reversed_disequality_after_two_substitutions() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let rewriter = env.getRewriter();
+    rewriter.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+    rewriter.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    let sort = nm.mkSort();
+    let [a, b, c, d, e] =
+        ["a", "b", "c", "d", "e"].map(|name| NodeManager::mkDummySkolem(name, &sort, None));
+    let premises = [
+        a.eqNode(&b).notNode(),
+        a.eqNode(&e),
+        e.eqNode(&c),
+        b.eqNode(&d),
+    ];
+    let conclusion = d.eqNode(&c).notNode();
+    let proof = coarseTransitivity(conclusion.clone(), &premises);
+    checkEqProof(&env, &proof, &conclusion, &premises);
+}
+
+#[test]
+fn checks_congruence_between_nary_applications_of_different_arities() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    env.getRewriter()
+        .registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    let [a, b, c, d, e, middle, last] = ["a", "b", "c", "d", "e", "middle", "last"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let leftPrefix = nm.mkOr(&[a.clone(), b.clone()]);
+    let rightPrefix = nm.mkOr(&[c.clone(), d.clone(), e.clone()]);
+    let premises = [leftPrefix.eqNode(&middle), middle.eqNode(&rightPrefix)];
+    let prefixProof = coarseTransitivity(leftPrefix.eqNode(&rightPrefix), &premises);
+    let left = nm.mkOr(&[a, b, last.clone()]);
+    let right = nm.mkOr(&[c, d, e, last.clone()]);
+    let conclusion = left.eqNode(&right);
+    let proof = EqProof {
+        d_id: MERGED_THROUGH_CONGRUENCE,
+        d_node: conclusion.clone(),
+        d_children: vec![
+            Rc::new(prefixProof),
+            Rc::new(EqProof {
+                d_id: MERGED_THROUGH_REFLEXIVITY,
+                d_node: last.eqNode(&last),
+                d_children: Vec::new(),
+            }),
+        ],
+    };
+    checkEqProof(&env, &proof, &conclusion, &premises);
 }

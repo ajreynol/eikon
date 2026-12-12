@@ -1898,3 +1898,24 @@ logic.enableTheory(theory::THEORY_UF);
 
 Suggested change and Eikon behavior. Leave the logic unlocked so the caller
 can enable theories and then lock it.
+
+## Theory disequality expansion misses false on the left
+
+In an initialized eager proof environment, convert a `MERGED_THROUGH_TRANS`
+`EqProof` with conclusion `(= false (= x y))` and assumption children
+`(= x 1)` and `(= y 2)`. The pinned build aborts when checking `TRANS`,
+because the two equalities do not form a chain. [Index calculation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L543-L558)
+
+Suggested change and eikon behavior. Use `1 - i` to locate the inner
+equality, then orient the predicate equality before adding its proof steps.
+
+## Reversed disequality substitution builds a mismatched TRANS step
+
+In an eager proof environment, convert a `MERGED_THROUGH_TRANS` `EqProof`
+for `d != c` with assumption children `a != b`, `a = e`, `e = c`, and
+`b = d`. The pinned build aborts. `TRANS` derives `(= (= c d) false)`
+while the requested step concludes `(= (= d c) false)`.
+[Substitution retry](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L293-L314) · [Final step](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L484-L508)
+
+Suggested change and eikon behavior. Compare the substituted equality with
+the requested orientation and apply the predicate transform when they differ.

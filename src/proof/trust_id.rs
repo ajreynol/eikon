@@ -13,6 +13,7 @@ pub enum TrustId {
     PREPROCESSED_INPUT,
     THEORY_LEMMA,
     BV_BITBLAST_CONFLICT,
+    FLATTENING_REWRITE,
     SUBS_MAP,
     STRINGS_PP_STATIC_REWRITE,
 }
@@ -22,6 +23,7 @@ impl TrustId {
         Self::PREPROCESSED_INPUT,
         Self::THEORY_LEMMA,
         Self::BV_BITBLAST_CONFLICT,
+        Self::FLATTENING_REWRITE,
         Self::SUBS_MAP,
         Self::STRINGS_PP_STATIC_REWRITE,
     ];
@@ -31,6 +33,7 @@ impl TrustId {
             Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
             Self::THEORY_LEMMA => "THEORY_LEMMA",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
+            Self::FLATTENING_REWRITE => "FLATTENING_REWRITE",
             Self::SUBS_MAP => "SUBS_MAP",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
         }

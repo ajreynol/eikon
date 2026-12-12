@@ -1,13 +1,15 @@
 //! Port of src/theory/builtin/proof_checker.{h,cpp}.
 //!
 //! The rules for scope, evaluation, normalization, and rewriting by a named
-//! theory rule. Substitution rules and macros wait for SubstitutionMap,
+//! theory rule. The predicate macros support the rewrite-only forms used by
+//! EqProof. Substitution forms wait for SubstitutionMap,
 //! ITE_EQ waits for RemoveTermFormulas, and the encoding, annotation and DSL
 //! rules wait for their converters, identifiers and rewrite database.
 
 use std::rc::Rc;
 
 use crate::expr::aci_norm::{getZeroElement, isACINorm};
+use crate::expr::skolem_manager::SkolemManager;
 use crate::proof::method_id::{MethodId, getMethodId};
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
@@ -48,7 +50,12 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         ] {
             pc.registerChecker(id, Some(self.clone()));
         }
-        for id in [MACRO_REWRITE, TRUST_THEORY_REWRITE] {
+        for id in [
+            MACRO_REWRITE,
+            MACRO_SR_PRED_INTRO,
+            MACRO_SR_PRED_TRANSFORM,
+            TRUST_THEORY_REWRITE,
+        ] {
             pc.registerTrustedChecker(id, Some(self.clone()), 4);
         }
         pc.registerTrustedChecker(TRUST, Some(self), 1);
@@ -73,6 +80,29 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
                 getMethodId(method).map_or_else(Node::null, |idr| self.rewriteEquality(term, idr))
             }
             (EVALUATE, [], [term]) => self.rewriteEquality(term, MethodId::RW_EVALUATE),
+            (MACRO_SR_PRED_INTRO, [], [fact]) if fact.getType(None).isBoolean() => {
+                let rewriter = self.d_env.env().getRewriter();
+                let result = rewriter.rewrite(fact);
+                let result = rewriter.rewrite(&SkolemManager::getOriginalForm(&result));
+                if *result == nm.mkConst(&true) {
+                    fact.clone()
+                } else {
+                    Node::null()
+                }
+            }
+            (MACRO_SR_PRED_TRANSFORM, [source], [target]) if target.getType(None).isBoolean() => {
+                let rewriter = self.d_env.env().getRewriter();
+                let lhs = rewriter.rewrite(source);
+                let rhs = rewriter.rewrite(target);
+                if lhs == rhs
+                    || rewriter.rewrite(&SkolemManager::getOriginalForm(&lhs))
+                        == rewriter.rewrite(&SkolemManager::getOriginalForm(&rhs))
+                {
+                    target.clone()
+                } else {
+                    Node::null()
+                }
+            }
             (DISTINCT_VALUES, [], [a, b]) => {
                 if a.isConst() && b.isConst() && a != b && a.getType(None) == b.getType(None) {
                     a.eqNode(b).notNode()

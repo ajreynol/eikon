@@ -5749,7 +5749,7 @@ def proof_database_script(seed,count):
     # Identifier numbers differ after omitted entries. Seed every numeral either
     # side will encode, and compare their decoded names in proof arguments.
     for value in range(256):node(f"Z {value}")
-    for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","SUBS_MAP","STRINGS_PP_STATIC_REWRITE"]:lines.append(f"PD trust {tid}")
+    for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","FLATTENING_REWRITE","SUBS_MAP","STRINGS_PP_STATIC_REWRITE"]:lines.append(f"PD trust {tid}")
     for rid in ["NONE","MACRO_ARITH_INT_EQ_CONFLICT","MACRO_BOOL_NNF_NORM","ARITH_STRING_PRED_ENTAIL"]:lines.append(f"PD rewrite {rid}")
     for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM","TRUST","THEORY_REWRITE","CONTRA","SPLIT"]:lines.append(f"PC register {r} normal")
     yes,no=node("C 1"),node("C 0")

@@ -445,6 +445,12 @@ tests cover both differences from the pin.
 [Logic parsing](cvc5-changes.md#reparsing-a-logic-name-keeps-old-arithmetic-settings) ·
 [Logic locking](cvc5-changes.md#disabling-all-theories-unexpectedly-locks-the-logic)
 
+`EqProof::addToProof` accepts either orientation of equality to `false` when
+expanding a theory disequality. It also orients a substituted disequality
+before adding the final step. Eager proof tests reproduce both cases.
+[Theory disequality](cvc5-changes.md#theory-disequality-expansion-misses-false-on-the-left) ·
+[Substitution orientation](cvc5-changes.md#reversed-disequality-substitution-builds-a-mismatched-trans-step)
+
 **eikon reports itself, not cvc5** (decided by an agent with the maintainer's
 leave, 2026-12-09). `--version`, `--copyright` and `--show-config` describe
 eikon's build ([src/base/configuration.rs](../src/base/configuration.rs)):
@@ -1252,11 +1258,15 @@ compare. Meanwhile:
   seeds. It checked intermediate `EqProof` rules, conclusions, child and
   premise order, and class traversal in both the local and master engines
   across backtracking. Native tests also exercise interpreted evaluation and
-  n-ary congruence proofs. `EqProof::addToProof`, which expands these proofs
-  into `CDProof` steps, remains to be ported.
+  n-ary congruence proofs. `EqProof::addToProof` reuses the UF and Boolean
+  rules and the rewrite-only forms of `MACRO_SR_PRED_INTRO` and
+  `MACRO_SR_PRED_TRANSFORM`. A comparison using the same command streams
+  matched checked conclusions and free assumptions modulo symmetry on
+  3,853 proofs. `ProofEqEngine` and the proof postprocessor remain ahead.
 
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
-  `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
+  `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`,
+  `FLATTENING_REWRITE`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
   excluded theory/extension identifiers are introduced. `src/rewriter/rewrites`
   ports rewrite-id encoding/decoding from `rewrites_template.cpp`, while
