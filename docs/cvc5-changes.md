@@ -2073,3 +2073,39 @@ Suggested change and eikon behavior. Justify a positive reflexive equality in
 `explainWithProof` with a `REFL` step in `curr`, which the lazy proof uses
 instead of a generator. `explain((= a a))` then has a `REFL` step under its
 `true` scope.
+
+## A theory's care graph points to a local of its caller
+
+`Theory::getCareGraph(CareGraph* careGraph)` stores its argument in the
+member `d_careGraph`, calls `computeCareGraph()`, and sets the member back
+to null. The argument is a local of `CombinationCareGraph::combineTheories`.
+`addCarePair` and `addCarePairArgs`, which `computeCareGraph` and its
+overrides call, insert through the member.
+[Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.h#L814) ·
+[getCareGraph](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L497-L506) ·
+[addCarePair](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L423-L450) ·
+[Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/combination_care_graph.cpp#L37-L44)
+
+So the member is an argument in disguise. Outside `getCareGraph` it is null,
+and only an assertion, absent from production builds, keeps a call to
+`addCarePair` from dereferencing it. No caller makes one today, so nothing
+goes wrong and no input shows it. But every other pointer among the theory
+engine's components points to its holder's owner or to another object of
+that owner (`TheoryEngine::d_propEngine`); this one points into a caller's
+stack frame, which a port to a language that checks lifetimes cannot keep
+as a link.
+
+Suggested change and eikon behavior. Let the theory own the graph it fills:
+`CareGraph d_careGraph;` in place of the pointer, and in `getCareGraph`
+
+```cpp
+d_careGraph.clear();
+computeCareGraph();
+careGraph->insert(d_careGraph.begin(), d_careGraph.end());
+```
+
+`addCarePair` inserts into `d_careGraph` as before, without the assertion.
+The caller gets the same pairs, in a set, which has no order of insertion to
+keep; a `CarePair` holds `TNode`s, so no node lives longer. Only theory.h and
+theory.cpp change. eikon makes this change when it ports `Theory`.
+

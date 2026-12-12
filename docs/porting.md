@@ -1961,7 +1961,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   enumerator it is given keeps) is an `Rc`: the parameter is an
   `Option<&Rc<T>>`, `None` for null, and the member an `Option<Rc<T>>`. What
   the owner changes after lending it is in a `Cell` or a `RefCell`
-  (`d_fixed_usort_card`, `d_fixed_card`).
+  (`d_fixed_usort_card`, `d_fixed_card`). It holds no nodes, so keeping it
+  alive longer changes nothing; the solver's components, which point at one
+  another, keep a `Weak` instead (below, "Mutual references").
 - A `NodeManager*` that an object keeps (`d_nm`) is an `Rc<NodeManager>`,
   taken from `nm.this()` or `type.getNodeManager()`; one that is only passed
   on is a `&NodeManager`.
@@ -2147,19 +2149,68 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `Rc` would leak the cycles, and `Weak` would need a check at each step for
   what the vector already guarantees.
 
+**Mutual references** (decided by an agent with the maintainer's leave,
+2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's
+components point at one another. The theory engine owns the theories and
+their output channels, and each theory points back to the engine through
+its output channel and its valuation. A theory owns its state and its
+inference manager, which point back to it and to each other. The equality
+engine, which the engine's equality-engine manager owns, calls the theory
+back through the theory's notification object. The prop engine and the
+theory engine point at each other. No lifetime can express these cycles.
+One rule covers them all, the one that the rewriter, the proof generators
+and the equality engine already follow (above):
+
+- Ownership is cvc5's. An object that something else points to lives in an
+  `Rc`, held by its owner: the class that has it as a member or in a
+  `unique_ptr`, or that deletes it (`TheoryEngine::d_theoryTable`). An
+  object that nothing else points to stays a plain member.
+- A pointer or reference member that does not own its object is a `Weak`
+  (`Weak<dyn Theory>` where the class is a trait), and `get()` follows it.
+  `get()` panics if the object is gone, where cvc5 would read freed memory.
+  A parameter that the callee keeps that way is a `&Rc<T>`.
+  - A pointer that may be null is an `Option<Weak<T>>`.
+  - One that cvc5 assigns after construction (`setEqualityEngine`,
+    `finishInit`) is in a `RefCell`.
+  - A member that points to the object under construction (`d_im(env,
+    *this, d_state)`), or a class that passes `this` on (`Valuation(this)`),
+    gets a `Weak` to it from `Rc::new_cyclic`. Such a constructor returns
+    `Rc<Self>`, and the class gives itself out with `this()`, as the
+    `NodeManager` and the `Context` do.
+  - A base class's pointer to a member of its derived class
+    (`Theory::d_theoryState = &d_state`) is a `Weak` to that member, which
+    the derived class holds in an `Rc`.
+- Their methods take `&self`. What they change is in `Cell`s, `RefCell`s and
+  context-dependent objects. A borrow lasts for one read or one write, never
+  across a call to another object, so a call that comes back finds the
+  object as cvc5's does. Two such calls happen by default:
+  - With `--preregister-mode=eager`, a lemma that a theory sends from
+    `check` is clausified at once, and its new atoms are preregistered with
+    the theories, the sender included, before `check` returns
+    ([cnf_stream.cpp:222](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L222),
+    [theory_preregistrar.cpp:75-85](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L75-L85),
+    [theory_engine.cpp:298-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L298-L330)).
+  - The conflict handler of an equality engine asks it to explain a merge
+    that it has not finished
+    ([equality_engine.cpp:2259-2276](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L2259-L2276),
+    [ee_manager_central.cpp:309-325](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L309-L325)).
+  A loop whose body calls out reads its container by index and reads the
+  length again at each step, as cvc5's index loops do. Where cvc5 iterates
+  with iterators across such a call, a change to the container would be
+  undefined behaviour. That place goes into cvc5-changes.md.
+
+The reason: a `Weak` breaks each cycle where cvc5's pointer does not own, and
+objects die where cvc5's do, which keeps node ids the same (above, "Order of
+destruction"). `&self` with short borrows lets the calls back that cvc5
+relies on happen; `&mut self`, or a borrow held across a call, would refuse
+them, at compile time or with a panic. The cost is a reference-count update
+for each pointer followed. cvc5 needs one change for this, which eikon makes:
+`Theory::d_careGraph` stands for an argument, pointing to a local of its
+caller only during `getCareGraph` (cvc5-changes.md, "A theory's care graph
+points to a local of its caller").
+
 **Not yet decided**, and code that depends on one waits:
 
-- **Mutual references.** The theory engine, the theories, their inference
-  managers and the equality engine hold pointers or references to one
-  another. (A helper that points back to its owner only to be called by it,
-  `OptionsHandler`, and the rewriter with the utilities that call it, are
-  decided, above.) In particular, the equality engine inserts a proof edge
-  before notifying the central equality manager of a constant conflict.
-  The manager immediately asks the same equality engine to explain it.
-  Preserve that ordering and leave the explanation graph accessible during
-  the callback.
-  [Merge](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L2259-L2276) ·
-  [Conflict callback](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L309-L325)
 - **A case of inheritance** that the rule above does not cover: a
   `dynamic_cast` to a derived class. (An override that calls the version of
   a class it derives from, concrete or the trait's own, is decided, among

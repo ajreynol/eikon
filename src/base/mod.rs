@@ -6,6 +6,7 @@ pub mod exception;
 pub mod listener;
 pub mod ostream;
 pub mod output;
+pub mod pointer;
 pub mod std_random;
 pub mod std_string;
 pub mod stdexcept;
