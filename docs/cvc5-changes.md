@@ -2123,3 +2123,36 @@ The caller gets the same pairs, in a set, which has no order of insertion to
 keep; a `CarePair` holds `TNode`s, so no node lives longer. Only theory.h and
 theory.cpp change. eikon makes this change when it ports `Theory`.
 
+
+## The builtin proof checker reads other constants as Booleans
+
+`MACRO_SR_PRED_INTRO` proves its argument `F` when `F`, substituted and
+rewritten, rewrites to `true`. Its checker tests the result with
+`res.isConst() && res.getConst<bool>()` and never asks whether `F` is a
+formula. When `F` is an integer term that rewrites to a constant, the check
+reads the integer's value as a `bool`: `getConst<T>` reinterprets the
+constant's payload as a `T`, with the kind check commented out. Checking the
+steps `MACRO_SR_PRED_INTRO` with argument `(+ 1 2)`, `(+ 0 0)`, `1` or `0`
+with the pinned checker (`ProofChecker::checkDebug`, as `scripts/compare-nodes
+--equality-engine` calls it) concludes each of them, an integer as a proven
+fact. `SCOPE` reads its premise the same way, to tell whether it is `false`.
+[MACRO_SR_PRED_INTRO](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L348-L377) ·
+[SCOPE](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L227-L232) ·
+[getConst](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/mkmetakind.py#L126-L135)
+
+cvc5 makes these steps itself, with formulas, so no input shows this, and
+answers do not change. But the checker exists to reject a wrong step, and
+here it accepts one by reading memory of another type, which is undefined
+behaviour. `MACRO_SR_PRED_TRANSFORM` and `TRUST_THEORY_REWRITE` assert that
+their argument is a formula; `MACRO_SR_PRED_INTRO` does not.
+
+Suggested change and eikon behavior. Read a constant as a Boolean only if it
+is one: in `MACRO_SR_PRED_INTRO`,
+
+```cpp
+if (!res.isConst() || !res.getType().isBoolean() || !res.getConst<bool>())
+```
+
+and in `SCOPE`, `children[0].isConst() && children[0].getType().isBoolean()
+&& !children[0].getConst<bool>()`. eikon's checker does this; the pinned and
+corrected checkers agree on every step whose terms are formulas.

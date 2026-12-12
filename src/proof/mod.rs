@@ -1,5 +1,6 @@
 //! src/proof.
 
+pub mod annotation_id;
 pub mod assumption_proof_generator;
 pub mod buffered_proof_generator;
 pub mod conv_proof_generator;

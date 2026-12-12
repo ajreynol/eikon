@@ -1,6 +1,16 @@
 static cvc5::ProofRule proofRuleOf(const std::string& s) {
   if(s=="ASSUME")return cvc5::ProofRule::ASSUME;
   if(s=="SCOPE")return cvc5::ProofRule::SCOPE;
+  if(s=="SUBS")return cvc5::ProofRule::SUBS;
+  if(s=="MACRO_REWRITE")return cvc5::ProofRule::MACRO_REWRITE;
+  if(s=="EVALUATE")return cvc5::ProofRule::EVALUATE;
+  if(s=="DISTINCT_VALUES")return cvc5::ProofRule::DISTINCT_VALUES;
+  if(s=="ACI_NORM")return cvc5::ProofRule::ACI_NORM;
+  if(s=="ABSORB")return cvc5::ProofRule::ABSORB;
+  if(s=="MACRO_SR_EQ_INTRO")return cvc5::ProofRule::MACRO_SR_EQ_INTRO;
+  if(s=="MACRO_SR_PRED_ELIM")return cvc5::ProofRule::MACRO_SR_PRED_ELIM;
+  if(s=="ANNOTATE")return cvc5::ProofRule::ANNOTATE;
+  if(s=="TRUST_THEORY_REWRITE")return cvc5::ProofRule::TRUST_THEORY_REWRITE;
   if(s=="MACRO_SR_PRED_INTRO")return cvc5::ProofRule::MACRO_SR_PRED_INTRO;
   if(s=="MACRO_SR_PRED_TRANSFORM")return cvc5::ProofRule::MACRO_SR_PRED_TRANSFORM;
   if(s=="THEORY_REWRITE")return cvc5::ProofRule::THEORY_REWRITE;

@@ -35,7 +35,7 @@ fn checkEqProof(env: &Rc<Env>, proof: &EqProof, fact: &Node, allowed: &[Node]) {
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
     ));
-    Rc::new(BuiltinProofRuleChecker::new(env)).registerTo(&checker);
+    Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), env)).registerTo(&checker);
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&checker);
     Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&checker);
     let rewriter = env.getRewriter();

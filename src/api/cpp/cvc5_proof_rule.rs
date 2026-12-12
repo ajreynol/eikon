@@ -1,27 +1,30 @@
 //! Port of src/api/cpp/cvc5_proof_rule_template.cpp: the printing of the
-//! ProofRule and ProofRewriteRule identifiers ported in
+//! ProofRule, ProofRewriteRule and AnnotationId identifiers ported in
 //! include/cvc5/cvc5_proof_rule.rs.
 //! The other identifiers and generated RARE cases wait for their ports.
 
 use std::fmt;
 
-use crate::include::cvc5::cvc5_proof_rule::{ProofRewriteRule, ProofRule};
+use crate::include::cvc5::cvc5_proof_rule::{AnnotationId, ProofRewriteRule, ProofRule};
 
 impl ProofRule {
     pub fn toString(self) -> &'static str {
         match self {
             Self::ASSUME => "ASSUME",
             Self::SCOPE => "SCOPE",
+            Self::SUBS => "SUBS",
             Self::MACRO_REWRITE => "MACRO_REWRITE",
             Self::EVALUATE => "EVALUATE",
             Self::DISTINCT_VALUES => "DISTINCT_VALUES",
             Self::ACI_NORM => "ACI_NORM",
             Self::ABSORB => "ABSORB",
+            Self::MACRO_SR_EQ_INTRO => "MACRO_SR_EQ_INTRO",
             Self::MACRO_SR_PRED_INTRO => "MACRO_SR_PRED_INTRO",
             Self::MACRO_SR_PRED_ELIM => "MACRO_SR_PRED_ELIM",
             Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
             Self::THEORY_REWRITE => "THEORY_REWRITE",
             Self::TRUST => "TRUST",
+            Self::ANNOTATE => "ANNOTATE",
             Self::TRUST_THEORY_REWRITE => "TRUST_THEORY_REWRITE",
             Self::SAT_REFUTATION => "SAT_REFUTATION",
             Self::DRAT_REFUTATION => "DRAT_REFUTATION",
@@ -205,6 +208,21 @@ impl ProofRewriteRule {
 }
 
 impl fmt::Display for ProofRewriteRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.toString())
+    }
+}
+
+impl AnnotationId {
+    pub fn toString(self) -> &'static str {
+        match self {
+            Self::NONE => "NONE",
+            Self::THEORY_LEMMA => "THEORY_LEMMA",
+        }
+    }
+}
+
+impl fmt::Display for AnnotationId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.toString())
     }

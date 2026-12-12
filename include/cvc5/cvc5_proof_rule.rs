@@ -4,9 +4,8 @@
 //! used by the ported UF, Boolean, arithmetic, BV, array, string, set and
 //! datatype and quantifier named rules, in header order.
 //!
-//! This is an incremental port: the other proof rules, the other custom and RARE
-//! rewrite identifiers and AnnotationId wait for their users and the rewrite
-//! generator.
+//! This is an incremental port: the other proof rules and the other custom and
+//! RARE rewrite identifiers wait for their users and the rewrite generator.
 //! Rewrite identifiers are encoded by rewriter::rewrites. The C API and LAST are
 //! omitted with the other C bindings. Printing is in api/cpp/cvc5_proof_rule.
 
@@ -15,16 +14,19 @@
 pub enum ProofRule {
     ASSUME,
     SCOPE,
+    SUBS,
     MACRO_REWRITE,
     EVALUATE,
     DISTINCT_VALUES,
     ACI_NORM,
     ABSORB,
+    MACRO_SR_EQ_INTRO,
     MACRO_SR_PRED_INTRO,
     MACRO_SR_PRED_ELIM,
     MACRO_SR_PRED_TRANSFORM,
     THEORY_REWRITE,
     TRUST,
+    ANNOTATE,
     TRUST_THEORY_REWRITE,
     SAT_REFUTATION,
     DRAT_REFUTATION,
@@ -293,4 +295,15 @@ impl ProofRewriteRule {
         Self::MACRO_STR_CTN_CONST_SPLIT,
         Self::SETS_EVAL_OP,
     ];
+}
+
+/// An enumeration for proof annotation identifiers, the first argument of
+/// ProofRule::ANNOTATE.
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum AnnotationId {
+    /// No annotation.
+    NONE,
+    /// A theory lemma: the second argument is the identifier of the theory
+    /// that sent it.
+    THEORY_LEMMA,
 }

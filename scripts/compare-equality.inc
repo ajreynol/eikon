@@ -254,6 +254,26 @@ class Cases
     }
     cvc5::context::Context* sat = d_env->getContext();
     cvc5::context::UserContext* user = d_env->getUserContext();
+    if (op == "check")
+    {
+      // a step, checked by the builtin, Boolean and UF checkers
+      std::string rule;
+      size_t nc, na, i;
+      in >> rule >> nc;
+      std::vector<Node> c, a;
+      for (size_t j = 0; j < nc; j++)
+      {
+        in >> i;
+        c.push_back(live[i]);
+      }
+      in >> na;
+      for (size_t j = 0; j < na; j++)
+      {
+        in >> i;
+        a.push_back(live[i]);
+      }
+      return text(d_checker->checkDebug(proofRuleOf(rule), c, a));
+    }
     if (op == "push" || op == "pop" || op == "upush" || op == "upop"
         || op == "backtrack")
     {

@@ -6738,6 +6738,9 @@ def equality_engine_script(seed, count):
                                   assertLemma by TRANS, TRUST or a generator;
                                   conc F is false
       EQ trust k                  the k-th trust node made, again
+      EQ check rule n c.. m a..   ProofChecker::checkDebug of a step, by the
+                                  builtin, Boolean and UF checkers: its
+                                  conclusion, or null
 
     The drivers ask only what cvc5's callers ask, and answer - otherwise:
     explanations of what holds, and from an engine that is no other's
@@ -6785,10 +6788,154 @@ def equality_engine_script(seed, count):
     sides = {atom: pair for pair, atom in eq.items()}
     tags = ["THEORY_UF", "THEORY_ARITH", "THEORY_ARRAYS"]
 
+    # For EQ check, the first fifth of the commands: method identifiers,
+    # substitutions (equalities, their conjunctions, literals, formulas),
+    # Boolean formulas, ground sums, and theory and annotation identifiers.
+    # cvc5 asserts what the steps it makes satisfy, and the generator keeps
+    # to it: a rewritten term of MACRO_SR_PRED_INTRO is a formula,
+    # RW_REWRITE_EQ_EXT only rewrites equalities, and the substitution of a
+    # fixpoint (a SubstitutionMap) has distinct keys, none mapped to itself
+    # or, through others, to a term containing itself: an Int variable maps
+    # to terms of later variables only, a Boolean one to a later Boolean.
+    mid = {m: node(f"Z {k}") for k, m in enumerate(
+        ["RW_REWRITE", "RW_EXT_REWRITE", "RW_EXT_REWRITE_AGG", "RW_REWRITE_EQ_EXT",
+         "RW_EVALUATE", "RW_IDENTITY", "RW_REWRITE_THEORY_PRE", "RW_REWRITE_THEORY_POST",
+         "SB_DEFAULT", "SB_LITERAL", "SB_FORMULA", "SBA_SEQUENTIAL", "SBA_SIMUL",
+         "SBA_FIXPOINT"])}
+    fv = {t: {i} for i, t in enumerate(xs)}
+    fv.update({t: set() for t in cs + fc})
+    fv.update({t: {i} for i, t in enumerate(fx)})
+    fv.update({t: {i} for i, t in enumerate(ffx)})
+    fv.update(zip(gs, [{0, 1}, {0, 1}, {2, 3}, {0, 1}]))
+    fv.update(zip(adds, [{0, 1}, {2}, {0, 3}]))
+    ranked = [(x, eq[(x, t)]) for i, x in enumerate(xs) for t in ints
+              if (x, t) in eq and all(j > i for j in fv[t])]
+    ranked += [(p, eq[(p, b)]) for p in ps for b in bools if (p, b) in eq]
+    keys = {e: {k} for k, e in ranked}
+    conj = []
+    for _ in range(6):
+        (k1, e1), (k2, e2) = rng.sample(ranked, 2)
+        if k1 != k2:
+            conj.append(node(f"N AND {e1} {e2}"))
+            keys[conj[-1]] = {k1, k2}
+    nots = [node(f"N NOT {p}") for p in ps]
+    keys.update({n: {p} for p, n in zip(ps, nots)})
+    atoms = list(eq.values())
+    formulas = ps + preds + nots + conj + [node(f"N OR {rng.choice(atoms)} {rng.choice(ps)}")
+                                           for _ in range(4)]
+    truth = [node("C 0"), node("C 1")]
+    # equalities turned around, which only rewriting makes the same
+    swapped = {atom: node(f"N EQUAL {b} {a}") for (a, b), atom in rng.sample(sorted(eq.items()), 12)}
+    sums = [node(f"N ADD {a} {b}") for a, b in [(cs[1], cs[2]), (cs[0], cs[1])]]
+    # AnnotationId NONE and THEORY_LEMMA, and theory identifiers on which
+    # cvc5 and eikon agree (BUILTIN to BV) or that are not integers
+    annots = [mid["RW_REWRITE"], mid["RW_EXT_REWRITE"]]
+    theories = [cs[0], cs[1], cs[2], mid["RW_REWRITE_EQ_EXT"], mid["RW_EVALUATE"], xs[0]]
+
     def tok(atom, pol):
         return str(atom) if pol else f"~{atom}"
 
     lines.append("EQ init")
+    def methods(terms):
+        # the method identifiers of a step, a prefix of ids, ida and idr
+        ids = rng.choice(["SB_DEFAULT", "SB_DEFAULT", "SB_LITERAL", "SB_FORMULA"])
+        ida = rng.choice(["SBA_SEQUENTIAL", "SBA_SIMUL", "SBA_FIXPOINT"])
+        rws = ["RW_REWRITE", "RW_EXT_REWRITE", "RW_EXT_REWRITE_AGG", "RW_EVALUATE",
+               "RW_IDENTITY"]
+        if ids == "SB_DEFAULT" and all(t in atoms for t in terms):
+            rws.append("RW_REWRITE_EQ_EXT")
+        n = rng.randint(0, 3)
+        ms = [mid[ids], mid[ida], mid[rng.choice(rws)]][:n]
+        if ms and rng.random() < 0.05:
+            # not an identifier: the step fails
+            ms[-1] = rng.choice(xs + truth)
+        return (ids if n > 0 else "SB_DEFAULT"), (ida if n > 1 else "SBA_SEQUENTIAL"), ms
+
+    def substitution(ids, ida, n):
+        # n formulas for a substitution of method ids, applied as ida
+        if ida != "SBA_FIXPOINT":
+            pool = atoms + conj if ids == "SB_DEFAULT" else formulas + atoms
+            return [rng.choice(pool) for _ in range(n)]
+        if ids == "SB_DEFAULT":
+            pool = [e for _, e in ranked] + conj
+        elif ids == "SB_LITERAL":
+            pool = ps + nots + preds
+        else:
+            pool = formulas
+        out, used = [], set()
+        for e in rng.sample(pool, min(n, len(pool))):
+            k = keys.get(e, {e}) if ids != "SB_FORMULA" else {e}
+            if not k & used:
+                used |= k
+                out.append(e)
+        return out
+
+    def check(rule, children, args):
+        lines.append(" ".join(["EQ check", rule, str(len(children)), *map(str, children),
+                               str(len(args)), *map(str, args)]))
+
+    # the checks come first, while the nodes they make are made in the same
+    # order by both: the rewriter orders an equality by its sides' ids
+    while len(lines) < count // 5:
+        r = rng.random()
+        if r < 0.2:
+            t = rng.choice(ints + formulas + atoms)
+            ids, ida, ms = methods([])
+            ms = [m for m in ms[:2] if m not in xs + truth]
+            sub = substitution(ids, ida, rng.randint(1, 3))
+            check("SUBS", sub or [rng.choice(atoms)] if ida != "SBA_FIXPOINT" else sub or
+                  [ranked[0][1]], [t] + ms)
+        elif r < 0.35:
+            t = rng.choice(ints + formulas + atoms)
+            ids, ida, ms = methods([t])
+            check("MACRO_SR_EQ_INTRO", substitution(ids, ida, rng.randint(0, 3)), [t] + ms)
+        elif r < 0.5:
+            f = rng.choice(formulas + atoms)
+            ids, ida, ms = methods([f])
+            sub = substitution(ids, ida, rng.randint(0, 3))
+            if rng.random() < 0.4 and ida != "SBA_FIXPOINT":
+                sub.append(f)
+            check("MACRO_SR_PRED_INTRO", sub, [f] + ms)
+        elif r < 0.6:
+            f = rng.choice(formulas + atoms)
+            ids, ida, ms = methods([f])
+            check("MACRO_SR_PRED_ELIM", [f] + substitution(ids, ida, rng.randint(0, 3)), ms)
+        elif r < 0.75:
+            f = rng.choice(list(swapped) if rng.random() < 0.3 else formulas + atoms)
+            g = f if rng.random() < 0.3 else rng.choice(formulas + atoms)
+            if f in swapped and rng.random() < 0.5:
+                g = swapped[f]
+            ids, ida, ms = methods([f, g])
+            sub = substitution(ids, ida, rng.randint(0, 3))
+            if rng.random() < 0.3 and sub and (ids != "SB_DEFAULT" or sub[0] in atoms):
+                g = sub[0]
+            check("MACRO_SR_PRED_TRANSFORM", [f] + sub, [g] + ms)
+        elif r < 0.8:
+            a = rng.choice(annots)
+            args = [a] + ([rng.choice(theories)] if a == annots[1] or rng.random() < 0.3 else [])
+            check("ANNOTATE", [rng.choice(formulas + atoms)], args)
+        elif r < 0.85:
+            f = rng.choice(formulas + atoms + truth)
+            check("SCOPE", [f], rng.sample(formulas + atoms, rng.randint(0, 3)))
+        elif r < 0.9:
+            t = rng.choice(ints + sums + atoms)
+            rws = ["RW_REWRITE", "RW_EXT_REWRITE", "RW_EVALUATE", "RW_IDENTITY"]
+            check("MACRO_REWRITE", [], [t] + ([mid[rng.choice(rws)]] if rng.random() < 0.6 else []))
+        elif r < 0.93:
+            check("EVALUATE", [], [rng.choice(sums + ints + atoms)])
+        elif r < 0.96:
+            a, b = rng.sample(cs + sums, 2) if rng.random() < 0.8 else (cs[0], cs[0])
+            check("DISTINCT_VALUES", [], [a, b])
+        else:
+            f = rng.choice(formulas + atoms)
+            rule = rng.choice(["ACI_NORM", "TRUST", "TRUST_THEORY_REWRITE"])
+            check(rule, [], {"ACI_NORM": [rng.choice(atoms + refl)], "TRUST": [cs[0], f],
+                             "TRUST_THEORY_REWRITE": [f]}[rule])
+    # an integer sum is no formula, but cvc5 reads its value as a Boolean
+    # ("The builtin proof checker reads other constants as Booleans")
+    for t in sums:
+        check("MACRO_SR_PRED_INTRO", [], [t])
+
     engines = 0
     trusts = 0
     while len(lines) < count:
@@ -6963,6 +7110,7 @@ def equality_engine_script(seed, count):
         for _ in range(len(frames) - 1):
             lines.append("EQ upop")
         lines.append("EQ upop")
+
     return "".join(line.rstrip() + "\n" for line in lines)
 
 
@@ -7260,6 +7408,14 @@ def main():
             # in cvc5-changes.md. The line before asks the corrected cvc5.
             expected_differences += 1
             continue
+        if lines[i].startswith("EQ check MACRO_SR_PRED_INTRO 0 1 ") and a != "p= null" and b == "p= null":
+            # See "The builtin proof checker reads other constants as
+            # Booleans" in cvc5-changes.md: cvc5 proves an integer sum, which
+            # eikon's checker refuses.
+            terms = [line for line in lines[:i] if not line.startswith("EQ ")]
+            if terms[int(lines[i].split()[-1])].startswith("N ADD "):
+                expected_differences += 1
+                continue
         if rel(a, base_r) != rel(b, base_o):
             print(f"compare-nodes: operation {i} ({lines[i]!r}) differs: cvc5 {a}, eikon {b} "
                   f"(relative to {base_r} and {base_o})")

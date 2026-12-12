@@ -40,7 +40,7 @@ impl Fixture {
             &env.getStatisticsRegistry(),
             ProofCheckMode::EAGER,
         ));
-        Rc::new(BuiltinProofRuleChecker::new(&env)).registerTo(&pc);
+        Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
         Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
         Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
         let rew = env.getRewriter();

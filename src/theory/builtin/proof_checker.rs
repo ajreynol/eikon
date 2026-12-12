@@ -1,34 +1,211 @@
 //! Port of src/theory/builtin/proof_checker.{h,cpp}.
 //!
-//! The rules for scope, evaluation, normalization, and rewriting by a named
-//! theory rule. The predicate macros support the rewrite-only forms used by
-//! EqProof and ProofEqEngine. Substitution forms wait for SubstitutionMap,
-//! ITE_EQ waits for RemoveTermFormulas, and the encoding, annotation and DSL
-//! rules wait for their converters, identifiers and rewrite database.
+//! Equality proof checker utility. ITE_EQ waits for RemoveTermFormulas, and
+//! ENCODE_EQ_INTRO and DSL_REWRITE (with `getEncodeEqIntro` and the rewrite
+//! database `d_rdb`) wait for the rewrite database and its term converter:
+//! they are neither registered nor checked yet.
+//!
+//! The rewriter and the environment are non-owning (docs/porting.md,
+//! "Mutual references").
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
+use crate::base::pointer::Pointer;
 use crate::expr::aci_norm::{getZeroElement, isACINorm};
 use crate::expr::skolem_manager::SkolemManager;
-use crate::proof::method_id::{MethodId, getMethodId};
+use crate::proof::annotation_id::getAnnotationId;
+use crate::proof::method_id::{MethodId, getMethodId, getMethodIds};
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
 use crate::rewriter::rewrites::getRewriteRule;
 use crate::smt::env::Env;
-use crate::smt::env_obj::EnvObj;
-use crate::{Kind, Node, ProofRewriteRule, ProofRule};
+use crate::theory::rewriter::Rewriter;
+use crate::theory::substitutions::SubstitutionMap;
+use crate::theory::theory_id::TheoryId;
+use crate::{
+    AnnotationId, Assert, AssertEqual, DebugUnhandled, Kind, Node, NodeManager, ProofRewriteRule,
+    ProofRule, Rational, TNode,
+};
 
+/// A checker for builtin proofs
 pub struct BuiltinProofRuleChecker {
     base: ProofRuleChecker_data,
-    d_env: EnvObj,
+    d_rewriter: Weak<Rewriter>,
+    d_env: Weak<Env>,
 }
 
 impl BuiltinProofRuleChecker {
-    pub fn new(env: &Rc<Env>) -> Self {
+    /// Constructor.
+    pub fn new(nm: &NodeManager, r: &Rc<Rewriter>, env: &Rc<Env>) -> Self {
         Self {
-            base: ProofRuleChecker_data::new(&env.getNodeManager()),
-            d_env: EnvObj::new(env),
+            base: ProofRuleChecker_data::new(nm),
+            d_rewriter: Rc::downgrade(r),
+            d_env: Rc::downgrade(env),
         }
+    }
+
+    /// Get substitution for literal exp. Updates vars/subs to the
+    /// substitution specified by exp for the substitution method ids.
+    pub fn getSubstitutionForLit(
+        exp: &Node,
+        var: &mut TNode,
+        subs: &mut TNode,
+        ids: Option<MethodId>,
+    ) -> bool {
+        let ids = ids.unwrap_or(MethodId::SB_DEFAULT);
+        let nm = exp.getNodeManager();
+        if ids == MethodId::SB_DEFAULT {
+            if exp.getKind() != Kind::EQUAL {
+                return false;
+            }
+            *var = exp[0].clone();
+            *subs = exp[1].clone();
+        } else if ids == MethodId::SB_LITERAL {
+            let polarity = exp.getKind() != Kind::NOT;
+            *var = if polarity {
+                TNode::from(exp)
+            } else {
+                exp[0].clone()
+            };
+            *subs = TNode::from(&nm.mkConst(&polarity));
+        } else if ids == MethodId::SB_FORMULA {
+            *var = TNode::from(exp);
+            *subs = TNode::from(&nm.mkConst(&true));
+        } else {
+            DebugUnhandled!(
+                "BuiltinProofRuleChecker::applySubstitution: no substitution for {ids}"
+            );
+            return false;
+        }
+        true
+    }
+
+    /// Get substitution for formula exp. Adds to vars/subs to the
+    /// substitution specified by exp for the substitution method ids, which
+    /// may be multiple substitutions if exp is of kind AND and ids is
+    /// SB_DEFAULT (note the other substitution types always interpret
+    /// applications of AND as a formula). The vector "from" are the literals
+    /// from exp that each substitution in vars/subs are based on. For
+    /// example, if exp is (and (= x t) (= y s)), then vars = { x, y },
+    /// subs = { t, s }, from = { (= x y), (= y s) }.
+    pub fn getSubstitutionFor(
+        exp: &Node,
+        vars: &mut Vec<TNode>,
+        subs: &mut Vec<TNode>,
+        from: &mut Vec<TNode>,
+        ids: Option<MethodId>,
+    ) -> bool {
+        let ids = ids.unwrap_or(MethodId::SB_DEFAULT);
+        let mut v = TNode::null();
+        let mut s = TNode::null();
+        if exp.getKind() == Kind::AND && ids == MethodId::SB_DEFAULT {
+            for ec in exp {
+                // non-recursive, do not use nested AND
+                if !Self::getSubstitutionForLit(&Node::from(ec), &mut v, &mut s, Some(ids)) {
+                    return false;
+                }
+                vars.push(v.clone());
+                subs.push(s.clone());
+                from.push(ec.clone());
+            }
+            return true;
+        }
+        let ret = Self::getSubstitutionForLit(exp, &mut v, &mut s, Some(ids));
+        vars.push(v);
+        subs.push(s);
+        from.push(TNode::from(exp));
+        ret
+    }
+
+    /// Apply substitution on n in skolem form. This encapsulates the exact
+    /// behavior of a SUBS step in a proof.
+    ///
+    /// eikon: the overload with one formula exp.
+    pub fn applySubstitution_node(
+        n: &Node,
+        exp: &Node,
+        ids: Option<MethodId>,
+        ida: Option<MethodId>,
+    ) -> Node {
+        let expv = vec![exp.clone()];
+        Self::applySubstitution(n, &expv, ids, ida)
+    }
+
+    /// Same as above, with a vector of formulas exp.
+    pub fn applySubstitution(
+        n: &Node,
+        exp: &[Node],
+        ids: Option<MethodId>,
+        ida: Option<MethodId>,
+    ) -> Node {
+        let ids = ids.unwrap_or(MethodId::SB_DEFAULT);
+        let ida = ida.unwrap_or(MethodId::SBA_SEQUENTIAL);
+        let mut vars: Vec<TNode> = Vec::new();
+        let mut subs: Vec<TNode> = Vec::new();
+        let mut from: Vec<TNode> = Vec::new();
+        for e in exp {
+            if e.isNull() {
+                return Node::null();
+            }
+            if !Self::getSubstitutionFor(e, &mut vars, &mut subs, &mut from, Some(ids)) {
+                return Node::null();
+            }
+        }
+        if ida == MethodId::SBA_SIMUL {
+            // simply apply the simultaneous substitution now
+            return n.substitute_iter(&vars, &subs, None);
+        } else if ida == MethodId::SBA_FIXPOINT {
+            let sm = SubstitutionMap::new(None);
+            for (v, s) in vars.iter().zip(&subs) {
+                sm.addSubstitution(v, s, None);
+            }
+            let ns = sm.apply(&TNode::from(n), None);
+            return ns;
+        }
+        Assert!(ida == MethodId::SBA_SEQUENTIAL);
+        // we prefer n traversals of the term to n^2/2 traversals of range terms
+        let mut ns = n.clone();
+        for i in 0..vars.len() {
+            let v = &vars[(vars.len() - 1) - i];
+            let s = &subs[(vars.len() - 1) - i];
+            ns = ns.substitute(v, s, None);
+        }
+        ns
+    }
+
+    /// Apply substitution + rewriting.
+    ///
+    /// Combines the above two steps.
+    pub fn applySubstitutionRewrite(
+        &self,
+        n: &Node,
+        exp: &[Node],
+        ids: Option<MethodId>,
+        ida: Option<MethodId>,
+        idr: Option<MethodId>,
+    ) -> Node {
+        let nks = Self::applySubstitution(n, exp, ids, ida);
+        if nks.isNull() {
+            return nks;
+        }
+        self.d_env
+            .get()
+            .rewriteViaMethod(&TNode::from(&nks), idr.unwrap_or(MethodId::RW_REWRITE))
+    }
+
+    /// get a TheoryId from a node, return false if we fail
+    pub fn getTheoryId(n: &TNode, tid: &mut TheoryId) -> bool {
+        let mut i = 0;
+        if !<dyn ProofRuleChecker>::getUInt32(n, &mut i) {
+            return false;
+        }
+        *tid = TheoryId(i);
+        true
+    }
+
+    /// Make a TheoryId into a node
+    pub fn mkTheoryIdNode(nm: &NodeManager, tid: TheoryId) -> Node {
+        nm.mkConstInt(&Rational::from(tid.0))
     }
 }
 
@@ -37,128 +214,251 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         &self.base
     }
 
+    /// Register all rules owned by this rule checker into pc.
     fn registerTo(self: Rc<Self>, pc: &ProofChecker) {
-        use ProofRule::*;
-        for id in [
-            ASSUME,
-            SCOPE,
-            EVALUATE,
-            DISTINCT_VALUES,
-            ACI_NORM,
-            ABSORB,
-            THEORY_REWRITE,
-        ] {
-            pc.registerChecker(id, Some(self.clone()));
-        }
-        for id in [
-            MACRO_REWRITE,
-            MACRO_SR_PRED_INTRO,
-            MACRO_SR_PRED_ELIM,
-            MACRO_SR_PRED_TRANSFORM,
-            TRUST_THEORY_REWRITE,
-        ] {
-            pc.registerTrustedChecker(id, Some(self.clone()), 4);
-        }
-        pc.registerTrustedChecker(TRUST, Some(self), 1);
+        pc.registerChecker(ProofRule::ASSUME, Some(self.clone()));
+        pc.registerChecker(ProofRule::SCOPE, Some(self.clone()));
+        pc.registerChecker(ProofRule::SUBS, Some(self.clone()));
+        pc.registerChecker(ProofRule::EVALUATE, Some(self.clone()));
+        pc.registerChecker(ProofRule::DISTINCT_VALUES, Some(self.clone()));
+        pc.registerChecker(ProofRule::ACI_NORM, Some(self.clone()));
+        pc.registerChecker(ProofRule::ABSORB, Some(self.clone()));
+        pc.registerChecker(ProofRule::THEORY_REWRITE, Some(self.clone()));
+        pc.registerChecker(ProofRule::ANNOTATE, Some(self.clone()));
+        // rules depending on the rewriter
+        pc.registerTrustedChecker(ProofRule::MACRO_REWRITE, Some(self.clone()), 4);
+        pc.registerTrustedChecker(ProofRule::MACRO_SR_EQ_INTRO, Some(self.clone()), 4);
+        pc.registerTrustedChecker(ProofRule::MACRO_SR_PRED_INTRO, Some(self.clone()), 4);
+        pc.registerTrustedChecker(ProofRule::MACRO_SR_PRED_ELIM, Some(self.clone()), 4);
+        pc.registerTrustedChecker(ProofRule::MACRO_SR_PRED_TRANSFORM, Some(self.clone()), 4);
+        pc.registerTrustedChecker(ProofRule::TRUST_THEORY_REWRITE, Some(self.clone()), 4);
+        // trusted rules
+        pc.registerTrustedChecker(ProofRule::TRUST, Some(self), 1);
     }
 
+    /// Return the conclusion of the given proof step, or null if it is
+    /// invalid.
     fn checkInternal(&self, id: ProofRule, children: &[Node], args: &[Node]) -> Node {
-        use ProofRule::*;
         let nm = self.nodeManager();
-        match (id, children, args) {
-            (ASSUME, [], [fact]) if fact.getType(None).isBoolean() => fact.clone(),
-            (SCOPE, [fact], []) => fact.clone(),
-            (SCOPE, [fact], assumps) => {
-                let ant = nm.mkAnd(assumps);
-                if fact.getKind() == Kind::CONST_BOOLEAN && !*fact.getConst::<bool>() {
-                    ant.notNode()
-                } else {
-                    nm.mkNode(Kind::IMPLIES, (&ant, fact))
+        // compute what was proven
+        if id == ProofRule::ASSUME {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            Assert!(args[0].getType(None).isBoolean());
+            return args[0].clone();
+        } else if id == ProofRule::SCOPE {
+            Assert!(children.len() == 1);
+            if args.is_empty() {
+                // no antecedant
+                return children[0].clone();
+            }
+            let ant = nm.mkAnd(args);
+            // if the conclusion is false, its the negated antencedant only
+            //
+            // eikon: only a Boolean constant is read as one, where cvc5 reads
+            // the value of any constant as a Boolean (docs/cvc5-changes.md,
+            // "The builtin proof checker reads other constants as Booleans").
+            if children[0].isConst()
+                && children[0].getType(None).isBoolean()
+                && !*children[0].getConst::<bool>()
+            {
+                return ant.notNode();
+            }
+            return nm.mkNode(Kind::IMPLIES, (&ant, &children[0]));
+        } else if id == ProofRule::SUBS {
+            Assert!(!children.is_empty());
+            Assert!(!args.is_empty() && args.len() <= 3, "Args: {args:?}");
+            let mut ids = MethodId::SB_DEFAULT;
+            if args.len() >= 2 {
+                match getMethodId(&TNode::from(&args[1])) {
+                    Some(i) => ids = i,
+                    None => return Node::null(),
                 }
             }
-            (MACRO_REWRITE, [], [term]) => self.rewriteEquality(term, MethodId::RW_REWRITE),
-            (MACRO_REWRITE, [], [term, method]) => {
-                getMethodId(method).map_or_else(Node::null, |idr| self.rewriteEquality(term, idr))
-            }
-            (EVALUATE, [], [term]) => self.rewriteEquality(term, MethodId::RW_EVALUATE),
-            (MACRO_SR_PRED_INTRO, [], [fact]) if fact.getType(None).isBoolean() => {
-                let rewriter = self.d_env.env().getRewriter();
-                let result = rewriter.rewrite(fact);
-                let result = rewriter.rewrite(&SkolemManager::getOriginalForm(&result));
-                if *result == nm.mkConst(&true) {
-                    fact.clone()
-                } else {
-                    Node::null()
+            let mut ida = MethodId::SBA_SEQUENTIAL;
+            if args.len() >= 3 {
+                match getMethodId(&TNode::from(&args[2])) {
+                    Some(i) => ida = i,
+                    None => return Node::null(),
                 }
             }
-            (MACRO_SR_PRED_TRANSFORM, [source], [target]) if target.getType(None).isBoolean() => {
-                let rewriter = self.d_env.env().getRewriter();
-                let lhs = rewriter.rewrite(source);
-                let rhs = rewriter.rewrite(target);
-                if lhs == rhs
-                    || rewriter.rewrite(&SkolemManager::getOriginalForm(&lhs))
-                        == rewriter.rewrite(&SkolemManager::getOriginalForm(&rhs))
-                {
-                    target.clone()
-                } else {
-                    Node::null()
+            let exp: Vec<Node> = children.to_vec();
+            let res = Self::applySubstitution(&args[0], &exp, Some(ids), Some(ida));
+            if res.isNull() {
+                return Node::null();
+            }
+            return args[0].eqNode(&res);
+        } else if id == ProofRule::MACRO_REWRITE {
+            Assert!(children.is_empty());
+            Assert!(!args.is_empty() && args.len() <= 2);
+            let mut idr = MethodId::RW_REWRITE;
+            if args.len() == 2 {
+                match getMethodId(&TNode::from(&args[1])) {
+                    Some(i) => idr = i,
+                    None => return Node::null(),
                 }
             }
-            (MACRO_SR_PRED_ELIM, [fact], []) if fact.getType(None).isBoolean() => {
-                self.d_env.env().getRewriter().rewrite(fact)
+            let res = self
+                .d_env
+                .get()
+                .rewriteViaMethod(&TNode::from(&args[0]), idr);
+            if res.isNull() {
+                return Node::null();
             }
-            (DISTINCT_VALUES, [], [a, b]) => {
-                if a.isConst() && b.isConst() && a != b && a.getType(None) == b.getType(None) {
-                    a.eqNode(b).notNode()
-                } else {
-                    Node::null()
-                }
+            return args[0].eqNode(&res);
+        } else if id == ProofRule::EVALUATE {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            let res = self
+                .d_env
+                .get()
+                .rewriteViaMethod(&TNode::from(&args[0]), MethodId::RW_EVALUATE);
+            if res.isNull() {
+                return Node::null();
             }
-            (ACI_NORM, [], [eq]) if eq.getKind() == Kind::EQUAL => {
-                if isACINorm(&Node::from(&eq[0]), &Node::from(&eq[1])) {
-                    eq.clone()
-                } else {
-                    Node::null()
-                }
+            return args[0].eqNode(&res);
+        } else if id == ProofRule::DISTINCT_VALUES {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 2);
+            AssertEqual!(args[0].getType(None), args[1].getType(None));
+            if !args[0].isConst() || !args[1].isConst() || args[0] == args[1] {
+                return Node::null();
             }
-            (ABSORB, [], [eq]) if eq.getKind() == Kind::EQUAL => {
-                let lhs = Node::from(&eq[0]);
-                let rhs = Node::from(&eq[1]);
-                let zero = getZeroElement(nm, lhs.getKind(), &lhs.getType(None));
-                if zero == rhs && lhs.isAbsorb(&rhs) {
-                    eq.clone()
-                } else {
-                    Node::null()
-                }
+            // note we don't check for illegal (non-first-class) types here
+            return args[0].eqNode(&args[1]).notNode();
+        } else if id == ProofRule::ACI_NORM {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            if args[0].getKind() != Kind::EQUAL {
+                return Node::null();
             }
-            (TRUST, _, [_, conclusion, ..]) => conclusion.clone(),
-            (TRUST_THEORY_REWRITE, _, [conclusion, ..]) if conclusion.getType(None).isBoolean() => {
-                conclusion.clone()
+            if !isACINorm(&Node::from(&args[0][0]), &Node::from(&args[0][1])) {
+                return Node::null();
             }
-            (THEORY_REWRITE, _, [rule, eq]) if eq.getKind() == Kind::EQUAL => {
-                let mut id = ProofRewriteRule::NONE;
-                if !getRewriteRule(rule, &mut id) {
+            return args[0].clone();
+        } else if id == ProofRule::ABSORB {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            if args[0].getKind() != Kind::EQUAL {
+                return Node::null();
+            }
+            if getZeroElement(nm, args[0][0].getKind(), &args[0][0].getType(None)) != args[0][1] {
+                return Node::null();
+            }
+            if !Node::from(&args[0][0]).isAbsorb(&Node::from(&args[0][1])) {
+                return Node::null();
+            }
+            return args[0].clone();
+        } else if id == ProofRule::MACRO_SR_EQ_INTRO {
+            Assert!(!args.is_empty() && args.len() <= 4);
+            let Some((ids, ida, idr)) = getMethodIds(args, 1) else {
+                return Node::null();
+            };
+            let res =
+                self.applySubstitutionRewrite(&args[0], children, Some(ids), Some(ida), Some(idr));
+            if res.isNull() {
+                return Node::null();
+            }
+            return args[0].eqNode(&res);
+        } else if id == ProofRule::MACRO_SR_PRED_INTRO {
+            Assert!(!args.is_empty() && args.len() <= 4);
+            let Some((ids, ida, idr)) = getMethodIds(args, 1) else {
+                return Node::null();
+            };
+            let mut res =
+                self.applySubstitutionRewrite(&args[0], children, Some(ids), Some(ida), Some(idr));
+            if res.isNull() {
+                return Node::null();
+            }
+            // **** NOTE: can rewrite the witness form here. This enables certain
+            // lemmas to be provable, e.g. (= k t) where k is a purification
+            // Skolem for t.
+            res = self
+                .d_rewriter
+                .get()
+                .rewrite(&TNode::from(&SkolemManager::getOriginalForm(&res)));
+            // eikon: as for SCOPE, a constant of another type is not true.
+            if !res.isConst() || !res.getType(None).isBoolean() || !*res.getConst::<bool>() {
+                return Node::null();
+            }
+            return args[0].clone();
+        } else if id == ProofRule::MACRO_SR_PRED_ELIM {
+            Assert!(!children.is_empty());
+            Assert!(args.len() <= 3);
+            let exp: Vec<Node> = children[1..].to_vec();
+            let Some((ids, ida, idr)) = getMethodIds(args, 0) else {
+                return Node::null();
+            };
+            let res1 =
+                self.applySubstitutionRewrite(&children[0], &exp, Some(ids), Some(ida), Some(idr));
+            return res1;
+        } else if id == ProofRule::MACRO_SR_PRED_TRANSFORM {
+            Assert!(!children.is_empty());
+            Assert!(!args.is_empty() && args.len() <= 4);
+            Assert!(args[0].getType(None).isBoolean());
+            let Some((ids, ida, idr)) = getMethodIds(args, 1) else {
+                return Node::null();
+            };
+            let exp: Vec<Node> = children[1..].to_vec();
+            let mut res1 =
+                self.applySubstitutionRewrite(&children[0], &exp, Some(ids), Some(ida), Some(idr));
+            let mut res2 =
+                self.applySubstitutionRewrite(&args[0], &exp, Some(ids), Some(ida), Some(idr));
+            if res1.isNull() || res2.isNull() {
+                return Node::null();
+            }
+            // if not already equal, do rewriting
+            if res1 != res2 {
+                // can rewrite the witness forms
+                let rewriter = self.d_rewriter.get();
+                res1 = rewriter.rewrite(&TNode::from(&SkolemManager::getOriginalForm(&res1)));
+                res2 = rewriter.rewrite(&TNode::from(&SkolemManager::getOriginalForm(&res2)));
+                if res1.isNull() || res1 != res2 {
                     return Node::null();
                 }
-                let rhs = self
-                    .d_env
-                    .env()
-                    .getRewriter()
-                    .rewriteViaRule(id, &Node::from(&eq[0]));
-                if !rhs.isNull() && *rhs == eq[1] {
-                    eq.clone()
-                } else {
-                    Node::null()
+            }
+            return args[0].clone();
+        } else if id == ProofRule::TRUST {
+            Assert!(args.len() >= 2);
+            return args[1].clone();
+        } else if id == ProofRule::ANNOTATE {
+            let mut tid = TheoryId(0);
+            Assert!(children.len() == 1);
+            Assert!(!args.is_empty());
+            let Some(aid) = getAnnotationId(&TNode::from(&args[0])) else {
+                return Node::null();
+            };
+            if aid == AnnotationId::THEORY_LEMMA {
+                Assert!(args.len() >= 2);
+                if !Self::getTheoryId(&TNode::from(&args[1]), &mut tid) {
+                    return Node::null();
                 }
             }
-            _ => Node::null(),
+            return children[0].clone();
+        } else if id == ProofRule::TRUST_THEORY_REWRITE {
+            // "trusted" rules
+            Assert!(!args.is_empty());
+            Assert!(args[0].getType(None).isBoolean());
+            return args[0].clone();
+        } else if id == ProofRule::THEORY_REWRITE {
+            Assert!(args.len() == 2);
+            let mut di = ProofRewriteRule::NONE;
+            if !getRewriteRule(&args[0], &mut di) {
+                return Node::null();
+            }
+            if args[1].getKind() != Kind::EQUAL {
+                return Node::null();
+            }
+            let rhs = self
+                .d_rewriter
+                .get()
+                .rewriteViaRule(di, &Node::from(&args[1][0]));
+            if rhs.isNull() || rhs != args[1][1] {
+                return Node::null();
+            }
+            return args[1].clone();
         }
-    }
-}
-
-impl BuiltinProofRuleChecker {
-    fn rewriteEquality(&self, term: &Node, method: MethodId) -> Node {
-        let rhs = self.d_env.env().rewriteViaMethod(term, method);
-        if rhs.isNull() { rhs } else { term.eqNode(&rhs) }
+        // no rule
+        Node::null()
     }
 }

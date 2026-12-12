@@ -287,7 +287,7 @@ impl Cases {
         ));
         let pnm = Rc::new(ProofNodeManager::new(nm, &opts, &rr, &checker));
         env.finishInit(Some(&pnm));
-        Rc::new(BuiltinProofRuleChecker::new(&env)).registerTo(&checker);
+        Rc::new(BuiltinProofRuleChecker::new(nm, &env.getRewriter(), &env)).registerTo(&checker);
         Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(UfProofRuleChecker::new(nm)).registerTo(&checker);
         self.d_setup = Some(Setup { env, checker, pnm });
@@ -304,6 +304,17 @@ impl Cases {
         let sat = env.getContext();
         let user = env.getUserContext();
         match f[0] {
+            "check" => {
+                // a step, checked by the builtin, Boolean and UF checkers
+                let nc = idx(2);
+                let c: Vec<Node> = (0..nc).map(|j| live[idx(3 + j)].clone()).collect();
+                let na = idx(3 + nc);
+                let a: Vec<Node> = (0..na).map(|j| live[idx(4 + nc + j)].clone()).collect();
+                let r = setup
+                    .checker
+                    .checkDebug(super::proofRuleOf(f[1]), &c, &a, &Node::null());
+                return text(&TNode::from(&r));
+            }
             "push" | "pop" | "upush" | "upop" | "backtrack" => {
                 // a user frame's own SAT pops do not go below its first SAT
                 // level

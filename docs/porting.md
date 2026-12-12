@@ -427,6 +427,12 @@ how the comparisons treat them:
   documented correction to the internal enum's printer table.
   `UsuboEliminate` also prints its own name, where cvc5 prints
   `SsuboEliminate`; the same entry and comparison correction cover it.
+- The builtin proof checker reads a constant as a Boolean only if it is
+  one, in `MACRO_SR_PRED_INTRO` and `SCOPE`, where cvc5 reads the value of
+  an integer as a `bool` and proves an integer by `MACRO_SR_PRED_INTRO`
+  ("The builtin proof checker reads other constants as Booleans"). cvc5
+  makes these steps with formulas only, so answers do not change.
+  `--equality-engine` checks two such steps and expects the difference.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -1343,6 +1349,28 @@ compare. Meanwhile:
   compared as sets, since cvc5 orders them by a hash set; their contents
   depend on the steps `addToProof` chooses, which is why `eq_proof.rs` ports
   `eq_proof.cpp` function for function.
+
+  The same mode compares the builtin proof checker
+  (`src/theory/builtin/proof_checker.{h,cpp}`, with `src/proof/annotation_id`)
+  in its first fifth, before any engine: the rewriter orients an equality by
+  the ids of its sides, and ids stop being comparable once the engines make
+  nodes of their own. `EQ check` asks `ProofChecker::checkDebug` for the
+  conclusion of a step: `SUBS`, `MACRO_SR_EQ_INTRO` and the three
+  `MACRO_SR_PRED_*` rules over substitutions of each method (equalities and
+  their conjunctions, literals, formulas), applied in sequence, at once and
+  to a fixpoint through `SubstitutionMap`, with each rewriting method, and
+  `ANNOTATE`, `SCOPE`, `MACRO_REWRITE`, `EVALUATE`, `DISTINCT_VALUES`,
+  `ACI_NORM`, `TRUST` and `TRUST_THEORY_REWRITE`. Some steps hold and some
+  do not, by their methods, by an argument that is no identifier, and by
+  equalities turned around, which only rewriting makes the same. The steps
+  keep to what cvc5 asserts of the steps it makes, and leave out what it
+  aborts on (`Unhandled`): no theory pre- or post-rewrite method, an
+  equality method on equalities only, and a fixpoint substitution with
+  distinct keys that ends. Integers name methods, annotations and theories
+  that cvc5 and eikon number alike (for theories, up to `THEORY_BV`); eikon
+  declines a number that names no method or annotation, as for `MethodId`
+  (below). `ITE_EQ` waits for `RemoveTermFormulas`, and `ENCODE_EQ_INTRO` and
+  `DSL_REWRITE` for the rewrite database; they are not registered yet.
 
   The drivers ask only what cvc5's callers ask. An explanation is asked for
   what holds, of an engine that is no other's master: a slave forwards its
