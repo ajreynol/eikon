@@ -66,6 +66,7 @@ mod theory {
     mod extended_rewrite_white;
     mod inference_id_black;
     mod logic_info_white;
+    mod proof_equality_engine_white;
     mod quantifiers_attributes_white;
     mod quantifiers_rewriter_white;
     mod quantifiers_utils_white;

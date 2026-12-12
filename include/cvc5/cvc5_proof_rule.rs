@@ -21,6 +21,7 @@ pub enum ProofRule {
     ACI_NORM,
     ABSORB,
     MACRO_SR_PRED_INTRO,
+    MACRO_SR_PRED_ELIM,
     MACRO_SR_PRED_TRANSFORM,
     THEORY_REWRITE,
     TRUST,

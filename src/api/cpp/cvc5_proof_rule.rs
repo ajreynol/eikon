@@ -18,6 +18,7 @@ impl ProofRule {
             Self::ACI_NORM => "ACI_NORM",
             Self::ABSORB => "ABSORB",
             Self::MACRO_SR_PRED_INTRO => "MACRO_SR_PRED_INTRO",
+            Self::MACRO_SR_PRED_ELIM => "MACRO_SR_PRED_ELIM",
             Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
             Self::THEORY_REWRITE => "THEORY_REWRITE",
             Self::TRUST => "TRUST",

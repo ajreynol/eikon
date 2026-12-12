@@ -2,7 +2,7 @@
 //!
 //! The rules for scope, evaluation, normalization, and rewriting by a named
 //! theory rule. The predicate macros support the rewrite-only forms used by
-//! EqProof. Substitution forms wait for SubstitutionMap,
+//! EqProof and ProofEqEngine. Substitution forms wait for SubstitutionMap,
 //! ITE_EQ waits for RemoveTermFormulas, and the encoding, annotation and DSL
 //! rules wait for their converters, identifiers and rewrite database.
 
@@ -53,6 +53,7 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         for id in [
             MACRO_REWRITE,
             MACRO_SR_PRED_INTRO,
+            MACRO_SR_PRED_ELIM,
             MACRO_SR_PRED_TRANSFORM,
             TRUST_THEORY_REWRITE,
         ] {
@@ -102,6 +103,9 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
                 } else {
                     Node::null()
                 }
+            }
+            (MACRO_SR_PRED_ELIM, [fact], []) if fact.getType(None).isBoolean() => {
+                self.d_env.env().getRewriter().rewrite(fact)
             }
             (DISTINCT_VALUES, [], [a, b]) => {
                 if a.isConst() && b.isConst() && a != b && a.getType(None) == b.getType(None) {

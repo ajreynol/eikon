@@ -1919,3 +1919,39 @@ while the requested step concludes `(= (= d c) false)`.
 
 Suggested change and eikon behavior. Compare the substituted equality with
 the requested orientation and apply the predicate transform when they differ.
+
+## A buffered equality-engine fact leaves helper steps open
+
+In an eager proof environment, buffer two congruence steps that derive
+`f(f(a)) = f(f(b))` via `f(a) = f(b)` from `a = b`. Assert the final equality
+with `ProofEqEngine::assertFact` using the buffer and `a = b` as the reason.
+The pinned build aborts in `explain` because it encounters the intermediate
+equality as a free assumption. [Buffer registration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L137-L149) · [Lazy expansion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/lazy_proof.cpp#L142-L146)
+
+Suggested change and eikon behavior. Assemble the buffer in a fact-local
+proof before registering its generator.
+
+## An unconditional equality-engine conflict has a different proof conclusion
+
+Call `ProofEqEngine::assertConflict` with a zero-premise proof of `false`
+such as a `TRUST` step with arguments `THEORY_LEMMA, false`. On the pinned
+safe build the trust node says `(not true)` and its proof concludes `false`.
+[Scope handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L376-L393)
+
+Suggested change and eikon behavior. Give an unconditional conflict an
+explicit `true` scope, so the proof concludes `(not true)`.
+
+## A refuting equality-engine lemma has a different proof conclusion
+
+Call `ProofEqEngine::assertLemma` with conclusion `false`, the premise
+`(not p)` for a Boolean variable `p`, the same premise as the only
+`noExplain` literal, and a `TRUST` step. The pinned safe build returns a
+lemma trust node proving `p`, but its proof concludes `(not (not p))`.
+`ensureProofForFact` builds the lemma with `exp.negate()`, which removes the
+negation, while `SCOPE` concludes `exp.notNode()`. With assertions enabled,
+`EagerProofGenerator::setProofFor` would reject the mismatch; the safe build
+stores the proof under the wrong formula.
+[Lemma formula](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L403-L406) · [Scope conclusion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L283-L286) · [Negation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node.h#L1230-L1236) · [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eager_proof_generator.cpp#L33)
+
+Suggested change and eikon behavior. Build the lemma with `exp.notNode()`, so
+it matches the conclusion of `SCOPE`; here the lemma is `(not (not p))`.
