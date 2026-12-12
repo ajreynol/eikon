@@ -1280,8 +1280,20 @@ compare. Meanwhile:
   into `false`. Its fact proofs follow SAT backtracking and its closed trust
   proofs follow user backtracking. In 128 scenarios with seed 17, pinned cvc5
   matched the 512 scoped obligations and the SAT and user pop results.
+  That comparison predates two changes, which were checked with a direct
+  reproducer on the pinned objects instead: a reflexive equality is left to
+  `mkScope`, which justifies it with `MACRO_SR_PRED_INTRO` as in cvc5, and a
+  refuting lemma is stated as the negation `SCOPE` proves
+  ([Refuting lemma](cvc5-changes.md#a-refuting-equality-engine-lemma-has-a-different-proof-conclusion)).
   Integration with the theory inference manager and proof postprocessor
   remains ahead.
+
+  The equality-engine comparisons above were run with harnesses that are not
+  in the repository. Neither `scripts/compare-nodes` nor the daily plan
+  repeats them, and their results cannot be reproduced from this tree; the
+  native tests are what guards these files from regression. An
+  equality-engine mode for `scripts/compare-nodes`, covering the core,
+  notifications, `EqProof` and `ProofEqEngine`, remains ahead.
 
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`,

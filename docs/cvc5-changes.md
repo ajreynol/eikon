@@ -1953,5 +1953,17 @@ negation, while `SCOPE` concludes `exp.notNode()`. With assertions enabled,
 stores the proof under the wrong formula.
 [Lemma formula](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L403-L406) · [Scope conclusion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L283-L286) · [Negation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node.h#L1230-L1236) · [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eager_proof_generator.cpp#L33)
 
+Answers are not affected: `p` is equivalent to `(not (not p))`, and without
+proofs `mkLemmaExp` builds the lemma itself and never reaches this code. The
+proof is affected. A `LazyCDProof` that links the lemma's generator, as a
+consumer of the lemma does, gets only `(ASSUME p)`: `updateNode` refuses a
+proof with a different result, and the lazy proof ignores the refusal. So
+the lemma remains an open assumption of the final proof. In safe mode, the
+only caller that passes `noExplain` literals with conclusion `false` is the
+strings inference manager, for an inference concluding `false` that has
+literals it does not explain. No SMT-LIB input reaching this case has been
+found; the reproducer calls `ProofEqEngine` directly.
+[No-proof lemma](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_inference_manager.cpp#L336-L343) · [Result check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L312-L315) · [Ignored refusal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/lazy_proof.cpp#L129-L134) · [Strings lemma](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/inference_manager.cpp#L411) · [Strings conflict test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/infer_info.cpp#L49-L53)
+
 Suggested change and eikon behavior. Build the lemma with `exp.notNode()`, so
 it matches the conclusion of `SCOPE`; here the lemma is `(not (not p))`.
