@@ -1,13 +1,66 @@
-//! Port of src/expr/term_context.{h,cpp}: TermContext's interface and default
-//! operator propagation. The other term-context implementations wait for
-//! their users; ArithSubsTermContext is in theory/arith/arith_subs.
+//! Port of src/expr/term_context.{h,cpp}: TermContext's interface, default
+//! operator propagation, and RtfTermContext, which the term conversion proof
+//! generator is made with by its users. The other term-context
+//! implementations wait for their users; ArithSubsTermContext is in
+//! theory/arith/arith_subs. InQuantTermContext is left out: nothing in cvc5
+//! uses it (see "Code that nothing reaches" in docs/cvc5-changes.md).
 
+use crate::Kind;
+use crate::expr::kind::kindToTheoryId;
 use crate::expr::node::TNode;
+use crate::theory::theory_id::THEORY_BOOL;
 
 pub trait TermContext {
     fn initialValue(&self) -> u32;
     fn computeValue(&self, t: &TNode, tval: u32, index: usize) -> u32;
     fn computeValueOp(&self, _t: &TNode, tval: u32) -> u32 {
+        // default is no change
+        tval
+    }
+}
+
+/// Remove term formulas (rtf) term context: whether a term is beneath a
+/// quantifier (bit 0) and beneath a term-position child (bit 1).
+#[derive(Default)]
+pub struct RtfTermContext;
+
+impl RtfTermContext {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn getValue(inQuant: bool, inTerm: bool) -> u32 {
+        (if inQuant { 1 } else { 0 }) + 2 * (if inTerm { 1 } else { 0 })
+    }
+
+    pub fn getFlags(val: u32, inQuant: &mut bool, inTerm: &mut bool) {
+        *inQuant = val % 2 == 1;
+        *inTerm = val >= 2;
+    }
+
+    fn hasNestedTermChildren(t: &TNode) -> bool {
+        let k = t.getKind();
+        // dont' worry about FORALL or EXISTS, these are part of inQuant.
+        // cvc5 also excludes SEP_STAR, SEP_WAND and SEP_LABEL, whose theory
+        // safe mode excludes.
+        kindToTheoryId(k) != THEORY_BOOL && k != Kind::EQUAL && k != Kind::BITVECTOR_EAGER_ATOM
+    }
+}
+
+impl TermContext for RtfTermContext {
+    fn initialValue(&self) -> u32 {
+        // by default, not in a term context or a quantifier
+        0
+    }
+
+    fn computeValue(&self, t: &TNode, tval: u32, _child: usize) -> u32 {
+        if t.isClosure() {
+            if tval.is_multiple_of(2) {
+                return tval + 1;
+            }
+        } else if Self::hasNestedTermChildren(t) && tval < 2 {
+            return tval + 2;
+        }
         tval
     }
 }

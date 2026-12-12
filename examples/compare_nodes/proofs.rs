@@ -1,9 +1,11 @@
 //! Fixtures and protocol for comparing the proof infrastructure, not SMT proofs.
 use eikon::context::context::Context;
+use eikon::expr::term_context::{RtfTermContext, TermContext};
 use eikon::options::options::Options;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
 use eikon::proof::buffered_proof_generator::BufferedProofGenerator;
+use eikon::proof::conv_proof_generator::{TConvCachePolicy, TConvPolicy, TConvProofGenerator};
 use eikon::proof::eager_proof_generator::EagerProofGenerator;
 use eikon::proof::lazy_proof::LazyCDProof;
 use eikon::proof::lazy_proof_chain::LazyCDProofChain;
@@ -20,6 +22,7 @@ use eikon::proof::trust_id::{TrustId, getTrustId, mkTrustId};
 use eikon::proof::trust_node::TrustNode;
 use eikon::proof::trust_proof_generator::TrustProofGenerator;
 use eikon::rewriter::rewrites::{getRewriteRule, mkRewriteRuleNode};
+use eikon::smt::env::Env;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
@@ -132,6 +135,7 @@ enum Generator {
     Table(Rc<TableGenerator>),
     Eager(Rc<EagerProofGenerator>),
     Trust(Rc<TrustProofGenerator>),
+    Conv(Rc<TConvProofGenerator>),
 }
 impl Generator {
     fn generator(&self) -> &dyn ProofGenerator {
@@ -141,6 +145,7 @@ impl Generator {
             Self::Table(g) => g.as_ref(),
             Self::Eager(g) => g.as_ref(),
             Self::Trust(g) => g.as_ref(),
+            Self::Conv(g) => g.as_ref(),
         }
     }
     fn shared(&self) -> Rc<dyn ProofGenerator> {
@@ -150,6 +155,7 @@ impl Generator {
             Self::Table(g) => g.clone(),
             Self::Eager(g) => g.clone(),
             Self::Trust(g) => g.clone(),
+            Self::Conv(g) => g.clone(),
         }
     }
 }
@@ -211,12 +217,18 @@ pub struct Cases {
     idRoots: Vec<Pf>,
     assumptionCache: HashMap<ProofNodeKey, bool>,
     trusts: Vec<TrustNode>,
+    env: Rc<Env>,
+    rtf: Rc<dyn TermContext>,
 }
 impl Cases {
     pub fn new(nm: &NodeManager, rr: &Rc<Rewriter>, sr: &StatisticsRegistry) -> Self {
         let opts = Rc::new(RefCell::new(Options::default()));
         let pc = Rc::new(ProofChecker::new(sr, ProofCheckMode::NONE));
         let pnm = Rc::new(ProofNodeManager::new(nm, &opts, rr, &pc));
+        // the environment of the generators made from one, as cvc5's driver
+        // has it: its proof node manager is the one above
+        let env = Env::new(nm, None);
+        env.finishInit(Some(&pnm));
         let normal = Rc::new(Fixture {
             base: ProofRuleChecker_data::new(nm),
             rr: rr.clone(),
@@ -244,6 +256,8 @@ impl Cases {
             idRoots: Vec::new(),
             assumptionCache: HashMap::default(),
             trusts: Vec::new(),
+            env,
+            rtf: Rc::new(RtfTermContext::new()),
         }
     }
     fn id(&mut self, p: &Pf) -> usize {
@@ -792,6 +806,90 @@ impl Cases {
                 "table" => self
                     .generators
                     .push(Generator::Table(Rc::new(TableGenerator::default()))),
+                "conv" => {
+                    let pol = if f[3] == "ONCE" {
+                        TConvPolicy::ONCE
+                    } else {
+                        TConvPolicy::FIXPOINT
+                    };
+                    let cpol = match f[4] {
+                        "STATIC" => TConvCachePolicy::STATIC,
+                        "DYNAMIC" => TConvCachePolicy::DYNAMIC,
+                        _ => TConvCachePolicy::NEVER,
+                    };
+                    let g = TConvProofGenerator::new(
+                        &self.env,
+                        if f[2] == "1" {
+                            Some(&self.context)
+                        } else {
+                            None
+                        },
+                        Some(pol),
+                        Some(cpol),
+                        Some(f[7]),
+                        if f[5] == "1" { Some(&self.rtf) } else { None },
+                        Some(f[6] == "1"),
+                    );
+                    self.generators.push(Generator::Conv(Rc::new(g)));
+                }
+                "rw" | "has" | "rewriting" => {
+                    let Generator::Conv(c) = &self.generators[ix(2)] else {
+                        panic!("conversion generator required")
+                    };
+                    let c = c.clone();
+                    if f[1] == "rewriting" {
+                        let p = c.getProofForRewriting(&term(f[3]));
+                        let id = self.id(&p);
+                        writeln!(out, "pf= n{id} conc {}", p.getResult().getId()).unwrap();
+                        self.proofs.push(p.clone());
+                        live.push(p.getResult());
+                        return;
+                    }
+                    if f[1] == "has" {
+                        let (t, tctx, pre) = (term(f[3]), f[4].parse().unwrap(), f[5] == "1");
+                        let r = c.getRewriteStep(&t, Some(tctx), Some(pre));
+                        let step = if r.isNull() {
+                            "null".to_owned()
+                        } else {
+                            r.getId().to_string()
+                        };
+                        let has = c.hasRewriteStep(&t, Some(tctx), Some(pre));
+                        writeln!(out, "tc= has:{has} step {step}").unwrap();
+                        return;
+                    }
+                    let (a, b) = (term(f[3]), term(f[4]));
+                    let (pre, tctx) = (Some(f[5] == "1"), Some(f[6].parse().unwrap()));
+                    match f[7] {
+                        "gen" => {
+                            let g = self.generators[ix(8)].shared();
+                            c.addRewriteStep(&a, &b, Some(&g), pre, None, None, tctx);
+                        }
+                        "trust" => {
+                            c.addRewriteStep(&a, &b, None, pre, Some(trustIdOf(f[8])), None, tctx)
+                        }
+                        "theory" => {
+                            c.addTheoryRewriteStep(&a, &b, super::rewriteRuleOf(f[8]), pre, tctx)
+                        }
+                        kind => {
+                            let nm = &self.normal.base.d_nm;
+                            let args = [mkTrustId(nm, trustIdOf(f[8])), a.eqNode(&b)];
+                            if kind == "rule" {
+                                c.addRewriteStep_rule(
+                                    &a,
+                                    &b,
+                                    ProofRule::TRUST,
+                                    &[],
+                                    &args,
+                                    pre,
+                                    tctx,
+                                );
+                            } else {
+                                let ps = ProofStep::new_rule(ProofRule::TRUST, &[], &args);
+                                c.addRewriteStep_step(&a, &b, &ps, pre, tctx);
+                            }
+                        }
+                    }
+                }
                 "set" | "unset" | "calls" => {
                     let Generator::Table(g) = &self.generators[ix(2)] else {
                         panic!("table generator required")

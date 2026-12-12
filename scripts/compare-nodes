@@ -5689,8 +5689,11 @@ def bv_inverter_script(seed,count):
 
 
 def proof_database_script(seed,count):
-    """CDProof assembly, contexts, step buffers, lazy generators and chains."""
+    """CDProof assembly, contexts, step buffers, lazy generators, chains and
+    term conversion."""
     rng=random.Random(seed);lines=["RI quantifiers"];nodes=[];proofs=[];dbs=[];buffers=[];gens=[];trusts=[]
+    # the rules the fixture checker is registered for throughout
+    framework=["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM","TRUST","THEORY_REWRITE","CONTRA","SPLIT"]
     def node(line):i=len(nodes);nodes.append(line);lines.append(line);return i
     def n(k,*a):return node(f"N {k} "+" ".join(map(str,a)))
     def pf(line):i=len(proofs);proofs.append(line);lines.append(line);return i
@@ -5726,6 +5729,63 @@ def proof_database_script(seed,count):
         lines.append(f"DB lazy-step {d} {f} {g} {int(closed)} {int(force)} "+" ".join(map(str,allowed)))
     def concrete(f,children=()):
         return pf(f"PF node CONG {f} {len(children)} "+" ".join(map(str,children))+" 0")
+    def conv_cases(i):
+        # Term conversion (TConvProofGenerator) under each policy and cache
+        # policy, with RtfTermContext or none, rewriting operators or not.
+        # A step rewrites a term only to one of smaller weight (a leaf's is
+        # its rank, a term's the sum of its symbols' and its size), so that
+        # rewriting terminates, as cvc5's callers ensure; and no term gets two
+        # targets, which cvc5 asserts. Proofs are asked only of the
+        # conclusions the generator gives, as anything else is an error.
+        # Every step is one its checker accepts: a cached proof is added
+        # again, and with assertions CDProof::addProof checks its last step.
+        # The real UF checker takes the congruence rules (registering never
+        # replaces a checker, hence the reset), the fixture the others.
+        lines.extend(["PC reset","PC uf"]+[f"PC register {r} normal" for r in framework])
+        weight={}
+        def leaf(line,wt):k=node(line);weight[k]=wt;return k
+        def app(k,*a):x=n(k,*a);weight[x]=1+sum(weight[c]for c in a);return x
+        c0,b0,a0=[leaf(f"S tc_{i}_{v} I",w)for v,w in zip("cba",(1,2,3))]
+        h,f=[leaf(f"S tc_{i}_{v} FII",w)for v,w in zip("hf",(1,2))]
+        p=leaf(f"S tc_{i}_p B",1);y=leaf(f"B tc_{i}_y I",1)
+        fa,fb,ha,hb=[app("APPLY_UF",g,x)for g,x in [(f,a0),(f,b0),(h,a0),(h,b0)]]
+        ffa=app("APPLY_UF",f,fa);sm=app("ADD",fa,b0);ite=app("ITE",p,fa,b0)
+        e1=app("EQUAL",fa,b0);e2=app("EQUAL",ha,c0);conj=app("AND",p,e1)
+        bvl=app("BOUND_VAR_LIST",y);fy=app("APPLY_UF",f,y);body=app("EQUAL",fy,a0);q=app("FORALL",bvl,body)
+        roots=[app("AND",conj,q),app("EQUAL",ite,sm),app("ADD",ffa,ha),e2]
+        pools=[[c0,b0,a0,fb,ha,hb,fa,ffa,sm,ite,fy],[p,e1,e2,conj,body,q],[h,f]]
+        pol=["FIXPOINT","ONCE"][i%2];cpol=["STATIC","DYNAMIC","NEVER"][(i//2)%3];ctx=(i//6)%2;ops=(i//12)%2
+        bound=rng.random()<0.7;tg=table()
+        g=len(gens);gens.append(None);lines.append(f"PG conv {int(bound)} {pol} {cpol} {ctx} {ops} conv_{i}")
+        registered={}
+        def steps(k):
+            for _ in range(k):
+                pool=rng.choice(pools[:2] if not ops or rng.random()<0.8 else pools[2:])
+                t=rng.choice(pool);smaller=[x for x in pool if weight[x]<weight[t]]
+                if not smaller:continue
+                s=rng.choice(smaller);pre=int(rng.random()<0.3);tctx=rng.randrange(4)if ctx else 0
+                if registered.setdefault((t,tctx,pre),s)!=s:continue
+                kind=rng.choice(["rule","step","theory","trust","gen"])
+                tail={"theory":"MACRO_ARITH_INT_EQ_CONFLICT","gen":str(tg)}.get(kind,rng.choice(["THEORY_LEMMA","SUBS_MAP"]))
+                if kind=="gen" and rng.random()<0.5:
+                    # else the generator has no proof, and the step stays assumed
+                    eq=n("EQUAL",t,s);lines.append(f"PG set {tg} {eq} "+str(pf(f"PF trusted SUBS_MAP {eq} 0 0")))
+                lines.append(f"PG rw {g} {t} {s} {pre} {tctx} {kind} {tail}")
+            for (t,tctx,pre) in rng.sample(sorted(registered),min(3,len(registered))):
+                lines.append(f"PG has {g} {t} {tctx} {pre}")
+            lines.append(f"PG has {g} {y} 0 0")
+        def rewrite(t):
+            pr=len(proofs);proofs.append(None);conc=node(f"PG rewriting {g} {t}");queries(pr)
+            queries(pf(f"PG get {g} {conc}"))
+        def rewrite_all():
+            for t in roots+rng.sample(pools[0]+pools[1],3):rewrite(t)
+            lines.append(f"PG calls {tg}")
+        steps(rng.randint(4,10));rewrite_all()
+        queries(pf(f"PG get {g} "+str(n("EQUAL",fa,fa))))
+        if bound:
+            lines.append("DB push");steps(rng.randint(2,6));rewrite_all();lines.append("DB pop");rewrite_all()
+        steps(rng.randint(1,4));rewrite_all()
+        lines.extend(["PC reset"]+[f"PC register {r} normal" for r in framework])
     def trust_cases(i):
         g=len(gens);gens.append(None);bound=i%2;lines.append(f"PG eager {bound} eager_{i}")
         p,q,r=[node(f"S eager_{i}_{v} B")for v in "pqr"]
@@ -5824,7 +5884,7 @@ def proof_database_script(seed,count):
     for value in range(256):node(f"Z {value}")
     for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","FLATTENING_REWRITE","SUBS_MAP","STRINGS_PP_STATIC_REWRITE"]:lines.append(f"PD trust {tid}")
     for rid in ["NONE","MACRO_ARITH_INT_EQ_CONFLICT","MACRO_BOOL_NNF_NORM","ARITH_STRING_PRED_ENTAIL"]:lines.append(f"PD rewrite {rid}")
-    for r in ["REFL","SYMM","TRANS","CONG","SCOPE","MACRO_SR_PRED_INTRO","MACRO_SR_PRED_TRANSFORM","TRUST","THEORY_REWRITE","CONTRA","SPLIT"]:lines.append(f"PC register {r} normal")
+    for r in framework:lines.append(f"PC register {r} normal")
     yes,no=node("C 1"),node("C 0")
     x,y,z=[node(f"S probe_{v} I")for v in "xyz"]
     xy,yz,xz,yx,zx=[n("EQUAL",a,b)for a,b in [(x,y),(y,z),(x,z),(y,x),(z,x)]]
@@ -5887,6 +5947,7 @@ def proof_database_script(seed,count):
             lines.append("PC mode NONE")
         lazy_cases(i)
         trust_cases(i)
+        conv_cases(i)
         i+=1
     return "\n".join(lines)+"\n"
 

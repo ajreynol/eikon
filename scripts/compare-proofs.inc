@@ -141,6 +141,7 @@ struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
   theory::booleans::BoolProofRuleChecker boolean;
   theory::uf::UfProofRuleChecker uf;
+  RtfTermContext rtf;
   std::vector<Pf> proofs,idRoots;std::map<const ProofNode*,size_t> ids;
   NodeManager& nm;theory::Rewriter& rr;
   std::unique_ptr<Env> dbEnv;
@@ -239,6 +240,21 @@ struct ProofCases {
         trusts.push_back(t);
       }
       else if(action=="table")generators.push_back(std::make_unique<TableGenerator>());
+      else if(action=="conv"){int bound,ctx,ops;std::string pol,cpol,name;in>>bound>>pol>>cpol>>ctx>>ops>>name;
+        generators.push_back(std::make_unique<TConvProofGenerator>(*dbEnv,bound?&dbContext:nullptr,pol=="ONCE"?TConvPolicy::ONCE:TConvPolicy::FIXPOINT,
+          cpol=="STATIC"?TConvCachePolicy::STATIC:cpol=="DYNAMIC"?TConvCachePolicy::DYNAMIC:TConvCachePolicy::NEVER,name,ctx?&rtf:nullptr,ops!=0));}
+      else if(action=="rw"||action=="has"||action=="rewriting"){
+        in>>g;auto* c=dynamic_cast<TConvProofGenerator*>(generators[g].get());if(!c)throw std::runtime_error("conversion generator required");
+        if(action=="rewriting"){in>>fact;Pf p=c->getProofForRewriting(term(fact));std::cout<<"pf= n"<<id(p)<<" conc "<<p->getResult().getId()<<"\n";proofs.push_back(p);live.push_back(p->getResult());return;}
+        std::string t,kind;uint32_t tctx;int pre;
+        if(action=="has"){in>>t>>tctx>>pre;Node r=c->getRewriteStep(term(t),tctx,pre!=0);std::cout<<"tc= has:"<<tf(c->hasRewriteStep(term(t),tctx,pre!=0))<<" step "<<(r.isNull()?std::string("null"):std::to_string(r.getId()))<<"\n";return;}
+        std::string sv;in>>t>>sv>>pre>>tctx>>kind;Node a=term(t),b=term(sv);
+        if(kind=="gen"){size_t k;in>>k;c->addRewriteStep(a,b,generators[k].get(),pre!=0,TrustId::NONE,false,tctx);}
+        else if(kind=="trust"){std::string tid;in>>tid;c->addRewriteStep(a,b,nullptr,pre!=0,trustIdOf(tid),false,tctx);}
+        else if(kind=="theory"){std::string r;in>>r;c->addTheoryRewriteStep(a,b,rewriteRuleOf(r),pre!=0,tctx);}
+        else{std::string tid;in>>tid;std::vector<Node>args{mkTrustId(&nm,trustIdOf(tid)),a.eqNode(b)};
+          if(kind=="rule")c->addRewriteStep(a,b,cvc5::ProofRule::TRUST,{},args,pre!=0,tctx);else c->addRewriteStep(a,b,ProofStep(cvc5::ProofRule::TRUST,{},args),pre!=0,tctx);}
+      }
       else if(action=="set"||action=="unset"||action=="calls"){in>>g;auto* t=dynamic_cast<TableGenerator*>(generators[g].get());if(!t)throw std::runtime_error("table generator required");if(action=="calls"){std::cout<<"calls=";for(auto& n:t->calls)std::cout<<" "<<n.getId();std::cout<<"\n";return;}in>>fact;if(action=="set"){size_t p;in>>p;t->proofs[term(fact)]=proofs[p];}else t->proofs.erase(term(fact));}
       else if(action=="enabled"){int enabled;in>>enabled;opts.write_smt().produceProofs=enabled!=0;}
       else if(action=="closed"||action=="proof-closed"){std::string target,s;in>>target>>fact;std::vector<Node>allowed;while(in>>s)allowed.push_back(term(s));if(action=="closed")pfgEnsureClosedWrt(opts,term(fact),target=="-"?nullptr:generators[std::stoul(target)].get(),allowed,"fixture","fixture",false);else pfnEnsureClosedWrt(opts,proofs[std::stoul(target)].get(),allowed,"fixture","fixture");}

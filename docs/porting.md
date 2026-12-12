@@ -893,7 +893,8 @@ compare. Meanwhile:
   destruction does not free them. Transcendental and removed extended kinds
   are omitted; isExtendedNonLinearKind reduces to POW2 in safe mode.
   The TermContext trait and its default operator propagation are ported from
-  `src/expr/term_context.{h,cpp}`; other term-context implementations wait for
+  `src/expr/term_context.{h,cpp}`, with RtfTermContext, which the proof
+  database comparison covers; other term-context implementations wait for
   their users. The arithmetic context maps a blocked child's state from zero
   to one, preserves any nonzero state, and inherits unchanged operator state.
   This mode has the same assertion-only self-check option.
@@ -1231,8 +1232,8 @@ compare. Meanwhile:
   checker. The rest of the corpus uses the same small callbacks as `--proofs`
   to test assembly independently of production rule-checker coverage. The
   source checkout is untouched. This mode supports `--assertions --self-check`.
-  Conversion generators, the remaining production rule handlers, serialization
-  and pathos integration remain ahead.
+  The sequence conversion generator, the remaining production rule handlers,
+  serialization and pathos integration remain ahead.
 
   The same mode also compares `LazyCDProof` and `LazyCDProofChain`
   (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks
@@ -1261,6 +1262,23 @@ compare. Meanwhile:
   TRUST steps are construction placeholders; they confer no external proof
   guarantee. The rule callbacks remain fixtures, and pathos acceptance is
   still required for every emitted `unsat`.
+
+  The term conversion proof generator (`src/proof/conv_proof_generator`),
+  with the term context stack and node hash (`src/expr/term_context_stack`,
+  `term_context_node`) and RtfTermContext, shares that corpus too. Each
+  scenario makes a generator under one of the twelve combinations of policy
+  (fixpoint or once), cache policy (static, dynamic, never), and term context
+  (RtfTermContext or none), with or without operator rewriting, bound to the
+  database context or not. It then registers pre- and post-rewrite steps
+  in every form: a rule, a proof step, a theory rewrite, a trusted step, and a
+  lazy generator, which has a proof or none. The steps rewrite over
+  uninterpreted functions, arithmetic, `ite`, Boolean connectives and a
+  quantifier. It asks for registered steps, rewrites and proves terms (also
+  across push and pop), and asks for a trivial proof. Each step rewrites to a
+  smaller term and no term gets two targets, as cvc5's callers ensure and its
+  assertions require. Every step is one its checker accepts: with
+  assertions, a cached proof is checked again when it is added. For that
+  the scenario registers cvc5's UF checker for the congruence rules.
 
   The built-in checker registers `ASSUME`, `SCOPE`, `EVALUATE`,
   `DISTINCT_VALUES`, `ACI_NORM`, `ABSORB` and `THEORY_REWRITE`. Macro

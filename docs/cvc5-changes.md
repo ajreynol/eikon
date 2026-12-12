@@ -1312,6 +1312,23 @@ equalities above and what they are rewritten to under the same values.
 - `Resource::ArithNlLemmaStep`, `BitblastStep`, `NewSkolemStep` and `ParseStep`
   ([resource_manager.h:75-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L75-L82)):
   nothing spends them, so a weight that `--rweight` gives them has no effect.
+- `InQuantTermContext`
+  ([term_context.h:94-110](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.h#L94-L110),
+  [term_context.cpp:73-84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.cpp#L73-L84)):
+  nothing constructs it, in `src/` or in `test/`.
+- Of `TCtxNode`
+  ([term_context_node.h:30-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_node.h#L30-L73)),
+  everything but the static `computeNodeHash`: the term conversion proof
+  generator calls only that, and the constructors, `getChild`, `getNode`,
+  `getContextId`, `getTermContext`, `getNodeHash` and `decomposeNodeHash`
+  have no other caller than each other and `TCtxStack::getCurrentNode`.
+- `TCtxStack::clear`, `size` and `getCurrentNode`
+  ([term_context_stack.h:51-60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_stack.h#L51-L60),
+  [term_context_stack.cpp:60-74](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_stack.cpp#L60-L74)):
+  the five users of the stack (the term conversion proof generator, term
+  formula removal, the theory preprocessor, the relevance manager and the
+  relevant domain) call only `pushInitial`, the other pushes, `pop`, `empty`
+  and `getCurrent`.
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1329,7 +1346,8 @@ switch of `SkolemCache`, the twelve `Rewrite` identifiers and
 options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
 `d_thisCallResourceBudget`, `getResourceRemaining`, the four resources,
 `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
-and `RewriteUremTotal`; the others are in files it has not ported yet. It keeps
+and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
+`computeNodeHash`, and `clear`, `size` and `getCurrentNode` of `TCtxStack`; the others are in files it has not ported yet. It keeps
 the maps of kinds and the three extended rewrites, which are unreachable only
 because of what other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,
