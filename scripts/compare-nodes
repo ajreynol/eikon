@@ -3817,7 +3817,9 @@ def arith_substitutions_script(seed,count):
 
 
 def substitutions_script(seed,count):
-    """Ordered mappings, simultaneous substitution and self-aliasing updates."""
+    """Ordered mappings, simultaneous substitution and self-aliasing updates
+    (Subs), and context-dependent substitution maps (SubstitutionMap), which
+    may rewrite what they substitute."""
     rng=random.Random(seed)
     lines,types=[],[]
     def push(line,t):
@@ -3890,7 +3892,7 @@ def substitutions_script(seed,count):
             lines.extend(["SS range 6 7","SS clear 7","SS clear 6"])
         for a,b in keys: node("ADD",a,b,t="I")
         lines.extend(["SS drop 6","SS drop 7"])
-    while len(lines)<count:
+    while len(lines)<count*7//10:
         si=rng.randrange(len(ts)); t=ts[si]
         choice=rng.randrange(12)
         if sizes[si]>40: lines.append(f"SS clear {si}"); sizes[si]=0
@@ -3916,6 +3918,73 @@ def substitutions_script(seed,count):
         else:
             lines.append(f"SS clear {si}")
             sizes[si]=0
+    # SubstitutionMap: maps on a shared context, which SM push and pop change,
+    # and maps with their own, filled, merged, applied with and without the
+    # rewriter, and compressed by applying them. A key has a rank (v_j has
+    # j, f(v_j) has j+1/2), and its substitute contains only keys of higher
+    # rank (f(v_k) contains v_k), so that substitution terminates, as cvc5's
+    # users ensure; no map gets a key twice, which cvc5 asserts.
+    lines.append("RI arith")
+    maps=0;scenario=0
+    while len(lines)<count:
+        scenario+=1
+        vs=[push(f"S sm_{scenario}_{j} I","I") for j in range(6)]
+        f=push(f"S sm_{scenario}_f FII","FII")
+        apps=[node("APPLY_UF",f,v,t="I") for v in vs]
+        cs=[push(f"Z {c}","I") for c in (0,1,2)]
+        rank={v:j for j,v in enumerate(vs)}
+        rank.update({a:j+0.5 for j,a in enumerate(apps)})
+        lowest={x:int(r) for x,r in rank.items()}
+        def rhs(r):
+            higher=[x for x in vs+apps if lowest[x]>r]
+            choice=rng.randrange(5)
+            if not higher or choice==0:return rng.choice(cs)
+            a=rng.choice(higher)
+            if choice==1:return a
+            if choice==2:return node("ADD",a,rng.choice(cs),t="I")
+            if choice==3:return node("ADD",a,rng.choice(higher),t="I")
+            return node("APPLY_UF",f,a,t="I")
+        def term():
+            parts=rng.sample(vs+apps,3);choice=rng.randrange(3)
+            if choice==0:return node("ADD",*parts,t="I")
+            if choice==1:return node("APPLY_UF",f,node("ADD",parts[0],parts[1],t="I"),t="I")
+            return node("MULT",cs[2],node("ADD",parts[0],parts[2],t="I"),t="I")
+        level=0;ms=[]
+        def new(c):
+            nonlocal maps
+            m={"id":maps,"ctx":c,"keys":{}};maps+=1;lines.append(f"SM new {c}");return m
+        def add(m,keys=None):
+            free=[x for x in (vs+apps if keys is None else keys) if x not in m["keys"]]
+            if free:
+                x=rng.choice(free)
+                lines.append(f"SM add {m['id']} {x} {rhs(rank[x])} {int(rng.random()<0.8)}")
+                m["keys"][x]=level if m["ctx"] else 0
+        def query(m):
+            choice=rng.randrange(7)
+            if choice==0:lines.append(f"SM state {m['id']}")
+            elif choice==1:lines.append(f"SM subs {m['id']}")
+            elif choice==2:lines.append(f"SM has {m['id']} {rng.choice(vs+apps)}")
+            elif choice==3 and m["keys"]:push(f"SM get {m['id']} {rng.choice(sorted(m['keys']))}","I")
+            elif choice==4:push(f"SM formula {m['id']}","B")
+            else:push(f"SM apply {m['id']} {rng.choice([term(),*vs,*apps])} {int(rng.random()<0.5)}","I")
+        ms=[new(1),new(1),new(0)]
+        for _ in range(rng.randint(10,40)):
+            m=rng.choice(ms);choice=rng.randrange(10)
+            if choice<3:add(m)
+            elif choice<7:query(m)
+            elif choice==7 and level<3:level+=1;lines.append("SM push")
+            elif choice==8 and level>0:
+                level-=1;lines.append("SM pop")
+                for x in ms:
+                    if x["ctx"]:x["keys"]={k:l for k,l in x["keys"].items() if l<=level}
+            else:
+                # merge a new map whose keys the target lacks
+                src=new(rng.randrange(2))
+                for _ in range(rng.randint(0,3)):add(src,[x for x in vs+apps if x not in m["keys"]])
+                lines.append(f"SM merge {m['id']} {src['id']} {int(rng.random()<0.8)}")
+                for k in src["keys"]:m["keys"][k]=level if m["ctx"] else 0
+        for m in ms:lines.append(f"SM state {m['id']}");push(f"SM formula {m['id']}","B")
+        while level>0:level-=1;lines.append("SM pop")
     return "\n".join(lines)+"\n"
 
 
@@ -6932,7 +7001,7 @@ def main():
     ap.add_argument("--arith-substitutions", action="store_true",
                     help="compare filtered arithmetic substitution, boundaries and term context")
     ap.add_argument("--substitutions", action="store_true",
-                    help="compare ordered substitutions, aliasing, range updates and garbage collection")
+                    help="compare ordered substitutions, aliasing, range updates and garbage collection, and substitution maps")
     ap.add_argument("--aci-norm", action="store_true",
                     help="compare cached ACI normal forms, neutral elements and absorption")
     ap.add_argument("--arith-rewriter", action="store_true",
@@ -7088,8 +7157,8 @@ def main():
     ours = run_limited([eikon], data, args.max_memory, args.timeout)
     lines = data.splitlines()
     r, o = ref.splitlines(), ours.splitlines()
-    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("TN ", "DB ", "PB ", "PG ", "PF ", "PC ", "PA ", "PD ", "SZ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
-               or line.startswith(("PB try ", "PC debug ", "PD symm ", "GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
+    made = sum(1 for line in lines if (line[0] in "SBCZQNTOMVFLPIWAU" and not line.startswith(("TN ", "DB ", "PB ", "PG ", "PF ", "PC ", "PA ", "PD ", "SZ", "SM ", "BV ", "BI ", "QP ", "QS ", "QO ", "QW ", "QA ", "NT", "TU ", "BA ", "PN ", "AS ", "AO ", "AN ", "AA ", "AR ", "AX ", "AF ", "AC ", "SS ", "SA ", "SE ", "SW ", "SR ", "SU ", "ST ", "SN ", "DH ")))
+               or line.startswith(("PB try ", "PC debug ", "PD symm ", "GP ", "GO ", "GC ", "RW ", "RX ", "NC ", "CS ", "SH ", "UR ", "BN ", "BR ", "BC ", "BL ", "PN raw ", "PN get ", "PN node ", "PN premise ", "SW empty ", "SW sequence ", "SW flatten ", "SW nth ", "SW prefix ", "SW suffix ", "SW substr ", "SW reverse ", "SW update ", "SW replace ", "SW split ", "SR lower ", "SR upper ", "SR general ", "SR fixed ", "SE arith ", "SE length ", "SE geq ", "SE bound ", "SE lengthbound ", "SE approx ", "SE pred ", "SA apply ", "SA baseapply ", "SS get ", "SS find ", "SS apply ", "SM get ", "SM apply ", "SM formula ", "SS reverse ", "SS equality ", "AC norm ", "AC identity ", "AC zero ", "AX ", "AF node ", "AR build ", "AR integer ", "AR real ", "AR normalize ", "AA collect ", "AA distribute ", "AS build ", "AS coeff ", "AS cast ", "AS solve ", "AS literal ")))
     made += sum(line.startswith("AN ") and not line.startswith("AN atom ") for line in lines)
     made += 2*sum(line.startswith("SE predexp ") for line in lines)
     made += sum(line.startswith(("SU ", "ST ", "SN ", "DH ", "QA attr ", "QA named ", "QA bounded ", "QS ", "BI ", "BV ")) and " p= " in x for line,x in zip(lines,r))

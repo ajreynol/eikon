@@ -14,6 +14,7 @@ pub mod rewriter;
 pub mod rewriter_attributes;
 pub mod sets;
 pub mod strings;
+pub mod substitutions;
 pub mod theory;
 pub mod theory_id;
 pub mod theory_rewriter;

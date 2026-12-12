@@ -99,6 +99,14 @@
 //   SS state|map|print s  dump ordered entries/map/printed representation
 //   SS contains|get|find|apply|reverse s i  query or apply; retain node results
 //   SS equality s i      getEquality by entry index; retain
+//   SM new 0|1            a SubstitutionMap on its own context or on the
+//                         shared one; SM push|pop push or pop the shared one
+//   SM add m x t inv      addSubstitution(x, t, inv); SM merge m src inv
+//                         addSubstitutions(src, inv)
+//   SM state|subs|has m [x]  entries in order, getSubstitutions by id,
+//                         hasSubstitution
+//   SM get|apply|formula m [x [rw]]  getSubstitution, apply (rewriting if
+//                         rw), toFormula; retain
 //   AC pred K               associativity/idempotence predicates
 //   AC norm i               cached ACI normal form; push
 //   AC same a b             isACINorm
@@ -469,6 +477,7 @@
 #include "expr/algorithm/flatten.h"
 #include "expr/aci_norm.h"
 #include "expr/subs.h"
+#include "theory/substitutions.h"
 #include "theory/arith/arith_subs.h"
 #include "smt/env.h"
 #include "theory/arith/operator_elim.h"
@@ -1749,6 +1758,9 @@ int main()
   std::vector<std::unique_ptr<theory::strings::RegExpEntail>> regexpEntails;
   std::vector<std::unique_ptr<theory::strings::SkolemCache>> skolemCaches;
   std::vector<std::unique_ptr<Subs>> substitutions;
+  // SubstitutionMaps, and the context that SM push and pop change
+  cvc5::context::Context smContext;
+  std::vector<std::unique_ptr<theory::SubstitutionMap>> substitutionMaps;
   std::vector<theory::arith::PolyNorm> polys;
   std::vector<std::map<Node,Node>> msums;
   std::vector<theory::arith::rewriter::Sum> sums;
@@ -2313,6 +2325,28 @@ int main()
         else if (action == "reverse") n=s.rapply(live[i]);
         else if (action == "equality") n=s.getEquality(i);
         else throw std::runtime_error("unknown substitution command");
+        std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
+      }
+      continue;
+    }
+    if (op == "SM") {
+      std::string action; in >> action;
+      auto tf=[](bool b) {return b ? "t" : "f";};
+      if (action == "new") {int c; in >> c; substitutionMaps.emplace_back(new theory::SubstitutionMap(c ? &smContext : nullptr)); std::cout << "-\n"; continue;}
+      if (action == "push") {smContext.push(); std::cout << "-\n"; continue;}
+      if (action == "pop") {smContext.pop(); std::cout << "-\n"; continue;}
+      size_t mi; in >> mi;
+      theory::SubstitutionMap& m = *substitutionMaps[mi];
+      if (action == "add") {size_t x,t; int inv; in >> x >> t >> inv; m.addSubstitution(live[x],live[t],inv!=0); std::cout << "-\n";}
+      else if (action == "merge") {size_t src; int inv; in >> src >> inv; m.addSubstitutions(*substitutionMaps[src],inv!=0); std::cout << "-\n";}
+      else if (action == "state") {std::cout << "sm= size:" << m.size() << " empty:" << tf(m.empty()); for (auto it=m.begin(); it!=m.end(); ++it) std::cout << " " << (*it).first.getId() << " " << (*it).second.getId(); std::cout << "\n";}
+      else if (action == "subs") {auto subs=m.getSubstitutions(); std::map<uint64_t,uint64_t> sorted; for (const auto& [k,v] : subs) sorted[k.getId()]=v.getId(); std::cout << "sm= len:" << sorted.size(); for (const auto& [k,v] : sorted) std::cout << " " << k << " " << v; std::cout << "\n";}
+      else if (action == "has") {size_t x; in >> x; std::cout << "sm= " << tf(m.hasSubstitution(live[x])) << "\n";}
+      else {Node n;
+        if (action == "get") {size_t x; in >> x; n=m.getSubstitution(live[x]);}
+        else if (action == "apply") {size_t x; int rw; in >> x >> rw; n=m.apply(live[x],rw ? &rr : nullptr);}
+        else if (action == "formula") n=m.toFormula(&nm);
+        else throw std::runtime_error("unknown substitution map command");
         std::cout << "cv= " << n.getId() << " p= " << n << "\n"; live.push_back(n);
       }
       continue;

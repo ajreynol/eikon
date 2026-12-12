@@ -1354,6 +1354,9 @@ fn main() {
     let mut arith_entails: Vec<Option<ArithEntail>> = Vec::new();
     let mut regexp_entails: Vec<RegExpEntail> = Vec::new();
     let mut substitutions: Vec<Option<eikon::Subs>> = Vec::new();
+    // SubstitutionMaps, and the context that SM push and pop change
+    let smContext = Context::new();
+    let mut substitutionMaps: Vec<eikon::theory::substitutions::SubstitutionMap> = Vec::new();
     let mut polys: Vec<PolyNorm> = Vec::new();
     let mut msums: Vec<BTreeMap<Node, Node>> = Vec::new();
     let mut sums: Vec<aa::Sum> = Vec::new();
@@ -2500,6 +2503,75 @@ fn main() {
                     live.push(result);
                 }
                 _ => panic!("unknown arithmetic substitution command"),
+            }
+            continue;
+        }
+        if f[0] == "SM" {
+            let idx = |j: usize| f[j].parse::<usize>().unwrap();
+            let tf = |b| if b { "t" } else { "f" };
+            match f[1] {
+                "new" => {
+                    substitutionMaps.push(eikon::theory::substitutions::SubstitutionMap::new(
+                        if f[2] == "1" { Some(&smContext) } else { None },
+                    ));
+                    writeln!(out, "-").unwrap();
+                    continue;
+                }
+                "push" | "pop" => {
+                    if f[1] == "push" {
+                        smContext.push();
+                    } else {
+                        smContext.pop();
+                    }
+                    writeln!(out, "-").unwrap();
+                    continue;
+                }
+                _ => {}
+            }
+            let m = &substitutionMaps[idx(2)];
+            match f[1] {
+                "add" => {
+                    m.addSubstitution(&live[idx(3)], &live[idx(4)], Some(f[5] == "1"));
+                    writeln!(out, "-").unwrap();
+                }
+                "merge" => {
+                    m.addSubstitutions(&substitutionMaps[idx(3)], Some(f[4] == "1"));
+                    writeln!(out, "-").unwrap();
+                }
+                "state" => {
+                    let mut line = format!("sm= size:{} empty:{}", m.size(), tf(m.empty()));
+                    for it in m.begin() {
+                        line += &format!(" {} {}", it.getKey().getId(), it.get().getId());
+                    }
+                    writeln!(out, "{line}").unwrap();
+                }
+                "subs" => {
+                    let sorted: BTreeMap<u64, u64> = m
+                        .getSubstitutions()
+                        .iter()
+                        .map(|(k, v)| (k.getId(), v.getId()))
+                        .collect();
+                    let mut line = format!("sm= len:{}", sorted.len());
+                    for (k, v) in &sorted {
+                        line += &format!(" {k} {v}");
+                    }
+                    writeln!(out, "{line}").unwrap();
+                }
+                "has" => {
+                    writeln!(out, "sm= {}", tf(m.hasSubstitution(&live[idx(3)]))).unwrap();
+                }
+                _ => {
+                    let n = match f[1] {
+                        "get" => Node::from(&m.getSubstitution(&live[idx(3)])),
+                        "apply" => {
+                            m.apply(&live[idx(3)], if f[4] == "1" { Some(&rr) } else { None })
+                        }
+                        "formula" => m.toFormula(&nm),
+                        _ => panic!("unknown substitution map command"),
+                    };
+                    writeln!(out, "cv= {} p= {}", n.getId(), n.toString()).unwrap();
+                    live.push(n);
+                }
             }
             continue;
         }

@@ -876,6 +876,25 @@ compare. Meanwhile:
   has the same assertion-only self-check option. Arithmetic traversal filtering
   is covered by the separate ArithSubs comparison below.
 
+  The last 30% of the operations of the same mode compare
+  `src/theory/substitutions.{h,cpp}`, the `SubstitutionMap`: maps on a shared
+  context that is pushed and popped, and maps on their own dummy context,
+  filled with and without invalidating the cache, merged into one another,
+  and applied with and without the rewriter (the builtin, Boolean, UF and
+  arithmetic ones), with their entries in order (`begin`), `getSubstitutions`,
+  `toFormula`, `hasSubstitution` and `getSubstitution` along the way. The
+  generator ranks the keys (variables and applications of a function to
+  them) so that a key's substitute contains only keys of higher rank, so
+  substitution ends, and gives no map a key twice, which cvc5 asserts; the
+  terms applied mix both. Applying rewrites the map's ranges as it goes
+  (compression), and a pop clears the cache, which the comparison shows by
+  each map's entries and by the results after pops. Left out, as safe mode
+  does not reach them: the traversal callback, the tracker and
+  `invalidateCache` (only the arithmetic coverings solver, with libpoly, uses
+  them), `eraseSubstitution` and `compress = false` (only the conflict
+  processor, behind the expert option `--conflict-process`), and the printing,
+  which only traces use.
+
   `scripts/compare-nodes --arith-substitutions` compares
   `src/theory/arith/arith_subs.{h,cpp}`: arithmetic insertion, mixed Int/Real
   application, optional NONLINEAR_MULT traversal, subterm search, inherited
