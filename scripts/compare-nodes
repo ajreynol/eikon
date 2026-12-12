@@ -120,7 +120,8 @@ Usage: scripts/compare-nodes [--seed N] [--count N] [--assertions]
                              [--evaluator]
                              [--rewriter | --uf-rewriter | --bv-rules | --bv-rewriter |
                               --poly-norm | --arith-msum | --arith-ordering | --arith-node-utils | --arith-addition | --arith-atom | --arith-rewriter | --aci-norm | --substitutions | --arith-substitutions | --arith-entail | --words | --regexp-entail | --strings-utils | --strings-rewriter |
-                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils | --quantifiers-rewriter | --bv-inverter-utils | --bv-inverter | --proofs | --proof-database]
+                              --extended-rewriter | --arrays-rewriter | --sets-rewriter | --datatypes-rewriter | --quantifiers-attributes | --quantifiers-utils | --quantifiers-rewriter | --bv-inverter-utils | --bv-inverter | --proofs | --proof-database |
+                              --resources | --equality-engine]
                              [--self-check]
                              [--max-memory MB] [--timeout S]
 Needs the reference build (scripts/fetch-cvc5) and a C++ compiler.
@@ -158,8 +159,17 @@ def link_inputs():
     with open(os.path.join(src, "CMakeFiles", "cvc5.dir", "link.txt")) as f:
         words = f.read().split()
     inputs = []
+    # The objects may come in a response file (@file), as CMake's Makefile
+    # generator writes them on Linux.
+    expanded = []
     for w in words:
         w = w.strip('"')
+        if w.startswith("@"):
+            with open(os.path.join(src, w[1:])) as r:
+                expanded.extend(o.strip('"') for o in r.read().split())
+        else:
+            expanded.append(w)
+    for w in expanded:
         if w.endswith(".o") or w.endswith(".a") or w.endswith(".dylib") or w.endswith(".so"):
             if os.path.basename(w).startswith("libcvc5."):
                 continue
@@ -202,6 +212,59 @@ CORRECTED = [
     return mkTrustNode(conflict, scoped, true);
   }
   cdp.addStep(conc, id, exp, args);""")]),
+    # "Reversed disequality substitution builds a mismatched TRANS step" and
+    # "Theory disequality expansion misses false on the left"
+    ("theory/uf/eq_proof.cpp", [],
+     [("""    Node transConclusion =
+        !substConclusionInReverseOrder
+            ? conclusion
+            : nm->mkNode(Kind::EQUAL, congConclusion[0], conclusion[1]);""",
+       """    Node transConclusion =
+        nm->mkNode(Kind::EQUAL, congConclusion[0], conclusion[1]);"""),
+      ("""    if (substConclusionInReverseOrder)
+    {
+      p->addStep(conclusion,""", """    if (transConclusion != conclusion)
+    {
+      p->addStep(conclusion,"""),
+      ("      termPos = i - 1;", "      termPos = 1 - i;"),
+      ("  p->addStep(conclusion, ProofRule::TRANS, {transitivityChildren}, {});",
+       """  p->addStep(conclusion[termPos].eqNode(conclusion[1 - termPos]),
+             ProofRule::TRANS,
+             {transitivityChildren},
+             {});""")]),
+    # "A buffered equality-engine fact leaves helper steps open", "An
+    # unconditional equality-engine conflict has a different proof
+    # conclusion", "A refuting equality-engine lemma has a different proof
+    # conclusion" and "A reflexive equality-engine fact leaks its premises".
+    # The fact-local proofs are left to the end of the process.
+    ("theory/uf/proof_equality_engine.cpp", [],
+     [("""    if (atom[0] == atom[1])
+    {
+      return;
+    }""", """    if (atom[0] == atom[1])
+    {
+      if (polarity)
+      {
+        curr->addStep(lit, ProofRule::REFL, {}, {atom[0]});
+      }
+      return;
+    }"""),
+      ("""  // buffer the steps in the fact proof generator
+  const std::vector<std::pair<Node, ProofStep>>& steps = psb.getSteps();
+  for (const std::pair<Node, ProofStep>& step : steps)
+  {
+    d_factPg.addStep(step.first, step.second);
+  }
+  // add lazy step to proof
+  d_proof.addLazyStep(lit, &d_factPg);""", """  CDProof* local = new CDProof(d_env, nullptr, "pfee::fact");
+  if (!local->addSteps(psb, false) || !local->hasFact(lit))
+  {
+    return false;
+  }
+  d_proof.addLazyStep(lit, local);"""),
+      ("  if (scopeAssumps.empty() && tnk == TrustNodeKind::PROP_EXP)",
+       "  if (scopeAssumps.empty()\n      && (tnk == TrustNodeKind::PROP_EXP || tnk == TrustNodeKind::CONFLICT))"),
+      ("(conc == d_false ? exp.negate()", "(conc == d_false ? exp.notNode()")]),
     # "A shared selector of a tuple prints as that of its first component"
     ("printer/smt2/smt2_printer.cpp", [],
      [('out << "(_ tuple.select " << DType::indexOf(op) << ")";',
@@ -273,8 +336,11 @@ def build_driver():
         units.append((file, f"{name}_corrected.o", []))
         if classes:
             units.append((os.path.join(src, path), f"{name}_pinned.o", [f"-D{c}={c}Pinned" for c in classes]))
-    if os.path.exists(driver) and all(
-        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [u[0] for u in units] + [os.path.join(src, "theory", "arith", "arith_rewriter.cpp"), os.path.join(ROOT,"scripts","compare-proofs.inc")]
+    # what the driver is made of, so that a change to CORRECTED rebuilds it
+    stamp, made = os.path.join(OUT, "driver.inputs"), "\n".join(
+        [" ".join([u[0], u[1]] + u[2]) for u in units] + inputs) + "\n"
+    if os.path.exists(driver) and os.path.exists(stamp) and open(stamp).read() == made and all(
+        os.path.getmtime(driver) >= os.path.getmtime(i) for i in inputs + [u[0] for u in units] + [os.path.join(src, "theory", "arith", "arith_rewriter.cpp"), os.path.join(ROOT,"scripts","compare-proofs.inc"), os.path.join(ROOT,"scripts","compare-equality.inc")]
     ):
         return driver
     objs = []
@@ -285,6 +351,8 @@ def build_driver():
     libdirs = sorted({os.path.dirname(i) for i in inputs if not i.endswith(".o")})
     subprocess.run(["c++", "-o", driver] + objs + inputs
                    + [f"-Wl,-rpath,{d}" for d in libdirs], check=True)
+    with open(stamp, "w") as f:
+        f.write(made)
     return driver
 
 
@@ -6433,6 +6501,282 @@ def resources_script(seed, count):
     return "\n".join(lines) + "\n"
 
 
+def equality_engine_script(seed, count):
+    """Equality engines, their EqProof explanations and ProofEqEngine.
+
+    The terms come first, made by the usual lines, so that their ids are
+    compared before any engine makes nodes of its own: integer variables and
+    constants, applications of f, g and a predicate P, sums (which an engine
+    may evaluate, ADD being interpreted), Boolean variables, and the
+    equalities between them (a few reflexive). Every other line is an EQ
+    command (scripts/compare-equality.inc on the cvc5 side,
+    examples/compare_nodes/equality.rs on eikon's), whose answer is printed
+    text, with the callbacks of the engines' notification log after it.
+    A literal is an atom i or its negation ~i.
+
+      EQ init                     an Env with eager proof checking
+      EQ new e m ct at interp     engine e (with master engine m, or -),
+                                  constants and any terms as triggers or not,
+                                  ADD interpreted or not; APPLY_UF congruence
+      EQ pfee e                   a ProofEqEngine on engine e
+      EQ push|pop|upush|upop      the SAT context, or the user context (which
+                                  pushes the SAT context too, and pops it back);
+                                  pop stays within the user frame
+      EQ backtrack e              pop the SAT context while engine e is in
+                                  conflict, within the user frame
+      EQ add|trigpred e t         addTerm, addTriggerPredicate
+      EQ trigterm|trigrep e t T   addTriggerTerm, getTriggerTermRepresentative
+      EQ eq|pred e a pol          assertEquality, assertPredicate; the reason
+                                  is the literal
+      EQ reject k                 the k-th trigger callback from now refuses
+      EQ query e a b              hasTerm, representatives, areEqual and
+                                  areDisequal without and with a proof
+      EQ explain e a b pol        explainEquality without and with an EqProof,
+                                  mkExplainLit, the EqProof and addToProof
+      EQ explainpred e p pol      the same, for a predicate
+      EQ conflict e               the same, for the last constant conflict
+      EQ classes e                the classes and their members, in order
+      EQ fact e kind lit n exp..  ProofEqEngine::assertFact: by TRANS or TRUST
+                                  over exp, by TRUST over their conjunction,
+                                  by a buffer of TRANS and SYMM steps (whose
+                                  symmetric conclusion is the fact), or by a
+                                  CDProof generator
+      EQ pexplain e lit           ProofEqEngine::explain
+      EQ pconflict e              assertConflict of the last constant conflict
+      EQ pconflictstep e kind n exp..
+                                  assertConflict by TRUST or a generator
+      EQ plemma e kind conc n exp.. m noExplain..
+                                  assertLemma by TRANS, TRUST or a generator;
+                                  conc F is false
+      EQ trust k                  the k-th trust node made, again
+
+    The drivers ask only what cvc5's callers ask, and answer - otherwise:
+    explanations of what holds, and from an engine that is no other's
+    master (whose edges from its slaves have no reasons). A theory in
+    conflict, because its engine is inconsistent or ProofEqEngine made a
+    conflict, asserts and explains nothing until a pop below that level
+    (Theory::check, InferenceManagerBuffered::doPendingFacts): a conflict's
+    explanation stays in ProofEqEngine's lazy proof until then. A master's
+    constant conflict is logged without an explanation. The generator keeps
+    a fact out of its own reasons and a lemma's conclusion out of its
+    premises. Engines are made at level 0, and each scenario runs inside a
+    user context it pops at its end; within it, some assertions come after a
+    SAT push, as decisions, and most conflicts are followed by a backtrack.
+    """
+    rng = random.Random(seed)
+    lines = []
+    made = [0]
+
+    def node(line):
+        lines.append(line)
+        made[0] += 1
+        return made[0] - 1
+
+    def app(*args):
+        return node("N APPLY_UF " + " ".join(map(str, args)))
+
+    xs = [node(f"B x{i} I") for i in range(6)]
+    cs = [node(f"Z {v}") for v in (0, 1, 2)]
+    f, g, P = node("B f FII"), node("B g FIII"), node("B P FIB")
+    fx = [app(f, x) for x in xs[:4]]
+    ffx = [app(f, t) for t in fx[:2]]
+    gs = [app(g, a, b) for a, b in [(xs[0], xs[1]), (xs[1], xs[0]), (xs[2], xs[3]), (fx[0], xs[1])]]
+    fc = [app(f, c) for c in cs[:2]]
+    adds = [node(f"N ADD {a} {b}") for a, b in [(xs[0], xs[1]), (xs[2], cs[1]), (fx[0], xs[3])]]
+    ints = xs + cs + fx + ffx + gs + fc + adds
+    ps = [node(f"B p{i} B") for i in range(3)]
+    preds = [app(P, t) for t in (xs[0], xs[1], fx[0], cs[0])]
+    bools = ps + preds
+    eq = {}
+    for group in (ints, bools):
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                eq[(a, b)] = node(f"N EQUAL {a} {b}")
+    refl = [node(f"N EQUAL {a} {a}") for a in (xs[0], fx[0], ps[0])]
+    sides = {atom: pair for pair, atom in eq.items()}
+    tags = ["THEORY_UF", "THEORY_ARITH", "THEORY_ARRAYS"]
+
+    def tok(atom, pol):
+        return str(atom) if pol else f"~{atom}"
+
+    lines.append("EQ init")
+    engines = 0
+    trusts = 0
+    while len(lines) < count:
+        # a few terms are used most, so that classes grow
+        hot = sorted(rng.sample(ints, 7) + rng.sample(cs, 1), key=ints.index)
+        hot = sorted(set(hot), key=ints.index)
+        hotb = sorted(rng.sample(bools, 4), key=bools.index)
+
+        def term():
+            return rng.choice(hot) if rng.random() < 0.8 else rng.choice(ints)
+
+        def pair(group, pool):
+            a, b = rng.sample(pool if rng.random() < 0.8 else group, 2)
+            a, b = sorted((a, b), key=group.index)
+            return a, b
+
+        def equality():
+            if rng.random() < 0.85:
+                return eq[pair(ints, hot)]
+            return eq[pair(bools, hotb)]
+
+        def literal():
+            if rng.random() < 0.05:
+                return tok(rng.choice(refl), True)
+            if rng.random() < 0.75:
+                return tok(equality(), rng.random() < 0.75)
+            return tok(rng.choice(bools), rng.random() < 0.6)
+
+        def chain():
+            a, b, c = sorted(rng.sample(hot, 3), key=ints.index)
+            return eq[(a, c)], eq[(a, b)], eq[(b, c)]
+
+        master = None
+        if rng.random() < 0.3:
+            master = engines
+            engines += 1
+            lines.append(f"EQ new {master} - {rng.randint(0, 1)} {rng.randint(0, 1)} {rng.randint(0, 1)}")
+        e = engines
+        engines += 1
+        lines.append(f"EQ new {e} {'-' if master is None else master} {rng.randint(0, 1)} "
+                     f"{rng.randint(0, 1)} {int(rng.random() < 0.6)}")
+        proofs = rng.random() < 0.7
+        if proofs:
+            lines.append(f"EQ pfee {e}")
+        views = [e] if master is None else [e, master]
+        lines.append("EQ upush")
+        frames = [0]
+        asserted = []
+        for _ in range(rng.randint(30, 120)):
+            r = rng.random()
+            v = rng.choice(views)
+            if r < 0.28 and rng.random() < 0.4:
+                # a decision, which a conflict can undo
+                lines.append("EQ push")
+                frames[-1] += 1
+            if r < 0.22:
+                if proofs and rng.random() < 0.5:
+                    kind = rng.choice(["trans", "trust", "conj", "buffer", "gen"])
+                    if kind in ("trans", "buffer", "gen"):
+                        ac, ab, bc = chain()
+                        lines.append(f"EQ fact {e} {kind} {ac} 2 {ab} {bc}")
+                        asserted.append(tok(ac, True))
+                    else:
+                        # a fact is not among its own reasons
+                        lit = literal()
+                        exp = [x for x in (literal() for _ in range(rng.randint(0, 2))) if x != lit]
+                        lines.append(f"EQ fact {e} {kind} {lit} {len(exp)} " + " ".join(exp))
+                        asserted.append(lit)
+                else:
+                    a, pol = equality(), rng.random() < 0.75
+                    lines.append(f"EQ eq {e} {a} {int(pol)}")
+                    asserted.append(tok(a, pol))
+            elif r < 0.28:
+                a, pol = rng.choice(hotb), rng.random() < 0.6
+                lines.append(f"EQ pred {e} {a} {int(pol)}")
+                asserted.append(tok(a, pol))
+            elif r < 0.31:
+                lines.append(f"EQ add {e} {term()}")
+            elif r < 0.34:
+                t = rng.choice(preds) if rng.random() < 0.6 else equality()
+                lines.append(f"EQ trigpred {e} {t}")
+            elif r < 0.38:
+                lines.append(f"EQ trigterm {e} {term()} {rng.choice(tags)}")
+            elif r < 0.40:
+                lines.append(f"EQ trigrep {v} {term()} {rng.choice(tags)}")
+            elif r < 0.41:
+                lines.append(f"EQ reject {rng.randint(1, 4)}")
+            elif r < 0.49:
+                a, b = rng.sample(hot, 2) if rng.random() < 0.85 else rng.sample(bools, 2)
+                lines.append(f"EQ query {v} {a} {b}")
+            elif r < 0.57:
+                # mostly what was asserted lately, which may still hold
+                recent = [x for x in asserted[-8:] if int(x.lstrip("~")) in sides]
+                if recent and rng.random() < 0.6:
+                    x = rng.choice(recent)
+                    (a, b), pol = sides[int(x.lstrip("~"))], not x.startswith("~")
+                else:
+                    a, b = rng.sample(hot, 2) if rng.random() < 0.85 else rng.sample(hotb, 2)
+                    pol = rng.random() < 0.7
+                lines.append(f"EQ explain {e} {a} {b} {int(pol)}")
+            elif r < 0.60:
+                recent = [x for x in asserted[-8:] if int(x.lstrip("~")) in bools]
+                if recent and rng.random() < 0.6:
+                    x = rng.choice(recent)
+                    p, pol = int(x.lstrip("~")), not x.startswith("~")
+                else:
+                    p, pol = rng.choice(hotb), rng.random() < 0.6
+                lines.append(f"EQ explainpred {e} {p} {int(pol)}")
+            elif r < 0.63:
+                lines.append(f"EQ conflict {e}")
+            elif r < 0.65:
+                lines.append(f"EQ classes {v}")
+            elif r < 0.70:
+                lines.append("EQ push")
+                frames[-1] += 1
+            elif r < 0.74:
+                if frames[-1]:
+                    lines.append("EQ pop")
+                    frames[-1] -= 1
+            elif r < 0.76:
+                lines.append("EQ upush")
+                frames.append(0)
+            elif r < 0.78:
+                if len(frames) > 1:
+                    lines.append("EQ upop")
+                    frames.pop()
+            elif not proofs:
+                lines.append(f"EQ query {v} {term()} {term()}")
+            elif r < 0.85:
+                known = asserted[-6:]
+                lit = rng.choice(known) if known and rng.random() < 0.7 else literal()
+                lines.append(f"EQ pexplain {e} {lit}")
+                trusts += 1
+            elif r < 0.87:
+                lines.append(f"EQ pconflict {e}")
+                trusts += 1
+            elif r < 0.89:
+                exp = rng.sample(asserted[-6:], min(len(asserted[-6:]), rng.randint(0, 2)))
+                lines.append(f"EQ pconflictstep {e} {rng.choice(['step', 'gen'])} {len(exp)} " + " ".join(exp))
+                trusts += 1
+            elif r < 0.96:
+                kind = rng.choice(["trans", "trust", "gen"])
+                known = asserted[-6:]
+                if kind == "trans":
+                    ac, ab, bc = chain()
+                    conc, exp = str(ac), [str(ab), str(bc)]
+                    noExplain = [x for x in exp if rng.random() < 0.5]
+                elif rng.random() < 0.2:
+                    # a refutation of a single literal, which it leaves
+                    # unexplained
+                    lit = literal()
+                    conc, exp, noExplain = "F", [lit], [lit]
+                else:
+                    conc = "F" if rng.random() < 0.4 else literal()
+                    exp = rng.sample(known, min(len(known), rng.randint(0, 3)))
+                    fresh = [literal() for _ in range(rng.randint(0, 1))]
+                    exp += fresh
+                    # nor is the conclusion of a lemma among its premises
+                    exp = [x for x in exp if x != conc]
+                    fresh = [x for x in fresh if x != conc]
+                    noExplain = fresh + [x for x in exp if x not in fresh and rng.random() < 0.2]
+                lines.append(f"EQ plemma {e} {kind} {conc} {len(exp)} " + " ".join(exp)
+                             + f" {len(noExplain)} " + " ".join(noExplain))
+                trusts += 1
+            else:
+                lines.append(f"EQ trust {rng.randrange(trusts) if trusts else 0}")
+            last = lines[-1].split()[1]
+            if ((last in ("conflict", "pconflict", "pconflictstep", "plemma") and rng.random() < 0.8)
+                    or (last in ("eq", "pred", "fact") and rng.random() < 0.15)):
+                # the SAT solver backtracks from a conflict, if there is one
+                lines.append(f"EQ backtrack {e}")
+        for _ in range(len(frames) - 1):
+            lines.append("EQ upop")
+        lines.append("EQ upop")
+    return "".join(line.rstrip() + "\n" for line in lines)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, default=1)
@@ -6501,6 +6845,8 @@ def main():
                     help="compare context-dependent proof assembly, step buffers and generators")
     ap.add_argument("--proofs", action="store_true",
                     help="compare proof DAGs, assumption tracking, node management and checker dispatch")
+    ap.add_argument("--equality-engine", action="store_true",
+                    help="compare equality engines, their EqProof explanations and ProofEqEngine")
     ap.add_argument("--resources", action="store_true",
                     help="compare resource managers, their limits, terminators and listeners, and the statistics")
     ap.add_argument("--self-check", action="store_true",
@@ -6510,13 +6856,13 @@ def main():
     ap.add_argument("--timeout", type=int, default=300,
                     help="stop a side that runs longer than this many seconds")
     args = ap.parse_args()
-    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.quantifiers_rewriter, args.bv_inverter_utils, args.bv_inverter, args.proofs, args.proof_database, args.resources]) > 1:
+    if sum([args.evaluator, args.rewriter, args.uf_rewriter, args.bv_rules, args.bv_rewriter, args.poly_norm, args.arith_msum, args.arith_ordering, args.arith_node_utils, args.arith_addition, args.arith_atom, args.arith_rewriter, args.aci_norm, args.substitutions, args.arith_substitutions, args.arith_entail, args.words, args.regexp_entail, args.strings_utils, args.strings_rewriter, args.extended_rewriter, args.arrays_rewriter, args.sets_rewriter, args.datatypes_rewriter, args.quantifiers_attributes, args.quantifiers_utils, args.quantifiers_rewriter, args.bv_inverter_utils, args.bv_inverter, args.proofs, args.proof_database, args.resources, args.equality_engine]) > 1:
         ap.error("choose one comparison mode")
-    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.quantifiers_rewriter or args.bv_inverter_utils or args.bv_inverter or args.proofs or args.proof_database or args.resources
+    rewriting = args.rewriter or args.uf_rewriter or args.bv_rules or args.bv_rewriter or args.poly_norm or args.arith_msum or args.arith_ordering or args.arith_node_utils or args.arith_addition or args.arith_atom or args.arith_rewriter or args.aci_norm or args.substitutions or args.arith_substitutions or args.arith_entail or args.words or args.regexp_entail or args.strings_utils or args.strings_rewriter or args.extended_rewriter or args.arrays_rewriter or args.sets_rewriter or args.datatypes_rewriter or args.quantifiers_attributes or args.quantifiers_utils or args.quantifiers_rewriter or args.bv_inverter_utils or args.bv_inverter or args.proofs or args.proof_database or args.resources or args.equality_engine
     if args.self_check and not (rewriting and args.assertions):
         ap.error("--self-check requires a rewriting/arithmetic comparison mode, with --assertions")
     if rewriting and args.assertions and not args.self_check:
-        mode = "--proof-database" if args.proof_database else "--proofs" if args.proofs else "--quantifiers-rewriter" if args.quantifiers_rewriter else "--bv-inverter" if args.bv_inverter else "--bv-inverter-utils" if args.bv_inverter_utils else "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
+        mode = "--equality-engine" if args.equality_engine else "--proof-database" if args.proof_database else "--proofs" if args.proofs else "--quantifiers-rewriter" if args.quantifiers_rewriter else "--bv-inverter" if args.bv_inverter else "--bv-inverter-utils" if args.bv_inverter_utils else "--quantifiers-utils" if args.quantifiers_utils else "--quantifiers-attributes" if args.quantifiers_attributes else "--datatypes-rewriter" if args.datatypes_rewriter else "--sets-rewriter" if args.sets_rewriter else "--arrays-rewriter" if args.arrays_rewriter else "--resources" if args.resources else "--extended-rewriter" if args.extended_rewriter else "--strings-rewriter" if args.strings_rewriter else "--strings-utils" if args.strings_utils else "--regexp-entail" if args.regexp_entail else "--words" if args.words else "--arith-entail" if args.arith_entail else "--arith-substitutions" if args.arith_substitutions else "--substitutions" if args.substitutions else "--aci-norm" if args.aci_norm else "--arith-rewriter" if args.arith_rewriter else "--arith-atom" if args.arith_atom else "--arith-addition" if args.arith_addition else "--arith-node-utils" if args.arith_node_utils else "--arith-ordering" if args.arith_ordering else "--arith-msum" if args.arith_msum else "--poly-norm" if args.poly_norm else "--bv-rewriter" if args.bv_rewriter else "--bv-rules" if args.bv_rules else "--uf-rewriter" if args.uf_rewriter else "--rewriter"
         ap.error("rewriter assertions create additional terms and can change term ordering; "
                  f"compare with {mode} and run assertions with {mode} --assertions --self-check")
     # The reference must be cvc5 at the pin, and its build that commit's.
@@ -6571,7 +6917,8 @@ def main():
         cargo += ["--features", "assertions"]
     subprocess.run(cargo, cwd=ROOT, check=True)
     eikon = os.path.join(ROOT, "target", "release", "examples", "compare_nodes")
-    data = (proof_database_script(args.seed,args.count) if args.proof_database else
+    data = (equality_engine_script(args.seed, args.count) if args.equality_engine else
+            proof_database_script(args.seed,args.count) if args.proof_database else
             proofs_script(args.seed,args.count) if args.proofs else
             quantifiers_rewriter_script(args.seed, args.count) if args.quantifiers_rewriter else
             bv_inverter_script(args.seed, args.count) if args.bv_inverter else
@@ -6832,6 +7179,7 @@ def main():
           f"{sum(line.startswith(('GO ', 'GC ', 'GI ')) for line in lines)} indexed-operator conversions, "
           f"{sum(line.startswith('HM ') for line in lines)} operations on resource managers, "
           f"{sum(line.startswith(('PF ','PC ','PA ','PD ','DB ','PB ','PG ','TN ')) for line in lines)} proof framework operations, "
+          f"{sum(line.startswith('EQ ') for line in lines)} equality engine operations, "
           f"{inversion} safe BV inverter operations, {invertibility} invertibility conditions, {quantifierutils} quantifier utility operations, {quantifierattrs} quantifier attribute operations, {contexts} context operations, {pops} of them pops, "
           f"{freed} trackers freed, "
           f"{dropped} dropped, last id {last} after the first; "

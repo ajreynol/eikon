@@ -1339,6 +1339,8 @@ fn proofRuleOf(name: &str) -> ProofRule {
     }
 }
 
+#[path = "compare_nodes/equality.rs"]
+mod equality;
 #[path = "compare_nodes/proofs.rs"]
 mod proofs;
 
@@ -1347,6 +1349,7 @@ fn main() {
     let sm = nm.getSkolemManager();
     let mut live: Vec<Node> = Vec::new();
     let mut proofCases: Option<proofs::Cases> = None;
+    let mut equalityCases: Option<equality::Cases> = None;
     let mut arith_substitutions: Vec<ArithSubs> = Vec::new();
     let mut arith_entails: Vec<Option<ArithEntail>> = Vec::new();
     let mut regexp_entails: Vec<RegExpEntail> = Vec::new();
@@ -1387,6 +1390,11 @@ fn main() {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f[0].starts_with('c') || f[0].starts_with('k') {
             contextOp(&f, &live, &mut cs, &mut out);
+            continue;
+        }
+        if f[0] == "EQ" {
+            let e = equalityCases.get_or_insert_with(|| equality::Cases::new(&nm));
+            e.op(&f[1..], &live, &mut out);
             continue;
         }
         if matches!(f[0], "PF" | "PC" | "PA" | "PD" | "PB" | "DB" | "PG" | "TN") {

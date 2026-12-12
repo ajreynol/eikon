@@ -450,18 +450,26 @@ tests cover both differences from the pin.
 
 `EqProof::addToProof` accepts either orientation of equality to `false` when
 expanding a theory disequality. It also orients a substituted disequality
-before adding the final step. Eager proof tests reproduce both cases.
+before adding the final step. Eager proof tests reproduce both cases, and
+`--equality-engine` compiles cvc5's `eq_proof.cpp` with both changes.
 [Theory disequality](cvc5-changes.md#theory-disequality-expansion-misses-false-on-the-left) ·
 [Substitution orientation](cvc5-changes.md#reversed-disequality-substitution-builds-a-mismatched-trans-step)
 
 `ProofEqEngine` assembles each multi-step fact proof before lazy expansion,
 retains an explicit `true` scope for an unconditional conflict, and states a
 lemma concluding `false` as the negation `SCOPE` proves, `(not (not p))`
-rather than `p` when the only assumption is `(not p)`. Native tests
-reproduce all three cases; the third was reproduced on the pinned objects.
+rather than `p` when the only assumption is `(not p)`. It proves a
+reflexive literal it explains by `REFL`, where cvc5 leaves it open for the
+lazy proof to expand with the proof of a fact asserting it, which can bring
+that fact's premises into the explanation. Native tests reproduce all four
+cases; the third and fourth were reproduced on the pinned objects.
+`--equality-engine` compiles cvc5's `proof_equality_engine.cpp` with all
+four changes; without them, the pinned objects abort in `mkScope` on a free
+assumption within 100,000 operations of each of seeds 1 to 6.
 [Buffered facts](cvc5-changes.md#a-buffered-equality-engine-fact-leaves-helper-steps-open) ·
 [Conflict scope](cvc5-changes.md#an-unconditional-equality-engine-conflict-has-a-different-proof-conclusion) ·
-[Refuting lemma](cvc5-changes.md#a-refuting-equality-engine-lemma-has-a-different-proof-conclusion)
+[Refuting lemma](cvc5-changes.md#a-refuting-equality-engine-lemma-has-a-different-proof-conclusion) ·
+[Reflexive fact](cvc5-changes.md#a-reflexive-equality-engine-fact-leaks-its-premises)
 
 **eikon reports itself, not cvc5** (decided by an agent with the maintainer's
 leave, 2026-12-09). `--version`, `--copyright` and `--show-config` describe
@@ -1254,46 +1262,58 @@ compare. Meanwhile:
   checkers in eager mode, derives `false` from four clauses, checks the free
   assumptions, and discharges them with `SCOPE`.
 
-  The equality-engine core was compared directly against the pinned C++
-  objects on 62,436 commands across seeds 17, 12345 and 20261211. The
-  comparison checked term presence, representatives, equality and
-  disequality status, ordered explanations, and nested push and pop. Native
-  tests cover interpreted applications and explanations requested from
-  inside the constant-conflict callback.
+  `scripts/compare-nodes --equality-engine` compares the equality engine
+  (`src/theory/uf/equality_engine.{h,cpp}`, `equality_engine_notify.h`,
+  `equality_engine_types.h`), `EqProof` (`eq_proof.{h,cpp}`) and
+  `ProofEqEngine` (`proof_equality_engine.{h,cpp}`) with the pinned C++
+  objects, in scenarios over a fixed set of integer and Boolean terms:
+  applications of uninterpreted functions and a predicate, sums the engine
+  may evaluate, constants, and the equalities between them. Each scenario
+  makes engines, some the masters of others, with and without constants and
+  any terms as triggers and with `ADD` interpreted or not, and some with a
+  `ProofEqEngine`. It adds terms, trigger terms and predicates, asserts
+  equalities and predicates, and pushes and pops a SAT context inside a user
+  context. Compared exactly: term presence, representatives, equality and
+  disequality, classes and the order of their members, trigger
+  representatives, every notification in order (a callback may refuse), and
+  explanations, as lists of literals and as `EqProof` trees (rule,
+  conclusion, children). `addToProof` then builds a proof of each
+  explanation, whose conclusion and free assumptions are compared.
+  `ProofEqEngine` asserts facts by `TRANS` or `TRUST` steps, by a
+  conjunction, by a step buffer and by a generator, explains literals, and
+  makes conflicts and lemmas; their trust nodes are compared by kind, proven
+  formula, and the conclusion and free assumptions of their proof. Proof
+  text is not compared. The minimized scopes of conflicts and lemmas are
+  compared as sets, since cvc5 orders them by a hash set; their contents
+  depend on the steps `addToProof` chooses, which is why `eq_proof.rs` ports
+  `eq_proof.cpp` function for function.
 
-  A second comparison matched the pinned engine on 84,024 commands across
-  the same three seeds. It covered predicate and tagged-term notifications,
-  notification order, duplicate suppression, explanations queried inside
-  callbacks, callback rejection, trigger representatives, and nested pop.
+  The drivers ask only what cvc5's callers ask. An explanation is asked for
+  what holds, of an engine that is no other's master: a slave forwards its
+  merges to its master without reasons, and cvc5 asks masters for no
+  explanations. A theory in conflict, because its engine is inconsistent or
+  `ProofEqEngine` sent a conflict, asserts and explains nothing until the
+  SAT context is popped below the conflict (`Theory::check`,
+  `InferenceManagerBuffered::doPendingFacts`). This matters: a conflict's
+  explanation is added to `ProofEqEngine`'s lazy proof, in the SAT context,
+  and a later explanation at the same level can reuse its steps, leaking
+  premises; both cvc5 and eikon then abort. Facts are kept out of their own
+  reasons, and lemma conclusions out of their premises, as no caller makes
+  them. Explanations ask mostly for recently asserted literals, and most
+  conflicts are followed by a backtrack; on seed 9, 31 to 38% of the
+  explanations and 17 to 45% of the conflicts and lemmas were answered
+  rather than refused.
 
-  A third comparison matched pinned cvc5 on 65,428 commands across the same
-  seeds. It checked intermediate `EqProof` rules, conclusions, child and
-  premise order, and class traversal in both the local and master engines
-  across backtracking. Native tests also exercise interpreted evaluation and
-  n-ary congruence proofs. `EqProof::addToProof` reuses the UF and Boolean
-  rules and the rewrite-only forms of `MACRO_SR_PRED_INTRO` and
-  `MACRO_SR_PRED_TRANSFORM`. A comparison using the same command streams
-  matched checked conclusions and free assumptions modulo symmetry on
-  3,853 proofs. `ProofEqEngine` layers proof-producing fact assertions,
-  propagations, lemmas, and conflicts on the equality engine. It uses the
-  rewrite-only form of `MACRO_SR_PRED_ELIM` to turn contradictory literals
-  into `false`. Its fact proofs follow SAT backtracking and its closed trust
-  proofs follow user backtracking. In 128 scenarios with seed 17, pinned cvc5
-  matched the 512 scoped obligations and the SAT and user pop results.
-  That comparison predates two changes, which were checked with a direct
-  reproducer on the pinned objects instead: a reflexive equality is left to
-  `mkScope`, which justifies it with `MACRO_SR_PRED_INTRO` as in cvc5, and a
-  refuting lemma is stated as the negation `SCOPE` proves
-  ([Refuting lemma](cvc5-changes.md#a-refuting-equality-engine-lemma-has-a-different-proof-conclusion)).
-  Integration with the theory inference manager and proof postprocessor
-  remains ahead.
-
-  The equality-engine comparisons above were run with harnesses that are not
-  in the repository. Neither `scripts/compare-nodes` nor the daily plan
-  repeats them, and their results cannot be reproduced from this tree; the
-  native tests are what guards these files from regression. An
-  equality-engine mode for `scripts/compare-nodes`, covering the core,
-  notifications, `EqProof` and `ProofEqEngine`, remains ahead.
+  cvc5's `eq_proof.cpp` and `proof_equality_engine.cpp` are compiled with
+  the corrections listed in "What must match". On 2026-12-12, seeds 1 to 23
+  and 20261212 matched at 100,000 operations each (about two seconds per
+  run); `--assertions --self-check` passed on seeds 1, 9 and 20261212. The
+  mode is in the daily plan. Native tests also cover interpreted
+  evaluation, n-ary congruence proofs, and explanations requested from
+  inside the constant-conflict callback. `EqProof::addToProof` reuses the UF
+  and Boolean rules and the rewrite-only forms of `MACRO_SR_PRED_INTRO`,
+  `MACRO_SR_PRED_TRANSFORM` and `MACRO_SR_PRED_ELIM`. Integration with the
+  theory inference manager and proof postprocessor remains ahead.
 
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`,

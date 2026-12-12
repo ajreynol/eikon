@@ -45,7 +45,7 @@ fn checkEqProof(env: &Rc<Env>, proof: &EqProof, fact: &Node, allowed: &[Node]) {
     );
     let manager = Rc::new(ProofNodeManager::new(&nm, &options, &rewriter, &checker));
     let db = CDProof::new(&manager, None, "eq", true);
-    let result = proof.addToProof(&db).expect("equality proof conversion");
+    let result = proof.addToProof(&db, None, None);
     assert!(
         CDProof::isSame(&result, fact),
         "converted {result:?}, expected {fact:?}"
@@ -220,7 +220,7 @@ fn interpreted_applications_evaluate_again_after_pop() {
     assert_eq!(proof.d_id, MERGED_THROUGH_CONSTANTS);
     assert_eq!(proof.d_node, np.eqNode(&falsity));
     assert_eq!(proofAssumptions, [TNode::from(&p)]);
-    checkEqProof(&env, &proof, &np.notNode(), &[p.clone()]);
+    checkEqProof(&env, &proof, &np.notNode(), std::slice::from_ref(&p));
     context.pop();
     assert!(!ee.areEqual(&np, &falsity));
 

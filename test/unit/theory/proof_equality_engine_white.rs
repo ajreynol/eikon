@@ -134,10 +134,7 @@ fn fact_and_propagation_proofs_follow_different_contexts() {
     let prop = s.pfee.explain(&refl);
     assert_eq!(prop.getNode(), s.nm.mkConst(&true));
     let proof = checked(&prop, TrustNodeKind::PROP_EXP);
-    assert_eq!(
-        proof.getChildren()[0].getRule(),
-        ProofRule::MACRO_SR_PRED_INTRO
-    );
+    assert_eq!(proof.getChildren()[0].getRule(), ProofRule::REFL);
 }
 
 #[test]

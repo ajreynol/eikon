@@ -85,7 +85,10 @@ fn natural_deductions_and_cnf_clauses_are_sound_on_every_assignment() {
     ] {
         for rule in rules {
             sound(&checker, rule, std::slice::from_ref(&premise), &[], &a);
-            assert!(checker.check(rule, &[p.clone()], &[]).isNull(), "{rule}");
+            assert!(
+                checker.check(rule, std::slice::from_ref(p), &[]).isNull(),
+                "{rule}"
+            );
         }
     }
     for (formula, rules) in [
@@ -122,13 +125,28 @@ fn natural_deductions_and_cnf_clauses_are_sound_on_every_assignment() {
     ] {
         for rule in rules {
             sound(&checker, rule, &[], std::slice::from_ref(&formula), &a);
-            assert!(checker.check(rule, &[], &[p.clone()]).isNull(), "{rule}");
+            assert!(
+                checker.check(rule, &[], std::slice::from_ref(p)).isNull(),
+                "{rule}"
+            );
         }
     }
     for i in 0..3 {
         let index = nm.mkConstInt(&Rational::from(i));
-        sound(&checker, AND_ELIM, &[and.clone()], &[index.clone()], &a);
-        sound(&checker, NOT_OR_ELIM, &[or.notNode()], &[index.clone()], &a);
+        sound(
+            &checker,
+            AND_ELIM,
+            std::slice::from_ref(&and),
+            std::slice::from_ref(&index),
+            &a,
+        );
+        sound(
+            &checker,
+            NOT_OR_ELIM,
+            &[or.notNode()],
+            std::slice::from_ref(&index),
+            &a,
+        );
         sound(
             &checker,
             CNF_AND_POS,
@@ -139,7 +157,7 @@ fn natural_deductions_and_cnf_clauses_are_sound_on_every_assignment() {
         sound(&checker, CNF_OR_NEG, &[], &[or.clone(), index], &a);
     }
     sound(&checker, AND_INTRO, &a, &[], &a);
-    sound(&checker, SPLIT, &[], &[p.clone()], &a);
+    sound(&checker, SPLIT, &[], std::slice::from_ref(p), &a);
     sound(&checker, CONTRA, &[p.clone(), p.notNode()], &[], &a);
     sound(&checker, EQ_RESOLVE, &[p.clone(), equiv], &[], &a);
     sound(&checker, MODUS_PONENS, &[p.clone(), implies], &[], &a);
@@ -225,10 +243,17 @@ fn clause_sets_indices_and_ordered_premises_follow_the_rule_contracts() {
     let c = BoolProofRuleChecker::new(&nm);
     let [p, q, r] = atoms(&nm);
     let pp = p.orNode(&p);
-    assert_eq!(c.check(FACTORING, &[pp.clone()], &[]), p);
+    assert_eq!(c.check(FACTORING, std::slice::from_ref(&pp), &[]), p);
     assert!(c.check(FACTORING, &[p.orNode(&q)], &[]).isNull());
-    assert!(c.check(FACTORING, &[p.clone()], &[]).isNull());
-    assert_eq!(c.check(REORDERING, &[p.clone()], &[pp.clone()]), pp);
+    assert!(c.check(FACTORING, std::slice::from_ref(&p), &[]).isNull());
+    assert_eq!(
+        c.check(
+            REORDERING,
+            std::slice::from_ref(&p),
+            std::slice::from_ref(&pp)
+        ),
+        pp
+    );
     assert_eq!(
         c.check(REORDERING, &[p.orNode(&q)], &[q.orNode(&p)]),
         q.orNode(&p)
@@ -237,7 +262,7 @@ fn clause_sets_indices_and_ordered_premises_follow_the_rule_contracts() {
         c.check(REORDERING, &[p.orNode(&q)], &[p.orNode(&r)])
             .isNull()
     );
-    assert_eq!(c.check(AND_INTRO, &[p.clone()], &[]), p);
+    assert_eq!(c.check(AND_INTRO, std::slice::from_ref(&p), &[]), p);
     assert!(c.check(CONTRA, &[p.notNode(), p.clone()], &[]).isNull());
     assert!(
         c.check(EQ_RESOLVE, &[q.clone(), p.eqNode(&q)], &[])
@@ -259,9 +284,16 @@ fn clause_sets_indices_and_ordered_premises_follow_the_rule_contracts() {
         nm.mkConstInt(&Rational::from(1u64 << 32)),
         nm.mkConst(&true),
     ] {
-        assert!(c.check(AND_ELIM, &[and.clone()], &[bad.clone()]).isNull());
         assert!(
-            c.check(NOT_OR_ELIM, &[or.notNode()], &[bad.clone()])
+            c.check(
+                AND_ELIM,
+                std::slice::from_ref(&and),
+                std::slice::from_ref(&bad)
+            )
+            .isNull()
+        );
+        assert!(
+            c.check(NOT_OR_ELIM, &[or.notNode()], std::slice::from_ref(&bad))
                 .isNull()
         );
         assert!(
@@ -282,7 +314,7 @@ fn production_registration_dispatches_and_marks_trusted_placeholders() {
     c.clone().registerTo(&pc);
     let [p, _, _] = atoms(&nm);
     assert_eq!(
-        pc.checkDebug(SPLIT, &[], &[p.clone()], &Node::null()),
+        pc.checkDebug(SPLIT, &[], std::slice::from_ref(&p), &Node::null()),
         p.orNode(&p.notNode())
     );
     for rule in [RESOLUTION, CNF_AND_POS, CNF_ITE_NEG3] {

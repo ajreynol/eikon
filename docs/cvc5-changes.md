@@ -1967,3 +1967,36 @@ found; the reproducer calls `ProofEqEngine` directly.
 
 Suggested change and eikon behavior. Build the lemma with `exp.notNode()`, so
 it matches the conclusion of `SCOPE`; here the lemma is `(not (not p))`.
+
+## A reflexive equality-engine fact leaks its premises
+
+In an eager proof environment, with `b` not yet a term of the equality
+engine, call `ProofEqEngine::assertFact` for `(= b b)` with a `TRUST` step
+from the premise `(not p)`, then `ProofEqEngine::explain((= b b))`. The
+pinned build aborts in `mkScope`: "Generated a proof that is not closed by
+the scope: Free assumption: (not p_1)". `holds` is false while `b` has no
+term, so the fact is registered as a lazy step of `d_proof`. `explainWithProof`
+returns early for a reflexive equality and adds nothing, expecting `mkScope`
+to close it by rewriting to `true`, as it does when no fact was asserted
+(`explain((= a a))` gives `(=> true (= a a))` over `MACRO_SR_PRED_INTRO`).
+Here the lazy proof expands the leaf with the fact's own proof instead, so
+its premise becomes a free assumption that no explanation contains. The
+same function's opening comment describes this hazard for other internal
+facts.
+[Assert fact](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L48-L78) · [Holds](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L473-L490) · [Hazard comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L496-L500) · [Early return](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L509-L512) · [Scope check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L245-L246)
+
+Answers are not affected without proofs. With proofs, a caller would have to
+assert a reflexive equality as an internal fact, then explain it. Datatype
+unification asserts `(= s t)` only when `s` and `t` are not already equal
+([Unification](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L549-L554)).
+Strings drops only inferences that conclude `true`
+([Trivial test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/infer_info.cpp#L43-L47)).
+Whether a strings inference can conclude a reflexive equality has not been
+checked, and no SMT-LIB input reaching this case has been found. The
+reproducer calls `ProofEqEngine` directly, and `scripts/compare-nodes
+--equality-engine` reaches it with random facts.
+
+Suggested change and eikon behavior. Justify a positive reflexive equality in
+`explainWithProof` with a `REFL` step in `curr`, which the lazy proof uses
+instead of a generator. `explain((= a a))` then has a `REFL` step under its
+`true` scope.

@@ -1729,6 +1729,7 @@ static void resourceOp(std::istream& in,
 }
 
 #include "compare-proofs.inc"
+#include "compare-equality.inc"
 
 int main()
 {
@@ -1736,6 +1737,7 @@ int main()
   SkolemManager* sm = nm.getSkolemManager();
   std::vector<Node> live;
   std::unique_ptr<ProofCases> proofCases;
+  equality_cases::Cases* equalityCases = nullptr;
   std::vector<theory::arith::ArithSubs> arithSubstitutions;
   std::vector<std::unique_ptr<theory::strings::ArithEntail>> arithEntails;
   std::vector<std::unique_ptr<theory::strings::RegExpEntail>> regexpEntails;
@@ -1786,6 +1788,13 @@ int main()
     if (op[0] == 'c' || op[0] == 'k')
     {
       contextOp(op, in, live, cs);
+      continue;
+    }
+    if (op == "EQ")
+    {
+      // left to the end of the process: the engines outlive their uses
+      if (!equalityCases) equalityCases = new equality_cases::Cases(nm);
+      equalityCases->op(in, live);
       continue;
     }
     if(op=="PF" || op=="PC" || op=="PA" || op=="PD" || op=="PB" || op=="DB" || op=="PG" || op=="TN") {

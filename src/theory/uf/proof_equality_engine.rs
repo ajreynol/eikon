@@ -295,7 +295,19 @@ impl ProofEqEngine {
         let mut reasons = Vec::new();
         let proof = if atom.getKind() == Kind::EQUAL {
             if atom[0] == atom[1] {
-                // Left open: mkScope closes it by rewriting to true.
+                // cvc5 leaves a reflexive equality open, for the lazy proof to
+                // expand with the proof of a fact asserting it. See "A
+                // reflexive equality-engine fact leaks its premises".
+                if polarity {
+                    curr.addStep(
+                        lit,
+                        ProofRule::REFL,
+                        &[],
+                        &[Node::from(&atom[0])],
+                        true,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                }
                 return true;
             }
             let (lhs, rhs) = (&atom[0], &atom[1]);
@@ -330,7 +342,9 @@ impl ProofEqEngine {
                 assumps.push(reason);
             }
         }
-        proof.addToProof(curr).is_some()
+        // add the steps in the equality engine proof to the Proof
+        proof.addToProof(curr, None, None);
+        true
     }
 
     fn ensureProofForFact(

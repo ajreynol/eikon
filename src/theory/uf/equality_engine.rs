@@ -1808,7 +1808,7 @@ impl EqualityEngineState {
                 let children = interpreted
                     .begin()
                     .map(|child| {
-                        let id = self.getNodeId(&child);
+                        let id = self.getNodeId(child);
                         self.getExplanation_proof(id, self.find(id), equalities, cache)
                     })
                     .collect();

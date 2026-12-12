@@ -60,7 +60,7 @@ MODES=(evaluator rewriter uf-rewriter bv-rules bv-rewriter poly-norm
   words regexp-entail strings-utils strings-rewriter extended-rewriter
   arrays-rewriter sets-rewriter datatypes-rewriter quantifiers-attributes
   quantifiers-utils quantifiers-rewriter bv-inverter-utils bv-inverter
-  proofs proof-database resources)
+  proofs proof-database resources equality-engine)
 run scripts/compare-nodes --count "$COUNT" --seed "$SEED"
 for mode in "${MODES[@]}"; do
   run scripts/compare-nodes "--$mode" --count "$COUNT" --seed "$SEED"
