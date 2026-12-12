@@ -1715,7 +1715,11 @@ free nodes, eikon destroys in libc++'s order: `Drop` is written out where
 the derived order differs (a list truncated from the back, a hash map's
 element dropping its data before its key). src/context does so, and
 compare-nodes checks it with trackers. The term layer has not been audited
-for it yet.
+for it yet. A reference built with libstdc++, as `scripts/fetch-cvc5` builds
+it on Linux, destroys a vector's elements from the front, so there the
+comparisons that cross the 5000th zombie on purpose (`--substitutions` at
+100000 operations or more, for example) differ where the order shows; the
+daily validation runs on macOS.
 
 A parameter that C++ takes by value and the function assigns to is destroyed
 with the caller's full expression, not when the function returns, on the ABIs
