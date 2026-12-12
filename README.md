@@ -7,25 +7,56 @@ continues as the upstream solver.
 See also [telos](https://github.com/ajreynol/telos), a sibling port of cvc5
 to Lean focused on proving its solver answers correct.
 
+## Scope
+
+eikon targets cvc5's safe mode (`--safe-mode=safe`). Safe mode limits the
+input language and options to features with full proof and model support.
+It excludes expert options and theories such as floating-point arithmetic,
+finite fields, bags, and separation logic.
+
+The intended scope includes Booleans, uninterpreted functions, integer and
+real arithmetic, bit-vectors, arrays, inductive datatypes, strings and
+sequences, finite sets, and quantifiers, within safe mode's restrictions.
+The reference is a pinned revision of cvc5 1.5.0. See the
+[porting guide](docs/porting.md#the-reference) for the exact scope and revision.
+
 ## Design principles
 
-- **Safe Rust.** Use Rust to make the port memory-safe.
+- **Memory safety.** Write eikon's own code in safe Rust.
 - **Faithful port.** Preserve cvc5's code structure and behavior within the
-  scope of its safe mode.
-- **Verified proof checking.** Report `unsat` only after its proof is accepted by
-  the verified checker in [pathos](https://github.com/daniel-larraz/pathos).
+  scope of its safe mode. The goal is to return the same verdicts (`sat`,
+  `unsat`, or `unknown`) and models for the same inputs and options.
+- **Verified proof checking.** Report `unsat` only after a proof in cvc5's
+  CPC format passes the verified checker in [pathos](https://github.com/daniel-larraz/pathos).
+  The checker establishes that the proof's assumptions are unsatisfiable.
+  eikon is responsible for connecting those assumptions to the input. Model
+  validation follows cvc5's approach.
 
 ## Current state
 
-About 20% of the estimated porting work is complete. Solver verdicts and
-pathos integration are still ahead.
-See the [progress assessment](docs/porting.md#progress-assessment-2026-12-11)
-and [porting guide](docs/porting.md) for details. Findings are recorded in
+About 20% of the estimated work for the full safe-mode port is complete.
+The library can represent, evaluate, and simplify terms. Parts of equality
+reasoning and proof handling are also in place. Solver verdicts, end-to-end
+SMT-LIB support, and pathos integration are still ahead. See the
+[progress assessment](docs/porting.md#progress-assessment-2026-12-11).
+
+## Build and test
+
+Building requires Rust 1.100 or later and Python 3.11 or later (or an older
+Python with `tomli`). Build the library with `cargo build --locked` and run
+its unit tests with `cargo test --locked`.
+
+Differential tests compare ported components with the reference cvc5 build.
+The [porting guide](docs/porting.md#how-it-is-checked) describes the checks.
+Findings about upstream behavior are recorded in
 [notes for cvc5 maintainers](docs/cvc5-changes.md).
 
 ## The name
 
-The name comes from the Greek εἰκών, meaning “likeness” or “image.”
+From the Greek εἰκών, "likeness" or "image": the same solver rendered in
+another material, as a portrait is the same face in paint. In Platonic
+usage an εἰκών is an inferior copy, which is the risk of the project rather
+than its aim. In English it reads as *icon*.
 
 ## Licence
 
