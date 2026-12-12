@@ -74,6 +74,9 @@ rewriting, evaluation, resource accounting and separate SAT and user contexts.
 Logic names and theory inclusion (`src/theory/logic_info`) and the rewrite
 and substitution method IDs (`src/proof/method_id`) are ported. The solver's
 initialization and proof-producing rewriter are still in progress.
+The equality engine (`src/theory/uf/equality_engine`) now registers terms,
+closes congruence, explains equalities and disequalities, and backtracks with
+the SAT context. Trigger propagation and proof DAG construction remain ahead.
 The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).

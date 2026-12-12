@@ -1,6 +1,9 @@
 //! cvc5's `src/theory/uf/`, and its namespace
 //! `cvc5::internal::theory::uf`.
 
+pub mod equality_engine;
+pub mod equality_engine_notify;
+mod equality_engine_types;
 pub mod function_const;
 pub mod proof_checker;
 pub mod theory_uf_rewriter;

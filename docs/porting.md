@@ -1236,6 +1236,13 @@ compare. Meanwhile:
   checkers in eager mode, derives `false` from four clauses, checks the free
   assumptions, and discharges them with `SCOPE`.
 
+  The equality-engine core was compared directly against the pinned C++
+  objects on 62,436 commands across seeds 17, 12345 and 20261211. The
+  comparison checked term presence, representatives, equality and
+  disequality status, ordered explanations, and nested push and pop. Native
+  tests cover interpreted applications and explanations requested from
+  inside the constant-conflict callback.
+
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
@@ -2007,6 +2014,15 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   manager has a weak link from `Env`, since the solver's proof manager owns
   it. Boolean term skolems use the user context, so SAT backtracking leaves
   them registered and user backtracking restores their prior registration.
+- **Equality engine.** Vector indices name nodes, use-list entries and
+  explanation edges. Optional indices represent empty links. Context
+  counters restore first, then the pop callback rewinds the vectors and
+  lookup tables. One context-dependent entry stores the premises shared by
+  both directions of a disequality. Notification back-references are weak.
+  The engine finishes the relevant graph update and releases its mutable
+  borrow before each callback, so a constant-conflict handler can explain
+  the conflict immediately. Trigger ownership and master-engine forwarding
+  will be decided with their callers.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

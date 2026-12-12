@@ -1867,14 +1867,9 @@ matching conclusions in all four proof-check modes.
 
 ## Reparsing a logic name keeps old arithmetic settings
 
-`LogicInfo::setLogicString` clears the theory array and sharing count, then
-parses into the existing object. Some clauses set only the fields that the
-fresh string constructors would have initialized to false. For example,
-the `NRA` clause leaves `d_transcendentals` at its previous value when the
-next character is anything other than `T`.
-[Logic reset](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L458-L474) · [NRA clause](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L667-L679)
-
-Linked against the pinned safe build:
+`setLogicString` clears the theory list but can keep old arithmetic flags.
+On the pinned safe build, this prints `1 0` even though both objects describe
+`QF_NRA`. [Logic reset](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L458-L474) · [NRA clause](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L667-L679)
 
 ```cpp
 LogicInfo reused;
@@ -1885,23 +1880,14 @@ std::cout << reused.areTranscendentalsUsed() << ' '
           << fresh.areTranscendentalsUsed() << '\n';
 ```
 
-This prints `1 0`. Both objects return `QF_NRA` from `getLogicString`.
-The documented initialization should give the same result in both cases.
-Option defaults can consult `areTranscendentalsUsed`, although this reproducer
-exercises the internal API alone.
-
-Parse into the same initial state used by the string constructor, and install
-the result once parsing succeeds. Eikon does this. An exception leaves the
-previous logic available to the caller.
+Suggested change and Eikon behavior. Parse into a fresh state and install it
+after parsing succeeds.
 
 ## Disabling all theories unexpectedly locks the logic
 
-`LogicInfo::disableEverything` requires an unlocked object and assigns it
-from `LogicInfo("")`, whose constructor calls `lock`. The caller can no
-longer select a subset of theories without taking another unlocked copy.
-[Mutator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L748-L753) · [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L65-L80)
-
-Linked against the pinned safe build:
+`disableEverything` assigns from a constructor that locks the object. On the
+pinned safe build, this prints `1`, then `enableTheory` throws
+`IllegalArgumentException`. [Mutator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L748-L753) · [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L65-L80)
 
 ```cpp
 LogicInfo logic;
@@ -1910,9 +1896,5 @@ std::cout << logic.isLocked() << '\n';
 logic.enableTheory(theory::THEORY_UF);
 ```
 
-This prints `1`, then `enableTheory` throws `IllegalArgumentException`.
-The documented result of `disableEverything` is a propositional logic.
-The test at the pin explicitly calls `lock` after the mutator, so it misses
-the premature lock. Initialize the propositional logic on the unlocked
-object and let the caller lock it after selecting the remaining theories.
-Eikon does this. [Upstream unit test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/unit/theory/logic_info_white.cpp#L654-L660)
+Suggested change and Eikon behavior. Leave the logic unlocked so the caller
+can enable theories and then lock it.
