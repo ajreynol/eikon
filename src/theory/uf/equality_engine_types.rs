@@ -1,8 +1,7 @@
 //! Port of src/theory/uf/equality_engine_types.h.
 //!
-//! IDs index the engine's vectors and missing links use `Option`. The
-//! transitivity reason waits for EqProof. Cached disequalities own their
-//! premise lists, which removes the need for DisequalityReasonRef.
+//! IDs index the engine's vectors and missing links use `Option`. Cached
+//! disequalities own their premise lists, replacing DisequalityReasonRef.
 
 use crate::{Assert, Node, TNode};
 
@@ -12,12 +11,13 @@ pub(super) type EqualityEdgeId = usize;
 pub(super) type TriggerId = usize;
 pub(super) type EqualityPair = (EqualityNodeId, EqualityNodeId);
 
-#[derive(Clone, Copy)]
-pub(super) enum MergeReasonType {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeReasonType {
     MERGED_THROUGH_CONGRUENCE,
     MERGED_THROUGH_EQUALITY,
     MERGED_THROUGH_REFLEXIVITY,
     MERGED_THROUGH_CONSTANTS,
+    MERGED_THROUGH_TRANS,
 }
 
 pub(super) struct MergeCandidate {

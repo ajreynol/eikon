@@ -1248,6 +1248,13 @@ compare. Meanwhile:
   notification order, duplicate suppression, explanations queried inside
   callbacks, callback rejection, trigger representatives, and nested pop.
 
+  A third comparison matched pinned cvc5 on 65,428 commands across the same
+  seeds. It checked intermediate `EqProof` rules, conclusions, child and
+  premise order, and class traversal in both the local and master engines
+  across backtracking. Native tests also exercise interpreted evaluation and
+  n-ary congruence proofs. `EqProof::addToProof`, which expands these proofs
+  into `CDProof` steps, remains to be ported.
+
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
@@ -2029,8 +2036,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   back-references are weak.
   The engine finishes the relevant graph update and releases its mutable
   borrow before each callback, so a constant-conflict handler can explain
-  the conflict immediately. Master-engine forwarding will be decided with
-  its callers.
+  the conflict immediately. Its master engine is also a weak reference.
+  Class iterators return owned nodes and borrow the live class lists on each
+  advance. Equality proofs share immutable subproofs through `Rc`, and the
+  directed explanation cache records completed subproofs for reuse.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

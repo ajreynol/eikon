@@ -6,7 +6,9 @@ use std::rc::{Rc, Weak};
 use eikon::smt::env::Env;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::uf::equality_engine::EqualityEngine;
+use eikon::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIterator};
 use eikon::theory::uf::equality_engine_notify::EqualityEngineNotify;
+use eikon::theory::uf::equality_engine_types::MergeReasonType::*;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_UF, TheoryId};
 use eikon::{Kind, Node, NodeManager, Rational, TNode};
 
@@ -47,6 +49,13 @@ fn curried_congruence_disequality_and_nested_backtracking() {
     let mut assumptions = Vec::new();
     ee.explainLit(&deq, &mut assumptions);
     assert_eq!(assumptions, [TNode::from(&ac), TNode::from(&not_ab)]);
+    let mut proofAssumptions = Vec::new();
+    let proof = ee.explainEquality_proof(&c, &b, false, &mut proofAssumptions);
+    assert_eq!(proofAssumptions, assumptions);
+    assert_eq!(proof.d_id, MERGED_THROUGH_TRANS);
+    assert_eq!(proof.d_node, deq);
+    assert_eq!(proof.d_children[0].d_node, ac);
+    assert_eq!(proof.d_children[1].d_node, nm.mkConst(&false).eqNode(&ab));
     let mut reversed = Vec::new();
     ee.explainLit(&b.eqNode(&c).notNode(), &mut reversed);
     assert_eq!(reversed, assumptions);
@@ -59,6 +68,14 @@ fn curried_congruence_disequality_and_nested_backtracking() {
     let mut assumptions = Vec::new();
     ee.explainLit(&eq_apps, &mut assumptions);
     assert_eq!(assumptions, [TNode::from(&ac), TNode::from(&bd)]);
+    let mut proofAssumptions = Vec::new();
+    let proof = ee.explainEquality_proof(&fab, &fcd, true, &mut proofAssumptions);
+    assert_eq!(proofAssumptions, assumptions);
+    assert_eq!(proof.d_id, MERGED_THROUGH_CONGRUENCE);
+    assert_eq!(proof.d_node, eq_apps);
+    assert_eq!(proof.d_children[0].d_id, MERGED_THROUGH_CONGRUENCE);
+    assert!(proof.d_children[0].d_node.isNull());
+    assert_eq!(proof.d_children[1].d_node, d.eqNode(&b));
     assert!(ee.assertEquality(&eq_apps, false, &not_eq_apps));
     assert!(!ee.consistent());
     context.pop();
@@ -142,6 +159,11 @@ fn interpreted_applications_evaluate_again_after_pop() {
     assert!(ee.assertPredicate(&p, true, &p));
     assert!(ee.areEqual(&np, &falsity));
     assert_eq!(ee.mkExplainLit(&np.notNode()), p);
+    let mut proofAssumptions = Vec::new();
+    let proof = ee.explainPredicate_proof(&np, false, &mut proofAssumptions);
+    assert_eq!(proof.d_id, MERGED_THROUGH_CONSTANTS);
+    assert_eq!(proof.d_node, np.eqNode(&falsity));
+    assert_eq!(proofAssumptions, [TNode::from(&p)]);
     context.pop();
     assert!(!ee.areEqual(&np, &falsity));
 
@@ -377,4 +399,132 @@ fn constant_triggers_keep_their_tags_when_explicit_triggers_are_disabled() {
     ctx.pop();
     assert!(!ee.isTriggerTerm(&n, THEORY_UF));
     assert!(!ee.hasTerm(&one));
+}
+
+#[test]
+fn master_receives_proper_terms_and_merges_at_the_same_context_level() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let ctx = env.getContext();
+    let master = EqualityEngine::new(&env, &ctx, "master", None, false, false);
+    let local = EqualityEngine::new(&env, &ctx, "local", None, false, true);
+    local.setMasterEqualityEngine(Some(&master));
+    local.addFunctionKind(Kind::APPLY_UF, false, false);
+    let u = nm.mkSort();
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &u), None);
+    let a = NodeManager::mkDummySkolem("a", &u, None);
+    let b = NodeManager::mkDummySkolem("b", &u, None);
+    let fa = nm.mkNode(Kind::APPLY_UF, (&f, &a));
+    let fb = nm.mkNode(Kind::APPLY_UF, (&f, &b));
+    let ab = a.eqNode(&b);
+
+    local.addTerm(&fa);
+    assert!(local.hasTerm(&f));
+    assert!(master.hasTerm(&a) && master.hasTerm(&fa));
+    assert!(!master.hasTerm(&f));
+    ctx.push();
+    local.addTerm(&fb);
+    local.assertEquality(&ab, true, &ab);
+    assert!(master.areEqual(&a, &b) && master.areEqual(&fa, &fb));
+    ctx.pop();
+    assert!(master.hasTerm(&fa) && !master.hasTerm(&fb));
+    assert!(!master.hasTerm(&b));
+}
+
+#[test]
+fn class_iterators_follow_registration_and_circular_member_order() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let ctx = env.getContext();
+    let ee = EqualityEngine::new(&env, &ctx, "eq", None, false, false);
+    ee.addFunctionKind(Kind::APPLY_UF, false, false);
+    let u = nm.mkSort();
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &u), None);
+    let [a, b, c] = ["a", "b", "c"].map(|n| NodeManager::mkDummySkolem(n, &u, None));
+    let fa = nm.mkNode(Kind::APPLY_UF, (&f, &a));
+    let ab = a.eqNode(&b);
+    let ac = a.eqNode(&c);
+    ee.addTerm(&fa);
+    ee.addTerm(&b);
+    ee.addTerm(&c);
+
+    let truth = nm.mkConst(&true);
+    let falsity = nm.mkConst(&false);
+    assert_eq!(
+        EqClassesIterator::new(&ee).collect::<Vec<_>>(),
+        [
+            truth.clone(),
+            falsity.clone(),
+            a.clone(),
+            fa.clone(),
+            b.clone(),
+            c.clone()
+        ]
+    );
+    ctx.push();
+    ee.assertEquality(&ab, true, &ab);
+    ee.assertEquality(&ac, true, &ac);
+    assert_eq!(
+        EqClassesIterator::new(&ee).collect::<Vec<_>>(),
+        [truth, falsity, a.clone(), fa]
+    );
+    let mut members = EqClassIterator::new(&a, &ee);
+    assert_eq!(members.next(), Some(a.clone()));
+    assert_eq!(members.clone().collect::<Vec<_>>(), [c, b]);
+    assert_eq!(members.count(), 2);
+    ctx.pop();
+    assert_eq!(EqClassIterator::new(&a, &ee).collect::<Vec<_>>(), [a]);
+}
+
+#[test]
+fn explains_disequality_against_a_constant_with_both_required_steps() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
+    let x = NodeManager::mkDummySkolem("x", &nm.integerType(), None);
+    let one = nm.mkConstInt(&Rational::from(1));
+    let two = nm.mkConstInt(&Rational::from(2));
+    let xIsOne = x.eqNode(&one);
+    ee.assertEquality(&xIsOne, true, &xIsOne);
+    ee.addTerm(&two);
+    assert!(ee.areDisequal(&x, &two, true));
+    let mut reasons = Vec::new();
+    let proof = ee.explainEquality_proof(&x, &two, false, &mut reasons);
+    assert_eq!(reasons, [TNode::from(&xIsOne)]);
+    assert_eq!(proof.d_id, MERGED_THROUGH_TRANS);
+    assert_eq!(proof.d_node, x.eqNode(&two).notNode());
+    assert_eq!(proof.d_children[0].d_node, one.eqNode(&x));
+    assert_eq!(proof.d_children[1].d_id, MERGED_THROUGH_CONSTANTS);
+    assert_eq!(
+        proof.d_children[1].d_node,
+        two.eqNode(&one).eqNode(&nm.mkConst(&false))
+    );
+}
+
+#[test]
+fn reconstructs_nary_prefix_conclusions_when_they_are_well_formed() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
+    ee.addFunctionKind(Kind::OR, false, false);
+    let [p, q, r, s, t] = ["p", "q", "r", "s", "t"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let left = nm.mkOr(&[p.clone(), q.clone(), r.clone()]);
+    let right = nm.mkOr(&[p.clone(), s.clone(), t.clone()]);
+    let qs = q.eqNode(&s);
+    let rt = r.eqNode(&t);
+    ee.addTerm(&left);
+    ee.addTerm(&right);
+    ee.assertEquality(&qs, true, &qs);
+    ee.assertEquality(&rt, true, &rt);
+    let mut reasons = Vec::new();
+    let proof = ee.explainEquality_proof(&left, &right, true, &mut reasons);
+    assert_eq!(reasons, [TNode::from(&qs), TNode::from(&rt)]);
+    assert_eq!(proof.d_id, MERGED_THROUGH_CONGRUENCE);
+    assert_eq!(proof.d_node, left.eqNode(&right));
+    assert_eq!(
+        proof.d_children[0].d_node,
+        nm.mkOr(&[p.clone(), q]).eqNode(&nm.mkOr(&[p, s]))
+    );
+    assert!(proof.d_children[0].d_children[0].d_node.isNull());
 }

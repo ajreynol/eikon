@@ -76,8 +76,10 @@ and substitution method IDs (`src/proof/method_id`) are ported. The solver's
 initialization and proof-producing rewriter are still in progress.
 The equality engine (`src/theory/uf/equality_engine`) now registers terms,
 closes congruence, explains equalities and disequalities, and backtracks with
-the SAT context. It propagates predicate and tagged-term triggers. Master-engine
-forwarding and construction of equality proof DAGs remain ahead.
+the SAT context. It propagates predicate and tagged-term triggers, forwards
+terms and merges to a master engine, and exposes class iterators. It also
+reconstructs intermediate equality proofs (`EqProof`). Converting those proofs
+to checked proof steps (`CDProof`) remains ahead.
 The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).

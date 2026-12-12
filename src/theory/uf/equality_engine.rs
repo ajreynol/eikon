@@ -2,13 +2,14 @@
 //!
 //! Term registration, congruence closure, interpreted applications, triggers
 //! and the explanation graph. The engine restores its tables after the
-//! context restores their counters. Master forwarding and EqProof construction
-//! wait for their callers.
+//! context restores their counters. It can reconstruct intermediate EqProofs.
+//! The conversion to CDProof and solver proof generators wait for their ports.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
+use super::eq_proof::EqProof;
 use super::equality_engine_notify::EqualityEngineNotify;
 use super::equality_engine_types::*;
 use FunctionApplicationType::*;
@@ -18,12 +19,15 @@ use crate::context::cdhashmap::CDHashMap;
 use crate::context::cdo::CDO;
 use crate::context::context::{Context, ContextNotifyObj};
 use crate::expr::metakind::MetaKind;
+use crate::expr::metakind::metakind::getMinArityForKind;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::{THEORY_LAST, TheoryId, TheoryIdSet, TheoryIdSetUtil};
 use crate::util::hash::{HashMap, HashSet};
 use crate::util::statistics_stats::IntStat;
-use crate::{AlwaysAssert, Assert, Kind, KindMap, Node, NodeBuilder, TNode, Unreachable};
+use crate::{
+    AlwaysAssert, Assert, Kind, KindMap, Node, NodeBuilder, NodeManager, TNode, Unreachable,
+};
 
 struct Statistics {
     d_mergesCount: IntStat,
@@ -36,6 +40,27 @@ struct BfsData {
     d_edgeId: Option<EqualityEdgeId>,
     d_previousIndex: usize,
 }
+
+/// Walks the chosen explanation path from its target back to its source.
+struct ExplanationPath {
+    d_queue: Vec<BfsData>,
+    d_currentIndex: usize,
+    d_currentEdge: Option<EqualityEdgeId>,
+}
+
+impl Iterator for ExplanationPath {
+    type Item = (EqualityNodeId, EqualityEdgeId);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let edge = self.d_currentEdge?;
+        let current = &self.d_queue[self.d_currentIndex];
+        self.d_currentEdge = current.d_edgeId;
+        self.d_currentIndex = current.d_previousIndex;
+        Some((current.d_nodeId, edge))
+    }
+}
+
+type EqProofCache = HashMap<EqualityPair, Option<Rc<EqProof>>>;
 
 struct ScopedBool<'a> {
     d_watch: &'a Cell<bool>,
@@ -139,6 +164,7 @@ struct EqualityEngineState {
 /// Incremental congruence closure over registered terms.
 pub struct EqualityEngine {
     d_env: EnvObj,
+    d_masterEqualityEngine: RefCell<Option<Weak<EqualityEngine>>>,
     d_state: RefCell<EqualityEngineState>,
     d_done: CDO<bool>,
     d_notify: Option<Weak<dyn EqualityEngineNotify>>,
@@ -184,6 +210,7 @@ impl EqualityEngine {
         let nm = env.getNodeManager();
         let mut ee = Self {
             d_env: EnvObj::new(env),
+            d_masterEqualityEngine: RefCell::default(),
             d_state: RefCell::default(),
             d_done: CDO::new(context, Some(&false)),
             d_notify: None,
@@ -212,6 +239,20 @@ impl EqualityEngine {
         let contextNotify: Rc<dyn ContextNotifyObj> = ee.clone();
         context.addNotifyObjPost(Rc::downgrade(&contextNotify));
         ee
+    }
+
+    pub fn setMasterEqualityEngine(&self, master: Option<&Rc<EqualityEngine>>) {
+        let mut current = self.d_masterEqualityEngine.borrow_mut();
+        Assert!(current.is_none());
+        *current = master.map(Rc::downgrade);
+    }
+
+    fn masterEqualityEngine(&self) -> Option<Rc<EqualityEngine>> {
+        self.d_masterEqualityEngine.borrow().as_ref().map(|master| {
+            master
+                .upgrade()
+                .expect("master equality engine must outlive its clients")
+        })
     }
 
     fn notify(&self) -> Option<Rc<dyn EqualityEngineNotify>> {
@@ -374,6 +415,10 @@ impl EqualityEngine {
                 self.setTriggerTermSet(result, Rc::new(set));
             }
         }
+        let isInternal = self.d_state.borrow().d_isInternal[result];
+        if !isInternal && let Some(master) = self.masterEqualityEngine() {
+            master.addTermInternal(t, false);
+        }
         self.propagate();
         Assert!(self.d_state.borrow().getNodeId(t) == result);
     }
@@ -483,6 +528,45 @@ impl EqualityEngine {
         TNode::from(&state.d_nodes[representativeId])
     }
 
+    // Access for the iterator classes, which are friends of EqualityEngine in
+    // cvc5. Each advance reads the current class lists.
+    pub(super) fn getNextClass(&self, cursor: &mut EqualityNodeId) -> Option<Node> {
+        let state = self.d_state.borrow();
+        while *cursor < state.d_nodes.len() {
+            let id = *cursor;
+            *cursor += 1;
+            if !state.d_isInternal[id] && state.find(id) == id {
+                return Some(state.d_nodes[id].clone());
+            }
+        }
+        None
+    }
+
+    pub(super) fn getClassId(&self, rep: &TNode) -> EqualityNodeId {
+        let state = self.d_state.borrow();
+        let id = state.getNodeId(rep);
+        Assert!(state.find(id) == id && !state.d_isInternal[id]);
+        id
+    }
+
+    pub(super) fn getNextClassMember(
+        &self,
+        start: EqualityNodeId,
+        previous: Option<EqualityNodeId>,
+    ) -> Option<(EqualityNodeId, Node)> {
+        let state = self.d_state.borrow();
+        let Some(previous) = previous else {
+            return Some((start, state.d_nodes[start].clone()));
+        };
+        Assert!(state.find(previous) == start && !state.d_isInternal[previous]);
+        let mut id = state.d_equalityNodes[previous].d_nextId;
+        while state.d_isInternal[id] {
+            id = state.d_equalityNodes[id].d_nextId;
+        }
+        Assert!(state.find(id) == start);
+        (id != start).then(|| (id, state.d_nodes[id].clone()))
+    }
+
     fn backtrack(&self) {
         let mut state = self.d_state.borrow_mut();
         let assertedEqualitiesCount = *self.d_assertedEqualitiesCount.get();
@@ -580,6 +664,112 @@ impl EqualityEngine {
             Self::FALSE_ID
         };
         state.getExplanation(state.getNodeId(p), id, assertions, &mut HashSet::default());
+    }
+
+    /// Builds the intermediate EqProof for an equality or cached disequality.
+    pub fn explainEquality_proof(
+        &self,
+        t1: &TNode,
+        t2: &TNode,
+        polarity: bool,
+        equalities: &mut Vec<TNode>,
+    ) -> Rc<EqProof> {
+        let state = self.d_state.borrow();
+        let t1Id = state.getNodeId(t1);
+        let t2Id = state.getNodeId(t2);
+        let mut cache = EqProofCache::default();
+        if polarity {
+            return state.getExplanation_proof(t1Id, t2Id, equalities, &mut cache);
+        }
+        let d_node = t1.eqNode(t2).notNode();
+        let reason = self
+            .d_propagatedDisequalities
+            .find(&orderedPair(t1Id, t2Id))
+            .expect("disequality to explain must have stored premises");
+        let mut d_children = Vec::new();
+        for &(a, b) in reason.get().d_reasons.iter() {
+            if a == b {
+                continue;
+            }
+            let eqpc = state.getExplanation_proof(a, b, equalities, &mut cache);
+            if eqpc.d_id != MERGED_THROUGH_TRANS {
+                d_children.push(eqpc);
+                continue;
+            }
+            // Split null-conclusion congruences at the ends of the chain.
+            let mut ordered = VecDeque::new();
+            let mut split = false;
+            for child in &eqpc.d_children {
+                if child.d_id == MERGED_THROUGH_CONGRUENCE && child.d_node.isNull() {
+                    ordered.push_front(Rc::clone(&child.d_children[0]));
+                    ordered.push_back(Rc::clone(&child.d_children[1]));
+                    split = true;
+                } else {
+                    ordered.push_back(Rc::clone(child));
+                }
+            }
+            d_children.push(if split {
+                Rc::new(EqProof {
+                    d_id: eqpc.d_id,
+                    d_node: eqpc.d_node.clone(),
+                    d_children: ordered.into(),
+                })
+            } else {
+                eqpc
+            });
+        }
+        if d_children.is_empty() {
+            Assert!(t1.isConst() && t2.isConst());
+            return Rc::new(EqProof {
+                d_id: MERGED_THROUGH_CONSTANTS,
+                d_node,
+                d_children,
+            });
+        }
+        if let [only] = d_children.as_slice() {
+            // An equality x = c2 can justify x != c1 together with c1 != c2.
+            let cnode = &only.d_node;
+            let (c1, nc) = if t1.isConst() { (t1, t2) } else { (t2, t1) };
+            let c2 = if c1.isConst() && cnode.getKind() == Kind::EQUAL {
+                (0..2).find_map(|i| (cnode[i].isConst() && cnode[1 - i] == *nc).then(|| &cnode[i]))
+            } else {
+                None
+            };
+            let Some(c2) = c2 else {
+                return Rc::clone(only);
+            };
+            Assert!(c1.getType(None) == c2.getType(None));
+            d_children.push(Rc::new(EqProof {
+                d_id: MERGED_THROUGH_CONSTANTS,
+                d_node: c1.eqNode(c2).eqNode(&self.d_false),
+                d_children: Vec::new(),
+            }));
+        }
+        Rc::new(EqProof {
+            d_id: MERGED_THROUGH_TRANS,
+            d_node,
+            d_children,
+        })
+    }
+
+    pub fn explainPredicate_proof(
+        &self,
+        p: &TNode,
+        polarity: bool,
+        assertions: &mut Vec<TNode>,
+    ) -> Rc<EqProof> {
+        let state = self.d_state.borrow();
+        let constant = if polarity {
+            Self::TRUE_ID
+        } else {
+            Self::FALSE_ID
+        };
+        state.getExplanation_proof(
+            state.getNodeId(p),
+            constant,
+            assertions,
+            &mut EqProofCache::default(),
+        )
     }
 
     pub fn explainLit(&self, lit: &TNode, assumptions: &mut Vec<TNode>) {
@@ -827,7 +1017,7 @@ impl EqualityEngine {
             let Some(current) = self.d_state.borrow_mut().d_propagationQueue.pop_front() else {
                 return;
             };
-            let (t1, t2, conflict, notifyMerge, triggers, termMerge) = {
+            let (t1, t2, conflict, notifyMerge, triggers, termMerge, forward) = {
                 let mut state = self.d_state.borrow_mut();
                 let a = state.find(current.d_t1Id);
                 let b = state.find(current.d_t2Id);
@@ -852,6 +1042,8 @@ impl EqualityEngine {
                 let notifyMerge = !conflict
                     && class1 == state.find(state.getNodeId(&n1))
                     && class2 == state.find(state.getNodeId(&n2));
+                let forward = (!conflict && !state.d_isInternal[a] && !state.d_isInternal[b])
+                    .then_some((a, b));
                 let (triggers, termMerge) = if conflict {
                     (Vec::new(), None)
                 } else {
@@ -864,7 +1056,7 @@ impl EqualityEngine {
                         .set(&state.d_subtermEvaluates.len());
                     (triggers, termMerge)
                 };
-                (n1, n2, conflict, notifyMerge, triggers, termMerge)
+                (n1, n2, conflict, notifyMerge, triggers, termMerge, forward)
             };
             // The callback may query the committed graph and enqueue more work.
             if let Some(notify) = self.notify() {
@@ -876,6 +1068,16 @@ impl EqualityEngine {
             }
             if let Some(termMerge) = termMerge {
                 self.mergeTriggerTerms(termMerge);
+            }
+            if let Some((a, b)) = forward
+                && let Some(master) = self.masterEqualityEngine()
+            {
+                let (a, b) = {
+                    let state = self.d_state.borrow();
+                    (state.d_nodes[a].clone(), state.d_nodes[b].clone())
+                };
+                master.assertEqualityInternal(&a, &b, &TNode::null());
+                master.propagate();
             }
             self.propagateTriggers(triggers);
         }
@@ -1393,6 +1595,12 @@ impl EqualityEngineState {
         if !cache.insert(key) || t1Id == t2Id {
             return;
         }
+        for (current, edge) in self.getExplanationPath(t1Id, t2Id) {
+            self.explainEdge(current, &self.d_equalityEdges[edge], equalities, cache);
+        }
+    }
+
+    fn getExplanationPath(&self, t1Id: EqualityNodeId, t2Id: EqualityNodeId) -> ExplanationPath {
         let mut bfsQueue = vec![BfsData {
             d_nodeId: t1Id,
             d_edgeId: None,
@@ -1408,18 +1616,11 @@ impl EqualityEngineState {
                 let edge = &self.d_equalityEdges[edgeId];
                 if d_edgeId != Some(edgeId ^ 1) {
                     if edge.d_nodeId == t2Id {
-                        while let Some(id) = currentEdge {
-                            let current = &bfsQueue[currentIndex];
-                            self.explainEdge(
-                                current.d_nodeId,
-                                &self.d_equalityEdges[id],
-                                equalities,
-                                cache,
-                            );
-                            currentEdge = current.d_edgeId;
-                            currentIndex = current.d_previousIndex;
-                        }
-                        return;
+                        return ExplanationPath {
+                            d_queue: bfsQueue,
+                            d_currentIndex: currentIndex,
+                            d_currentEdge: currentEdge,
+                        };
                     }
                     bfsQueue.push(BfsData {
                         d_nodeId: edge.d_nodeId,
@@ -1470,6 +1671,161 @@ impl EqualityEngineState {
                 }
             }
             MERGED_THROUGH_EQUALITY => equalities.push(edge.d_reason.clone()),
+            MERGED_THROUGH_TRANS => {
+                Unreachable!("transitivity is an explanation, not a merge edge")
+            }
         }
+    }
+
+    /// Build the term corresponding to a full or partially curried endpoint.
+    fn buildEqConclusion(&self, id1: EqualityNodeId, id2: EqualityNodeId) -> Node {
+        let k1 = self.d_nodes[id1].getKind();
+        let k2 = self.d_nodes[id2].getKind();
+        if (self.d_isInternal[id1] || self.d_isInternal[id2])
+            && (k1 != k2
+                || matches!(
+                    k1,
+                    Kind::APPLY_UF
+                        | Kind::APPLY_CONSTRUCTOR
+                        | Kind::APPLY_SELECTOR
+                        | Kind::APPLY_TESTER
+                )
+                || !NodeManager::isNAryKind(k1))
+        {
+            return Node::null();
+        }
+        let endpoints = [id1, id2].map(|id| {
+            let node = &self.d_nodes[id];
+            if !self.d_isInternal[id] {
+                return node.clone();
+            }
+            let fullAppId = self.getNodeId(node);
+            Assert!(fullAppId > id);
+            let separation = self.d_nodes[id + 1..=fullAppId]
+                .iter()
+                .filter(|n| *n == node)
+                .count();
+            let numChildren = node.getNumChildren() - separation;
+            if numChildren < getMinArityForKind(k1) as usize {
+                return Node::null();
+            }
+            let children: Vec<_> = node.begin().take(numChildren).collect();
+            node.getNodeManager().mkNode(k1, children)
+        });
+        if endpoints.iter().any(|n| n.isNull()) {
+            Node::null()
+        } else {
+            endpoints[0].eqNode(&endpoints[1])
+        }
+    }
+
+    fn getExplanation_proof(
+        &self,
+        t1Id: EqualityNodeId,
+        t2Id: EqualityNodeId,
+        equalities: &mut Vec<TNode>,
+        cache: &mut EqProofCache,
+    ) -> Rc<EqProof> {
+        let key = (t1Id, t2Id);
+        if let Some(entry) = cache.get(&key) {
+            return Rc::clone(entry.as_ref().expect("recursive equality explanation"));
+        }
+        cache.insert(key, None);
+        let proof = if t1Id == t2Id {
+            let node = &self.d_nodes[t1Id];
+            let d_node = if self.d_isInternal[t1Id]
+                && node.getNumChildren() == 0
+                && !self.d_isConstant[t1Id]
+            {
+                Node::null()
+            } else {
+                Assert!(node.getKind() != Kind::BUILTIN);
+                node.eqNode(node)
+            };
+            Rc::new(EqProof {
+                d_id: MERGED_THROUGH_REFLEXIVITY,
+                d_node,
+                d_children: Vec::new(),
+            })
+        } else {
+            let mut d_children: Vec<_> = self
+                .getExplanationPath(t1Id, t2Id)
+                .map(|(current, id)| {
+                    self.explainEdge_proof(current, &self.d_equalityEdges[id], equalities, cache)
+                })
+                .collect();
+            if d_children.len() == 1 {
+                d_children.pop().unwrap()
+            } else {
+                Rc::new(EqProof {
+                    d_id: MERGED_THROUGH_TRANS,
+                    d_node: self.buildEqConclusion(t1Id, t2Id),
+                    d_children,
+                })
+            }
+        };
+        cache.insert(key, Some(Rc::clone(&proof)));
+        proof
+    }
+
+    fn explainEdge_proof(
+        &self,
+        current: EqualityNodeId,
+        edge: &EqualityEdge,
+        equalities: &mut Vec<TNode>,
+        cache: &mut EqProofCache,
+    ) -> Rc<EqProof> {
+        let target = edge.d_nodeId;
+        let a = &self.d_nodes[current];
+        let b = &self.d_nodes[target];
+        let (d_node, d_children) = match edge.d_mergeType {
+            MERGED_THROUGH_CONGRUENCE => {
+                let f1 = self.d_applications[current].unwrap().d_original;
+                let f2 = self.d_applications[target].unwrap().d_original;
+                let left = self.getExplanation_proof(f1.d_a, f2.d_a, equalities, cache);
+                let right = self.getExplanation_proof(f1.d_b, f2.d_b, equalities, cache);
+                let node = if self.d_congruenceKinds.test(a.getKind()) {
+                    self.buildEqConclusion(current, target)
+                } else {
+                    Assert!(a.getKind() == Kind::EQUAL);
+                    Node::null()
+                };
+                (node, vec![left, right])
+            }
+            MERGED_THROUGH_REFLEXIVITY => {
+                let id = if current == EqualityEngine::TRUE_ID {
+                    target
+                } else {
+                    current
+                };
+                let eq = self.d_applications[id].unwrap().d_original;
+                // The source flattens this reflexivity step into its child.
+                return self.getExplanation_proof(eq.d_a, eq.d_b, equalities, cache);
+            }
+            MERGED_THROUGH_CONSTANTS => {
+                let (interpreted, constant) = if a.isConst() { (b, a) } else { (a, b) };
+                let node = interpreted.eqNode(constant);
+                let children = interpreted
+                    .begin()
+                    .map(|child| {
+                        let id = self.getNodeId(&child);
+                        self.getExplanation_proof(id, self.find(id), equalities, cache)
+                    })
+                    .collect();
+                (node, children)
+            }
+            MERGED_THROUGH_EQUALITY => {
+                equalities.push(edge.d_reason.clone());
+                (b.eqNode(a), Vec::new())
+            }
+            MERGED_THROUGH_TRANS => {
+                Unreachable!("transitivity is an explanation, not a merge edge")
+            }
+        };
+        Rc::new(EqProof {
+            d_id: edge.d_mergeType,
+            d_node,
+            d_children,
+        })
     }
 }
