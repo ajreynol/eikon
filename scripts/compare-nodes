@@ -5786,6 +5786,59 @@ def proof_database_script(seed,count):
             lines.append("DB push");steps(rng.randint(2,6));rewrite_all();lines.append("DB pop");rewrite_all()
         steps(rng.randint(1,4));rewrite_all()
         lines.extend(["PC reset"]+[f"PC register {r} normal" for r in framework])
+    def seq_cases(i):
+        # A sequence of conversion generators (TConvSeqProofGenerator). Its
+        # components are conversion generators that pre-rewrite a term once
+        # at the root, so that each converts a registered term exactly to its
+        # target, and table generators, given a proof of each of their steps.
+        # Proofs are asked only of conversions registered with the sequence,
+        # and of ranges in which some step changes the term.
+        k=1+i%3;comps=[];fresh=iter(range(10**6))
+        for j in range(k):
+            if rng.random()<0.75:
+                g=len(gens);gens.append(None);comps.append(("conv",g))
+                lines.append(f"PG conv 1 ONCE {rng.choice(['STATIC','NEVER'])} 0 0 seqc_{i}_{j}")
+            else:comps.append(("table",table()))
+        sq=len(gens);gens.append(None);lines.append(f"PG seq seq_{i} {k} "+" ".join(str(g) for _,g in comps))
+        fn=node(f"S ts_{i}_f FII")
+        def term():
+            x=node(f"S ts_{i}_{next(fresh)} I")
+            return n("APPLY_UF",fn,x) if rng.random()<0.3 else x
+        def chain():
+            cterms=[term()]
+            for kind,g in comps:
+                cur=cterms[-1]
+                if rng.random()<0.6:
+                    nxt=term()
+                    if kind=="conv":lines.append(f"PG rw {g} {cur} {nxt} 1 0 trust {rng.choice(['THEORY_LEMMA','SUBS_MAP'])}")
+                    else:
+                        eq=n("EQUAL",cur,nxt);lines.append(f"PG set {g} {eq} "+str(pf(f"PF trusted SUBS_MAP {eq} 0 0")))
+                    cterms.append(nxt)
+                else:cterms.append(cur)
+            return cterms
+        def changes(cterms):return [j for j in range(k) if cterms[j]!=cterms[j+1]]
+        def sequence(cterms):
+            t=tn(f"PG seqtrust {sq} {k+1} "+" ".join(map(str,cterms)));tq(t,cterms[0]!=cterms[-1])
+            return t
+        def ranges(cterms):
+            # subsequences with a change, after their steps are registered
+            for _ in range(2):
+                a=rng.randrange(k);b=rng.randrange(a,k)
+                if any(a<=j<=b for j in changes(cterms)):
+                    queries(pf(f"PG seqsub {sq} "+str(n("EQUAL",cterms[a],cterms[b+1]))+f" {a} {b}"))
+        for _ in range(4):
+            cterms=chain();sequence(cterms)
+            if len(changes(cterms))>1:
+                queries(pf(f"PG get {sq} "+str(n("EQUAL",cterms[0],cterms[-1]))));ranges(cterms)
+            elif changes(cterms):
+                # one step: the component proves it; register it here too
+                j=changes(cterms)[0];lines.append(f"PG seqreg {sq} {cterms[j]} {cterms[j+1]} {j}")
+                lines.append(f"PG seqreg {sq} {cterms[0]} {cterms[0]} 0")
+                queries(pf(f"PG get {sq} "+str(n("EQUAL",cterms[0],cterms[-1]))));ranges(cterms)
+        cterms=chain()
+        if len(changes(cterms))>1:
+            lines.append("DB push");sequence(cterms);queries(pf(f"PG get {sq} "+str(n("EQUAL",cterms[0],cterms[-1]))))
+            lines.append("DB pop");sequence(cterms);queries(pf(f"PG get {sq} "+str(n("EQUAL",cterms[0],cterms[-1]))))
     def trust_cases(i):
         g=len(gens);gens.append(None);bound=i%2;lines.append(f"PG eager {bound} eager_{i}")
         p,q,r=[node(f"S eager_{i}_{v} B")for v in "pqr"]
@@ -5948,6 +6001,7 @@ def proof_database_script(seed,count):
         lazy_cases(i)
         trust_cases(i)
         conv_cases(i)
+        seq_cases(i)
         i+=1
     return "\n".join(lines)+"\n"
 

@@ -456,6 +456,7 @@
 #include "proof/proof_rule_checker.h"
 
 #include "proof/conv_proof_generator.h"
+#include "proof/conv_seq_proof_generator.h"
 #include "smt/model.h"
 #include "theory/datatypes/sygus_datatype_utils.h"
 #include "theory/type_enumerator.h"

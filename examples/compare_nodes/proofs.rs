@@ -6,6 +6,7 @@ use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
 use eikon::proof::buffered_proof_generator::BufferedProofGenerator;
 use eikon::proof::conv_proof_generator::{TConvCachePolicy, TConvPolicy, TConvProofGenerator};
+use eikon::proof::conv_seq_proof_generator::TConvSeqProofGenerator;
 use eikon::proof::eager_proof_generator::EagerProofGenerator;
 use eikon::proof::lazy_proof::LazyCDProof;
 use eikon::proof::lazy_proof_chain::LazyCDProofChain;
@@ -136,6 +137,7 @@ enum Generator {
     Eager(Rc<EagerProofGenerator>),
     Trust(Rc<TrustProofGenerator>),
     Conv(Rc<TConvProofGenerator>),
+    Seq(Rc<TConvSeqProofGenerator>),
 }
 impl Generator {
     fn generator(&self) -> &dyn ProofGenerator {
@@ -146,6 +148,7 @@ impl Generator {
             Self::Eager(g) => g.as_ref(),
             Self::Trust(g) => g.as_ref(),
             Self::Conv(g) => g.as_ref(),
+            Self::Seq(g) => g.as_ref(),
         }
     }
     fn shared(&self) -> Rc<dyn ProofGenerator> {
@@ -156,6 +159,7 @@ impl Generator {
             Self::Eager(g) => g.clone(),
             Self::Trust(g) => g.clone(),
             Self::Conv(g) => g.clone(),
+            Self::Seq(g) => g.clone(),
         }
     }
 }
@@ -831,6 +835,39 @@ impl Cases {
                         Some(f[6] == "1"),
                     );
                     self.generators.push(Generator::Conv(Rc::new(g)));
+                }
+                "seq" => {
+                    let ts: Vec<Rc<dyn ProofGenerator>> = f[4..4 + ix(3)]
+                        .iter()
+                        .map(|s| self.generators[s.parse::<usize>().unwrap()].shared())
+                        .collect();
+                    let g = TConvSeqProofGenerator::new(&self.pnm, &ts, &self.context, Some(f[2]));
+                    self.generators.push(Generator::Seq(Rc::new(g)));
+                }
+                "seqreg" | "seqsub" | "seqtrust" => {
+                    let Generator::Seq(sq) = &self.generators[ix(2)] else {
+                        panic!("sequence generator required")
+                    };
+                    let sq = sq.clone();
+                    match f[1] {
+                        "seqreg" => sq.registerConvertedTerm(&term(f[3]), &term(f[4]), ix(5)),
+                        "seqsub" => {
+                            match sq.getSubsequenceProofFor(&term(f[3]), ix(4), ix(5)) {
+                                Some(p) => {
+                                    let id = self.id(&p);
+                                    writeln!(out, "pf= n{id}").unwrap();
+                                    self.proofs.push(p);
+                                }
+                                None => writeln!(out, "pf= null").unwrap(),
+                            }
+                            return;
+                        }
+                        _ => {
+                            let cterms: Vec<Node> =
+                                f[4..4 + ix(3)].iter().map(|s| term(s)).collect();
+                            self.trusts.push(sq.mkTrustRewriteSequence(&cterms));
+                        }
+                    }
                 }
                 "rw" | "has" | "rewriting" => {
                     let Generator::Conv(c) = &self.generators[ix(2)] else {

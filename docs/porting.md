@@ -1232,8 +1232,8 @@ compare. Meanwhile:
   checker. The rest of the corpus uses the same small callbacks as `--proofs`
   to test assembly independently of production rule-checker coverage. The
   source checkout is untouched. This mode supports `--assertions --self-check`.
-  The sequence conversion generator, the remaining production rule handlers,
-  serialization and pathos integration remain ahead.
+  The remaining production rule handlers, serialization and pathos
+  integration remain ahead.
 
   The same mode also compares `LazyCDProof` and `LazyCDProofChain`
   (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks
@@ -1279,6 +1279,18 @@ compare. Meanwhile:
   assertions require. Every step is one its checker accepts: with
   assertions, a cached proof is checked again when it is added. For that
   the scenario registers cvc5's UF checker for the congruence rules.
+
+  The sequence of conversion generators (`src/proof/conv_seq_proof_generator`)
+  shares the corpus as well. Its one to three components are conversion
+  generators that pre-rewrite a registered term once, or table generators
+  holding a proof of each of their steps. Each scenario converts chains of
+  terms through the components and makes a trust node of each chain. That
+  node's generator is the sequence when several steps changed the term, the
+  one component when one did, and none when none did. The scenarios ask the
+  sequence for proofs of whole chains and of subsequences, including
+  conversions registered one by one, and register a chain again after a pop
+  has removed it. cvc5's default of no context cannot work, so eikon
+  requires one (cvc5-changes.md, "Code that nothing reaches").
 
   The built-in checker registers `ASSUME`, `SCOPE`, `EVALUATE`,
   `DISTINCT_VALUES`, `ACI_NORM`, `ABSORB` and `THEORY_REWRITE`. Macro

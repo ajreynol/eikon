@@ -255,6 +255,14 @@ struct ProofCases {
         else{std::string tid;in>>tid;std::vector<Node>args{mkTrustId(&nm,trustIdOf(tid)),a.eqNode(b)};
           if(kind=="rule")c->addRewriteStep(a,b,cvc5::ProofRule::TRUST,{},args,pre!=0,tctx);else c->addRewriteStep(a,b,ProofStep(cvc5::ProofRule::TRUST,{},args),pre!=0,tctx);}
       }
+      else if(action=="seq"){std::string name;size_t k,x;in>>name>>k;std::vector<ProofGenerator*>ts;for(size_t j=0;j<k;++j){in>>x;ts.push_back(generators[x].get());}
+        generators.push_back(std::make_unique<TConvSeqProofGenerator>(&pnm,ts,&dbContext,name));}
+      else if(action=="seqreg"||action=="seqsub"||action=="seqtrust"){
+        in>>g;auto* sq=dynamic_cast<TConvSeqProofGenerator*>(generators[g].get());if(!sq)throw std::runtime_error("sequence generator required");
+        if(action=="seqreg"){std::string t,sv;size_t index;in>>t>>sv>>index;sq->registerConvertedTerm(term(t),term(sv),index);}
+        else if(action=="seqsub"){size_t start,end;in>>fact>>start>>end;Pf p=sq->getSubsequenceProofFor(term(fact),start,end);if(!p){std::cout<<"pf= null\n";return;}std::cout<<"pf= n"<<id(p)<<"\n";proofs.push_back(p);return;}
+        else{size_t k;std::string x;in>>k;std::vector<Node>cterms;for(size_t j=0;j<k;++j){in>>x;cterms.push_back(term(x));}trusts.push_back(sq->mkTrustRewriteSequence(cterms));}
+      }
       else if(action=="set"||action=="unset"||action=="calls"){in>>g;auto* t=dynamic_cast<TableGenerator*>(generators[g].get());if(!t)throw std::runtime_error("table generator required");if(action=="calls"){std::cout<<"calls=";for(auto& n:t->calls)std::cout<<" "<<n.getId();std::cout<<"\n";return;}in>>fact;if(action=="set"){size_t p;in>>p;t->proofs[term(fact)]=proofs[p];}else t->proofs.erase(term(fact));}
       else if(action=="enabled"){int enabled;in>>enabled;opts.write_smt().produceProofs=enabled!=0;}
       else if(action=="closed"||action=="proof-closed"){std::string target,s;in>>target>>fact;std::vector<Node>allowed;while(in>>s)allowed.push_back(term(s));if(action=="closed")pfgEnsureClosedWrt(opts,term(fact),target=="-"?nullptr:generators[std::stoul(target)].get(),allowed,"fixture","fixture",false);else pfnEnsureClosedWrt(opts,proofs[std::stoul(target)].get(),allowed,"fixture","fixture");}

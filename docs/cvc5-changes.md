@@ -1329,6 +1329,18 @@ equalities above and what they are rewritten to under the same values.
   formula removal, the theory preprocessor, the relevance manager and the
   relevant domain) call only `pushInitial`, the other pushes, `pop`, `empty`
   and `getCurrent`.
+- The default context of `TConvSeqProofGenerator`, none
+  ([conv_seq_proof_generator.h:40-47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/conv_seq_proof_generator.h#L40-L47)),
+  which its comment says makes the class context-independent. It cannot:
+  the constructor gives the context to its map of converted terms
+  ([conv_seq_proof_generator.cpp:26](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/conv_seq_proof_generator.cpp#L26)),
+  and a context-dependent object asserts that its context is not null and
+  then reads it
+  ([context.cpp:258-263](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.cpp#L258-L263)).
+  The one user passes the user context
+  ([theory_preprocessor.cpp:65-66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_preprocessor.cpp#L65-L66)).
+  The default should go, or the class should keep a context of its own for
+  it, as `CDProof` does.
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1347,9 +1359,11 @@ options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
 `d_thisCallResourceBudget`, `getResourceRemaining`, the four resources,
 `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
-`computeNodeHash`, and `clear`, `size` and `getCurrentNode` of `TCtxStack`; the others are in files it has not ported yet. It keeps
-the maps of kinds and the three extended rewrites, which are unreachable only
-because of what other code does today. It also keeps the generator's branch,
+`computeNodeHash`, `clear`, `size` and `getCurrentNode` of `TCtxStack`,
+and the default context of `TConvSeqProofGenerator`, which it requires;
+the others are in files it has not ported yet. It keeps the maps of kinds
+and the three extended rewrites, which are unreachable only because of what
+other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,
 and passes it the file name.
 
