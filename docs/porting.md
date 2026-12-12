@@ -124,6 +124,16 @@ developer finds everything else where cvc5 has it. In detail:
 
   to `(P (bvadd b (bvneg a)))`, while `--cegqi-bv` and
   `--var-ent-eq-elim-quant` are refused for lacking proof support.
+- **Logic-name spellings.** The safe binary accepts logic declarations that
+  name disabled theories and checks their use when it sees terms. `LogicInfo`
+  accepts the `FP`, `FF` and `SEP_` spellings and keeps their requirements on
+  supported theories (`FP` adds BV, `SEP_` adds UF and sets). Comparisons and
+  sharing counts describe the theories built by eikon. `ALL` and `HORN`
+  enable all of those theories. The arithmetic `T` suffix remains available
+  because admitted logic names use it and `SetDefaults` reads it even in safe
+  mode. The term layer excludes transcendental operators. `HO_` and `C`
+  logic requests are rejected at logic-name parsing, where the cvc5 solver
+  rejects them when initializing UF.
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
   `set.card` (bounded integers under finite model finding), `int.pow2`,
@@ -428,6 +438,12 @@ matched once upstream fixes them (the pinned commit is one such fix).
 input in scope, eikon reports one, but its message, and for an input out of
 scope its point, may differ. The same holds for other minor details of
 output, which are decided as they come up and recorded here.
+
+`LogicInfo::setLogicString` installs the new logic after successful parsing.
+`disableEverything` resets to an unlocked propositional logic. The native
+tests cover both differences from the pin.
+[Logic parsing](cvc5-changes.md#reparsing-a-logic-name-keeps-old-arithmetic-settings) ·
+[Logic locking](cvc5-changes.md#disabling-all-theories-unexpectedly-locks-the-logic)
 
 **eikon reports itself, not cvc5** (decided by an agent with the maintainer's
 leave, 2026-12-09). `--version`, `--copyright` and `--show-config` describe
@@ -1977,6 +1993,18 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   points to without owning it, its listeners and its parent, are `Weak`s: one
   that is gone is not notified, or asks for nothing. cvc5 would use a
   dangling pointer there.
+- **Solver environment.** The solver owns `Env` and `EnvObj` holds a weak
+  reference to it. Callers borrow the options briefly through the shared
+  options handle. `getLogicInfo` returns the shared logic for the current
+  initialization, and `setLogicInfo` replaces that value. The proof node
+  manager has a weak link from `Env`, since the solver's proof manager owns
+  it. Boolean term skolems use the user context, so SAT backtracking leaves
+  them registered and user backtracking restores their prior registration.
+- **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
+  `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
+  implements `PartialOrd`, with incomparable logics yielding `None`.
+  `MethodId` keeps cvc5's encoding and declines unknown integer values at
+  decoding, as the other proof identifiers do.
 - Rewriter cache tags use const generic integers for `TheoryId`'s payload, since a
   user-defined type cannot be a const generic on stable Rust. Their lazy
   attribute ids are indexed by `(pre, theoryId)`: a static in a generic impl
@@ -2038,9 +2066,10 @@ Open, each to be settled before eikon first answers `unsat`:
 - how "no other path" is checked. One cheap way is a result type whose
   `unsat` can be built only from pathos's `correct`, which keeps the
   argument inside one module;
-- the pathos pin, and whether the CPC that the pinned cvc5 writes is the CPC
-  that pathos checks. At pathos `b0c45276` (2026-12-07) pathos checks CPC as
-  logos `c88e4c2d` defines it; that has not been compared with what cvc5 at
-  the pin writes.
+- the pathos pin and CPC compatibility across safe mode. A smoke check with
+  pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5
+  safe build with MiniSat: a Boolean resolution proof, UF congruence, and a
+  UF conflict explained by theory propagation. The checks exercised the
+  pathos CPC front end.
 
 `sat` and `unknown` carry no guarantee from pathos.

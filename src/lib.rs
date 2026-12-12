@@ -54,6 +54,7 @@ pub use crate::proof::unsat_core::UnsatCore;
 pub use crate::theory::builtin::abstract_type::{AbstractType, AbstractTypeHashFunction};
 pub use crate::theory::builtin::generic_op::{GenericOp, GenericOpHashFunction};
 pub use crate::theory::datatypes::project_op::{ProjectOp, ProjectOpHashFunction};
+pub use crate::theory::logic_info::LogicInfo;
 pub use crate::util::bitvector::{
     BitVector, BitVectorBit, BitVectorBitHashFunction, BitVectorExtract,
     BitVectorExtractHashFunction, BitVectorHashFunction, BitVectorRepeat, BitVectorRotateLeft,

@@ -68,6 +68,11 @@ The Boolean and UF proof-rule checkers (`src/theory/{booleans,uf}/proof_checker`
 are ported, including resolution, Boolean deductions, CNF clauses, equality,
 congruence and unsigned BV conversion bounds. The other rule
 checkers, remaining generators, serialization and theory solvers remain ahead.
+The solver environment (`src/smt/env`, `env_obj`) now shares options,
+rewriting, evaluation, resource accounting and separate SAT and user contexts.
+Logic names and theory inclusion (`src/theory/logic_info`) and the rewrite
+and substitution method IDs (`src/proof/method_id`) are ported. The solver's
+initialization and proof-producing rewriter are still in progress.
 The full safe-mode port is estimated at
 about 20% complete (15–25%); see the
 [progress assessment](docs/porting.md#progress-assessment-2026-12-11).

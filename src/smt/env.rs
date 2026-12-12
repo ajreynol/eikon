@@ -1,0 +1,281 @@
+//! Port of src/smt/env.{h,cpp}.
+//!
+//! The solver environment owns the contexts and shared rewriting, evaluation,
+//! options, and resource state. The solver registers the theory rewriters.
+//! Proof-manager setup, proof-producing rewriting, top-level substitutions,
+//! shutdown, and plugin support wait for their respective ports. The oracle
+//! checker and separation-logic heap are excluded by safe mode.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+use crate::base::configuration::Configuration;
+use crate::base::ostream::ostream;
+use crate::base::output::null_os;
+use crate::context::cdhashset::CDHashSet;
+use crate::context::context::{Context, UserContext};
+use crate::options::base_options::{OutputTag, stringToOutputTag};
+use crate::options::smt_options::ProofMode;
+use crate::proof::method_id::MethodId;
+use crate::proof::proof_node_manager::ProofNodeManager;
+use crate::theory::evaluator::Evaluator;
+use crate::theory::rewriter::Rewriter;
+use crate::theory::theory::Theory;
+use crate::theory::{THEORY_BOOL, THEORY_UF, TheoryId};
+use crate::util::hash::HashMap;
+use crate::util::resource_manager::ResourceManager;
+use crate::util::statistics_registry::StatisticsRegistry;
+use crate::{
+    Assert, CardinalityClass, LogicInfo, Node, NodeManager, Options, TNode, TypeNode, Unhandled,
+    isCardinalityClassFinite,
+};
+
+pub struct Env {
+    // Context-dependent values drop before their contexts. The rewriter drops
+    // before the resource manager, and both drop before the statistics registry.
+    d_boolTermSkolems: CDHashSet<Node>,
+    d_nm: Rc<NodeManager>,
+    d_context: Rc<Context>,
+    d_userContext: Rc<UserContext>,
+    d_proofNodeManager: RefCell<Weak<ProofNodeManager>>,
+    d_rewriter: Rc<Rewriter>,
+    d_evalRew: Evaluator,
+    d_eval: Evaluator,
+    d_logic: RefCell<Rc<LogicInfo>>,
+    d_options: Rc<RefCell<Options>>,
+    d_resourceManager: Rc<ResourceManager>,
+    d_statisticsRegistry: Rc<StatisticsRegistry>,
+    d_uninterpretedSortOwner: Cell<TheoryId>,
+}
+
+impl Env {
+    pub fn new(nm: &NodeManager, opts: Option<&Options>) -> Rc<Self> {
+        let d_context = Context::new();
+        let d_userContext = UserContext::new();
+        let d_rewriter = Rewriter::new(nm);
+        let mut options = Options::default();
+        if let Some(opts) = opts {
+            options.copyValues(opts);
+        }
+        let d_statisticsRegistry = Rc::new(StatisticsRegistry::new(
+            Some(options.base().statisticsInternal),
+            Some(options.base().statisticsAll),
+            None,
+        ));
+        let alphaCard = Some(options.strings().stringsAlphaCard as u32);
+        let d_evalRew = Evaluator::new(Some(&d_rewriter), alphaCard);
+        let d_eval = Evaluator::new(None, alphaCard);
+        d_statisticsRegistry
+            .registerTimer("global::totalTime", None)
+            .start();
+        let d_options = Rc::new(RefCell::new(options));
+        let d_resourceManager = Rc::new(ResourceManager::new(&d_statisticsRegistry, &d_options));
+        d_rewriter.setResourceManager(Some(Rc::clone(&d_resourceManager)));
+        Rc::new(Self {
+            d_boolTermSkolems: CDHashSet::new(&d_userContext),
+            d_nm: nm.this(),
+            d_context,
+            d_userContext,
+            d_proofNodeManager: RefCell::default(),
+            d_rewriter,
+            d_evalRew,
+            d_eval,
+            d_logic: RefCell::new(Rc::new(LogicInfo::new())),
+            d_options,
+            d_resourceManager,
+            d_statisticsRegistry,
+            d_uninterpretedSortOwner: Cell::new(THEORY_UF),
+        })
+    }
+
+    pub fn getNodeManager(&self) -> Rc<NodeManager> {
+        Rc::clone(&self.d_nm)
+    }
+
+    /// The setup steps whose dependencies are available. The solver owns its
+    /// proof node manager and supplies it after configuring its options.
+    pub fn finishInit(&self, pnm: Option<&Rc<ProofNodeManager>>) {
+        if let Some(pnm) = pnm {
+            Assert!(self.getProofNodeManager().is_none());
+            *self.d_proofNodeManager.borrow_mut() = Rc::downgrade(pnm);
+        }
+        let options = self.d_options.borrow();
+        self.d_statisticsRegistry
+            .setStatsAll(options.base().statisticsAll);
+        self.d_statisticsRegistry
+            .setStatsInternal(options.base().statisticsInternal);
+    }
+
+    pub fn getContext(&self) -> Rc<Context> {
+        Rc::clone(&self.d_context)
+    }
+
+    pub fn getUserContext(&self) -> Rc<UserContext> {
+        Rc::clone(&self.d_userContext)
+    }
+
+    pub fn getProofNodeManager(&self) -> Option<Rc<ProofNodeManager>> {
+        self.d_proofNodeManager.borrow().upgrade()
+    }
+
+    pub fn isProofProducing(&self) -> bool {
+        self.getProofNodeManager().is_some()
+    }
+
+    pub fn isSatProofProducing(&self) -> bool {
+        self.isProofProducing() && self.d_options.borrow().smt().proofMode != ProofMode::PP_ONLY
+    }
+
+    pub fn isTheoryProofProducing(&self) -> bool {
+        self.isProofProducing()
+            && matches!(
+                self.d_options.borrow().smt().proofMode,
+                ProofMode::FULL | ProofMode::FULL_STRICT
+            )
+    }
+
+    pub fn getRewriter(&self) -> Rc<Rewriter> {
+        Rc::clone(&self.d_rewriter)
+    }
+
+    pub fn getEvaluator(&self, useRewriter: bool) -> &Evaluator {
+        if useRewriter {
+            &self.d_evalRew
+        } else {
+            &self.d_eval
+        }
+    }
+
+    pub fn getLogicInfo(&self) -> Rc<LogicInfo> {
+        Rc::clone(&self.d_logic.borrow())
+    }
+
+    /// Replace the active logic during solver initialization.
+    pub fn setLogicInfo(&self, logic: LogicInfo) {
+        Assert!(logic.isLocked());
+        *self.d_logic.borrow_mut() = Rc::new(logic);
+    }
+
+    pub fn getStatisticsRegistry(&self) -> Rc<StatisticsRegistry> {
+        Rc::clone(&self.d_statisticsRegistry)
+    }
+
+    pub fn getOptions(&self) -> Rc<RefCell<Options>> {
+        Rc::clone(&self.d_options)
+    }
+
+    pub fn getResourceManager(&self) -> Rc<ResourceManager> {
+        Rc::clone(&self.d_resourceManager)
+    }
+
+    pub fn isOutputOn(&self, tag: OutputTag) -> bool {
+        self.d_options.borrow().base().outputTagHolder[tag as usize]
+    }
+
+    pub fn isOutputOn_name(&self, tag: &str) -> bool {
+        self.isOutputOn(stringToOutputTag(tag))
+    }
+
+    pub fn output_name(&self, tag: &str) -> Rc<RefCell<dyn ostream>> {
+        self.output(stringToOutputTag(tag))
+    }
+
+    pub fn output(&self, tag: OutputTag) -> Rc<RefCell<dyn ostream>> {
+        if self.isOutputOn(tag) {
+            self.d_options.borrow().base().out.star()
+        } else {
+            null_os()
+        }
+    }
+
+    pub fn isVerboseOn(&self, level: i64) -> bool {
+        !Configuration::isMuzzledBuild() && self.d_options.borrow().base().verbosity >= level
+    }
+
+    pub fn verbose(&self, level: i64) -> Rc<RefCell<dyn ostream>> {
+        if self.isVerboseOn(level) {
+            self.d_options.borrow().base().err.star()
+        } else {
+            null_os()
+        }
+    }
+
+    pub fn warning(&self) -> Rc<RefCell<dyn ostream>> {
+        self.verbose(0)
+    }
+
+    pub fn evaluate(&self, n: &TNode, args: &[Node], vals: &[Node], useRewriter: bool) -> Node {
+        self.getEvaluator(useRewriter).eval(n, args, vals, None)
+    }
+
+    pub fn evaluate_visited(
+        &self,
+        n: &TNode,
+        args: &[Node],
+        vals: &[Node],
+        visited: &HashMap<Node, Node>,
+        useRewriter: bool,
+    ) -> Node {
+        self.getEvaluator(useRewriter)
+            .eval(n, args, vals, Some(visited))
+    }
+
+    pub fn rewriteViaMethod(&self, n: &TNode, idr: MethodId) -> Node {
+        match idr {
+            MethodId::RW_REWRITE => self.d_rewriter.rewrite(n),
+            MethodId::RW_EXT_REWRITE => self.d_rewriter.extendedRewrite(n, Some(false)),
+            MethodId::RW_EXT_REWRITE_AGG => self.d_rewriter.extendedRewrite(n, Some(true)),
+            MethodId::RW_REWRITE_EQ_EXT => self.d_rewriter.rewriteEqualityExt(n),
+            MethodId::RW_EVALUATE => self.evaluate(n, &[], &[], false),
+            MethodId::RW_IDENTITY => Node::from(n),
+            _ => Unhandled!("Env::rewriteViaMethod: no rewriter for {idr}"),
+        }
+    }
+
+    pub fn isFiniteType(&self, tn: &TypeNode) -> bool {
+        self.isFiniteCardinalityClass(tn.getCardinalityClass())
+    }
+
+    pub fn isFiniteCardinalityClass(&self, cc: CardinalityClass) -> bool {
+        isCardinalityClassFinite(cc, self.d_options.borrow().quantifiers().finiteModelFind)
+    }
+
+    pub fn isFirstClassType(&self, tn: &TypeNode) -> bool {
+        // re-first-class is an expert option fixed to false in safe mode.
+        !tn.isRegExp() && tn.isFirstClass()
+    }
+
+    pub fn setUninterpretedSortOwner(&self, theory: TheoryId) {
+        self.d_uninterpretedSortOwner.set(theory);
+    }
+
+    pub fn getUninterpretedSortOwner(&self) -> TheoryId {
+        self.d_uninterpretedSortOwner.get()
+    }
+
+    pub fn theoryOf(&self, tn: &TypeNode) -> TheoryId {
+        Theory::theoryOf(tn, Some(self.getUninterpretedSortOwner()))
+    }
+
+    pub fn theoryOf_node(&self, node: &TNode) -> TheoryId {
+        let tid = Theory::theoryOf_node(
+            node,
+            Some(self.d_options.borrow().theory().theoryOfMode),
+            Some(self.getUninterpretedSortOwner()),
+        );
+        if tid == THEORY_BOOL && self.isBooleanTermSkolem(node) {
+            THEORY_UF
+        } else {
+            tid
+        }
+    }
+
+    pub fn registerBooleanTermSkolem(&self, k: &Node) {
+        Assert!(k.isVar());
+        self.d_boolTermSkolems.insert(k);
+    }
+
+    pub fn isBooleanTermSkolem(&self, k: &TNode) -> bool {
+        k.isVar() && self.d_boolTermSkolems.contains(&Node::from(k))
+    }
+}

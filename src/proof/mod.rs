@@ -5,6 +5,7 @@ pub mod buffered_proof_generator;
 pub mod eager_proof_generator;
 pub mod lazy_proof;
 pub mod lazy_proof_chain;
+pub mod method_id;
 pub mod proof;
 pub mod proof_checker;
 pub mod proof_ensure_closed;

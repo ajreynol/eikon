@@ -64,6 +64,7 @@ mod theory {
     mod evaluator_white;
     mod extended_rewrite_white;
     mod inference_id_black;
+    mod logic_info_white;
     mod quantifiers_attributes_white;
     mod quantifiers_rewriter_white;
     mod quantifiers_utils_white;
@@ -104,5 +105,6 @@ mod proof_foundations;
 
 mod lazy_proofs;
 mod proof_database;
+mod solver_environment;
 mod trust_proofs;
 mod uf_proofs;
