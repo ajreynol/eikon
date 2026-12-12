@@ -1229,6 +1229,13 @@ compare. Meanwhile:
   guarantee. The rule callbacks remain fixtures, and pathos acceptance is
   still required for every emitted `unsat`.
 
+  The built-in checker registers `ASSUME`, `SCOPE`, `EVALUATE`,
+  `DISTINCT_VALUES`, `ACI_NORM`, `ABSORB` and `THEORY_REWRITE`. Macro
+  rewrites and trusted placeholders retain their cvc5 registration levels.
+  The native Boolean refutation test uses the production Boolean and built-in
+  checkers in eager mode, derives `false` from four clauses, checks the free
+  assumptions, and discharges them with `SCOPE`.
+
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
@@ -2027,7 +2034,13 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   managers and the equality engine hold pointers or references to one
   another. (A helper that points back to its owner only to be called by it,
   `OptionsHandler`, and the rewriter with the utilities that call it, are
-  decided, above.)
+  decided, above.) In particular, the equality engine inserts a proof edge
+  before notifying the central equality manager of a constant conflict.
+  The manager immediately asks the same equality engine to explain it.
+  Preserve that ordering and leave the explanation graph accessible during
+  the callback.
+  [Merge](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L2259-L2276) ·
+  [Conflict callback](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L309-L325)
 - **A case of inheritance** that the rule above does not cover: a
   `dynamic_cast` to a derived class. (An override that calls the version of
   a class it derives from, concrete or the trait's own, is decided, among
@@ -2069,7 +2082,7 @@ Open, each to be settled before eikon first answers `unsat`:
 - the pathos pin and CPC compatibility across safe mode. A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5
   safe build with MiniSat: a Boolean resolution proof, UF congruence, and a
-  UF conflict explained by theory propagation. The checks exercised the
-  pathos CPC front end.
+  UF conflict explained by theory propagation. The pathos CPC front end
+  rejected the Boolean proof after one assumption was replaced.
 
 `sat` and `unknown` carry no guarantee from pathos.

@@ -66,8 +66,9 @@ and trusted-step generation (`src/proof/trust_node`, `trust_id`,
 are ported, including the previously deferred trusted-step wrappers.
 The Boolean and UF proof-rule checkers (`src/theory/{booleans,uf}/proof_checker`)
 are ported, including resolution, Boolean deductions, CNF clauses, equality,
-congruence and unsigned BV conversion bounds. The other rule
-checkers, remaining generators, serialization and theory solvers remain ahead.
+congruence and unsigned BV conversion bounds. The built-in proof checker
+handles scope, evaluation, normalization and named theory rewrites.
+The remaining rules, generators, serialization and theory solvers are ahead.
 The solver environment (`src/smt/env`, `env_obj`) now shares options,
 rewriting, evaluation, resource accounting and separate SAT and user contexts.
 Logic names and theory inclusion (`src/theory/logic_info`) and the rewrite

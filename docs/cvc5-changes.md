@@ -216,8 +216,9 @@ argument and drop it in safe and stable builds, as `IllegalChecker` already
 does. Don't print the "already its current value" remark for an option that
 `setDefaultsPre` fixes.
 
-eikon has not ported these messages yet. When it does, it prints them
-without the hints, and without the remark.
+Eikon rejects higher-order and cardinality constraint logic names when it
+parses them. Those diagnostics omit the unusable option hints. The other
+messages will follow the same convention as their checks are ported.
 
 ## Kinds that nothing builds
 
