@@ -1243,6 +1243,11 @@ compare. Meanwhile:
   tests cover interpreted applications and explanations requested from
   inside the constant-conflict callback.
 
+  A second comparison matched the pinned engine on 84,024 commands across
+  the same three seeds. It covered predicate and tagged-term notifications,
+  notification order, duplicate suppression, explanations queried inside
+  callbacks, callback rejection, trigger representatives, and nested pop.
+
   `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
   `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
@@ -2017,12 +2022,15 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
 - **Equality engine.** Vector indices name nodes, use-list entries and
   explanation edges. Optional indices represent empty links. Context
   counters restore first, then the pop callback rewinds the vectors and
-  lookup tables. One context-dependent entry stores the premises shared by
-  both directions of a disequality. Notification back-references are weak.
+  lookup tables. One context-dependent entry stores the premises and tags
+  shared by both directions of a disequality. Immutable `Rc` trigger sets
+  replace the packed allocator. The update log restores earlier sets and
+  callback preparation keeps the sets it needs alive. Notification
+  back-references are weak.
   The engine finishes the relevant graph update and releases its mutable
   borrow before each callback, so a constant-conflict handler can explain
-  the conflict immediately. Trigger ownership and master-engine forwarding
-  will be decided with their callers.
+  the conflict immediately. Master-engine forwarding will be decided with
+  its callers.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

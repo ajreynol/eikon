@@ -1,9 +1,9 @@
 //! Port of src/theory/uf/equality_engine.{h,cpp}.
 //!
-//! Term registration, congruence closure, interpreted applications and the
-//! explanation graph. The engine restores its tables after the context has
-//! restored their counters. Trigger sets, master forwarding and EqProof
-//! construction wait for their callers.
+//! Term registration, congruence closure, interpreted applications, triggers
+//! and the explanation graph. The engine restores its tables after the
+//! context restores their counters. Master forwarding and EqProof construction
+//! wait for their callers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -20,6 +20,7 @@ use crate::context::context::{Context, ContextNotifyObj};
 use crate::expr::metakind::MetaKind;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
+use crate::theory::{THEORY_LAST, TheoryId, TheoryIdSet, TheoryIdSetUtil};
 use crate::util::hash::{HashMap, HashSet};
 use crate::util::statistics_stats::IntStat;
 use crate::{AlwaysAssert, Assert, Kind, KindMap, Node, NodeBuilder, TNode, Unreachable};
@@ -54,6 +55,59 @@ struct EqualityEdge {
     d_reason: TNode,
 }
 
+/// Two consecutive entries watch the two sides of a single trigger.
+struct Trigger {
+    d_classId: EqualityNodeId,
+    d_nextTrigger: Option<TriggerId>,
+    d_info: TriggerInfo,
+}
+
+#[derive(Clone, Default)]
+struct PropagatedDisequality {
+    d_tags: TheoryIdSet,
+    d_reasons: Rc<[EqualityPair]>,
+}
+
+#[derive(Default, Clone)]
+struct TriggerTermSet {
+    d_tags: TheoryIdSet,
+    d_triggers: Vec<EqualityNodeId>,
+}
+
+impl TriggerTermSet {
+    fn getTrigger(&self, tag: TheoryId) -> Option<EqualityNodeId> {
+        TheoryIdSetUtil::setContains(tag, self.d_tags)
+            .then(|| self.d_triggers[TheoryIdSetUtil::setIndex(tag, self.d_tags)])
+    }
+
+    fn insert(&mut self, tag: TheoryId, id: EqualityNodeId) {
+        Assert!(self.getTrigger(tag).is_none());
+        self.d_tags = TheoryIdSetUtil::setInsert(tag, self.d_tags);
+        self.d_triggers
+            .insert(TheoryIdSetUtil::setIndex(tag, self.d_tags), id);
+    }
+}
+
+struct TriggerSetUpdate {
+    d_classId: EqualityNodeId,
+    d_oldValue: Option<Rc<TriggerTermSet>>,
+}
+
+struct TaggedEquality {
+    d_equalityId: EqualityNodeId,
+    d_triggerSet: Rc<TriggerTermSet>,
+    d_lhs: bool,
+}
+
+/// The trigger sets and disequalities seen before the class lists are spliced.
+struct TriggerTermMerge {
+    d_classId: EqualityNodeId,
+    d_class1: Option<Rc<TriggerTermSet>>,
+    d_class2: Option<Rc<TriggerTermSet>>,
+    d_class1Disequalities: Vec<TaggedEquality>,
+    d_class2Disequalities: Vec<TaggedEquality>,
+}
+
 #[derive(Default)]
 struct EqualityEngineState {
     d_congruenceKinds: KindMap,
@@ -69,6 +123,10 @@ struct EqualityEngineState {
     d_assertedEqualities: Vec<Option<EqualityPair>>,
     d_equalityEdges: Vec<EqualityEdge>,
     d_equalityGraph: Vec<Option<EqualityEdgeId>>,
+    d_equalityTriggers: Vec<Trigger>,
+    d_nodeTriggers: Vec<Option<TriggerId>>,
+    d_nodeIndividualTrigger: Vec<Option<Rc<TriggerTermSet>>>,
+    d_triggerTermSetUpdates: Vec<TriggerSetUpdate>,
     d_isConstant: Vec<bool>,
     d_subtermsToEvaluate: Vec<usize>,
     d_evaluationQueue: VecDeque<EqualityNodeId>,
@@ -87,10 +145,14 @@ pub struct EqualityEngine {
     d_applicationLookupsCount: CDO<usize>,
     d_nodesCount: CDO<usize>,
     d_assertedEqualitiesCount: CDO<usize>,
+    d_equalityTriggersCount: CDO<usize>,
+    d_triggerTermSetUpdatesSize: CDO<usize>,
     d_subtermEvaluatesSize: CDO<usize>,
-    d_disequalityReasonsMap: CDHashMap<EqualityPair, Vec<EqualityPair>>,
+    d_propagatedDisequalities: CDHashMap<EqualityPair, PropagatedDisequality>,
     d_stats: Statistics,
     d_inPropagate: Cell<bool>,
+    d_constantsAreTriggers: bool,
+    d_anyTermsAreTriggers: bool,
     d_true: Node,
     d_false: Node,
     d_name: String,
@@ -108,6 +170,8 @@ impl EqualityEngine {
         context: &Context,
         name: &str,
         notify: Option<&Rc<dyn EqualityEngineNotify>>,
+        constantsAreTriggers: bool,
+        anyTermTriggers: bool,
     ) -> Rc<Self> {
         let sr = env.getStatisticsRegistry();
         let d_stats = Statistics {
@@ -126,10 +190,14 @@ impl EqualityEngine {
             d_applicationLookupsCount: CDO::new(context, Some(&0)),
             d_nodesCount: CDO::new(context, Some(&0)),
             d_assertedEqualitiesCount: CDO::new(context, Some(&0)),
+            d_equalityTriggersCount: CDO::new(context, Some(&0)),
+            d_triggerTermSetUpdatesSize: CDO::new(context, Some(&0)),
             d_subtermEvaluatesSize: CDO::new(context, Some(&0)),
-            d_disequalityReasonsMap: CDHashMap::new(context),
+            d_propagatedDisequalities: CDHashMap::new(context),
             d_stats,
             d_inPropagate: Cell::new(false),
+            d_constantsAreTriggers: constantsAreTriggers,
+            d_anyTermsAreTriggers: anyTermTriggers,
             d_true: nm.mkConst(&true),
             d_false: nm.mkConst(&false),
             d_name: name.to_owned(),
@@ -191,6 +259,8 @@ impl EqualityEngine {
         state.d_nodes.push(Node::from(node));
         state.d_applications.push(None);
         state.d_equalityGraph.push(None);
+        state.d_nodeTriggers.push(None);
+        state.d_nodeIndividualTrigger.push(None);
         state.d_isConstant.push(false);
         state.d_subtermsToEvaluate.push(0);
         state.d_isEquality.push(false);
@@ -292,10 +362,17 @@ impl EqualityEngine {
             id
         };
 
-        if tk != Kind::EQUAL
-            && let Some(notify) = self.notify()
-        {
-            notify.eqNotifyNewClass(t);
+        if tk != Kind::EQUAL {
+            if let Some(notify) = self.notify() {
+                notify.eqNotifyNewClass(t);
+            }
+            if self.d_constantsAreTriggers && self.d_state.borrow().d_isConstant[result] {
+                let set = TriggerTermSet {
+                    d_tags: TheoryIdSetUtil::AllTheories,
+                    d_triggers: vec![result; THEORY_LAST.0 as usize],
+                };
+                self.setTriggerTermSet(result, Rc::new(set));
+            }
         }
         self.propagate();
         Assert!(self.d_state.borrow().getNodeId(t) == result);
@@ -360,7 +437,43 @@ impl EqualityEngine {
             self.assertEqualityInternal(eq, &self.d_false, reason);
         }
         self.propagate();
+        if !polarity && self.consistent() {
+            self.notifyAssertedDisequality(eq);
+        }
         true
+    }
+
+    fn notifyAssertedDisequality(&self, eq: &TNode) {
+        let (a, b, eqId, aTriggers, bTriggers) = {
+            let state = self.d_state.borrow();
+            let a = state.getNodeId(&eq[0]);
+            let b = state.getNodeId(&eq[1]);
+            if state.isConstant(a) && state.isConstant(b) {
+                return;
+            }
+            let Some(aTriggers) = state.d_nodeIndividualTrigger[state.find(a)].clone() else {
+                return;
+            };
+            let Some(bTriggers) = state.d_nodeIndividualTrigger[state.find(b)].clone() else {
+                return;
+            };
+            (a, b, state.getNodeId(eq), aTriggers, bTriggers)
+        };
+        let mut tags = TheoryIdSetUtil::setIntersection(aTriggers.d_tags, bTriggers.d_tags);
+        loop {
+            let tag = TheoryIdSetUtil::setPop(&mut tags);
+            if tag == THEORY_LAST {
+                break;
+            }
+            let aSharedId = aTriggers.getTrigger(tag).unwrap();
+            let bSharedId = bTriggers.getTrigger(tag).unwrap();
+            let added = self.storePropagatedDisequality(tag, aSharedId, bSharedId, || {
+                [(aSharedId, a), (bSharedId, b), (eqId, Self::FALSE_ID)]
+            });
+            if added && !self.notifyTriggerTermEquality(tag, aSharedId, bSharedId, false) {
+                break;
+            }
+        }
     }
 
     pub fn getRepresentative(&self, t: &TNode) -> TNode {
@@ -386,6 +499,16 @@ impl EqualityEngine {
                 state.d_equalityGraph[edge2.d_nodeId] = edge1.d_nextId;
                 state.d_equalityGraph[edge1.d_nodeId] = edge2.d_nextId;
             }
+        }
+        let triggerTermSetUpdatesSize = *self.d_triggerTermSetUpdatesSize.get();
+        while state.d_triggerTermSetUpdates.len() > triggerTermSetUpdatesSize {
+            let update = state.d_triggerTermSetUpdates.pop().unwrap();
+            state.d_nodeIndividualTrigger[update.d_classId] = update.d_oldValue;
+        }
+        let equalityTriggersCount = *self.d_equalityTriggersCount.get();
+        while state.d_equalityTriggers.len() > equalityTriggersCount {
+            let trigger = state.d_equalityTriggers.pop().unwrap();
+            state.d_nodeTriggers[trigger.d_classId] = trigger.d_nextTrigger;
         }
         let applicationLookupsCount = *self.d_applicationLookupsCount.get();
         while state.d_applicationLookups.len() > applicationLookupsCount {
@@ -420,6 +543,8 @@ impl EqualityEngine {
         state.d_isEquality.truncate(nodesCount);
         state.d_isInternal.truncate(nodesCount);
         state.d_equalityGraph.truncate(nodesCount);
+        state.d_nodeTriggers.truncate(nodesCount);
+        state.d_nodeIndividualTrigger.truncate(nodesCount);
         state.d_equalityNodes.truncate(nodesCount);
     }
 
@@ -439,10 +564,10 @@ impl EqualityEngine {
             return;
         }
         let reason = self
-            .d_disequalityReasonsMap
+            .d_propagatedDisequalities
             .find(&orderedPair(t1Id, t2Id))
             .expect("disequality to explain must have stored premises");
-        for &(a, b) in reason.get().iter() {
+        for &(a, b) in reason.get().d_reasons.iter() {
             state.getExplanation(a, b, equalities, &mut cache);
         }
     }
@@ -485,6 +610,166 @@ impl EqualityEngine {
         let mut assumptions = Vec::new();
         self.explainLit(lit, &mut assumptions);
         self.d_env.nodeManager().mkAnd(&assumptions)
+    }
+
+    fn notifyTriggerPredicate(&self, predicate: &TNode, value: bool) -> bool {
+        self.notify()
+            .is_none_or(|notify| notify.eqNotifyTriggerPredicate(predicate, value))
+    }
+
+    fn notifyTriggerTermEquality(
+        &self,
+        tag: TheoryId,
+        a: EqualityNodeId,
+        b: EqualityNodeId,
+        value: bool,
+    ) -> bool {
+        let Some(notify) = self.notify() else {
+            return true;
+        };
+        let (a, b) = {
+            let state = self.d_state.borrow();
+            (state.d_nodes[a].clone(), state.d_nodes[b].clone())
+        };
+        if a > b {
+            notify.eqNotifyTriggerTermEquality(tag, &b, &a, value)
+        } else {
+            notify.eqNotifyTriggerTermEquality(tag, &a, &b, value)
+        }
+    }
+
+    fn addTriggerEquality(&self, eq: &TNode) {
+        if !self.consistent() {
+            return;
+        }
+        let (a, b) = (&eq[0], &eq[1]);
+        self.addTermInternal(a, false);
+        self.addTermInternal(b, false);
+        if !self.consistent() {
+            return;
+        }
+        let mut skipTrigger = false;
+        if self.areEqual(a, b) {
+            self.notifyTriggerPredicate(eq, true);
+            skipTrigger = true;
+        }
+        if self.areDisequal(a, b, true) {
+            self.notifyTriggerPredicate(eq, false);
+            skipTrigger = true;
+        }
+        if skipTrigger {
+            return;
+        }
+        self.addTermInternal(eq, false);
+        self.addTriggerEqualityInternal(a, b, eq, true);
+        self.addTriggerEqualityInternal(eq, &self.d_false, eq, false);
+    }
+
+    pub fn addTriggerPredicate(&self, predicate: &TNode) {
+        Assert!(predicate.getKind() != Kind::NOT);
+        if predicate.getKind() == Kind::EQUAL {
+            self.addTriggerEquality(predicate);
+            return;
+        }
+        Assert!(self.isFunctionKind(predicate.getKind()));
+        if !self.consistent() {
+            return;
+        }
+        self.addTermInternal(predicate, false);
+        if !self.consistent() {
+            return;
+        }
+        let mut skipTrigger = false;
+        if self.areEqual(predicate, &self.d_true) {
+            self.notifyTriggerPredicate(predicate, true);
+            skipTrigger = true;
+        }
+        if self.areEqual(predicate, &self.d_false) {
+            self.notifyTriggerPredicate(predicate, false);
+            skipTrigger = true;
+        }
+        if skipTrigger {
+            return;
+        }
+        self.addTriggerEqualityInternal(predicate, &self.d_true, predicate, true);
+        self.addTriggerEqualityInternal(predicate, &self.d_false, predicate, false);
+    }
+
+    fn addTriggerEqualityInternal(&self, t1: &TNode, t2: &TNode, trigger: &TNode, polarity: bool) {
+        if !self.consistent() {
+            return;
+        }
+        let mut state = self.d_state.borrow_mut();
+        let classes = [t1, t2].map(|t| state.find(state.getNodeId(t)));
+        let next = classes.map(|classId| state.d_nodeTriggers[classId]);
+        for (classId, next) in classes.into_iter().zip(next) {
+            let id = state.d_equalityTriggers.len();
+            state.d_equalityTriggers.push(Trigger {
+                d_classId: classId,
+                d_nextTrigger: next,
+                d_info: TriggerInfo {
+                    d_trigger: Node::from(trigger),
+                    d_polarity: polarity,
+                },
+            });
+            state.d_nodeTriggers[classId] = Some(id);
+        }
+        self.d_equalityTriggersCount
+            .set(&state.d_equalityTriggers.len());
+    }
+
+    fn propagateTriggers(&self, triggers: Vec<TriggerId>) {
+        for id in triggers {
+            if !self.consistent() {
+                return;
+            }
+            let info = self.d_state.borrow().d_equalityTriggers[id].d_info.clone();
+            let trigger = &info.d_trigger;
+            if trigger.getKind() == Kind::EQUAL && !info.d_polarity {
+                let (eqId, lhsId, rhsId) = {
+                    let state = self.d_state.borrow();
+                    (
+                        state.getNodeId(trigger),
+                        state.getNodeId(&trigger[0]),
+                        state.getNodeId(&trigger[1]),
+                    )
+                };
+                if !self.storePropagatedDisequality(THEORY_LAST, lhsId, rhsId, || {
+                    [(eqId, Self::FALSE_ID)]
+                }) {
+                    continue;
+                }
+            }
+            if !self.notifyTriggerPredicate(trigger, info.d_polarity) {
+                self.d_done.set(&true);
+            }
+        }
+    }
+
+    /// Both orientations share premises and notification tags. The first
+    /// derivation fixes premise order, as in cvc5's disequality reason table.
+    fn storePropagatedDisequality<const N: usize>(
+        &self,
+        tag: TheoryId,
+        lhsId: EqualityNodeId,
+        rhsId: EqualityNodeId,
+        reasons: impl FnOnce() -> [EqualityPair; N],
+    ) -> bool {
+        let pair = orderedPair(lhsId, rhsId);
+        let mut entry = self
+            .d_propagatedDisequalities
+            .find(&pair)
+            .map(|entry| entry.get().clone())
+            .unwrap_or_else(|| PropagatedDisequality {
+                d_tags: 0,
+                d_reasons: Rc::from(reasons()),
+            });
+        if TheoryIdSetUtil::setContains(tag, entry.d_tags) {
+            return false;
+        }
+        entry.d_tags = TheoryIdSetUtil::setInsert(tag, entry.d_tags);
+        self.d_propagatedDisequalities.insert(&pair, &entry);
+        true
     }
 
     fn evaluateTerm(&self, node: &TNode) -> Node {
@@ -542,7 +827,7 @@ impl EqualityEngine {
             let Some(current) = self.d_state.borrow_mut().d_propagationQueue.pop_front() else {
                 return;
             };
-            let (t1, t2, conflict, notifyMerge) = {
+            let (t1, t2, conflict, notifyMerge, triggers, termMerge) = {
                 let mut state = self.d_state.borrow_mut();
                 let a = state.find(current.d_t1Id);
                 let b = state.find(current.d_t2Id);
@@ -567,15 +852,19 @@ impl EqualityEngine {
                 let notifyMerge = !conflict
                     && class1 == state.find(state.getNodeId(&n1))
                     && class2 == state.find(state.getNodeId(&n2));
-                if !conflict {
+                let (triggers, termMerge) = if conflict {
+                    (Vec::new(), None)
+                } else {
+                    let termMerge = state.prepareTriggerTermMerge(class1, class2);
                     self.d_stats.d_mergesCount.inc();
-                    state.merge(class1, class2);
+                    let triggers = state.merge(class1, class2);
                     self.d_applicationLookupsCount
                         .set(&state.d_applicationLookups.len());
                     self.d_subtermEvaluatesSize
                         .set(&state.d_subtermEvaluates.len());
-                }
-                (n1, n2, conflict, notifyMerge)
+                    (triggers, termMerge)
+                };
+                (n1, n2, conflict, notifyMerge, triggers, termMerge)
             };
             // The callback may query the committed graph and enqueue more work.
             if let Some(notify) = self.notify() {
@@ -585,6 +874,10 @@ impl EqualityEngine {
                     notify.eqNotifyMerge(&t1, &t2);
                 }
             }
+            if let Some(termMerge) = termMerge {
+                self.mergeTriggerTerms(termMerge);
+            }
+            self.propagateTriggers(triggers);
         }
     }
 
@@ -597,16 +890,18 @@ impl EqualityEngine {
         let state = self.d_state.borrow();
         let t1Id = state.getNodeId(t1);
         let t2Id = state.getNodeId(t2);
-        let pair = orderedPair(t1Id, t2Id);
-        if self.d_disequalityReasonsMap.find(&pair).is_some() {
+        if self
+            .d_propagatedDisequalities
+            .find(&orderedPair(t1Id, t2Id))
+            .is_some()
+        {
             return true;
         }
         let a = state.find(t1Id);
         let b = state.find(t2Id);
         if a != b && state.d_isConstant[a] && state.d_isConstant[b] {
             if ensureProof {
-                self.d_disequalityReasonsMap
-                    .insert(&pair, &vec![(t1Id, a), (t2Id, b)]);
+                self.storePropagatedDisequality(THEORY_LAST, t1Id, t2Id, || [(t1Id, a), (t2Id, b)]);
             }
             return true;
         }
@@ -619,10 +914,9 @@ impl EqualityEngine {
         };
         if ensureProof {
             let app = state.d_applications[eqId].unwrap().d_original;
-            self.d_disequalityReasonsMap.insert(
-                &pair,
-                &vec![(lhs, app.d_a), (eqId, Self::FALSE_ID), (rhs, app.d_b)],
-            );
+            self.storePropagatedDisequality(THEORY_LAST, t1Id, t2Id, || {
+                [(lhs, app.d_a), (eqId, Self::FALSE_ID), (rhs, app.d_b)]
+            });
         }
         true
     }
@@ -633,6 +927,183 @@ impl EqualityEngine {
 
     pub fn identify(&self) -> &str {
         &self.d_name
+    }
+
+    pub fn addTriggerTerm(&self, t: &TNode, tag: TheoryId) {
+        Assert!(tag < THEORY_LAST);
+        if !self.consistent() {
+            return;
+        }
+        self.addTermInternal(t, false);
+        if !self.d_anyTermsAreTriggers || !self.consistent() {
+            return;
+        }
+        let (id, classId, existing) = {
+            let state = self.d_state.borrow();
+            let id = state.getNodeId(t);
+            let classId = state.find(id);
+            (id, classId, state.d_nodeIndividualTrigger[classId].clone())
+        };
+        if let Some(trigger) = existing.as_ref().and_then(|set| set.getTrigger(tag)) {
+            if id != trigger && !self.notifyTriggerTermEquality(tag, id, trigger, true) {
+                self.d_done.set(&true);
+            }
+            return;
+        }
+        let tags = TheoryIdSetUtil::setInsert(tag, 0);
+        let disequalities = {
+            let state = self.d_state.borrow();
+            state.getDisequalities(!state.d_isConstant[classId], classId, tags)
+        };
+        let mut newSet = existing.as_deref().cloned().unwrap_or_default();
+        newSet.insert(tag, id);
+        let set = Rc::new(newSet);
+        self.setTriggerTermSet(classId, Rc::clone(&set));
+        self.propagateTriggerTermDisequalities(tags, &set, &disequalities);
+    }
+
+    pub fn isTriggerTerm(&self, t: &TNode, tag: TheoryId) -> bool {
+        let state = self.d_state.borrow();
+        state.d_nodeIds.get(t).is_some_and(|&id| {
+            state.d_nodeIndividualTrigger[state.find(id)]
+                .as_ref()
+                .is_some_and(|set| set.getTrigger(tag).is_some())
+        })
+    }
+
+    pub fn getTriggerTermRepresentative(&self, t: &TNode, tag: TheoryId) -> TNode {
+        let state = self.d_state.borrow();
+        let classId = state.find(state.getNodeId(t));
+        let id = state.d_nodeIndividualTrigger[classId]
+            .as_ref()
+            .and_then(|set| set.getTrigger(tag))
+            .expect("term has no trigger for this theory");
+        TNode::from(&state.d_nodes[id])
+    }
+
+    fn setTriggerTermSet(&self, classId: EqualityNodeId, set: Rc<TriggerTermSet>) {
+        let mut state = self.d_state.borrow_mut();
+        let oldValue = state.d_nodeIndividualTrigger[classId].replace(set);
+        state.d_triggerTermSetUpdates.push(TriggerSetUpdate {
+            d_classId: classId,
+            d_oldValue: oldValue,
+        });
+        self.d_triggerTermSetUpdatesSize
+            .set(&state.d_triggerTermSetUpdates.len());
+    }
+
+    fn mergeTriggerTerms(&self, merge: TriggerTermMerge) {
+        let TriggerTermMerge {
+            d_classId,
+            d_class1,
+            d_class2,
+            d_class1Disequalities,
+            d_class2Disequalities,
+        } = merge;
+        let tags1 = d_class1.as_ref().map_or(0, |set| set.d_tags);
+        let tags2 = d_class2.as_ref().map_or(0, |set| set.d_tags);
+        let class1OnlyTags = TheoryIdSetUtil::setDifference(tags1, tags2);
+        let class2OnlyTags = TheoryIdSetUtil::setDifference(tags2, tags1);
+        if let Some(first) = &d_class1
+            && !self.propagateTriggerTermDisequalities(
+                class1OnlyTags,
+                first,
+                &d_class2Disequalities,
+            )
+        {
+            return;
+        }
+        if let Some(second) = &d_class2
+            && !self.propagateTriggerTermDisequalities(
+                class2OnlyTags,
+                second,
+                &d_class1Disequalities,
+            )
+        {
+            return;
+        }
+        let Some(second) = d_class2 else {
+            return;
+        };
+        let Some(first) = d_class1 else {
+            self.setTriggerTermSet(d_classId, second);
+            return;
+        };
+        let newTags = TheoryIdSetUtil::setUnion(tags1, tags2);
+        let mut newTriggers = Vec::new();
+        let mut tags = newTags;
+        loop {
+            let tag = TheoryIdSetUtil::setPop(&mut tags);
+            if tag == THEORY_LAST {
+                break;
+            }
+            let a = first.getTrigger(tag);
+            let b = second.getTrigger(tag);
+            newTriggers.push(a.or(b).unwrap());
+            if let (Some(a), Some(b)) = (a, b)
+                && !self.notifyTriggerTermEquality(tag, a, b, true)
+            {
+                self.d_done.set(&true);
+                return;
+            }
+        }
+        if tags1 != tags2 {
+            self.setTriggerTermSet(
+                d_classId,
+                Rc::new(TriggerTermSet {
+                    d_tags: newTags,
+                    d_triggers: newTriggers,
+                }),
+            );
+        }
+    }
+
+    fn propagateTriggerTermDisequalities(
+        &self,
+        tags: TheoryIdSet,
+        triggerSet: &TriggerTermSet,
+        disequalities: &[TaggedEquality],
+    ) -> bool {
+        for info in disequalities {
+            if !self.consistent() {
+                return false;
+            }
+            let (myCompare, toCompare) = {
+                let state = self.d_state.borrow();
+                let app = state.d_applications[info.d_equalityId].unwrap().d_original;
+                if state.find(app.d_a) == state.find(app.d_b) {
+                    return self.consistent();
+                }
+                if info.d_lhs {
+                    (app.d_b, app.d_a)
+                } else {
+                    (app.d_a, app.d_b)
+                }
+            };
+            let mut common = TheoryIdSetUtil::setIntersection(tags, info.d_triggerSet.d_tags);
+            loop {
+                let tag = TheoryIdSetUtil::setPop(&mut common);
+                if tag == THEORY_LAST {
+                    break;
+                }
+                let myRep = triggerSet.getTrigger(tag).unwrap();
+                let tagRep = info.d_triggerSet.getTrigger(tag).unwrap();
+                let added = self.storePropagatedDisequality(tag, myRep, tagRep, || {
+                    [
+                        (myCompare, myRep),
+                        (toCompare, tagRep),
+                        (info.d_equalityId, Self::FALSE_ID),
+                    ]
+                });
+                if added && !self.notifyTriggerTermEquality(tag, myRep, tagRep, false) {
+                    self.d_done.set(&true);
+                }
+                if !self.consistent() {
+                    return false;
+                }
+            }
+        }
+        self.consistent()
     }
 }
 
@@ -647,6 +1118,85 @@ fn orderedPair(a: EqualityNodeId, b: EqualityNodeId) -> EqualityPair {
 }
 
 impl EqualityEngineState {
+    fn prepareTriggerTermMerge(
+        &self,
+        class1: EqualityNodeId,
+        class2: EqualityNodeId,
+    ) -> Option<TriggerTermMerge> {
+        let d_class1 = self.d_nodeIndividualTrigger[class1].clone();
+        let d_class2 = self.d_nodeIndividualTrigger[class2].clone();
+        if d_class1.is_none() && d_class2.is_none() {
+            return None;
+        }
+        let tags1 = d_class1.as_ref().map_or(0, |set| set.d_tags);
+        let tags2 = d_class2.as_ref().map_or(0, |set| set.d_tags);
+        let d_class2Disequalities = self.getDisequalities(
+            !self.d_isConstant[class1],
+            class2,
+            TheoryIdSetUtil::setDifference(tags1, tags2),
+        );
+        let d_class1Disequalities = self.getDisequalities(
+            !self.d_isConstant[class2],
+            class1,
+            TheoryIdSetUtil::setDifference(tags2, tags1),
+        );
+        Some(TriggerTermMerge {
+            d_classId: class1,
+            d_class1,
+            d_class2,
+            d_class1Disequalities,
+            d_class2Disequalities,
+        })
+    }
+
+    fn getDisequalities(
+        &self,
+        allowConstants: bool,
+        classId: EqualityNodeId,
+        inputTags: TheoryIdSet,
+    ) -> Vec<TaggedEquality> {
+        let mut out = Vec::new();
+        if inputTags == 0 {
+            return out;
+        }
+        let mut alreadyVisited = HashSet::default();
+        let mut currentId = classId;
+        loop {
+            let node = self.d_equalityNodes[currentId];
+            let mut nextUse = node.d_useList;
+            while let Some(useId) = nextUse {
+                let useNode = self.d_useListNodes[useId];
+                nextUse = useNode.d_nextUseListNodeId;
+                let funId = useNode.d_applicationId;
+                let fun = self.d_applications[funId].unwrap().d_original;
+                if !fun.isEquality() || self.find(funId) != self.find(EqualityEngine::FALSE_ID) {
+                    continue;
+                }
+                let lhs = fun.d_b == currentId;
+                let toCompare = if lhs { fun.d_a } else { fun.d_b };
+                let toCompareRep = self.find(toCompare);
+                if toCompareRep == classId {
+                    return Vec::new();
+                }
+                if alreadyVisited.insert(toCompareRep)
+                    && (allowConstants || !self.d_isConstant[toCompareRep])
+                    && let Some(set) = &self.d_nodeIndividualTrigger[toCompareRep]
+                    && TheoryIdSetUtil::setIntersection(inputTags, set.d_tags) != 0
+                {
+                    out.push(TaggedEquality {
+                        d_equalityId: funId,
+                        d_triggerSet: Rc::clone(set),
+                        d_lhs: lhs,
+                    });
+                }
+            }
+            currentId = node.d_nextId;
+            if currentId == classId {
+                return out;
+            }
+        }
+    }
+
     fn getNodeId(&self, t: &TNode) -> EqualityNodeId {
         self.d_nodeIds[t]
     }
@@ -731,11 +1281,32 @@ impl EqualityEngineState {
         }
     }
 
-    fn setClassFind(&mut self, classId: EqualityNodeId, repId: EqualityNodeId) {
+    fn setClassFind(
+        &mut self,
+        classId: EqualityNodeId,
+        repId: EqualityNodeId,
+        mut triggersFired: Option<&mut Vec<TriggerId>>,
+    ) {
         let mut current = classId;
         loop {
             let node = &mut self.d_equalityNodes[current];
             node.d_findId = repId;
+            let mut next = self.d_nodeTriggers[current];
+            while let Some(id) = next {
+                let otherClassId = self.d_equalityTriggers[id ^ 1].d_classId;
+                let trigger = &mut self.d_equalityTriggers[id];
+                if let Some(fired) = triggersFired.as_deref_mut() {
+                    if otherClassId != trigger.d_classId {
+                        trigger.d_classId = repId;
+                        if otherClassId == repId {
+                            fired.push(id);
+                        }
+                    }
+                } else {
+                    trigger.d_classId = repId;
+                }
+                next = trigger.d_nextTrigger;
+            }
             current = node.d_nextId;
             if current == classId {
                 break;
@@ -743,8 +1314,9 @@ impl EqualityEngineState {
         }
     }
 
-    fn merge(&mut self, class1: EqualityNodeId, class2: EqualityNodeId) {
-        self.setClassFind(class2, class1);
+    fn merge(&mut self, class1: EqualityNodeId, class2: EqualityNodeId) -> Vec<TriggerId> {
+        let mut fired = Vec::new();
+        self.setClassFind(class2, class1, Some(&mut fired));
         if !self.d_isEquality[class2] {
             let mut current = class2;
             loop {
@@ -774,6 +1346,7 @@ impl EqualityEngineState {
             .get_disjoint_mut([class1, class2])
             .unwrap();
         first.merge::<true>(second);
+        fired
     }
 
     fn undoMerge(&mut self, class1: EqualityNodeId, class2: EqualityNodeId) {
@@ -782,7 +1355,7 @@ impl EqualityEngineState {
             .get_disjoint_mut([class1, class2])
             .unwrap();
         first.merge::<false>(second);
-        self.setClassFind(class2, class2);
+        self.setClassFind(class2, class2, None);
     }
 
     fn addGraphEdge(&mut self, candidate: MergeCandidate) {

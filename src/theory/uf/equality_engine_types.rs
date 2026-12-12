@@ -1,13 +1,15 @@
-//! Port of src/theory/uf/equality_engine_types.h, through the application pair.
+//! Port of src/theory/uf/equality_engine_types.h.
 //!
-//! IDs index the engine's vectors. Missing links use `Option`; trigger types
-//! wait for their users.
+//! IDs index the engine's vectors and missing links use `Option`. The
+//! transitivity reason waits for EqProof. Cached disequalities own their
+//! premise lists, which removes the need for DisequalityReasonRef.
 
-use crate::{Assert, TNode};
+use crate::{Assert, Node, TNode};
 
 pub(super) type EqualityNodeId = usize;
 pub(super) type UseListNodeId = usize;
 pub(super) type EqualityEdgeId = usize;
+pub(super) type TriggerId = usize;
 pub(super) type EqualityPair = (EqualityNodeId, EqualityNodeId);
 
 #[derive(Clone, Copy)]
@@ -129,4 +131,10 @@ impl FunctionApplication {
 pub(super) struct FunctionApplicationPair {
     pub(super) d_original: FunctionApplication,
     pub(super) d_normalized: FunctionApplication,
+}
+
+#[derive(Clone)]
+pub(super) struct TriggerInfo {
+    pub(super) d_trigger: Node,
+    pub(super) d_polarity: bool,
 }
