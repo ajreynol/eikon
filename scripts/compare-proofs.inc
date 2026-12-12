@@ -80,6 +80,8 @@ static cvc5::ProofRule proofRuleOf(const std::string& s) {
   if(s=="FALSE_ELIM")return cvc5::ProofRule::FALSE_ELIM;
   if(s=="HO_CONG")return cvc5::ProofRule::HO_CONG;
   if(s=="UBV_TO_INT_RANGE")return cvc5::ProofRule::UBV_TO_INT_RANGE;
+  if(s=="INSTANTIATE")return cvc5::ProofRule::INSTANTIATE;
+  if(s=="ALPHA_EQUIV")return cvc5::ProofRule::ALPHA_EQUIV;
   if(s=="CONCAT_SPLIT")return cvc5::ProofRule::CONCAT_SPLIT;
   if(s=="CONCAT_CSPLIT")return cvc5::ProofRule::CONCAT_CSPLIT;
   if(s=="CONCAT_LPROP")return cvc5::ProofRule::CONCAT_LPROP;
@@ -96,7 +98,9 @@ static TrustId trustIdOf(const std::string& s) {
   if(s=="BV_BITBLAST_CONFLICT")return TrustId::BV_BITBLAST_CONFLICT;
   if(s=="FLATTENING_REWRITE")return TrustId::FLATTENING_REWRITE;
   if(s=="SUBS_MAP")return TrustId::SUBS_MAP;
+  if(s=="SUBS_EQ")return TrustId::SUBS_EQ;
   if(s=="STRINGS_PP_STATIC_REWRITE")return TrustId::STRINGS_PP_STATIC_REWRITE;
+  if(s=="UNKNOWN_PREPROCESS_LEMMA")return TrustId::UNKNOWN_PREPROCESS_LEMMA;
   throw std::runtime_error("unknown trust identifier");
 }
 static void proofArgument(std::ostream& out,cvc5::ProofRule rule,size_t index,Node n) {

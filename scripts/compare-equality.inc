@@ -14,6 +14,7 @@
 
 #include "proof/proof_node_algorithm.h"
 #include "proof/theory_proof_step_buffer.h"
+#include "theory/trust_substitutions.h"
 #include "theory/arith/arith_rewriter.h"
 #include "theory/builtin/proof_checker.h"
 #include "theory/uf/eq_proof.h"
@@ -251,6 +252,10 @@ class Cases
       d_builtinChecker->registerTo(d_checker.get());
       d_boolChecker->registerTo(d_checker.get());
       d_ufChecker->registerTo(d_checker.get());
+      // the steps by which TrustSubstitutionMap expands definitions, whose
+      // quantifiers checker eikon has not ported, are trusted
+      d_checker->registerTrustedChecker(cvc5::ProofRule::INSTANTIATE, nullptr, 1);
+      d_checker->registerTrustedChecker(cvc5::ProofRule::ALPHA_EQUIV, nullptr, 1);
       return "-";
     }
     cvc5::context::Context* sat = d_env->getContext();
@@ -340,6 +345,108 @@ class Cases
         for (const Node& a : step.d_args) ss << " " << text(a);
       }
       return ss.str();
+    }
+    if (op == "tsm")
+    {
+      // a TrustSubstitutionMap on the user context: made, given
+      // substitutions (with no generator, a proof step or a generator, or
+      // solved from a literal), definitions and the substitutions of
+      // another, then applied with and without proofs
+      std::string action;
+      in >> action;
+      if (action == "new")
+      {
+        std::string ids;
+        in >> ids;
+        d_tsms.emplace_back(new theory::TrustSubstitutionMap(
+            *d_env,
+            user,
+            "TrustSubstitutionMap",
+            TrustId::UNKNOWN_PREPROCESS_LEMMA,
+            ids == "literal" ? MethodId::SB_LITERAL : MethodId::SB_DEFAULT));
+        return "-";
+      }
+      size_t k;
+      in >> k;
+      theory::TrustSubstitutionMap& tsm = *d_tsms[k];
+      auto node = [&]() {
+        size_t i;
+        in >> i;
+        return live[i];
+      };
+      // a generator proving fact by assumption
+      auto assumed = [&](const Node& fact) {
+        CDProof* pg = new CDProof(*d_env, nullptr, "tsm");
+        d_generators.emplace_back(pg);
+        pg->addStep(fact, cvc5::ProofRule::ASSUME, {}, {fact});
+        return pg;
+      };
+      if (action == "add")
+      {
+        Node x = node();
+        Node t = node();
+        std::string how;
+        in >> how;
+        if (how == "null") tsm.addSubstitution(x, t);
+        else if (how == "rule")
+          tsm.addSubstitution(x, t, cvc5::ProofRule::ASSUME, {}, {x.eqNode(t)});
+        else tsm.addSubstitution(x, t, assumed(x.eqNode(t)));
+        return std::to_string(tsm.get().size());
+      }
+      if (action == "solved")
+      {
+        Node x = node();
+        Node t = node();
+        Node lit = node();
+        int gen;
+        in >> gen;
+        TrustNode tn = TrustNode::mkTrustLemma(lit, gen ? assumed(lit) : nullptr);
+        ProofGenerator* pg = tsm.addSubstitutionSolved(x, t, tn);
+        std::string size = std::to_string(tsm.get().size());
+        return size + " "
+               + (pg == nullptr ? std::string("none")
+                                : proofText(pg->getProofFor(x.eqNode(t))));
+      }
+      if (action == "merge")
+      {
+        size_t src;
+        in >> src;
+        tsm.addSubstitutions(*d_tsms[src]);
+        return std::to_string(tsm.get().size());
+      }
+      if (action == "def")
+      {
+        Node f = node();
+        Node q = node();
+        tsm.addDefinition(f, q, assumed(q));
+        return "-";
+      }
+      if (action == "apply")
+      {
+        Node n = node();
+        int rw;
+        in >> rw;
+        theory::Rewriter* r = rw ? d_env->getRewriter() : nullptr;
+        TrustNode tn = tsm.applyTrusted(n, r);
+        std::string plain = text(tsm.apply(n, r));
+        return plain + " / " + trustText(tn);
+      }
+      if (action == "expand")
+      {
+        auto [nexp, pf] = tsm.expandDefinitions(node(), true);
+        return text(nexp) + " / " + proofText(pf);
+      }
+      if (action == "subs")
+      {
+        std::vector<std::string> pairs;
+        for (const auto& [x, t] : tsm.get().getSubstitutions())
+          pairs.push_back(text(x) + "->" + text(t));
+        std::sort(pairs.begin(), pairs.end());
+        std::string out = std::to_string(pairs.size());
+        for (const std::string& pr : pairs) out += " " + pr;
+        return out;
+      }
+      throw std::runtime_error("unknown trust substitution map command");
     }
     if (op == "check")
     {
@@ -724,6 +831,7 @@ class Cases
   std::unique_ptr<ProofNodeManager> d_pnm;
   std::unique_ptr<theory::builtin::BuiltinProofRuleChecker> d_builtinChecker;
   std::unique_ptr<TheoryProofStepBuffer> d_tpsb;
+  std::vector<std::unique_ptr<theory::TrustSubstitutionMap>> d_tsms;
   std::unique_ptr<theory::booleans::BoolProofRuleChecker> d_boolChecker;
   std::unique_ptr<theory::uf::UfProofRuleChecker> d_ufChecker;
   std::vector<size_t> d_satLevels;

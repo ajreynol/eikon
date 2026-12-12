@@ -18,6 +18,7 @@ pub mod substitutions;
 pub mod theory;
 pub mod theory_id;
 pub mod theory_rewriter;
+pub mod trust_substitutions;
 pub mod type_enumerator;
 pub mod uf;
 

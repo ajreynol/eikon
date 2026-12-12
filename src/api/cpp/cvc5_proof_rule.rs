@@ -91,6 +91,8 @@ impl ProofRule {
             Self::FALSE_ELIM => "FALSE_ELIM",
             Self::HO_CONG => "HO_CONG",
             Self::UBV_TO_INT_RANGE => "UBV_TO_INT_RANGE",
+            Self::INSTANTIATE => "INSTANTIATE",
+            Self::ALPHA_EQUIV => "ALPHA_EQUIV",
             Self::CONCAT_SPLIT => "CONCAT_SPLIT",
             Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
             Self::CONCAT_LPROP => "CONCAT_LPROP",

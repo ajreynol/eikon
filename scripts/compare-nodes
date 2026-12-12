@@ -6004,7 +6004,7 @@ def proof_database_script(seed,count):
     # Identifier numbers differ after omitted entries. Seed every numeral either
     # side will encode, and compare their decoded names in proof arguments.
     for value in range(256):node(f"Z {value}")
-    for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","FLATTENING_REWRITE","SUBS_MAP","STRINGS_PP_STATIC_REWRITE"]:lines.append(f"PD trust {tid}")
+    for tid in ["NONE","PREPROCESSED_INPUT","THEORY_LEMMA","BV_BITBLAST_CONFLICT","FLATTENING_REWRITE","SUBS_MAP","SUBS_EQ","STRINGS_PP_STATIC_REWRITE","UNKNOWN_PREPROCESS_LEMMA"]:lines.append(f"PD trust {tid}")
     for rid in ["NONE","MACRO_ARITH_INT_EQ_CONFLICT","MACRO_BOOL_NNF_NORM","ARITH_STRING_PRED_ENTAIL"]:lines.append(f"PD rewrite {rid}")
     for r in framework:lines.append(f"PC register {r} normal")
     yes,no=node("C 1"),node("C 0")
@@ -6748,6 +6748,18 @@ def equality_engine_script(seed, count):
       EQ tpsb factor|negelim n    factorReorderElimDoubleNeg, elimDoubleNegLit
       EQ tpsb clear               each answered with its result and the
                                   buffer's steps
+      EQ tsm new default|literal  a TrustSubstitutionMap on the user context
+      EQ tsm add k x t null|rule|gen
+                                  addSubstitution with no generator, by a
+                                  step or by a generator, assumed
+      EQ tsm solved k x t lit gen addSubstitutionSolved from lit, with a
+                                  generator or not: the proof it gives
+      EQ tsm merge k src          addSubstitutions of map src
+      EQ tsm def k f q            addDefinition, q assumed
+      EQ tsm apply k n rw         apply and applyTrusted, rewriting or not:
+                                  the trust node and its proof
+      EQ tsm expand k n           expandDefinitions with a proof
+      EQ tsm subs k               the substitutions, sorted
 
     The drivers ask only what cvc5's callers ask, and answer - otherwise:
     explanations of what holds, and from an engine that is no other's
@@ -6845,6 +6857,27 @@ def equality_engine_script(seed, count):
     # cvc5 and eikon agree (BUILTIN to BV) or that are not integers
     annots = [mid["RW_REWRITE"], mid["RW_EXT_REWRITE"]]
     theories = [cs[0], cs[1], cs[2], mid["RW_REWRITE_EQ_EXT"], mid["RW_EVALUATE"], xs[0]]
+    # Trust identifiers are numbered differently once entries are omitted:
+    # seed every numeral either side encodes, as --proofs does
+    for value in range(14, 256):
+        node(f"Z {value}")
+    # For TrustSubstitutionMap: functions with definitions forall y. (h y) =
+    # s, where hh's body binds x2, which an argument may contain, and a
+    # lambda that h may also be substituted by, as define-fun does
+    h, hh = node("B h FII"), node("B hh FIB")
+    y = node("B y I")
+    bvy, bvx2 = node(f"N BOUND_VAR_LIST {y}"), node(f"N BOUND_VAR_LIST {xs[2]}")
+    hbody = node(f"N ADD {y} {cs[1]}")
+    hdef = node(f"N EQUAL {app(h, y)} {hbody}")
+    hhbody = node(f"N EXISTS {bvx2} " + str(node(f"N EQUAL {xs[2]} {y}")))
+    hhdef = node(f"N EQUAL {app(hh, y)} {hhbody}")
+    defs = {h: node(f"N FORALL {bvy} {hdef}"), hh: node(f"N FORALL {bvy} {hhdef}")}
+    lam = node(f"N LAMBDA {bvy} {hbody}")
+    hs = [app(h, t) for t in (xs[0], xs[1], fx[0])]
+    hs.append(app(h, hs[0]))
+    hhs = [app(hh, t) for t in (xs[2], xs[0], hs[1])]
+    applied = hs + hhs + [node(f"N EQUAL {hs[0]} {xs[3]}"), node(f"N ADD {hs[1]} {xs[0]}"),
+                          node(f"N AND {hhs[0]} {ps[0]}"), app(f, hs[2]), node(f"N NOT {hhs[1]}")]
 
     def tok(atom, pol):
         return str(atom) if pol else f"~{atom}"
@@ -6946,6 +6979,80 @@ def equality_engine_script(seed, count):
                  str(code.index(ids)), str(code.index(ida)), str(code.index(idr))]
         lines.append(" ".join(words + ([expected] if expected is not None else [])))
 
+    # The maps: their keys and definitions, as the user context's pops
+    # restore them; keys are distinct and acyclic, as SubstitutionMap
+    # asserts, by the ranking of the substitutions above
+    maps, frames = [], []
+
+    def trusted():
+        r = rng.random()
+        if not maps or r < 0.03:
+            lines.append("EQ tsm new " + ("literal" if rng.random() < 0.15 else "default"))
+            maps.append((set(), set()))
+            return
+        if r < 0.06 and len(frames) < 3:
+            frames.append([(set(a), set(b)) for a, b in maps])
+            lines.append("EQ upush")
+            return
+        if r < 0.09 and frames:
+            saved = frames.pop()
+            for i, m in enumerate(maps):
+                a, b = saved[i] if i < len(saved) else (set(), set())
+                m[0].clear(), m[0].update(a), m[1].clear(), m[1].update(b)
+            lines.append("EQ upop")
+            return
+        k = rng.randrange(len(maps))
+        keys, defined = maps[k]
+        if r < 0.3:
+            free = [(x, e) for x, e in ranked if x not in keys]
+            if rng.random() < 0.1 and h not in keys:
+                x, t = h, lam
+            elif free:
+                x, e = rng.choice(free)
+                t = sides[e][1]
+            else:
+                return
+            keys.add(x)
+            lines.append(f"EQ tsm add {k} {x} {t} {rng.choice(['null', 'rule', 'gen'])}")
+            return
+        if r < 0.45:
+            free = [(x, e) for x, e in ranked if x not in keys]
+            if not free:
+                return
+            x, e = rng.choice(free)
+            t, lit = sides[e][1], e
+            u = rng.random()
+            if x in ps and u < 0.3:
+                # p by p = true, or not p by p = false
+                t, lit = (truth[1], x) if rng.random() < 0.5 else (truth[0], nots[ps.index(x)])
+            elif u < 0.6 and e in swapped:
+                lit = swapped[e]
+            elif u < 0.7:
+                # not the solved form of lit: a trusted step
+                lit = rng.choice(atoms)
+            keys.add(x)
+            lines.append(f"EQ tsm solved {k} {x} {t} {lit} {int(rng.random() < 0.8)}")
+            return
+        if r < 0.5:
+            src = rng.randrange(len(maps))
+            if src != k and not keys & maps[src][0]:
+                keys |= maps[src][0]
+                lines.append(f"EQ tsm merge {k} {src}")
+            return
+        if r < 0.57:
+            fun = rng.choice([h, hh])
+            if fun not in defined:
+                defined.add(fun)
+                lines.append(f"EQ tsm def {k} {fun} {defs[fun]}")
+            return
+        pool = applied if rng.random() < 0.4 else ints + formulas + atoms
+        if r < 0.9:
+            lines.append(f"EQ tsm apply {k} {rng.choice(pool)} {int(rng.random() < 0.5)}")
+        elif r < 0.96:
+            lines.append(f"EQ tsm expand {k} {rng.choice(pool)}")
+        else:
+            lines.append(f"EQ tsm subs {k}")
+
     def check(rule, children, args):
         lines.append(" ".join(["EQ check", rule, str(len(children)), *map(str, children),
                                str(len(args)), *map(str, args)]))
@@ -6954,8 +7061,12 @@ def equality_engine_script(seed, count):
     # order by both: the rewriter orders an equality by its sides' ids
     lines.append("EQ tpsb new 0 1")
     while len(lines) < count // 5:
-        if rng.random() < 0.25:
+        u = rng.random()
+        if u < 0.2:
             buffer()
+            continue
+        if u < 0.4:
+            trusted()
             continue
         r = rng.random()
         if r < 0.2:
@@ -7011,6 +7122,9 @@ def equality_engine_script(seed, count):
             rule = rng.choice(["ACI_NORM", "TRUST", "TRUST_THEORY_REWRITE"])
             check(rule, [], {"ACI_NORM": [rng.choice(atoms + refl)], "TRUST": [cs[0], f],
                              "TRUST_THEORY_REWRITE": [f]}[rule])
+    # the engines are made with the user context at level 0
+    lines.extend("EQ upop" for _ in frames)
+    frames.clear()
     # an integer sum is no formula, but cvc5 reads its value as a Boolean
     # ("The builtin proof checker reads other constants as Booleans")
     for t in sums:

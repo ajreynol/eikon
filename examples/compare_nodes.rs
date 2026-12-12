@@ -1340,6 +1340,8 @@ fn proofRuleOf(name: &str) -> ProofRule {
         "FALSE_ELIM" => ProofRule::FALSE_ELIM,
         "HO_CONG" => ProofRule::HO_CONG,
         "UBV_TO_INT_RANGE" => ProofRule::UBV_TO_INT_RANGE,
+        "INSTANTIATE" => ProofRule::INSTANTIATE,
+        "ALPHA_EQUIV" => ProofRule::ALPHA_EQUIV,
         "CONCAT_SPLIT" => ProofRule::CONCAT_SPLIT,
         "CONCAT_CSPLIT" => ProofRule::CONCAT_CSPLIT,
         "CONCAT_LPROP" => ProofRule::CONCAT_LPROP,

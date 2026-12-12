@@ -1381,6 +1381,24 @@ compare. Meanwhile:
   its steps unique does not also make them symmetric, where eikon's
   `popStep` is corrected (above), and no caller of this class keeps them
   unique.
+  `EQ tsm` drives `TrustSubstitutionMap`s (`src/theory/trust_substitutions`,
+  with `src/proof/proof_set.h`) on the user context, which is pushed and
+  popped among them: substitutions with no generator (a trusted step), by
+  a step, by a generator, or solved from a literal: their equality, that
+  equality turned around, `p` or `(not p)` for `p = true` or `p = false`,
+  or another literal (a trusted step); the substitutions
+  of another map; definitions `forall y. (h y) = s` as `define-fun` adds
+  them, with `h` also substituted by a lambda, and a body whose binder an
+  argument would be captured by. Each map is applied with and without
+  rewriting, and with proofs: the answer has the result, the trust node and
+  what its proof proves (conclusion and free assumptions), and the same for
+  `expandDefinitions` and the generator of a solved substitution. Keys are
+  distinct and acyclic, as `SubstitutionMap` asserts. `INSTANTIATE` and
+  `ALPHA_EQUIV` are registered as trusted on both sides, their quantifiers
+  checker not being ported. The first fifth makes every numeral up to 255
+  before any step, as `--proofs` does, since a trusted step's identifier is
+  a different numeral in cvc5 than in eikon (enumerations without deleted
+  entries, above).
 
   The drivers ask only what cvc5's callers ask. An explanation is asked for
   what holds, of an engine that is no other's master: a slave forwards its
@@ -1778,6 +1796,16 @@ comparisons that cross the 5000th zombie on purpose (`--substitutions` at
 100000 operations or more, for example) differ where the order shows; the
 daily validation runs on macOS.
 
+One exception is left: `TrustSubstitutionMap` releases its members after
+`d_tsubs` (a `CDList`) in cvc5's order, but Rust then drops `d_subs` (the
+`SubstitutionMap`) before `d_tsubs`, where cvc5 destroys `d_tsubs` first.
+Neither can be moved out of in `Drop`. The substituted terms in `d_subs`
+are held by the equalities of `d_tsubs`, so only the nodes of `d_subs`'s
+cache can become zombies before rather than after those equalities. That
+changes an id only when a map is destroyed (with proofs, by a user pop in
+non-clausal simplification) as the zombies pass 5000, and then only which
+of those nodes keep their ids if built again.
+
 A parameter that C++ takes by value and the function assigns to is destroyed
 with the caller's full expression, not when the function returns, on the ABIs
 of macOS and Linux. The node first passed is freed at the assignment, the one
@@ -1800,6 +1828,13 @@ comparisons: a node that dies later can be just past the 5000th.
   (`expr/algorithm/flatten` and `arith::flattenAndCollectSum`). Overloads on
   the first parameter's type follow the method convention below: the two
   flatten overloads are methods of TNode and NodeManager, in flatten.rs.
+- A variadic template that forwards its pack to a constructor takes that
+  constructor as a closure, which it calls with what it adds itself
+  (decided with the maintainer, 2026-12-12). `CDProofSet<T>::allocateProof
+  (Args&&... args)` makes a `T(env, args..., name)`; in eikon it takes
+  `make: impl FnOnce(&Rc<Env>, &str) -> T` and calls `make(env, &name)`
+  ([src/proof/proof_set.rs](../src/proof/proof_set.rs)). Rust has no
+  variadic generics; the arguments appear at the call site instead.
 - A free function overloaded on the type of its first parameter becomes a
   method of that type: `kind::toString(k)` is `k.toString()`.
 - A constructor call `T(args)` is `T::new(args)`; a constructor overloaded on
@@ -2288,8 +2323,9 @@ points to a local of its caller").
   `dynamic_cast` to a derived class. (An override that calls the version of
   a class it derives from, concrete or the trait's own, is decided, among
   the conventions decided by an agent.)
-- **Templates** in general. One kind is decided (above): a template whose
-  code calls static members of its type arguments.
+- **Templates** in general. Two kinds are decided (above): a template whose
+  code calls static members of its type arguments, and one that forwards a
+  variadic pack to a constructor.
 - **White tests' access to private members.** cvc5 compiles its white tests
   with `-fno-access-control`, so they call private members
   (`NodeManager::mkVar(const TypeNode&)`) and read private fields

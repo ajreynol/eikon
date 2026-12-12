@@ -15,7 +15,9 @@ pub enum TrustId {
     BV_BITBLAST_CONFLICT,
     FLATTENING_REWRITE,
     SUBS_MAP,
+    SUBS_EQ,
     STRINGS_PP_STATIC_REWRITE,
+    UNKNOWN_PREPROCESS_LEMMA,
 }
 impl TrustId {
     pub const ALL: &[Self] = &[
@@ -25,7 +27,9 @@ impl TrustId {
         Self::BV_BITBLAST_CONFLICT,
         Self::FLATTENING_REWRITE,
         Self::SUBS_MAP,
+        Self::SUBS_EQ,
         Self::STRINGS_PP_STATIC_REWRITE,
+        Self::UNKNOWN_PREPROCESS_LEMMA,
     ];
     pub fn toString(self) -> &'static str {
         match self {
@@ -35,7 +39,9 @@ impl TrustId {
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::FLATTENING_REWRITE => "FLATTENING_REWRITE",
             Self::SUBS_MAP => "SUBS_MAP",
+            Self::SUBS_EQ => "SUBS_EQ",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
+            Self::UNKNOWN_PREPROCESS_LEMMA => "UNKNOWN_PREPROCESS_LEMMA",
         }
     }
 }

@@ -20,6 +20,7 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::trust_substitutions::TrustSubstitutionMap;
 use eikon::theory::uf::eq_proof::EqProof;
 use eikon::theory::uf::equality_engine::EqualityEngine;
 use eikon::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIterator};
@@ -269,6 +270,7 @@ pub struct Cases {
     d_log: Rc<RefCell<Vec<String>>>,
     d_reject: Rc<Cell<i64>>,
     d_tpsb: Option<TheoryProofStepBuffer>,
+    d_tsms: Vec<Rc<TrustSubstitutionMap>>,
 }
 
 impl Cases {
@@ -284,6 +286,7 @@ impl Cases {
             d_log: Rc::default(),
             d_reject: Rc::new(Cell::new(-1)),
             d_tpsb: None,
+            d_tsms: Vec::new(),
         }
     }
 
@@ -319,6 +322,10 @@ impl Cases {
         Rc::new(BuiltinProofRuleChecker::new(nm, &env.getRewriter(), &env)).registerTo(&checker);
         Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(UfProofRuleChecker::new(nm)).registerTo(&checker);
+        // the steps by which TrustSubstitutionMap expands definitions, whose
+        // quantifiers checker eikon has not ported, are trusted
+        checker.registerTrustedChecker(ProofRule::INSTANTIATE, None, 1);
+        checker.registerTrustedChecker(ProofRule::ALPHA_EQUIV, None, 1);
         self.d_setup = Some(Setup { env, checker, pnm });
     }
 
@@ -394,6 +401,113 @@ impl Cases {
         line
     }
 
+    /// A TrustSubstitutionMap on the user context: made, given substitutions
+    /// (with no generator, a proof step or a generator, or solved from a
+    /// literal), definitions and the substitutions of another, then applied
+    /// with and without proofs.
+    fn tsm(&mut self, f: &[&str], live: &[Node]) -> String {
+        let setup = self.d_setup.as_ref().expect("EQ init comes first");
+        if f[1] == "new" {
+            let ids = if f[2] == "literal" {
+                MethodId::SB_LITERAL
+            } else {
+                MethodId::SB_DEFAULT
+            };
+            let user = setup.env.getUserContext();
+            self.d_tsms.push(TrustSubstitutionMap::new(
+                &setup.env,
+                &user,
+                Some("TrustSubstitutionMap"),
+                Some(TrustId::UNKNOWN_PREPROCESS_LEMMA),
+                Some(ids),
+            ));
+            return "-".to_owned();
+        }
+        let tsm = self.d_tsms[f[2].parse::<usize>().unwrap()].clone();
+        let node = |i: usize| live[f[i].parse::<usize>().unwrap()].clone();
+        // a generator proving fact by assumption
+        let mut generators = Vec::new();
+        let mut assumed = |fact: &Node| -> Rc<dyn ProofGenerator> {
+            let pg = Rc::new(CDProof::new(&setup.pnm, None, "tsm", true));
+            pg.addStep(
+                fact,
+                ProofRule::ASSUME,
+                &[],
+                std::slice::from_ref(fact),
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            generators.push(pg.clone());
+            pg
+        };
+        let res = match f[1] {
+            "add" => {
+                let (x, t) = (node(3), node(4));
+                match f[5] {
+                    "null" => tsm.addSubstitution(&x, &t, None),
+                    "rule" => {
+                        tsm.addSubstitution_rule(&x, &t, ProofRule::ASSUME, &[], &[x.eqNode(&t)])
+                    }
+                    _ => tsm.addSubstitution(&x, &t, Some(&assumed(&x.eqNode(&t)))),
+                }
+                tsm.get().size().to_string()
+            }
+            "solved" => {
+                let (x, t, lit) = (node(3), node(4), node(5));
+                let g = (f[6] == "1").then(|| assumed(&lit));
+                let tn = TrustNode::mkTrustLemma(&lit, g.as_ref());
+                let pg = tsm.addSubstitutionSolved(&x, &t, &tn);
+                let size = tsm.get().size().to_string();
+                match pg {
+                    None => format!("{size} none"),
+                    Some(pg) => format!(
+                        "{size} {}",
+                        proofText(pg.getProofFor(&x.eqNode(&t)).as_ref())
+                    ),
+                }
+            }
+            "merge" => {
+                let src = self.d_tsms[f[3].parse::<usize>().unwrap()].clone();
+                tsm.addSubstitutions(&src);
+                tsm.get().size().to_string()
+            }
+            "def" => {
+                let (fun, q) = (node(3), node(4));
+                tsm.addDefinition(&fun, &q, Some(&assumed(&q)));
+                "-".to_owned()
+            }
+            "apply" => {
+                let n = node(3);
+                let rr = setup.env.getRewriter();
+                let r = (f[4] == "1").then_some(&*rr);
+                let tn = tsm.applyTrusted(&n, r);
+                let plain = text(&TNode::from(&tsm.apply(&n, r)));
+                format!("{plain} / {}", self.trustText(&tn))
+            }
+            "expand" => {
+                let (nexp, pf) = tsm.expandDefinitions(&node(3), true);
+                format!("{} / {}", text(&TNode::from(&nexp)), proofText(pf.as_ref()))
+            }
+            "subs" => {
+                let mut pairs: Vec<String> = tsm
+                    .get()
+                    .getSubstitutions()
+                    .iter()
+                    .map(|(x, t)| format!("{}->{}", text(&TNode::from(x)), text(&TNode::from(t))))
+                    .collect();
+                pairs.sort();
+                let mut out = pairs.len().to_string();
+                for pr in &pairs {
+                    out += &format!(" {pr}");
+                }
+                out
+            }
+            _ => panic!("unknown trust substitution map command"),
+        };
+        self.d_generators.extend(generators);
+        res
+    }
+
     fn run(&mut self, f: &[&str], live: &[Node]) -> String {
         let idx = |j: usize| f[j].parse::<usize>().unwrap();
         if f[0] == "init" {
@@ -406,6 +520,7 @@ impl Cases {
         let user = env.getUserContext();
         match f[0] {
             "tpsb" => return self.tpsb(f, live),
+            "tsm" => return self.tsm(f, live),
             "check" => {
                 // a step, checked by the builtin, Boolean and UF checkers
                 let nc = idx(2);
