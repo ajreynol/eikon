@@ -119,10 +119,9 @@ reviewed informally; it is not a required check before each commit or merge.
 
 ## Git
 
-Commit as you go, on a branch of its own, with messages that say what changed
-and why. For now, while development is rapid, merge finished work into `main`
-(fast-forward) and push `main`. Don't rewrite history or force-push without
-the user.
+Commit as you go, directly on `main` (no feature branches), with messages
+that say what changed and why, and push `main`. Don't rewrite history or
+force-push without the user.
 
 ## Reporting
 
