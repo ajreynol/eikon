@@ -28,8 +28,9 @@ jobs:
       - name: Prepare build tools
         id: tools
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          # the toolchain rust-toolchain.toml pins, which rustup uses here
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component rustfmt --component clippy
+          rustc --version
           command -v cmake || brew install cmake
           python3 -c 'import tomllib'
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -39,7 +40,7 @@ jobs:
           path: |
             deps/cvc5
             target
-          key: daily-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.image }}-${{ hashFiles('scripts/deps.lock', 'scripts/deps.json', 'Cargo.lock') }}
+          key: daily-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.image }}-${{ hashFiles('scripts/deps.lock', 'scripts/deps.json', 'Cargo.lock', 'rust-toolchain.toml') }}
       - name: Build pinned cvc5 safe reference
         run: scripts/fetch-cvc5
       - name: Run daily validation

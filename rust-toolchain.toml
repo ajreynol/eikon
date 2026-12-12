@@ -1,0 +1,7 @@
+# The toolchain that builds and checks eikon, locally and in the daily
+# validation. Clippy's lints change between releases, so a new one is taken
+# on purpose, with its fixes, rather than when `stable` moves.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

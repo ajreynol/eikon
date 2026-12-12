@@ -43,7 +43,9 @@ SMT-LIB support, and pathos integration are still ahead. See the
 ## Build and test
 
 Building requires Rust 1.100 or later and Python 3.11 or later (or an older
-Python with `tomli`). Build the library with `cargo build --locked` and run
+Python with `tomli`). `rust-toolchain.toml` pins the toolchain that the daily
+validation uses, and that rustup selects here; moving it is a commit of its
+own, with the fixes that new Clippy lints ask for. Build the library with `cargo build --locked` and run
 its unit tests with `cargo test --locked`.
 
 Differential tests compare ported components with the reference cvc5 build.
