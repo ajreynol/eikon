@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """check-pin -- check that eikon is held to the cvc5 commit in scripts/deps.lock.
 
-eikon ports cvc5 at one commit, the one scripts/deps.lock pins (README.md,
-"The cvc5 it follows"). This checks that what depends on that commit agrees
+eikon ports cvc5 at one commit, the one scripts/deps.lock pins (docs/porting.md,
+"The reference"). This checks that what depends on that commit agrees
 with it:
 
   source   deps/cvc5 is checked out at the commit, without local changes to
@@ -10,9 +10,8 @@ with it:
   build    deps/cvc5/build/bin/cvc5 says it was built from the commit, as a
            safe build, so that the binary and the objects and generated
            files the comparisons use are the commit's;
-  links    every link into cvc5 on GitHub, in eikon's tracked files, names
-           the commit, and README.md states it with its date: a link to
-           another revision describes code that is not the reference;
+  links    every revision-specific GitHub link into cvc5 names the pinned
+           commit, and docs/porting.md gives the commit link and date;
   headers  every cvc5 file that the first comment of an eikon file names as
            ported ("Port of src/expr/node.{h,cpp}") exists at the commit.
 
@@ -112,9 +111,9 @@ def check_links(commit, date):
                 if rev != commit:
                     problems.append(f"{path}:{number}: a link into cvc5 at {rev}, "
                                     f"not at the pin {commit}")
-    readme = read("README.md") or ""
-    if f"github.com/cvc5/cvc5/tree/{commit}" not in readme or date not in readme:
-        problems.append(f"README.md does not state the pin: a link to "
+    porting_guide = read("docs/porting.md") or ""
+    if f"github.com/cvc5/cvc5/tree/{commit}" not in porting_guide or date not in porting_guide:
+        problems.append(f"docs/porting.md does not state the pin: a link to "
                         f"github.com/cvc5/cvc5/tree/{commit} and its date, {date}")
     return problems
 

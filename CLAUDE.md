@@ -54,8 +54,8 @@ reviewed informally; it is not a required check before each commit or merge.
 - `scripts/compare-generated`: compare generated tables and incremental enums.
 - `scripts/compare-arith --count N --seed N`: numeric/utilities comparison.
 - `scripts/compare-nodes [MODE] --count N --seed N`: differential comparison;
-  supported modes and their source files are described in README.md and
-  docs/porting.md. Rewriting/proof/resource modes also support
+  supported modes and their source files are described in docs/porting.md.
+  Rewriting/proof/resource modes also support
   `--assertions --self-check`; the base and evaluator modes do not.
 - Full checks, normally daily: `cargo build --locked`, `cargo test --locked`,
   `cargo clippy --locked --all-targets -- -D warnings`, and tests/Clippy with

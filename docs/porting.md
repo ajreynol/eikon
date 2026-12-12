@@ -14,6 +14,9 @@ is wrong, unless cvc5 is: a bug in cvc5 is not copied (below).
 restores the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`,
 as [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 
+The current reference is cvc5 1.5.0, released on 2026-12-09 at
+[`2a078f06`](https://github.com/cvc5/cvc5/tree/2a078f06930b52bdfaa46e31d8443504b2a98c63).
+
 **What is wrong in cvc5 is written down for cvc5.** Porting cvc5 file by file
 is a close reading of it, and it finds things that are wrong: a bug, a check
 that lets through what safe mode means to exclude, a message that suggests
@@ -213,7 +216,7 @@ the new commit:
    follows cvc5's fix and the entry goes; otherwise re-check it on the new
    binary and move its links to the new commit.
 4. Move the commit and date in `scripts/deps.lock`, and the commit, date and
-   version in README.md, "The cvc5 it follows"; run `scripts/fetch-cvc5`,
+   version at the top of this section. Run `scripts/fetch-cvc5`,
    `scripts/check-pin`, then every comparison and the tests.
 
 The pin has moved once: on 2026-12-09, from 3c7bf3e8 (2026-12-07) to the
@@ -224,8 +227,8 @@ Open: how often to re-pin, and on what trigger.
 
 ## What must match
 
-During the rapid-port phase, validation follows CLAUDE.md's daily cadence
-(2026-12-11). Routine commits use formatting and compile checks plus focused
+During the rapid-port phase, validation follows the daily cadence adopted on
+2026-12-11. Routine commits use formatting and compile checks plus focused
 regressions when needed. Broad differential corpora, full unit suites and
 assertion/Clippy configurations run through `scripts/check-daily` on main at
 03:17 America/Chicago; failures are reviewed informally and do not impose a
