@@ -1,10 +1,21 @@
 //! Fixtures evaluated against the pinned MiniSat headers and relocation code.
 
+use std::rc::Rc;
+
+use eikon::proof::clause_id::{ClauseIdError, ClauseIdUndef};
+use eikon::prop::cnf_stream::CnfStream;
+use eikon::prop::minisat::core::solver::Solver;
 use eikon::prop::minisat::core::solver_types::{
-    CRef_Lazy, ClauseAllocator, OccLists, l_False, l_True, l_Undef, lit_Error, lit_Undef, mkLit,
-    var_Undef,
+    CRef_Lazy, CRef_Undef, ClauseAllocator, OccLists, l_False, l_True, l_Undef, lit_Error,
+    lit_Undef, mkLit, var_Undef,
 };
+use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::minisat::mtl::heap::Heap;
+use eikon::prop::registrar::{NullRegistrar, Registrar};
+use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver_types::{SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause};
+use eikon::smt::env::Env;
+use eikon::{Kind, NodeManager};
 
 #[test]
 fn mini_sat_literals_and_lifted_booleans_keep_the_reference_encoding() {
@@ -104,4 +115,116 @@ fn mini_sat_clauses_keep_offsets_and_watch_order_through_relocation() {
     assert_eq!(&*ca[learnt], &[p, !q, r]);
     assert!(!ca[cr2].has_extra());
     assert_eq!(ca[cr2].level(), 2);
+}
+
+#[test]
+fn mini_sat_root_clauses_filter_literals_and_propagate_units() {
+    let mut solver = Solver::new();
+    let t = mkLit(solver.trueVar(), false);
+    let f = mkLit(solver.falseVar(), false);
+    let [p, q, r] = [(); 3].map(|()| mkLit(solver.newVar(), false));
+    let mut id = ClauseIdError;
+
+    assert!(solver.addClause(&[p, !p], &mut id));
+    assert_eq!(id, ClauseIdUndef);
+    assert!(solver.addClause(&[t, r], &mut id));
+    assert_eq!(solver.nClauses(), 0);
+    assert!(solver.addClause(&[q, p, f, q], &mut id));
+    assert_eq!(solver.nClauses(), 1);
+    assert_eq!(&solver.clause(0)[..], &[p, q]);
+    assert!(solver.addClause(&[!p], &mut id));
+    assert_eq!(solver.trail(), &[t, !f, !p, q]);
+    assert_eq!(solver.value(q), l_True);
+    assert_eq!(solver.reason(q.var()), 0);
+    assert_eq!(&solver.clause(0)[..], &[q, p]);
+    assert_eq!(solver.level(q.var()), Some(0));
+    assert!(solver.addClause(&[q, r], &mut id));
+    assert_eq!(solver.nClauses(), 1);
+    assert!(!solver.addClause(&[!q, f], &mut id));
+    assert!(!solver.ok());
+    assert!(!solver.addClause(&[r], &mut id));
+    assert_eq!(solver.value(r), l_Undef);
+
+    let mut solver = Solver::new();
+    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(), false));
+    assert!(solver.addClause(&[!p, q], &mut id));
+    assert!(solver.addClause(&[!p, !q], &mut id));
+    assert!(!solver.addClause(&[p], &mut id));
+    assert!(!solver.ok());
+
+    let mut solver = Solver::new();
+    assert!(!solver.addClause(&[], &mut id));
+    assert!(!solver.ok());
+}
+
+#[test]
+fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
+    let mut solver = Solver::new();
+    let [a, b, c, d, e, f] = [(); 6].map(|()| mkLit(solver.newVar(), false));
+    let mut id = ClauseIdError;
+    for clause in [&[a, b, c][..], &[!a, d], &[!a, !d, f], &[!a, e], &[!b]] {
+        assert!(solver.addClause(clause, &mut id));
+    }
+    assert_eq!(&solver.clause(0)[..], &[a, c, b]);
+
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(!f));
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(!c));
+    assert_eq!(solver.propagateBool(), 9);
+    assert_eq!(&solver.clause(9)[..], &[!d, !a, f]);
+    assert_eq!(solver.reason(a.var()), 0);
+    assert_eq!(solver.reason(d.var()), 5);
+    assert_eq!(solver.value(e), l_Undef);
+    assert!(solver.ok());
+
+    solver.cancelUntil(1);
+    assert_eq!(solver.value(f), l_False);
+    assert_eq!(solver.value(a), l_Undef);
+    assert_eq!(solver.level(d.var()), None);
+    solver.cancelUntil(0);
+    assert_eq!(solver.value(b), l_False);
+    assert_eq!(solver.value(f), l_Undef);
+
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(!c));
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    assert_eq!(solver.value(f), l_True);
+    assert_eq!(solver.reason(f.var()), 9);
+    assert_eq!(solver.value(e), l_True);
+    assert_eq!(solver.reason(e.var()), 14);
+}
+
+#[test]
+fn mini_sat_propagates_clauses_from_the_cnf_stream() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(MinisatSatSolver::new());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let user = env.getUserContext();
+    let cnf = CnfStream::new(&env, &backend, &registrar, &user, None, None);
+    let [p, q, r] =
+        ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let p_implies_q = nm.mkNode(Kind::IMPLIES, (&p, &q));
+    let q_implies_r = nm.mkNode(Kind::IMPLIES, (&q, &r));
+    cnf.convertAndAssert(&p_implies_q, false, false);
+    cnf.convertAndAssert(&q_implies_r, false, false);
+    assert_eq!(sat.value(cnf.getLiteral(&r)), SAT_VALUE_UNKNOWN);
+
+    cnf.convertAndAssert(&p, false, false);
+    assert!(sat.ok());
+    for node in [&p, &q, &r] {
+        assert_eq!(sat.value(cnf.getLiteral(node)), SAT_VALUE_TRUE);
+    }
+    let p_lit = cnf.getLiteral(&p);
+    assert_eq!(
+        sat.addClause(&SatClause(vec![p_lit, !p_lit]), false),
+        ClauseIdUndef
+    );
+
+    cnf.convertAndAssert(&r, false, true);
+    assert!(!sat.ok());
+    assert_eq!(sat.addClause(&SatClause(vec![p_lit]), false), ClauseIdUndef);
 }
