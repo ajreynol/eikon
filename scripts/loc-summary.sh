@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if ! command -v cloc >/dev/null 2>&1; then
-  printf '%s\n' 'scripts/loc-summary requires cloc on PATH.' >&2
+  printf '%s\n' 'scripts/loc-summary.sh requires cloc on PATH.' >&2
   exit 127
 fi
 
