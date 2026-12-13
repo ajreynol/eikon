@@ -15,7 +15,7 @@ struct Fixture {
     strategy: JustificationStrategy,
     cnf: Rc<CnfStream>,
     sat: Rc<MinisatSatSolver>,
-    env: Rc<Env>,
+    _env: Rc<Env>,
     _registrar: Rc<dyn Registrar>,
 }
 
@@ -23,7 +23,7 @@ impl Fixture {
     fn new(nm: &NodeManager, mode: DecisionMode) -> Self {
         let env = Env::new(nm, None);
         env.getOptions().borrow_mut().write_decision().decisionMode = mode;
-        let sat = Rc::new(MinisatSatSolver::newIncremental());
+        let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
         let backend: Rc<dyn SatSolver> = sat.clone();
         let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
         let cnf = Rc::new(CnfStream::new(
@@ -39,7 +39,7 @@ impl Fixture {
             strategy,
             cnf,
             sat,
-            env,
+            _env: env,
             _registrar: registrar,
         }
     }
@@ -68,13 +68,11 @@ impl Fixture {
     }
 
     fn push(&self) {
-        self.env.getContext().push();
         self.sat.push();
     }
 
     fn pop(&self) {
         self.sat.pop();
-        self.env.getContext().pop();
     }
 }
 

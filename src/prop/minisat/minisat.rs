@@ -9,6 +9,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::options::decision_options::DecisionMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
 use crate::prop::minisat::core::solver::Solver;
 use crate::prop::minisat::core::solver_types::{Lit, Var, l_True, l_Undef, lbool, mkLit};
@@ -17,6 +18,7 @@ use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
     SatVariable,
 };
+use crate::smt::env::Env;
 use crate::util::resource_manager::ResourceManager;
 
 pub struct MinisatSatSolver {
@@ -37,6 +39,16 @@ impl MinisatSatSolver {
 
     pub fn newIncremental() -> Self {
         Self::fromSolver(Solver::withIncremental(true))
+    }
+
+    pub fn newWithEnv(env: &Env) -> Self {
+        let options = env.getOptions();
+        let options = options.borrow();
+        // The decision engine needs its literals to survive SAT simplification.
+        let incremental = options.base().incrementalSolving
+            || options.decision().decisionMode != DecisionMode::INTERNAL;
+        Self::fromSolver(Solver::withContext(incremental, &env.getContext()))
+            .withResourceManager(&env.getResourceManager())
     }
 
     fn fromSolver(solver: Solver) -> Self {

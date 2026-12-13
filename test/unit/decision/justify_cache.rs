@@ -17,7 +17,11 @@ use eikon::{Kind, NodeManager};
 fn justification_cache_reads_atoms_and_backtracks_justified_values() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    let sat = Rc::new(MinisatSatSolver::newIncremental());
+    env.getOptions()
+        .borrow_mut()
+        .write_base()
+        .incrementalSolving = true;
+    let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let cnf = Rc::new(CnfStream::new(
@@ -41,7 +45,6 @@ fn justification_cache_reads_atoms_and_backtracks_justified_values() {
     assert_eq!(cache.lookupValue(&either), SAT_VALUE_UNKNOWN);
     assert_eq!(cache.lookupValue(&p), SAT_VALUE_UNKNOWN);
 
-    ctx.push();
     sat.push();
     sat.addClause(&SatClause(vec![p_lit]), false);
     assert_eq!(cache.lookupValue(&p.notNode()), SAT_VALUE_FALSE);
@@ -50,7 +53,6 @@ fn justification_cache_reads_atoms_and_backtracks_justified_values() {
     assert_eq!(cache.lookupValue(&either.notNode()), SAT_VALUE_FALSE);
 
     sat.pop();
-    ctx.pop();
     assert!(!cache.hasValue(&p));
     assert_eq!(cache.lookupValue(&p), SAT_VALUE_UNKNOWN);
     assert_eq!(cache.lookupValue(&either), SAT_VALUE_UNKNOWN);

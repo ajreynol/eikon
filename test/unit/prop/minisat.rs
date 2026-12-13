@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+use eikon::context::cdo::CDO;
+use eikon::context::context::{Context, ScopedPush};
 use eikon::proof::clause_id::{ClauseIdError, ClauseIdUndef};
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::core::solver::Solver;
@@ -415,6 +417,36 @@ fn mini_sat_fixed_variables_are_assigned_at_the_base_scope() {
     sat.addClause(&SatClause(vec![p]), false);
     assert!(sat.isFixed(p.getSatVariable()));
     assert!(sat.isFixed(q.getSatVariable()));
+}
+
+#[test]
+fn mini_sat_restores_the_shared_context_on_backjumps_and_user_pop() {
+    let context = Context::new();
+    let state = CDO::new(&context, Some(&0));
+    let _global = ScopedPush::new(&context);
+    state.set(&1);
+    let mut solver = Solver::withContext(true, &context);
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+
+    solver.push();
+    assert_eq!(context.getLevel(), 2);
+    state.set(&2);
+    solver.newDecisionLevel();
+    state.set(&3);
+    solver.newDecisionLevel();
+    state.set(&4);
+    solver.newDecisionLevel();
+    state.set(&5);
+
+    solver.cancelUntil(1);
+    assert_eq!(context.getLevel(), 3);
+    assert_eq!(*state.get(), 3);
+    solver.cancelUntil(0);
+    assert_eq!(context.getLevel(), 2);
+    assert_eq!(*state.get(), 2);
+    solver.pop();
+    assert_eq!(context.getLevel(), 1);
+    assert_eq!(*state.get(), 1);
 }
 
 #[test]

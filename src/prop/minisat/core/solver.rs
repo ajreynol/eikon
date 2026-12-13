@@ -13,6 +13,7 @@ use std::sync::{
 };
 
 use crate::Assert;
+use crate::context::context::Context;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
 use crate::prop::minisat::core::solver_types::{
     CRef, CRef_Undef, Clause, ClauseAllocator, Lit, OccLists, Var, l_False, l_True, l_Undef, lbool,
@@ -88,6 +89,7 @@ impl LearntSizeLimit {
 pub struct Solver {
     ok: bool,
     incremental: bool,
+    d_context: Weak<Context>,
     user_scopes: Vec<UserScope>,
     clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
@@ -130,9 +132,18 @@ impl Solver {
     }
 
     pub fn withIncremental(incremental: bool) -> Self {
+        Self::newInternal(incremental, Weak::new())
+    }
+
+    pub fn withContext(incremental: bool, context: &Context) -> Self {
+        Self::newInternal(incremental, Rc::downgrade(&context.this()))
+    }
+
+    fn newInternal(incremental: bool, d_context: Weak<Context>) -> Self {
         let mut solver = Self {
             ok: true,
             incremental,
+            d_context,
             user_scopes: Vec::new(),
             clauses_persistent: Vec::new(),
             clauses_removable: Vec::new(),
@@ -328,6 +339,11 @@ impl Solver {
     pub fn cancelUntil(&mut self, level: usize) {
         if level >= self.decisionLevel() {
             return;
+        }
+        if let Some(context) = self.d_context.upgrade() {
+            for _ in level..self.decisionLevel() {
+                context.pop();
+            }
         }
         let limit = self.trail_lim[level];
         while self.trail.len() > limit {
@@ -923,6 +939,9 @@ impl Solver {
             nvars: self.assigns.len(),
             ok: self.ok,
         });
+        if let Some(context) = self.d_context.upgrade() {
+            context.push();
+        }
     }
 
     pub fn pop(&mut self) {
@@ -952,6 +971,9 @@ impl Solver {
         self.removeClausesAboveLevel(&mut removable, level);
         self.clauses_removable = removable;
 
+        if let Some(context) = self.d_context.upgrade() {
+            context.pop();
+        }
         self.watches.resizeTo(2 * scope.nvars);
         self.assigns.truncate(scope.nvars);
         self.vardata.truncate(scope.nvars);
@@ -977,6 +999,9 @@ impl Solver {
     pub fn newDecisionLevel(&mut self) {
         assert_eq!(self.qhead, self.trail.len(), "propagate before deciding");
         self.trail_lim.push(self.trail.len());
+        if let Some(context) = self.d_context.upgrade() {
+            context.push();
+        }
     }
 
     pub fn decisionLevel(&self) -> usize {
