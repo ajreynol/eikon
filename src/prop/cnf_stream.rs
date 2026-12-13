@@ -36,7 +36,7 @@ pub type NodeToLiteralMap = CDInsertHashMap<Node, SatLiteral>;
 pub struct CnfStream {
     base: EnvObj,
     d_stats: Statistics,
-    d_removable: Cell<bool>,
+    pub(super) d_removable: Cell<bool>,
     d_registrar: Weak<dyn Registrar>,
     d_flitPolicy: FormulaLitPolicy,
     d_literalToNodeMap: LiteralToNodeMap,
@@ -85,7 +85,7 @@ impl CnfStream {
         self.d_nodeToLiteralMap.contains(&Node::from(n))
     }
 
-    fn ensureMappingForLiteral(&self, n: &TNode) {
+    pub(super) fn ensureMappingForLiteral(&self, n: &TNode) {
         let lit = self.getLiteral(n);
         if !self.d_literalToNodeMap.contains(&lit) {
             self.d_literalToNodeMap.insert(&lit, n);
@@ -115,12 +115,11 @@ impl CnfStream {
             self.convertAtom(atom);
         }
         if n.getKind() == Kind::NOT {
-            self.d_nodeToLiteralMap
-                .insert_safe(&Node::from(n), &!self.getLiteral(atom));
+            self.cacheNegatedLiteral(n, !self.getLiteral(atom));
         }
     }
 
-    fn newLiteral(
+    pub(super) fn newLiteral(
         &self,
         node: &TNode,
         isTheoryAtom: bool,
@@ -182,7 +181,7 @@ impl CnfStream {
         outputVariables.extend(self.d_booleanVariables.begin().map(|n| n.clone()));
     }
 
-    fn convertAtom(&self, node: &TNode) -> SatLiteral {
+    pub(super) fn convertAtom(&self, node: &TNode) -> SatLiteral {
         Assert!(!self.hasLiteral(node));
         // Boolean skolems introduced for term positions are theory atoms.
         let isInternalBoolVar = node.isVar() && !self.base.env().isBooleanTermSkolem(node);
@@ -199,6 +198,11 @@ impl CnfStream {
 
     pub fn getLiteral(&self, node: &TNode) -> SatLiteral {
         *self.d_nodeToLiteralMap.index(&Node::from(node))
+    }
+
+    pub(super) fn cacheNegatedLiteral(&self, node: &TNode, lit: SatLiteral) {
+        Assert!(node.getKind() == Kind::NOT);
+        self.d_nodeToLiteralMap.insert_safe(&Node::from(node), &lit);
     }
 
     fn handleXor(&self, node: &TNode) {
@@ -296,7 +300,7 @@ impl CnfStream {
                     // cvc5 leaves nested NOT unmapped (docs/cvc5-changes.md,
                     // "CNF conversion can look up an unmapped nested negation").
                     let lit = !self.getLiteral(&cur[0]);
-                    self.d_nodeToLiteralMap.insert(&Node::from(cur), &lit);
+                    self.cacheNegatedLiteral(cur, lit);
                 }
                 Kind::XOR => self.handleXor(cur),
                 Kind::ITE => self.handleIte(cur),

@@ -1,15 +1,30 @@
 //! Port of test/unit/prop/cnf_stream_white.cpp with checks of the emitted clauses.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 
 use eikon::context::context::Context;
+use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::clause_id::{ClauseId, ClauseIdUndef};
+use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_node_algorithm::getFreeAssumptions;
+use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
+use eikon::prop::proof_cnf_stream::ProofCnfStream;
+use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
 use eikon::prop::sat_solver::SatSolver;
 use eikon::prop::sat_solver_types::{SatClause, SatVariable};
 use eikon::smt::env::Env;
+use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
+use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::uf::proof_checker::UfProofRuleChecker;
+use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::theory::{THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
 use eikon::util::resource_manager::Resource;
 use eikon::{Kind, Node, NodeManager};
 
@@ -142,6 +157,102 @@ fn boolean_definitions_and_assertions_emit_reference_clauses_in_order() {
         sat.clauses.take(),
         [(true, vec![8, 10]), (false, vec![12]), (false, vec![15])]
     );
+}
+
+#[test]
+fn proof_clausification_justifies_the_emitted_sat_clauses() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let opts = env.getOptions();
+    opts.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
+    let rew = env.getRewriter();
+    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    rew.registerTheoryRewriter(
+        THEORY_BUILTIN,
+        Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+    );
+    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+    let pc = Rc::new(ProofChecker::new(
+        &env.getStatisticsRegistry(),
+        ProofCheckMode::EAGER,
+    ));
+    Rc::new(BuiltinProofRuleChecker::new(&nm, &rew, &env)).registerTo(&pc);
+    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
+    Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
+    let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &rew, &pc));
+    env.finishInit(Some(&pnm));
+
+    let user = env.getUserContext();
+    let sat = Rc::new(FakeSatSolver::default());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let cnf = Rc::new(CnfStream::new(
+        &env, &backend, &registrar, &user, None, None,
+    ));
+    let ppm = PropPfManager::new(&env);
+    let stream = ProofCnfStream::new(&env, &cnf, &ppm);
+    let [p, q, r] =
+        ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let forms = [
+        nm.mkNode(Kind::AND, (&p, &q, &r)),
+        nm.mkNode(Kind::OR, (&r, &p.notNode().notNode(), &q, &p)),
+        nm.mkNode(Kind::XOR, (&p, &q)),
+        p.eqNode(&q),
+        nm.mkNode(Kind::IMPLIES, (&p, &q)),
+        nm.mkNode(Kind::ITE, (&p, &q, &r)),
+    ];
+    for formula in forms {
+        for polarity in [None, Some(false), Some(true)] {
+            user.push();
+            let assumptions: Vec<_> = match polarity {
+                None => {
+                    stream.ensureLiteral(&formula.notNode(), false);
+                    Vec::new()
+                }
+                Some(negated) => {
+                    stream.convertAndAssert(&formula, negated, false, true, None);
+                    vec![if negated {
+                        formula.notNode()
+                    } else {
+                        formula.clone()
+                    }]
+                }
+            };
+            let registered = if polarity.is_none() {
+                assert!(ppm.getInputClauses().is_empty());
+                ppm.getLemmaClauses()
+            } else {
+                assert!(ppm.getLemmaClauses().is_empty());
+                ppm.getInputClauses()
+            };
+            let expected: BTreeSet<_> = sat
+                .clauses
+                .take()
+                .into_iter()
+                .map(|(_, lits)| lits.into_iter().collect::<BTreeSet<_>>())
+                .collect();
+            assert!(!expected.is_empty());
+            let mut proved = BTreeSet::new();
+            for clause in registered {
+                let proof = ppm.getCnfProof().getProofFor(&clause);
+                let mut free = Vec::new();
+                getFreeAssumptions(&proof, &mut free);
+                assert_eq!(free, assumptions, "{formula:?}, polarity {polarity:?}");
+                let lits = if clause.getKind() == Kind::OR {
+                    clause
+                        .begin()
+                        .map(|n| stream.getLiteral(n).toInt())
+                        .collect()
+                } else {
+                    BTreeSet::from([stream.getLiteral(&clause).toInt()])
+                };
+                proved.insert(lits);
+            }
+            assert_eq!(proved, expected, "{formula:?}, polarity {polarity:?}");
+            user.pop();
+            assert!(ppm.getInputClauses().is_empty() && ppm.getLemmaClauses().is_empty());
+        }
+    }
 }
 
 #[test]

@@ -1,7 +1,9 @@
 //! src/prop.
 
 pub mod cnf_stream;
+pub mod proof_cnf_stream;
 pub mod proof_post_processor;
+pub mod prop_proof_manager;
 pub mod registrar;
 pub mod sat_solver;
 pub mod sat_solver_types;
