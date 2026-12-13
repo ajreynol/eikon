@@ -14,6 +14,10 @@
 
 #include "proof/proof_node_algorithm.h"
 #include "proof/theory_proof_step_buffer.h"
+#include "smt/assertions.h"
+#include "smt/illegal_checker.h"
+#include "smt/logic_exception.h"
+#include "smt/solver_engine.h"
 #include "theory/trust_substitutions.h"
 #include "theory/arith/arith_rewriter.h"
 #include "theory/builtin/proof_checker.h"
@@ -256,6 +260,37 @@ class Cases
       d_ufChecker->registerTo(d_checker.get());
       d_quantChecker->registerTo(d_checker.get());
       return "-";
+    }
+    if (op == "illegal")
+    {
+      Options opts;
+      opts.write_base().incrementalSolving = true;
+      SolverEngine solver(&d_nm, &opts);
+      solver.setLogic(std::string("QF_AUFLIA"));
+      solver.finishInit();
+      Env& env = solver.getEnv();
+      smt::Assertions assertions(env);
+      size_t n, def;
+      in >> n;
+      if (in >> def)
+      {
+        assertions.addDefineFunDefinition(live[def], false);
+      }
+      assertions.assertFormula(live[n]);
+      smt::IllegalChecker checker(env);
+      auto check = [&]() -> std::string {
+        try
+        {
+          checker.checkAssertions(assertions);
+          return "accepted";
+        }
+        catch (const LogicException&)
+        {
+          return "rejected";
+        }
+      };
+      std::string first = check();
+      return first + " / " + check();
     }
     cvc5::context::Context* sat = d_env->getContext();
     cvc5::context::UserContext* user = d_env->getUserContext();

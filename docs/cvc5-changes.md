@@ -168,7 +168,7 @@ input with a codatatype in the same place.
 
 ## Safe-mode errors suggest options that safe mode refuses
 
-In safe and stable builds, the hints in `IllegalChecker` and
+In safe and stable builds, the illegal-kind hints in `IllegalChecker` and
 `NoOpTheoryRewriter` are compiled out with
 `#if !defined(CVC5_SAFE_MODE) && !defined(CVC5_STABLE_MODE)`
 ([illegal_checker.cpp:195-213](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L195-L213),
@@ -193,6 +193,11 @@ set cardinality (`--sets-card-exp`) and relations (`--rels-exp`,
 [theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L212-L237)).
 In those cases `IllegalChecker` rejects the input first, so the hint is not
 printed.
+
+`IllegalChecker` itself suggests the `HO_` logic prefix when it rejects a
+function term in first-order logic. The prefix is unavailable in safe mode.
+eikon keeps the reason for the error and omits that suggestion.
+[Function-term error](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L257-L270)
 
 Passing the suggested option makes things worse. The refusal says the
 option already has the value it was given, and that leaving it out may help:
@@ -2203,3 +2208,21 @@ renaming's sorts, that changed variables occur only bound, and that their
 new names are fresh in the formula. CPC already enforces the analogous
 side conditions when checking printed proofs.
 [CPC rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L5-L32) · [CPC renaming rule](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L115-L135) · [CPC binder handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Quantifiers.eo#L96-L126)
+
+## Illegal assertions can pass a second check
+
+In the pinned safe build, create an `Assertions` store in `QF_AUFLIA`, assert
+`(= a ((as const (Array Int Int)) 0))`, and call `IllegalChecker::checkAssertions`
+twice on that store, catching the first exception. The first call rejects
+`STORE_ALL`. The second accepts the same assertion. The same happens if the
+store defines `f` as the identity function and asserts `(= f g)` for another
+function `g`. The first call rejects a defined function used as an equality
+operand, and the second returns successfully. Both cases are exercised by
+`scripts/compare-nodes --equality-engine` using the internal assertion store.
+
+`checkInternal` caches a parent before exploring its children, and
+`checkFunctionTerms` caches a term before testing its operands. A failed
+check leaves those entries in the user context. Retrying then skips the
+cached terms. eikon keeps new entries local to each traversal and publishes
+them only on success, so either input is rejected on each attempt.
+[Kind traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L276-L306) · [Function traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L238-L274)

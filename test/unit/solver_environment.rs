@@ -14,6 +14,8 @@ use eikon::proof::trust_node::TrustNode;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
+use eikon::smt::illegal_checker::IllegalChecker;
+use eikon::smt::logic_exception::{LogicException, SafeLogicException};
 use eikon::smt::term_formula_removal::RemoveTermFormulas;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -23,7 +25,7 @@ use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
-use eikon::{Kind, LogicInfo, NodeManager, Options, ProofRule, Rational};
+use eikon::{ArrayStoreAll, Kind, LogicInfo, NodeManager, Options, ProofRule, Rational};
 
 #[test]
 fn boolean_term_skolems_follow_user_scope() {
@@ -224,6 +226,65 @@ fn assertion_store_registers_quantified_definitions_and_constant_definition_proo
     assert_eq!(subs.expandDefinitions(&fp, false).0, fp);
     assert!(subs.applyTrusted(&constant, None).isNull());
     assert!(subs.applyTrusted(&alias, None).isNull());
+}
+
+#[test]
+fn assertion_checks_remain_in_force_on_retry_and_follow_user_scope() {
+    let nm = NodeManager::new();
+    let mut opts = Options::default();
+    opts.write_base().incrementalSolving = true;
+    let env = Env::new(&nm, Some(&opts));
+    env.setLogicInfo(LogicInfo::fromLogicString("QF_AUFLIA"));
+    env.finishInit(None);
+    let checker = IllegalChecker::new(&env);
+    let mut assertions = Assertions::new(&env);
+    let user = env.getUserContext();
+
+    let integer = nm.integerType();
+    let array_type = NodeManager::mkArrayType(&integer, &integer);
+    let array = NodeManager::mkDummySkolem("a", &array_type, None);
+    let zero = nm.mkConstInt(&Rational::from(0));
+    let constant = nm.mkConst(&ArrayStoreAll::new(&array_type, &zero));
+    user.push();
+    assertions.assertFormula(&array.eqNode(&constant));
+    for _ in 0..2 {
+        let error = catch(|| checker.checkAssertions(&assertions)).unwrap_err();
+        assert!(error.is::<SafeLogicException>());
+        assert!(error.what().contains("STORE_ALL"));
+    }
+    user.pop();
+
+    let function_type = nm.mkFunctionType(&integer, &integer);
+    let f = NodeManager::mkDummySkolem("f", &function_type, None);
+    let g = NodeManager::mkDummySkolem("g", &function_type, None);
+    let x = NodeManager::mkBoundVar("x", &integer);
+    let vars = nm.mkNode(Kind::BOUND_VAR_LIST, std::slice::from_ref(&x));
+    let lambda = nm.mkNode(Kind::LAMBDA, (&vars, &x));
+    let equality = f.eqNode(&g);
+    user.push();
+    assertions.addDefineFunDefinition(f.eqNode(&lambda), false);
+    let f_zero = nm.mkNode(Kind::APPLY_UF, (&f, &zero));
+    assertions.assertFormula(&f_zero.eqNode(&zero));
+    checker.checkAssertions(&assertions);
+    assertions.assertFormula(&equality);
+    for _ in 0..2 {
+        let error = catch(|| checker.checkAssertions(&assertions)).unwrap_err();
+        assert!(error.is::<LogicException>());
+        assert_eq!(
+            error.what(),
+            "Function terms are only supported with higher-order logic."
+        );
+    }
+    user.pop();
+
+    assertions.assertFormula(&equality);
+    checker.checkAssertions(&assertions);
+    assertions.assertFormula(&array.eqNode(&constant));
+    assert!(
+        catch(|| checker.checkAssertions(&assertions))
+            .unwrap_err()
+            .is::<SafeLogicException>()
+    );
 }
 
 #[test]

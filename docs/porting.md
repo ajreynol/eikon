@@ -437,6 +437,11 @@ how the comparisons treat them:
   `INSTANTIATE` and `ALPHA_EQUIV` before substituting. `--equality-engine`
   expects a rejection for two steps that the pinned checker accepts
   ("Quantifier proof steps can capture variables").
+- `IllegalChecker` caches a traversal after it succeeds. `--equality-engine`
+  expects both attempts to reject an array constant in an assertion and an
+  equality involving a defined function. The pinned checker rejects each
+  input on the first attempt and accepts it on the second
+  ("Illegal assertions can pass a second check").
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard

@@ -6704,6 +6704,8 @@ def equality_engine_script(seed, count):
     A literal is an atom i or its negation ~i.
 
       EQ init                     an Env with eager proof checking
+      EQ illegal n [def]          check the same assertion twice, optionally
+                                  installing a function definition first
       EQ new e m ct at interp     engine e (with master engine m, or -),
                                   constants and any terms as triggers or not,
                                   ADD interpreted or not; APPLY_UF congruence
@@ -7740,6 +7742,34 @@ EQ check ALPHA_EQUIV 0 3 12 11 9
         if (reference[:4] != rust[:4] or "p= null" in rust[:4]
                 or reference[4:] != expected or rust[4:] != ["p= null", "p= null"]):
             print(f"compare-nodes: quantifier proof checks: unexpected answers: {answers}")
+            return 1
+        expected_differences += 2
+        # The pinned checker caches failed traversals, so its second call
+        # misses an illegal array constant or defined function in the term.
+        case = """Z 0
+AW AII 0
+S a AII
+N EQUAL 2 1
+S f FII
+S g FII
+B x I
+N BOUND_VAR_LIST 6
+N LAMBDA 7 6
+N EQUAL 4 8
+N EQUAL 4 5
+N APPLY_UF 4 0
+N EQUAL 11 0
+EQ illegal 3
+EQ illegal 10 9
+EQ illegal 10
+EQ illegal 12 9
+"""
+        reference, rust = [run_limited([command], case, args.max_memory, args.timeout).splitlines()[-4:]
+                           for command in (driver, eikon)]
+        accepted = ["p= accepted / accepted"] * 2
+        if (reference != ["p= rejected / accepted"] * 2 + accepted
+                or rust != ["p= rejected / rejected"] * 2 + accepted):
+            print(f"compare-nodes: repeated assertion checks: cvc5 {reference}, eikon {rust}")
             return 1
         expected_differences += 2
     verdict = f"as expected ({expected_differences} documented corrections)" if expected_differences else "the same"

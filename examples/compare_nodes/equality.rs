@@ -1,6 +1,7 @@
 //! The eikon side of scripts/compare-nodes --equality-engine: equality
 //! engines, their EqProof explanations, and ProofEqEngine. It answers as
 //! scripts/compare-equality.inc does, which describes the protocol.
+use eikon::base::exception::catch;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::method_id::MethodId;
 use eikon::proof::proof::CDProof;
@@ -14,7 +15,10 @@ use eikon::proof::proof_step_buffer::ProofStepBuffer;
 use eikon::proof::theory_proof_step_buffer::TheoryProofStepBuffer;
 use eikon::proof::trust_id::{TrustId, mkTrustId};
 use eikon::proof::trust_node::{TrustNode, TrustNodeKind};
+use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
+use eikon::smt::illegal_checker::IllegalChecker;
+use eikon::smt::logic_exception::LogicException;
 use eikon::theory::arith::arith_rewriter::ArithRewriter;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -30,7 +34,7 @@ use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::proof_equality_engine::ProofEqEngine;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_LAST, THEORY_UF, TheoryId};
-use eikon::{Kind, Node, NodeManager, ProofRule, TNode};
+use eikon::{Kind, LogicInfo, Node, NodeManager, Options, ProofRule, TNode};
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::rc::{Rc, Weak};
@@ -511,6 +515,26 @@ impl Cases {
         if f[0] == "init" {
             self.init();
             return "-".to_owned();
+        }
+        if f[0] == "illegal" {
+            let mut opts = Options::default();
+            opts.write_base().incrementalSolving = true;
+            let env = Env::new(&self.d_nm, Some(&opts));
+            env.setLogicInfo(LogicInfo::fromLogicString("QF_AUFLIA"));
+            env.finishInit(None);
+            let mut assertions = Assertions::new(&env);
+            if f.len() > 2 {
+                assertions.addDefineFunDefinition(live[idx(2)].clone(), false);
+            }
+            assertions.assertFormula(&live[idx(1)]);
+            let checker = IllegalChecker::new(&env);
+            return [(); 2]
+                .map(|()| match catch(|| checker.checkAssertions(&assertions)) {
+                    Ok(()) => "accepted",
+                    Err(error) if error.is::<LogicException>() => "rejected",
+                    Err(error) => panic!("Unexpected assertion check error: {error:?}"),
+                })
+                .join(" / ");
         }
         let setup = self.d_setup.as_ref().expect("EQ init comes first");
         let env = setup.env.clone();

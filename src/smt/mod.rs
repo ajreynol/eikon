@@ -3,6 +3,7 @@
 pub mod assertions;
 pub mod env;
 pub mod env_obj;
+pub mod illegal_checker;
 pub mod logic_exception;
 pub mod model;
 pub mod preprocess_proof_generator;
