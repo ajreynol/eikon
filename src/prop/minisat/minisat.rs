@@ -23,6 +23,27 @@ impl MinisatSatSolver {
         Self::default()
     }
 
+    pub fn newIncremental() -> Self {
+        Self {
+            d_minisat: RefCell::new(Solver::withIncremental(true)),
+        }
+    }
+
+    pub fn getAssertionLevel(&self) -> u32 {
+        self.d_minisat.borrow().getAssertionLevel() as u32
+    }
+
+    /// Push the SAT assertion scope. The caller also pushes the user context
+    /// used by its CNF stream.
+    pub fn push(&self) {
+        self.d_minisat.borrow_mut().push();
+    }
+
+    /// Pop the SAT assertion scope before the caller pops the CNF user context.
+    pub fn pop(&self) {
+        self.d_minisat.borrow_mut().pop();
+    }
+
     fn toMinisatLit(lit: SatLiteral) -> Lit {
         let var =
             Var::try_from(lit.getSatVariable()).expect("MiniSat requires an allocated variable");
@@ -80,16 +101,16 @@ impl MinisatSatSolver {
 }
 
 impl SatSolver for MinisatSatSolver {
-    fn addClause(&self, clause: &SatClause, _removable: bool) -> ClauseId {
+    fn addClause(&self, clause: &SatClause, removable: bool) -> ClauseId {
         let mut solver = self.d_minisat.borrow_mut();
         if !solver.ok() {
             return ClauseIdUndef;
         }
         let mut lits: Vec<_> = clause.iter().copied().map(Self::toMinisatLit).collect();
-        // At the root, accepted clauses are persistent. The pinned MiniSat
-        // leaves its initial clause ID in place except for no-op insertions.
+        // The pinned MiniSat leaves its initial clause ID in place except
+        // for no-op insertions.
         let mut id = ClauseIdError;
-        solver.addClause_(&mut lits, &mut id);
+        solver.addClause_(&mut lits, removable, &mut id);
         id
     }
 

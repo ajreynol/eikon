@@ -2269,7 +2269,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   use the same threshold. Deleted clauses stay available to occurrence-list
   cleanup until relocation. Heap comparisons and occurrence deletion tests
   are passed to the operations that need them so they can borrow the
-  solver's current state.
+  solver's current state. After a user pop, the activity vector retains
+  scores for retired variables that still have heap entries. Selection
+  skips those entries until a variable is reintroduced, preserving cvc5's
+  decision order while keeping heap comparisons within allocated storage.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

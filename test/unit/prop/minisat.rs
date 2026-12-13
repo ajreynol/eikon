@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use eikon::proof::clause_id::{ClauseIdError, ClauseIdUndef};
-use eikon::prop::cnf_stream::CnfStream;
+use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::core::solver::Solver;
 use eikon::prop::minisat::core::solver_types::{
     CRef_Lazy, CRef_Undef, ClauseAllocator, OccLists, l_False, l_True, l_Undef, lit_Error,
@@ -355,4 +355,103 @@ fn mini_sat_search_closes_a_pigeonhole_conflict() {
     assert!(solver.assumptionConflict().is_empty());
     assert_eq!(solver.modelValue(pigeons[0][0]), l_Undef);
     assert!(!solver.ok());
+}
+
+#[test]
+fn mini_sat_user_pop_restores_cnf_mappings_and_consistency() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(MinisatSatSolver::newIncremental());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let user = env.getUserContext();
+    let cnf = CnfStream::new(
+        &env,
+        &backend,
+        &registrar,
+        &user,
+        Some(FormulaLitPolicy::TRACK),
+        None,
+    );
+    let [p, q, r, s] =
+        ["p", "q", "r", "s"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    cnf.convertAndAssert(&nm.mkNode(Kind::IMPLIES, (&p, &q)), false, false);
+    let p_lit = cnf.getLiteral(&p);
+    let q_lit = cnf.getLiteral(&q);
+
+    user.push();
+    sat.push();
+    cnf.convertAndAssert(&p, false, false);
+    assert_eq!(sat.value(q_lit), SAT_VALUE_TRUE);
+
+    user.push();
+    sat.push();
+    cnf.ensureLiteral(&r);
+    let retired = cnf.getLiteral(&r);
+    cnf.convertAndAssert(&q, false, true);
+    assert_eq!(sat.getAssertionLevel(), 2);
+    assert_eq!(sat.solve(), SAT_VALUE_FALSE);
+    assert!(!sat.ok());
+
+    sat.pop();
+    user.pop();
+    assert!(sat.ok());
+    assert!(!cnf.hasLiteral(&r));
+    cnf.ensureLiteral(&s);
+    assert_eq!(cnf.getLiteral(&s), retired);
+    assert_eq!(cnf.getNode(&retired), s);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(q_lit), SAT_VALUE_TRUE);
+
+    sat.pop();
+    user.pop();
+    assert_eq!(sat.getAssertionLevel(), 0);
+    assert_eq!(sat.value(p_lit), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.value(q_lit), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.modelValue(q_lit), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solveWithAssumptions(&[p_lit, !q_lit]), SAT_VALUE_FALSE);
+    assert_eq!(sat.solveWithAssumptions(&[!q_lit]), SAT_VALUE_TRUE);
+}
+
+#[test]
+fn mini_sat_discards_learning_that_depends_on_a_scoped_unit() {
+    let mut solver = Solver::withIncremental(true);
+    let [a, z, x, f] = [(); 4].map(|()| mkLit(solver.newVar(), false));
+    let mut id = ClauseIdError;
+    assert!(solver.addClause(&[!z, x], &mut id));
+    assert!(solver.addClause(&[!z, !x, !a, f], &mut id));
+
+    solver.push();
+    assert!(solver.addClause(&[!f], &mut id));
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(a));
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(z));
+    let conflict = solver.propagateBool();
+    assert_eq!(solver.learnFromConflict(conflict), Some(vec![!z, !a]));
+    assert_eq!(solver.clause(solver.reason(z.var())).level(), 1);
+    solver.cancelUntil(0);
+    solver.pop();
+
+    assert_eq!(solver.nLearnts(), 0);
+    assert_eq!(solver.solve(&[a, z]), l_True);
+    assert_eq!(solver.modelValue(f), l_True);
+}
+
+#[test]
+fn mini_sat_keeps_removable_clauses_at_their_variables_birth_level() {
+    let sat = MinisatSatSolver::newIncremental();
+    let a = SatLiteral::new(sat.newVar(false, true), false);
+    let b = SatLiteral::new(sat.newVar(false, true), false);
+    sat.push();
+    let inner = SatLiteral::new(sat.newVar(false, true), false);
+    sat.addClause(&SatClause(vec![a, b]), true);
+    sat.addClause(&SatClause(vec![!inner, a]), true);
+    sat.pop();
+
+    assert_eq!(sat.solveWithAssumptions(&[!a, !b]), SAT_VALUE_FALSE);
+    let reused = SatLiteral::new(sat.newVar(false, true), false);
+    assert_eq!(inner, reused);
+    assert_eq!(sat.solveWithAssumptions(&[!a, reused]), SAT_VALUE_TRUE);
 }

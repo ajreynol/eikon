@@ -1,6 +1,6 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: Boolean clause insertion,
-//! watched propagation, conflict learning, and Boolean search. User levels,
-//! proofs, resource management, and theory callbacks await their ports.
+//! watched propagation, conflict learning, Boolean search and user scopes.
+//! Proofs, resource management and theory callbacks await their ports.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -18,13 +18,26 @@ use crate::prop::minisat::mtl::sort::sort;
 struct VarData {
     d_reason: CRef,
     d_level: Option<usize>,
+    d_user_level: i32,
+    d_intro_level: i32,
+    d_trail_index: usize,
 }
 
 impl VarData {
-    const UNASSIGNED: Self = Self {
-        d_reason: CRef_Undef,
-        d_level: None,
-    };
+    fn unassigned(d_intro_level: i32) -> Self {
+        Self {
+            d_reason: CRef_Undef,
+            d_level: None,
+            d_user_level: 0,
+            d_intro_level,
+            d_trail_index: 0,
+        }
+    }
+}
+
+struct UserScope {
+    nvars: usize,
+    ok: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +75,8 @@ impl LearntSizeLimit {
 /// trail unless it occurs while adding clauses at the root.
 pub struct Solver {
     ok: bool,
+    incremental: bool,
+    user_scopes: Vec<UserScope>,
     clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
     cla_inc: f64,
@@ -93,8 +108,14 @@ impl Default for Solver {
 
 impl Solver {
     pub fn new() -> Self {
+        Self::withIncremental(false)
+    }
+
+    pub fn withIncremental(incremental: bool) -> Self {
         let mut solver = Self {
             ok: true,
+            incremental,
+            user_scopes: Vec::new(),
             clauses_persistent: Vec::new(),
             clauses_removable: Vec::new(),
             cla_inc: 1.0,
@@ -131,8 +152,16 @@ impl Solver {
         self.d_conflict.clear();
         self.watches.init(Self::watchIndex(mkLit(v, true)));
         self.assigns.push(l_Undef);
-        self.vardata.push(VarData::UNASSIGNED);
-        self.activity.push(0.0);
+        self.vardata
+            .push(VarData::unassigned(self.getAssertionLevel()));
+        // The heap can still contain variables from a popped scope. Keep
+        // their old scores available until the heap discards those entries.
+        let x = v as usize;
+        if x == self.activity.len() {
+            self.activity.push(0.0);
+        } else {
+            self.activity[x] = 0.0;
+        }
         self.seen.push(false);
         self.polarity.push(v != self.falseVar());
         self.insertVarOrder(v as usize);
@@ -148,12 +177,13 @@ impl Solver {
     }
 
     pub fn addClause(&mut self, lits: &[Lit], id: &mut ClauseId) -> bool {
-        self.addClause_(&mut lits.to_vec(), id)
+        self.addClause_(&mut lits.to_vec(), false, id)
     }
 
     pub(in crate::prop::minisat) fn addClause_(
         &mut self,
         ps: &mut Vec<Lit>,
+        removable: bool,
         id: &mut ClauseId,
     ) -> bool {
         if !self.ok {
@@ -163,15 +193,27 @@ impl Solver {
         ps.sort_unstable();
         let mut previous = lit_Undef;
         let mut kept = 0;
+        let mut false_literals = 0;
+        let mut clause_level = if removable {
+            0
+        } else {
+            self.getAssertionLevel()
+        };
         for i in 0..ps.len() {
             let p = ps[i];
             let value = self.value(p);
-            if p == !previous || value == l_True {
+            let data = &self.vardata[p.var() as usize];
+            clause_level = clause_level.max(data.d_intro_level);
+            let fixed = data.d_level == Some(0) && data.d_user_level == 0;
+            if p == !previous || (value == l_True && fixed) {
                 *id = ClauseIdUndef;
                 return true;
             }
-            if p == previous || value == l_False {
+            if p == previous || (value == l_False && fixed) {
                 continue;
+            }
+            if value == l_False {
+                false_literals += 1;
             }
             ps[kept] = p;
             kept += 1;
@@ -181,21 +223,41 @@ impl Solver {
         self.model.clear();
         self.d_conflict.clear();
 
-        match ps.as_slice() {
-            [] => self.ok = false,
-            &[p] => {
-                self.uncheckedEnqueue(p, CRef_Undef);
-                self.ok = self.propagateBool() == CRef_Undef;
-            }
-            // Every surviving literal is unassigned at the root here. The
-            // reference lemma ordering therefore keeps the literal order.
-            _ => {
-                let cr = self.ca.alloc(0, ps, false);
-                self.clauses_persistent.push(cr);
-                self.attachClause(cr);
-            }
+        if ps.len() == false_literals {
+            self.ok = false;
+            return false;
+        }
+
+        let cr = if ps.len() > 1 {
+            sort(ps, &|x, y| self.lemmaLt(x, y));
+            let cr = self.ca.alloc(clause_level, ps, false);
+            self.clauses_persistent.push(cr);
+            self.attachClause(cr);
+            cr
+        } else {
+            CRef_Undef
+        };
+        if ps.len() == false_literals + 1 && self.value(ps[0]) == l_Undef {
+            self.uncheckedEnqueue(ps[0], cr);
+            self.ok = self.propagateBool() == CRef_Undef;
         }
         self.ok
+    }
+
+    fn lemmaLt(&self, x: Lit, y: Lit) -> bool {
+        let x_value = self.value(x);
+        let y_value = self.value(y);
+        if x_value == l_Undef {
+            return y_value != l_Undef || x < y;
+        }
+        if y_value == l_Undef {
+            return false;
+        }
+        if x_value == y_value {
+            return self.vardata[x.var() as usize].d_trail_index
+                > self.vardata[y.var() as usize].d_trail_index;
+        }
+        x_value == l_True
     }
 
     fn attachClause(&mut self, cr: CRef) {
@@ -230,19 +292,23 @@ impl Solver {
         }
         let limit = self.trail_lim[level];
         while self.trail.len() > limit {
-            let p = self
-                .trail
-                .pop()
-                .expect("assigned literal above the backtrack level");
-            let x = p.var() as usize;
-            self.assigns[x] = l_Undef;
-            self.vardata[x] = VarData::UNASSIGNED;
-            // MiniSat's default full phase saving keeps the last polarity.
-            self.polarity[x] = p.sign();
-            self.insertVarOrder(x);
+            self.undoAssignment();
         }
         self.qhead = limit;
         self.trail_lim.truncate(level);
+    }
+
+    fn undoAssignment(&mut self) {
+        let p = self
+            .trail
+            .pop()
+            .expect("assigned literal above the backtrack level");
+        let x = p.var() as usize;
+        self.assigns[x] = l_Undef;
+        self.vardata[x] = VarData::unassigned(self.vardata[x].d_intro_level);
+        // MiniSat's default full phase saving keeps the last polarity.
+        self.polarity[x] = p.sign();
+        self.insertVarOrder(x);
     }
 
     /// Pick a decision in MiniSat's activity order. The caller enqueues the
@@ -253,7 +319,7 @@ impl Solver {
             let next = self
                 .order_heap
                 .removeMin(|a, b| self.activity[a] > self.activity[b]);
-            if self.assigns[next] == l_Undef {
+            if self.assigns.get(next) == Some(&l_Undef) {
                 return mkLit(next as Var, self.polarity[next]);
             }
         }
@@ -263,13 +329,15 @@ impl Solver {
     /// Resolve the conflict back through the trail to the first unique
     /// implication point. The complement of that assignment asserts the
     /// learned clause after backtracking to its second-highest decision level.
-    fn analyze(&mut self, mut confl: CRef, out_learnt: &mut Vec<Lit>) -> usize {
+    fn analyze(&mut self, mut confl: CRef, out_learnt: &mut Vec<Lit>) -> (usize, i32) {
         out_learnt.clear();
         out_learnt.push(lit_Undef);
         let mut pathC = 0;
         let mut index = self.trail.len();
         let mut skip = 0;
+        let mut max_resolution_level = 0;
         loop {
+            max_resolution_level = max_resolution_level.max(self.ca[confl].level());
             if self.ca[confl].removable() {
                 self.claBumpActivity(confl);
             }
@@ -278,7 +346,12 @@ impl Solver {
                 let var = q.var();
                 let x = var as usize;
                 let level = self.level(var).expect("conflict literal is assigned");
-                if !self.seen[x] && level > 0 {
+                if self.seen[x] {
+                    continue;
+                }
+                if level == 0 {
+                    max_resolution_level = max_resolution_level.max(self.vardata[x].d_user_level);
+                } else {
                     self.varBumpActivity(x);
                     self.seen[x] = true;
                     if level >= self.decisionLevel() {
@@ -318,6 +391,9 @@ impl Solver {
             if self.reason(p.var()) == CRef_Undef || !self.litRedundant(p, abstract_levels) {
                 out_learnt[kept] = p;
                 kept += 1;
+            } else {
+                max_resolution_level =
+                    max_resolution_level.max(self.vardata[p.var() as usize].d_user_level);
             }
         }
         out_learnt.truncate(kept);
@@ -339,7 +415,7 @@ impl Solver {
         for p in self.analyze_toclear.drain(..) {
             self.seen[p.var() as usize] = false;
         }
-        backtrack_level
+        (backtrack_level, max_resolution_level)
     }
 
     fn litRedundant(&mut self, p: Lit, abstract_levels: u32) -> bool {
@@ -406,6 +482,9 @@ impl Solver {
         self.vardata[x] = VarData {
             d_reason: from,
             d_level: Some(self.decisionLevel()),
+            d_user_level: self.getAssertionLevel(),
+            d_intro_level: self.vardata[x].d_intro_level,
+            d_trail_index: self.trail.len(),
         };
         self.trail.push(p);
     }
@@ -497,13 +576,12 @@ impl Solver {
             return false;
         }
 
-        let backtrack_level = self.analyze(confl, learnt_clause);
+        let (backtrack_level, max_resolution_level) = self.analyze(confl, learnt_clause);
         self.cancelUntil(backtrack_level);
         let cr = if learnt_clause.len() == 1 {
             CRef_Undef
         } else {
-            // All clauses are at user level zero in the Boolean core.
-            let cr = self.ca.alloc(0, learnt_clause, true);
+            let cr = self.ca.alloc(max_resolution_level, learnt_clause, true);
             self.clauses_removable.push(cr);
             self.attachClause(cr);
             self.claBumpActivity(cr);
@@ -552,6 +630,18 @@ impl Solver {
         });
     }
 
+    fn removeClausesAboveLevel(&mut self, clauses: &mut Vec<CRef>, level: i32) {
+        clauses.retain(|&cr| {
+            if self.ca[cr].level() > level {
+                Assert!(!self.locked(cr));
+                self.removeClause(cr);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
     fn simplify(&mut self) {
         Assert!(self.decisionLevel() == 0 && self.qhead == self.trail.len());
         if self.simpDB_assigns == Some(self.trail.len()) || self.simpDB_props > 0 {
@@ -561,9 +651,11 @@ impl Solver {
         let mut removable = std::mem::take(&mut self.clauses_removable);
         self.removeSatisfied(&mut removable);
         self.clauses_removable = removable;
-        let mut persistent = std::mem::take(&mut self.clauses_persistent);
-        self.removeSatisfied(&mut persistent);
-        self.clauses_persistent = persistent;
+        if !self.incremental {
+            let mut persistent = std::mem::take(&mut self.clauses_persistent);
+            self.removeSatisfied(&mut persistent);
+            self.clauses_persistent = persistent;
+        }
         self.checkGarbage();
 
         let vars: Vec<_> = (self.falseVar() as usize + 1..self.assigns.len())
@@ -710,6 +802,63 @@ impl Solver {
         to.moveTo(&mut self.ca);
     }
 
+    pub fn getAssertionLevel(&self) -> i32 {
+        i32::try_from(self.user_scopes.len()).expect("MiniSat assertion level fits in i32")
+    }
+
+    pub fn push(&mut self) {
+        assert!(
+            self.incremental,
+            "MiniSat user scopes require incremental mode"
+        );
+        assert_eq!(
+            self.decisionLevel(),
+            0,
+            "push requires the root decision level"
+        );
+        self.user_scopes.push(UserScope {
+            nvars: self.assigns.len(),
+            ok: self.ok,
+        });
+    }
+
+    pub fn pop(&mut self) {
+        assert_eq!(
+            self.decisionLevel(),
+            0,
+            "pop requires the root decision level"
+        );
+        let scope = self
+            .user_scopes
+            .pop()
+            .expect("cannot pop MiniSat's base scope");
+        let level = self.getAssertionLevel();
+        while self
+            .trail
+            .last()
+            .is_some_and(|p| self.vardata[p.var() as usize].d_user_level > level)
+        {
+            self.undoAssignment();
+        }
+        self.qhead = self.qhead.min(self.trail.len());
+
+        let mut persistent = std::mem::take(&mut self.clauses_persistent);
+        self.removeClausesAboveLevel(&mut persistent, level);
+        self.clauses_persistent = persistent;
+        let mut removable = std::mem::take(&mut self.clauses_removable);
+        self.removeClausesAboveLevel(&mut removable, level);
+        self.clauses_removable = removable;
+
+        self.watches.resizeTo(2 * scope.nvars);
+        self.assigns.truncate(scope.nvars);
+        self.vardata.truncate(scope.nvars);
+        self.polarity.truncate(scope.nvars);
+        self.seen.truncate(scope.nvars);
+        self.model.clear();
+        self.d_conflict.clear();
+        self.ok = scope.ok;
+    }
+
     pub fn ok(&self) -> bool {
         self.ok
     }
@@ -789,7 +938,7 @@ impl Solver {
     fn varBumpActivity(&mut self, x: usize) {
         self.activity[x] += self.var_inc;
         if self.activity[x] > 1e100 {
-            for score in &mut self.activity {
+            for score in &mut self.activity[..self.assigns.len()] {
                 *score *= 1e-100;
             }
             self.var_inc *= 1e-100;
