@@ -2263,6 +2263,13 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   Class iterators return owned nodes and borrow the live class lists on each
   advance. Equality proofs share immutable subproofs through `Rc`, and the
   directed explanation cache records completed subproofs for reuse.
+- **MiniSat clause storage.** `CRef` keeps the reference allocator's logical
+  word offset. `ClauseAllocator` uses those offsets as keys to owned clauses
+  with typed fields. It counts words as cvc5 does so garbage collection can
+  use the same threshold. Deleted clauses stay available to occurrence-list
+  cleanup until relocation. Heap comparisons and occurrence deletion tests
+  are passed to the operations that need them so they can borrow the
+  solver's current state.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

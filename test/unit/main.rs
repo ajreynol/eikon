@@ -51,6 +51,7 @@ mod printer {
 
 mod prop {
     mod cnf_stream_white;
+    mod minisat;
     mod sat_solver_types;
 }
 

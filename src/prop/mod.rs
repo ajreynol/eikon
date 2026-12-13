@@ -1,6 +1,7 @@
 //! src/prop.
 
 pub mod cnf_stream;
+pub mod minisat;
 pub mod proof_cnf_stream;
 pub mod proof_post_processor;
 pub mod prop_proof_manager;

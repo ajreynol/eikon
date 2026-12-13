@@ -166,6 +166,13 @@ impl Configuration {
 
         stream!(
             &mut ss,
+            "eikon includes code ported from MiniSat, under the MIT license.\n",
+            "Copyright (c) 2003-2006 Niklas Een and Niklas Sorensson, and\n",
+            "2007-2010 Niklas Sorensson. See licenses/minisat-LICENSE.\n\n"
+        );
+
+        stream!(
+            &mut ss,
             "This version of eikon is linked against the following third party\n",
             "libraries covered by the LGPLv3 license.\n",
             "See licenses/lgpl-3.0.txt and licenses/gpl-3.0.txt for more information.\n\n"

@@ -66,9 +66,10 @@ toolchain (`share/doc/rust/COPYRIGHT-library.html` in a rustup toolchain).
   build. libc++ is part of the LLVM Project, under the Apache License v2.0
   with LLVM Exceptions, in
   [apache-2.0-with-llvm-exceptions.txt](apache-2.0-with-llvm-exceptions.txt).
+- [src/prop/minisat/](../src/prop/minisat/) follows the copy of MiniSat in
+  cvc5. MiniSat is copyright 2003–2006 Niklas Een and Niklas Sorensson and
+  2007–2010 Niklas Sorensson, under the [MIT license](minisat-LICENSE).
 
 cvc5 itself includes third-party code ([cvc5-COPYING](cvc5-COPYING)). Of
-what safe mode keeps, eikon has not yet ported MiniSat's code
-(`src/prop/minisat`, under the MIT license) or the CaDiCaL SAT solver, which
-cvc5 links against (MIT license). When eikon ports either, its copyright
-notice and license are added here, and the ported files keep the notice.
+what safe mode keeps, eikon has not yet ported the CaDiCaL SAT solver, which
+cvc5 links against under the MIT license.
