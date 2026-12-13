@@ -49,6 +49,10 @@ mod printer {
     mod sygus_grammar_black;
 }
 
+mod prop {
+    mod sat_solver_types;
+}
+
 mod theory {
     mod arith_addition_white;
     mod arith_msum_white;

@@ -1359,6 +1359,10 @@ equalities above and what they are rewritten to under the same values.
   reads either field. Its rewrite calls use `EnvObj`, and it records
   `SKOLEM_INTRO` steps in `d_wintroPf`. eikon omits the two unused fields.
   [Initializers](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L34-L48) · [Fields](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.h#L103-L116)
+- `SatClauseSetHashFunction` and `SatClauseLessThan` have no callers.
+  The comparator duplicates the lexicographic order of a vector of
+  `SatLiteral`s. eikon uses vector order and omits the unused hasher.
+  [Declarations](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.h#L175-L193) · [Comparator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.cpp#L20-L23)
 
 We checked each by searching `src/` and `include/` for its name.
 

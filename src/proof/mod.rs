@@ -3,6 +3,7 @@
 pub mod annotation_id;
 pub mod assumption_proof_generator;
 pub mod buffered_proof_generator;
+pub mod clause_id;
 pub mod conv_proof_generator;
 pub mod conv_seq_proof_generator;
 pub mod eager_proof_generator;
