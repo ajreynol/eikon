@@ -2360,7 +2360,14 @@ commands and calls `Store::check_proof`. CPC text remains an export format and
 a way to cross-check that adapter against pathos's existing front end; the
 normal checking path need not print and reparse a proof. The adapter, including
 the connection from active input assertions to proof assumptions, is trusted
-and must be tested. This integration is not implemented yet.
+and must be tested.
+
+**Next milestone (2026-12-13).** Build the smallest adapter that can pass a
+Boolean or equality proof DAG to `Store::check_proof`. Exercise it with a valid
+refutation whose assumptions come from the active input and a case in which
+one input assertion changes so the same proof cannot authorize `unsat`.
+Cross-check the accepted proof through Pathos's CPC text reader, then use the
+same verdict gate for the first solver case.
 
 Open, each to be settled before eikon first answers `unsat`:
 

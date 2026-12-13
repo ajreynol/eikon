@@ -34,11 +34,14 @@ The reference is a pinned revision of cvc5 1.5.0. See the
 
 ## Current state
 
-About 20% of the estimated work for the full safe-mode port is complete.
-The library can represent, evaluate, and simplify terms. Parts of equality
-reasoning and proof handling are also in place. Solver verdicts, end-to-end
-SMT-LIB support, and pathos integration are still ahead. See the
-[progress assessment](docs/porting.md#progress-assessment-2026-12-11).
+The library represents, evaluates and simplifies terms. The port now includes
+proof-producing equality, preprocessing proof generators and the SMT assertion
+store. The next integration milestone is a small refutation checked through
+Pathos's structured API, with its assumptions tied to the active input.
+[The rule for `unsat`](docs/porting.md#the-rule-for-unsat).
+
+The December 11 [progress assessment](docs/porting.md#progress-assessment-2026-12-11)
+estimated about 20% of the work for the full safe-mode port.
 
 ## Build and test
 
