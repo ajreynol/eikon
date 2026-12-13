@@ -20,6 +20,10 @@ mod context {
     mod context_black;
 }
 
+mod decision {
+    mod justification;
+}
+
 mod node {
     mod aci_norm_white;
     mod attribute_black;
