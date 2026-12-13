@@ -7,6 +7,7 @@ use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
 use eikon::proof::method_id::{MethodId, addMethodIds, getMethodIds};
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_generator::ProofGenerator;
 use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
@@ -17,6 +18,7 @@ use eikon::smt::env_obj::EnvObj;
 use eikon::smt::illegal_checker::IllegalChecker;
 use eikon::smt::logic_exception::{LogicException, SafeLogicException};
 use eikon::smt::term_formula_removal::RemoveTermFormulas;
+use eikon::smt::witness_form::{WitnessFormGenerator, WitnessReq};
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
@@ -114,6 +116,87 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
     env.finishInit(Some(&pnm));
     (env, pnm)
+}
+
+#[test]
+fn witness_form_proofs_expand_nested_skolems_and_operators() {
+    let nm = NodeManager::new();
+    let (env, _pnm) = eager_proof_environment(&nm);
+    let wf = WitnessFormGenerator::new(&env);
+    let boolean = nm.booleanType();
+    let p = NodeManager::mkDummySkolem("p", &boolean, None);
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&boolean, &boolean), None);
+    let inner = SkolemManager::mkPurifySkolem(&p);
+    let innerNot = inner.notNode();
+    let outer = SkolemManager::mkPurifySkolem(&innerNot);
+    let op = SkolemManager::mkPurifySkolem(&f);
+    let lhs = nm.mkNode(Kind::APPLY_UF, (&op, &outer));
+    let rhs = nm.mkNode(Kind::APPLY_UF, (&f, &p.notNode()));
+    let eq = lhs.eqNode(&rhs);
+
+    assert!(wf.getProofFor(&p).is_none());
+    assert!(wf.getProofFor(&rhs.eqNode(&lhs)).is_none());
+    let refl = wf.getProofFor(&p.eqNode(&p)).unwrap();
+    assert_eq!(refl.getRule(), ProofRule::REFL);
+    assert!(wf.getWitnessFormEqs().is_empty());
+
+    let user = env.getUserContext();
+    user.push();
+    let pf = wf.getProofFor(&eq).unwrap();
+    assert_eq!(pf.getResult(), eq);
+    assert!(pf.isClosed());
+    let expected = [inner.eqNode(&p), outer.eqNode(&innerNot), op.eqNode(&f)];
+    assert_eq!(wf.getWitnessFormEqs(), expected.iter().cloned().collect());
+    assert!(wf.getProofFor(&expected[1]).is_none());
+    for step in [&expected[0], &expected[2]] {
+        assert_eq!(
+            wf.getProofFor(step).unwrap().getRule(),
+            ProofRule::SKOLEM_INTRO
+        );
+    }
+
+    user.pop();
+    assert_eq!(wf.getWitnessFormEqs(), expected.into_iter().collect());
+    assert!(wf.getProofFor(&eq).unwrap().isClosed());
+}
+
+#[test]
+fn witness_form_classifies_rewrite_and_conversion_steps() {
+    let nm = NodeManager::new();
+    let (env, _pnm) = eager_proof_environment(&nm);
+    let wf = WitnessFormGenerator::new(&env);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let nn = p.notNode().notNode();
+    let kp = SkolemManager::mkPurifySkolem(&p);
+    let knn = SkolemManager::mkPurifySkolem(&nn);
+    let method = MethodId::RW_IDENTITY;
+
+    assert_eq!(
+        wf.requiresWitnessFormTransform(&p, &p, method),
+        WitnessReq::NONE
+    );
+    assert_eq!(
+        wf.requiresWitnessFormTransform(&nn, &p, method),
+        WitnessReq::REWRITE
+    );
+    assert_eq!(
+        wf.requiresWitnessFormTransform(&kp, &p, method),
+        WitnessReq::WITNESS
+    );
+    assert_eq!(
+        wf.requiresWitnessFormTransform(&knn, &p, method),
+        WitnessReq::WITNESS_AND_REWRITE
+    );
+    let not_false = nm.mkConst(&false).notNode();
+    assert_eq!(
+        wf.requiresWitnessFormIntro(&not_false, method),
+        WitnessReq::REWRITE
+    );
+    assert_eq!(
+        wf.requiresWitnessFormIntro(&not_false, MethodId::RW_REWRITE),
+        WitnessReq::NONE
+    );
+    assert!(wf.getWitnessFormEqs().is_empty());
 }
 
 #[test]

@@ -1355,6 +1355,10 @@ equalities above and what they are rewritten to under the same values.
   pipeline's model-unsound flag is always false. `AssertionPipeline::d_true`
   is also unused. eikon omits these members and the pipeline flag's accessor.
   [Pedantic check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/preprocess_proof_generator.cpp#L247-L263) · [Flag writer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.cpp#L287-L292) · [Constant field](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.h#L195-L199)
+- `WitnessFormGenerator` initializes `d_rewriter` and `d_pskPf` and never
+  reads either field. Its rewrite calls use `EnvObj`, and it records
+  `SKOLEM_INTRO` steps in `d_wintroPf`. eikon omits the two unused fields.
+  [Initializers](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L34-L48) · [Fields](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.h#L103-L116)
 
 We checked each by searching `src/` and `include/` for its name.
 

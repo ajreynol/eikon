@@ -9,3 +9,4 @@ pub mod model;
 pub mod preprocess_proof_generator;
 pub mod print_benchmark;
 pub mod term_formula_removal;
+pub mod witness_form;
