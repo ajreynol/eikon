@@ -17,6 +17,7 @@
 #include "theory/trust_substitutions.h"
 #include "theory/arith/arith_rewriter.h"
 #include "theory/builtin/proof_checker.h"
+#include "theory/quantifiers/proof_checker.h"
 #include "theory/uf/eq_proof.h"
 #include "theory/uf/equality_engine.h"
 #include "theory/uf/equality_engine_iterator.h"
@@ -249,13 +250,11 @@ class Cases
       d_builtinChecker.reset(new theory::builtin::BuiltinProofRuleChecker(&d_nm, rr, *d_env));
       d_boolChecker.reset(new theory::booleans::BoolProofRuleChecker(&d_nm));
       d_ufChecker.reset(new theory::uf::UfProofRuleChecker(&d_nm));
+      d_quantChecker.reset(new theory::quantifiers::QuantifiersProofRuleChecker(&d_nm));
       d_builtinChecker->registerTo(d_checker.get());
       d_boolChecker->registerTo(d_checker.get());
       d_ufChecker->registerTo(d_checker.get());
-      // the steps by which TrustSubstitutionMap expands definitions, whose
-      // quantifiers checker eikon has not ported, are trusted
-      d_checker->registerTrustedChecker(cvc5::ProofRule::INSTANTIATE, nullptr, 1);
-      d_checker->registerTrustedChecker(cvc5::ProofRule::ALPHA_EQUIV, nullptr, 1);
+      d_quantChecker->registerTo(d_checker.get());
       return "-";
     }
     cvc5::context::Context* sat = d_env->getContext();
@@ -450,7 +449,7 @@ class Cases
     }
     if (op == "check")
     {
-      // a step, checked by the builtin, Boolean and UF checkers
+      // A step checked by the registered proof rule checkers.
       std::string rule;
       size_t nc, na, i;
       in >> rule >> nc;
@@ -834,6 +833,7 @@ class Cases
   std::vector<std::unique_ptr<theory::TrustSubstitutionMap>> d_tsms;
   std::unique_ptr<theory::booleans::BoolProofRuleChecker> d_boolChecker;
   std::unique_ptr<theory::uf::UfProofRuleChecker> d_ufChecker;
+  std::unique_ptr<theory::quantifiers::QuantifiersProofRuleChecker> d_quantChecker;
   std::vector<size_t> d_satLevels;
   std::deque<Engine> d_engines;
   std::vector<std::unique_ptr<CDProof>> d_generators;

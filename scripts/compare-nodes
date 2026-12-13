@@ -6739,7 +6739,7 @@ def equality_engine_script(seed, count):
                                   conc F is false
       EQ trust k                  the k-th trust node made, again
       EQ check rule n c.. m a..   ProofChecker::checkDebug of a step, by the
-                                  builtin, Boolean and UF checkers: its
+                                  builtin, Boolean, UF and quantifier checkers: its
                                   conclusion, or null
       EQ tpsb new unique sym      a TheoryProofStepBuffer on that checker
       EQ tpsb eqintro|transform src tgt n exp.. ids ida idr expected
@@ -7700,6 +7700,48 @@ def main():
                 print(f"compare-nodes: {label}: unexpected corrected result: {output.splitlines()[-1]}")
                 return 1
             expected_differences += 1
+    if args.equality_engine:
+        # Inspect both checkers directly on the examples from
+        # "Quantifier proof steps can capture variables" in cvc5-changes.md.
+        # Keep the probes out of the generated script so the reference's
+        # extra nodes cannot alter the engine operation ids.
+        case = """B qx I
+B qy I
+B qz I
+N BOUND_VAR_LIST 0
+N BOUND_VAR_LIST 1
+N EQUAL 0 1
+N NOT 5
+N EXISTS 4 6
+N FORALL 3 7
+N SEXPR 1
+N SEXPR 2
+N SEXPR 0
+N FORALL 3 5
+N BOUND_VAR_LIST 0 1
+N BOUND_VAR_LIST 1 0
+N FORALL 13 5
+N FORALL 14 5
+N EQUAL 15 16
+P 5
+EQ init
+EQ check INSTANTIATE 1 8 2 10 0
+EQ check ALPHA_EQUIV 0 3 12 11 10
+EQ check QUANT_VAR_REORDERING 0 1 17
+EQ check SKOLEM_INTRO 0 1 18
+EQ check INSTANTIATE 1 8 1 9
+EQ check ALPHA_EQUIV 0 3 12 11 9
+"""
+        answers = [run_limited([command], case, args.max_memory, args.timeout).splitlines()[-6:]
+                   for command in (driver, eikon)]
+        reference, rust = answers
+        expected = ["p= (exists ((qy Int)) (not (= qy qy)))",
+                    "p= (= (forall ((qx Int)) (= qx qy)) (forall ((qy Int)) (= qy qy)))"]
+        if (reference[:4] != rust[:4] or "p= null" in rust[:4]
+                or reference[4:] != expected or rust[4:] != ["p= null", "p= null"]):
+            print(f"compare-nodes: quantifier proof checks: unexpected answers: {answers}")
+            return 1
+        expected_differences += 2
     verdict = f"as expected ({expected_differences} documented corrections)" if expected_differences else "the same"
     print(f"compare-nodes: all {len(lines)} operations {verdict} ({made} nodes and types made, "
           f"{declared} datatypes declared, {consts} constants found, "

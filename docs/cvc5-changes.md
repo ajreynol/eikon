@@ -2178,3 +2178,28 @@ if (!res.isConst() || !res.getType().isBoolean() || !res.getConst<bool>())
 and in `SCOPE`, `children[0].isConst() && children[0].getType().isBoolean()
 && !children[0].getConst<bool>()`. eikon's checker does this; the pinned and
 corrected checkers agree on every step whose terms are formulas.
+
+## Quantifier proof steps can capture variables
+
+The internal checker uses a syntactic simultaneous substitution for
+`INSTANTIATE` and `ALPHA_EQUIV`. The pinned `checkDebug` accepts these two
+steps, covered by `scripts/compare-nodes --equality-engine`.
+
+- Instantiating `forall x. exists y. x != y` at a free occurrence of the
+  bound-variable node `y` concludes `exists y. y != y`. Over integers, the
+  premise is true and the conclusion is false. The inner binder captured
+  the instantiation argument.
+  [Instantiation checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/proof_checker.cpp#L73-L96)
+- Renaming `x` to `y` in `forall x. x = y`, where `y` occurs free, produces
+  `forall y. y = y`. The first formula is false over integers and the
+  second is true. The rule's API description already notes the missing
+  check for free occurrences of the renaming targets.
+  [Alpha-equivalence checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/proof_checker.cpp#L98-L129) · [Rule contract](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_proof_rule.h#L1555-L1570)
+
+Check argument sorts and scoping before substituting. eikon rejects an
+instantiation if its raw substitution would cross a shadowing binder or
+capture an argument's free variable. For alpha equivalence, it checks the
+renaming's sorts, that changed variables occur only bound, and that their
+new names are fresh in the formula. CPC already enforces the analogous
+side conditions when checking printed proofs.
+[CPC rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L5-L32) · [CPC renaming rule](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L115-L135) · [CPC binder handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Quantifiers.eo#L96-L126)

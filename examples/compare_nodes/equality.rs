@@ -20,6 +20,7 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use eikon::theory::trust_substitutions::TrustSubstitutionMap;
 use eikon::theory::uf::eq_proof::EqProof;
 use eikon::theory::uf::equality_engine::EqualityEngine;
@@ -322,10 +323,7 @@ impl Cases {
         Rc::new(BuiltinProofRuleChecker::new(nm, &env.getRewriter(), &env)).registerTo(&checker);
         Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(UfProofRuleChecker::new(nm)).registerTo(&checker);
-        // the steps by which TrustSubstitutionMap expands definitions, whose
-        // quantifiers checker eikon has not ported, are trusted
-        checker.registerTrustedChecker(ProofRule::INSTANTIATE, None, 1);
-        checker.registerTrustedChecker(ProofRule::ALPHA_EQUIV, None, 1);
+        Rc::new(QuantifiersProofRuleChecker::new(nm)).registerTo(&checker);
         self.d_setup = Some(Setup { env, checker, pnm });
     }
 
@@ -522,7 +520,7 @@ impl Cases {
             "tpsb" => return self.tpsb(f, live),
             "tsm" => return self.tsm(f, live),
             "check" => {
-                // a step, checked by the builtin, Boolean and UF checkers
+                // A step checked by the registered proof rule checkers.
                 let nc = idx(2);
                 let c: Vec<Node> = (0..nc).map(|j| live[idx(3 + j)].clone()).collect();
                 let na = idx(3 + nc);

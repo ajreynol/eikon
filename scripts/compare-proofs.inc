@@ -80,8 +80,10 @@ static cvc5::ProofRule proofRuleOf(const std::string& s) {
   if(s=="FALSE_ELIM")return cvc5::ProofRule::FALSE_ELIM;
   if(s=="HO_CONG")return cvc5::ProofRule::HO_CONG;
   if(s=="UBV_TO_INT_RANGE")return cvc5::ProofRule::UBV_TO_INT_RANGE;
+  if(s=="SKOLEM_INTRO")return cvc5::ProofRule::SKOLEM_INTRO;
   if(s=="INSTANTIATE")return cvc5::ProofRule::INSTANTIATE;
   if(s=="ALPHA_EQUIV")return cvc5::ProofRule::ALPHA_EQUIV;
+  if(s=="QUANT_VAR_REORDERING")return cvc5::ProofRule::QUANT_VAR_REORDERING;
   if(s=="CONCAT_SPLIT")return cvc5::ProofRule::CONCAT_SPLIT;
   if(s=="CONCAT_CSPLIT")return cvc5::ProofRule::CONCAT_CSPLIT;
   if(s=="CONCAT_LPROP")return cvc5::ProofRule::CONCAT_LPROP;

@@ -433,6 +433,10 @@ how the comparisons treat them:
   ("The builtin proof checker reads other constants as Booleans"). cvc5
   makes these steps with formulas only, so answers do not change.
   `--equality-engine` checks two such steps and expects the difference.
+- The quantifier proof checker checks the sorts and binder conditions of
+  `INSTANTIATE` and `ALPHA_EQUIV` before substituting. `--equality-engine`
+  expects a rejection for two steps that the pinned checker accepts
+  ("Quantifier proof steps can capture variables").
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -1393,12 +1397,13 @@ compare. Meanwhile:
   rewriting, and with proofs: the answer has the result, the trust node and
   what its proof proves (conclusion and free assumptions), and the same for
   `expandDefinitions` and the generator of a solved substitution. Keys are
-  distinct and acyclic, as `SubstitutionMap` asserts. `INSTANTIATE` and
-  `ALPHA_EQUIV` are registered as trusted on both sides, their quantifiers
-  checker not being ported. The first fifth makes every numeral up to 255
-  before any step, as `--proofs` does, since a trusted step's identifier is
-  a different numeral in cvc5 than in eikon (enumerations without deleted
-  entries, above).
+  distinct and acyclic, as `SubstitutionMap` asserts. The quantifier
+  checker validates `INSTANTIATE` and `ALPHA_EQUIV` during definition
+  expansion on both sides. A separate case checks these rules and
+  `SKOLEM_INTRO` and `QUANT_VAR_REORDERING` directly. The first fifth makes
+  every numeral up to 255 before any step, as `--proofs` does, since a
+  trusted step's identifier is a different numeral in cvc5 than in eikon
+  (enumerations without deleted entries, above).
 
   The drivers ask only what cvc5's callers ask. An explanation is asked for
   what holds, of an engine that is no other's master: a slave forwards its

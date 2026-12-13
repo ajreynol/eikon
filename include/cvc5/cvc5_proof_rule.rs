@@ -1,8 +1,8 @@
 //! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
-//! proof DAG framework, built-in, Boolean and UF checkers, TrustSubstitutionMap
-//! and ported string-rule conclusions ask for, and the ProofRewriteRule ones
-//! used by the ported UF, Boolean, arithmetic, BV, array, string, set and
-//! datatype and quantifier named rules, in header order.
+//! proof DAG framework, built-in, Boolean, UF and quantifier checkers,
+//! TrustSubstitutionMap and ported string-rule conclusions ask for, and the
+//! ProofRewriteRule identifiers used by ported UF, Boolean, arithmetic, BV,
+//! array, string, set, datatype and quantifier named rules, in header order.
 //!
 //! This is an incremental port: the other proof rules and the other custom and
 //! RARE rewrite identifiers wait for their users and the rewrite generator.
@@ -94,8 +94,10 @@ pub enum ProofRule {
     FALSE_ELIM,
     HO_CONG,
     UBV_TO_INT_RANGE,
+    SKOLEM_INTRO,
     INSTANTIATE,
     ALPHA_EQUIV,
+    QUANT_VAR_REORDERING,
     CONCAT_SPLIT,
     CONCAT_CSPLIT,
     CONCAT_LPROP,

@@ -7,6 +7,7 @@ use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
 use eikon::proof::method_id::{MethodId, addMethodIds, getMethodIds};
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
@@ -18,6 +19,7 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
@@ -106,6 +108,7 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);
     Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
+    Rc::new(QuantifiersProofRuleChecker::new(nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
     env.finishInit(Some(&pnm));
     (env, pnm)
@@ -191,7 +194,25 @@ fn assertion_store_registers_quantified_definitions_and_constant_definition_proo
     assert_eq!(assertions.getDefinitionQuant(&definition), q);
     assert!(assertions.getDefinitionQuant(&constantDef).isNull());
     let fp = nm.mkNode(Kind::APPLY_UF, (&f, &p));
-    assert_eq!(subs.expandDefinitions(&fp, false).0, p);
+    let (expanded, expansion_proof) = subs.expandDefinitions(&fp, true);
+    assert_eq!(expanded, p);
+    let expansion_proof = expansion_proof.unwrap();
+    assert_eq!(expansion_proof.getRule(), ProofRule::INSTANTIATE);
+    assert_eq!(expansion_proof.getResult(), fp.eqNode(&p));
+    let mut assumptions = Vec::new();
+    getFreeAssumptions(&expansion_proof, &mut assumptions);
+    assert_eq!(assumptions, [q.clone()]);
+
+    let alias = NodeManager::mkDummySkolem("alias", &boolean, None);
+    let aliasDef = alias.eqNode(&fp);
+    assertions.addDefineFunDefinition(aliasDef.clone(), false);
+    let proof = subs.applyTrusted(&alias, None).toProofNode().unwrap();
+    assert_eq!(proof.getRule(), ProofRule::TRANS);
+    assert_eq!(proof.getResult(), alias.eqNode(&p));
+    let mut assumptions = Vec::new();
+    getFreeAssumptions(&proof, &mut assumptions);
+    assert_eq!(assumptions.len(), 2);
+    assert!(assumptions.contains(&aliasDef) && assumptions.contains(&q));
     let replacement = subs.applyTrusted(&constant, None);
     let proof = replacement.toProofNode().unwrap();
     assert_eq!(proof.getRule(), ProofRule::ASSUME);
@@ -202,6 +223,7 @@ fn assertion_store_registers_quantified_definitions_and_constant_definition_proo
     assert!(assertions.getAssertionList().empty());
     assert_eq!(subs.expandDefinitions(&fp, false).0, fp);
     assert!(subs.applyTrusted(&constant, None).isNull());
+    assert!(subs.applyTrusted(&alias, None).isNull());
 }
 
 #[test]
