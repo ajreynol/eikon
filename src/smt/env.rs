@@ -2,9 +2,9 @@
 //!
 //! The solver environment owns the contexts and shared rewriting, evaluation,
 //! options, and resource state. The solver registers the theory rewriters.
-//! Proof-manager setup, proof-producing rewriting, top-level substitutions,
-//! shutdown, and plugin support wait for their respective ports. The oracle
-//! checker and separation-logic heap are excluded by safe mode.
+//! Proof-manager setup, proof-producing rewriting, shutdown, and plugin
+//! support wait for their respective ports. The oracle checker and
+//! separation-logic heap are excluded by safe mode.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -21,6 +21,7 @@ use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::theory::evaluator::Evaluator;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::theory::Theory;
+use crate::theory::trust_substitutions::TrustSubstitutionMap;
 use crate::theory::{THEORY_BOOL, THEORY_UF, TheoryId};
 use crate::util::hash::HashMap;
 use crate::util::resource_manager::ResourceManager;
@@ -34,6 +35,7 @@ pub struct Env {
     // Context-dependent values drop before their contexts. The rewriter drops
     // before the resource manager, and both drop before the statistics registry.
     d_boolTermSkolems: CDHashSet<Node>,
+    d_topLevelSubs: RefCell<Option<Rc<TrustSubstitutionMap>>>,
     d_nm: Rc<NodeManager>,
     d_context: Rc<Context>,
     d_userContext: Rc<UserContext>,
@@ -73,6 +75,7 @@ impl Env {
         d_rewriter.setResourceManager(Some(Rc::clone(&d_resourceManager)));
         Rc::new(Self {
             d_boolTermSkolems: CDHashSet::new(&d_userContext),
+            d_topLevelSubs: RefCell::default(),
             d_nm: nm.this(),
             d_context,
             d_userContext,
@@ -94,11 +97,13 @@ impl Env {
 
     /// The setup steps whose dependencies are available. The solver owns its
     /// proof node manager and supplies it after configuring its options.
-    pub fn finishInit(&self, pnm: Option<&Rc<ProofNodeManager>>) {
+    pub fn finishInit(self: &Rc<Self>, pnm: Option<&Rc<ProofNodeManager>>) {
         if let Some(pnm) = pnm {
             Assert!(self.getProofNodeManager().is_none());
             *self.d_proofNodeManager.borrow_mut() = Rc::downgrade(pnm);
         }
+        let subs = TrustSubstitutionMap::new(self, &self.d_userContext, None, None, None);
+        self.d_topLevelSubs.replace(Some(subs));
         let options = self.d_options.borrow();
         self.d_statisticsRegistry
             .setStatsAll(options.base().statisticsAll);
@@ -144,6 +149,14 @@ impl Env {
         } else {
             &self.d_eval
         }
+    }
+
+    pub fn getTopLevelSubstitutions(&self) -> Rc<TrustSubstitutionMap> {
+        self.d_topLevelSubs
+            .borrow()
+            .as_ref()
+            .expect("top-level substitutions require Env::finishInit")
+            .clone()
     }
 
     pub fn getLogicInfo(&self) -> Rc<LogicInfo> {

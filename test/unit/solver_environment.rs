@@ -1,5 +1,7 @@
 use std::rc::Rc;
 
+use eikon::base::exception::catch;
+use eikon::expr::node::TypeCheckingExceptionPrivate;
 use eikon::expr::skolem_manager::SkolemManager;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
@@ -8,6 +10,7 @@ use eikon::proof::proof_checker::ProofChecker;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
+use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
 use eikon::smt::term_formula_removal::RemoveTermFormulas;
@@ -83,30 +86,128 @@ fn proof_mode_uses_the_shared_solver_options_and_a_nonowning_manager() {
     assert!(!env.isProofProducing());
 }
 
-#[test]
-fn term_formula_removal_proves_rewrites_and_nested_skolem_lemmas() {
-    let nm = NodeManager::new();
+fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) {
     let mut opts = Options::default();
     opts.write_smt().produceProofs = true;
     opts.write_smt().proofMode = ProofMode::FULL;
     opts.write_proof().proofCheck = ProofCheckMode::EAGER;
-    let env = Env::new(&nm, Some(&opts));
+    let env = Env::new(nm, Some(&opts));
     let rew = env.getRewriter();
-    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
     rew.registerTheoryRewriter(
         THEORY_BUILTIN,
-        Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+        Some(Rc::new(TheoryBuiltinRewriter::new(nm))),
     );
-    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
     ));
-    Rc::new(BuiltinProofRuleChecker::new(&nm, &rew, &env)).registerTo(&pc);
-    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
-    Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
-    let pnm = Rc::new(ProofNodeManager::new(&nm, &env.getOptions(), &rew, &pc));
+    Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
+    Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);
+    Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
+    let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
     env.finishInit(Some(&pnm));
+    (env, pnm)
+}
+
+#[test]
+fn assertion_store_restores_global_definitions_and_rejects_non_boolean_assertions() {
+    let nm = NodeManager::new();
+    let mut opts = Options::default();
+    opts.write_base().incrementalSolving = true;
+    let env = Env::new(&nm, Some(&opts));
+    env.finishInit(None);
+    let user = env.getUserContext();
+    let subs = env.getTopLevelSubstitutions();
+    let mut assertions = Assertions::new(&env);
+    let [p, local, global] = ["p", "local", "global"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let globalDef = global.eqNode(&p.notNode());
+    let localDef = local.eqNode(&p);
+    assertions.assertFormula(&p);
+    let invalid = nm.mkConstInt(&Rational::from(1));
+    let error = catch(|| assertions.assertFormula(&invalid)).unwrap_err();
+    assert_eq!(
+        error
+            .get::<TypeCheckingExceptionPrivate>()
+            .unwrap()
+            .getNode(),
+        invalid
+    );
+    assert_eq!(assertions.getAssertionList().size(), 1);
+
+    user.push();
+    assertions.addDefineFunDefinition(globalDef.clone(), true);
+    assert!(!subs.get().hasSubstitution(&global));
+    assertions.addDefineFunDefinition(localDef.clone(), false);
+    assertions.setAssumptions(&[p.notNode()]);
+    assert_eq!(assertions.getAssumptions().as_slice(), &[p.notNode()]);
+    assertions.refresh();
+    assertions.refresh();
+    let defs = assertions.getAssertionListDefinitions();
+    assert_eq!(defs.size(), 2);
+    assert_eq!(*defs.index(0), localDef);
+    assert_eq!(*defs.index(1), globalDef);
+    assert_eq!(subs.get().apply(&global, None), p.notNode());
+
+    user.pop();
+    assert_eq!(assertions.getAssertionList().size(), 1);
+    assert!(assertions.getCurrentAssertionListDefitions().is_empty());
+    assert!(!subs.get().hasSubstitution(&local));
+    assert!(!subs.get().hasSubstitution(&global));
+    assertions.refresh();
+    assert_eq!(assertions.getAssertionListDefinitions().size(), 1);
+    assert!(
+        assertions
+            .getCurrentAssertionListDefitions()
+            .contains(&globalDef)
+    );
+    assert_eq!(subs.get().apply(&global, None), p.notNode());
+}
+
+#[test]
+fn assertion_store_registers_quantified_definitions_and_constant_definition_proofs() {
+    let nm = NodeManager::new();
+    let (env, _pnm) = eager_proof_environment(&nm);
+    let mut assertions = Assertions::new(&env);
+    let user = env.getUserContext();
+    let subs = env.getTopLevelSubstitutions();
+    let boolean = nm.booleanType();
+    let x = NodeManager::mkBoundVar("x", &boolean);
+    let p = NodeManager::mkDummySkolem("p", &boolean, None);
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&boolean, &boolean), None);
+    let constant = NodeManager::mkDummySkolem("constant", &boolean, None);
+    let vars = nm.mkNode(Kind::BOUND_VAR_LIST, std::slice::from_ref(&x));
+    let body = x.notNode().notNode();
+    let definition = f.eqNode(&nm.mkNode(Kind::LAMBDA, (&vars, &body)));
+    let constantDef = constant.eqNode(&p.notNode());
+
+    user.push();
+    assertions.addDefineFunDefinition(definition.clone(), false);
+    assertions.addDefineFunDefinition(constantDef.clone(), false);
+    let fx = nm.mkNode(Kind::APPLY_UF, (&f, &x));
+    let q = nm.mkNode(Kind::FORALL, (&vars, &fx.eqNode(&body)));
+    assert_eq!(assertions.getDefinitionQuant(&definition), q);
+    assert!(assertions.getDefinitionQuant(&constantDef).isNull());
+    let fp = nm.mkNode(Kind::APPLY_UF, (&f, &p));
+    assert_eq!(subs.expandDefinitions(&fp, false).0, p);
+    let replacement = subs.applyTrusted(&constant, None);
+    let proof = replacement.toProofNode().unwrap();
+    assert_eq!(proof.getRule(), ProofRule::ASSUME);
+    assert_eq!(proof.getResult(), constantDef);
+
+    user.pop();
+    assert!(assertions.getDefinitionQuant(&definition).isNull());
+    assert!(assertions.getAssertionList().empty());
+    assert_eq!(subs.expandDefinitions(&fp, false).0, fp);
+    assert!(subs.applyTrusted(&constant, None).isNull());
+}
+
+#[test]
+fn term_formula_removal_proves_rewrites_and_nested_skolem_lemmas() {
+    let nm = NodeManager::new();
+    let (env, _pnm) = eager_proof_environment(&nm);
     let rtf = RemoveTermFormulas::new(&env);
 
     let boolean = nm.booleanType();

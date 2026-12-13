@@ -2173,11 +2173,12 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   mutable-state conventions above. These internal checkers do not replace
   pathos's required acceptance of every emitted `unsat`.
 - **Proof assembly.** `CDProof` stores `Option<Pf>` in the existing
-  `CDHashMap`, since a default/null shared pointer is `None`. Before `Env` is
-  ported, proof database and generator constructors take the shared
-  `ProofNodeManager` they use; their source only needs Env for that lookup.
-  The dummy context remains owned by `CDProof`, and the map also keeps its
-  context alive under the existing context convention. `ProofGenerator` is a
+  `CDHashMap`, since a default/null shared pointer is `None`. Proof database
+  constructors take the `ProofNodeManager` directly. `CDProof` holds it
+  weakly so the solver owns the manager even when `Env` keeps proof-producing
+  top-level substitutions. The dummy context remains owned by `CDProof`, and
+  the map also keeps its context alive under the existing context convention.
+  `ProofGenerator` is a
   trait with shared (`&self`) methods, since the concrete generators already
   use context-dependent maps and interior-mutability helpers. Step-buffer
   getters return snapshots as proof-node getters do. Calls importing another

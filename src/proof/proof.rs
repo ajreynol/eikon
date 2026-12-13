@@ -1,9 +1,10 @@
 //! Port of src/proof/proof.{h,cpp}.
 //!
 //! Context-dependent proof assembly, overwrite policies, import and symmetry.
-//! The manager is shared directly until Env is ported. Tracing is
+//! The manager link is nonowning, like cvc5's Env link. Tracing is
 //! omitted. Context pop restores map entries, not mutations of shared DAG nodes.
 
+use crate::base::pointer::Pointer;
 use crate::context::cdhashmap::CDHashMap;
 use crate::context::context::Context;
 use crate::expr::node::{Node, TNode};
@@ -15,7 +16,7 @@ use crate::proof::trust_id::{TrustId, mkTrustId};
 use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::util::hash::HashMap;
 use crate::{AlwaysAssert, Assert, Kind, ProofRewriteRule, ProofRule, Unreachable};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 pub struct CDProof {
     // Retained as the source's backing context; derived lazy proofs use it.
@@ -23,7 +24,7 @@ pub struct CDProof {
     pub(super) d_nodes: CDHashMap<Node, Option<Pf>>,
     pub(super) d_name: String,
     pub(super) d_autoSymm: bool,
-    d_pnm: Rc<ProofNodeManager>,
+    d_pnm: Weak<ProofNodeManager>,
 }
 impl CDProof {
     pub fn new(
@@ -39,7 +40,7 @@ impl CDProof {
             d_nodes: nodes,
             d_name: name.to_string(),
             d_autoSymm: autoSymm,
-            d_pnm: pnm.clone(),
+            d_pnm: Rc::downgrade(pnm),
         }
     }
     pub fn getProofFor(&self, fact: &Node) -> Pf {
@@ -311,7 +312,7 @@ impl CDProof {
         self.d_nodes.size()
     }
     pub fn getManager(&self) -> Rc<ProofNodeManager> {
-        self.d_pnm.clone()
+        self.d_pnm.get()
     }
     pub(super) fn shouldOverwrite(pn: &Pf, newId: ProofRule, opol: CDPOverwrite) -> bool {
         opol == CDPOverwrite::ALWAYS

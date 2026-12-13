@@ -1,5 +1,6 @@
 //! src/smt.
 
+pub mod assertions;
 pub mod env;
 pub mod env_obj;
 pub mod logic_exception;

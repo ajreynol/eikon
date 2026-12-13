@@ -4,6 +4,7 @@ pub mod check;
 pub mod configuration;
 pub mod exception;
 pub mod listener;
+pub mod modal_exception;
 pub mod ostream;
 pub mod output;
 pub mod pointer;
