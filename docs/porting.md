@@ -364,6 +364,10 @@ how the comparisons treat them:
   compares corrected construction. Its contradiction step is also checked by
   cvc5's actual Boolean rule checker. Probe statistics are isolated from the
   ordinary comparison.
+- The proof updater keeps a child when merging it would make the current node
+  its own child ("Proof merging can make a node its own child").
+  `--proof-database` compares the corrected post-visit replacement. The
+  reproduction uses an internal callback.
 - `ArithMSum::isolate` returns failure when constructing an equality would
   round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an
@@ -1263,9 +1267,11 @@ compare. Meanwhile:
   corrections listed above. The original versions are linked under separate
   names and expected to exhibit the stale uniqueness entry and inconsistent
   reverse TRANS result; the latter is replayed using cvc5's actual UF rule
-  checker. The rest of the corpus uses the same small callbacks as `--proofs`
-  to test assembly independently of production rule-checker coverage. The
-  source checkout is untouched. This mode supports `--assertions --self-check`.
+  checker. A post-visit proof update also checks that replacing a node with
+  a same-conclusion child keeps the proof acyclic. The rest of the corpus
+  uses the same small callbacks as `--proofs` to test assembly independently
+  of production rule-checker coverage. The source checkout is untouched.
+  This mode supports `--assertions --self-check`.
   The remaining production rule handlers, serialization and pathos
   integration remain ahead.
 

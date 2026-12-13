@@ -5,11 +5,15 @@ use eikon::expr::node::TypeCheckingExceptionPrivate;
 use eikon::expr::skolem_manager::SkolemManager;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
+use eikon::proof::annotation_id::mkAnnotationId;
 use eikon::proof::method_id::{MethodId, addMethodIds, getMethodIds};
+use eikon::proof::proof::CDProof;
 use eikon::proof::proof_checker::ProofChecker;
-use eikon::proof::proof_generator::ProofGenerator;
+use eikon::proof::proof_generator::{CDPOverwrite, ProofGenerator};
+use eikon::proof::proof_node::Pf;
 use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_node_updater::{ProofNodeUpdater, ProofNodeUpdaterCallback};
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::smt::assertions::Assertions;
@@ -27,7 +31,9 @@ use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
-use eikon::{ArrayStoreAll, Kind, LogicInfo, NodeManager, Options, ProofRule, Rational};
+use eikon::{
+    AnnotationId, ArrayStoreAll, Kind, LogicInfo, Node, NodeManager, Options, ProofRule, Rational,
+};
 
 #[test]
 fn boolean_term_skolems_follow_user_scope() {
@@ -116,6 +122,194 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
     env.finishInit(Some(&pnm));
     (env, pnm)
+}
+
+#[test]
+fn proof_updater_tracks_scope_and_skips_children_on_request() {
+    struct Record {
+        stop: Node,
+        replace: Node,
+        visits: Vec<(ProofRule, Node, Vec<Node>)>,
+        finalized: Vec<Node>,
+    }
+    impl ProofNodeUpdaterCallback for Record {
+        fn shouldUpdate(&mut self, pf: &Pf, fa: &[Node], continueUpdate: &mut bool) -> bool {
+            let res = pf.getResult();
+            let rule = pf.getRule();
+            let update = rule == ProofRule::ASSUME && res == self.replace;
+            *continueUpdate = res != self.stop;
+            self.visits.push((rule, res, fa.to_vec()));
+            update
+        }
+
+        fn update(
+            &mut self,
+            res: &Node,
+            _id: ProofRule,
+            _children: &[Node],
+            _args: &[Node],
+            cdp: &CDProof,
+            _continueUpdate: &mut bool,
+        ) -> bool {
+            cdp.addStep(
+                res,
+                ProofRule::REFL,
+                &[],
+                &[Node::from(&res[0])],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            )
+        }
+
+        fn finalize(&mut self, pf: &Pf) {
+            self.finalized.push(pf.getResult());
+        }
+    }
+
+    let nm = NodeManager::new();
+    let (env, pnm) = eager_proof_environment(&nm);
+    let [p, qVar, r] =
+        ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let q = qVar.eqNode(&qVar);
+    let scoped = |a: &Node| {
+        pnm.mkNode(
+            ProofRule::SCOPE,
+            &[pnm.mkAssume(a)],
+            std::slice::from_ref(a),
+            &Node::null(),
+        )
+        .unwrap()
+    };
+    let scope = scoped(&p);
+    let stopped = scoped(&r);
+    let scopedResult = scope.getResult();
+    let stoppedResult = stopped.getResult();
+    let qProof = pnm.mkAssume(&q);
+    let and = pnm
+        .mkNode(
+            ProofRule::AND_INTRO,
+            &[qProof.clone(), stopped, scope, qProof],
+            &[],
+            &Node::null(),
+        )
+        .unwrap();
+    let mut callback = Record {
+        stop: stoppedResult.clone(),
+        replace: q.clone(),
+        visits: Vec::new(),
+        finalized: Vec::new(),
+    };
+    let mut updater = ProofNodeUpdater::new(&env, &mut callback, None, None);
+    updater.setFreeAssumptions(std::slice::from_ref(&q), true);
+    updater.process(&and);
+
+    assert_eq!(
+        callback.visits,
+        vec![
+            (ProofRule::AND_INTRO, and.getResult(), vec![q.clone()]),
+            (ProofRule::ASSUME, q.clone(), vec![q.clone()]),
+            (ProofRule::REFL, q.clone(), vec![q.clone()]),
+            (ProofRule::SCOPE, scopedResult.clone(), vec![q.clone()]),
+            (ProofRule::ASSUME, p.clone(), vec![q.clone(), p.clone()]),
+            (ProofRule::SCOPE, stoppedResult, vec![q.clone()]),
+        ]
+    );
+    assert_eq!(
+        callback.finalized,
+        vec![q, p, scopedResult, and.getResult()]
+    );
+}
+
+#[test]
+fn proof_updater_merges_open_proofs_into_closed_proofs_and_preserves_annotations() {
+    struct NoUpdates;
+    impl ProofNodeUpdaterCallback for NoUpdates {}
+
+    let nm = NodeManager::new();
+    let (env, pnm) = eager_proof_environment(&nm);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let eq = p.eqNode(&p);
+    let closed = pnm.mkNode(ProofRule::REFL, &[], &[p], &eq).unwrap();
+    let open = pnm.mkAssume(&eq);
+    let note = mkAnnotationId(&nm, AnnotationId::NONE);
+    let annotated = pnm
+        .mkNode(
+            ProofRule::ANNOTATE,
+            std::slice::from_ref(&open),
+            &[note],
+            &eq,
+        )
+        .unwrap();
+    let and = pnm
+        .mkNode(
+            ProofRule::AND_INTRO,
+            &[closed.clone(), open.clone(), annotated.clone()],
+            &[],
+            &Node::null(),
+        )
+        .unwrap();
+    let mut callback = NoUpdates;
+    let mut updater = ProofNodeUpdater::new(&env, &mut callback, Some(true), None);
+    updater.process(&and);
+    let children = and.getChildren();
+    assert!(Rc::ptr_eq(&children[0], &children[1]));
+    assert!(Rc::ptr_eq(&children[2], &annotated));
+    assert_eq!(annotated.getRule(), ProofRule::ANNOTATE);
+    assert_eq!(open.getRule(), ProofRule::REFL);
+    assert!(and.isClosed());
+
+    let selection = pnm
+        .mkNode(
+            ProofRule::AND_ELIM,
+            &[and],
+            &[nm.mkConstInt(&Rational::from(0))],
+            &eq,
+        )
+        .unwrap();
+    updater.process(&selection);
+    assert_eq!(selection.getRule(), ProofRule::REFL);
+    assert!(selection.isClosed());
+}
+
+#[test]
+fn proof_updater_post_replacement_keeps_its_same_conclusion_child() {
+    struct ReplacePost(Option<Pf>);
+    impl ProofNodeUpdaterCallback for ReplacePost {
+        fn shouldUpdatePost(&mut self, _pn: &Pf, _fa: &[Node]) -> bool {
+            self.0.is_some()
+        }
+
+        fn updatePost(
+            &mut self,
+            _res: &Node,
+            _id: ProofRule,
+            _children: &[Node],
+            _args: &[Node],
+            cdp: &CDProof,
+        ) -> bool {
+            cdp.addProof(&self.0.take().unwrap(), CDPOverwrite::ASSUME_ONLY, false)
+        }
+    }
+
+    let nm = NodeManager::new();
+    let (env, pnm) = eager_proof_environment(&nm);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let eq = p.eqNode(&p);
+    let refl = || {
+        pnm.mkNode(ProofRule::REFL, &[], std::slice::from_ref(&p), &eq)
+            .unwrap()
+    };
+    let root = refl();
+    let leaf = refl();
+    let scope = pnm
+        .mkNode(ProofRule::SCOPE, std::slice::from_ref(&leaf), &[], &eq)
+        .unwrap();
+    let mut cb = ReplacePost(Some(scope));
+    ProofNodeUpdater::new(&env, &mut cb, Some(true), None).process(&root);
+    assert_eq!(root.getRule(), ProofRule::SCOPE);
+    assert_eq!(root.getResult(), eq);
+    assert!(Rc::ptr_eq(&root.getChildren()[0], &leaf));
+    assert!(root.isClosed());
 }
 
 #[test]

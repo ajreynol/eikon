@@ -16,6 +16,7 @@ pub mod proof_generator;
 pub mod proof_node;
 pub mod proof_node_algorithm;
 pub mod proof_node_manager;
+pub mod proof_node_updater;
 pub mod proof_rule_checker;
 pub mod proof_set;
 pub mod proof_step_buffer;

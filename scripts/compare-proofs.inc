@@ -153,6 +153,23 @@ class TableGenerator : public ProofGenerator {
   bool hasProofFor(Node f) override{return proofs.find(f)!=proofs.end();}
   std::string identify() const override{return "TableGenerator";}
 };
+class ReplacePost : public ProofNodeUpdaterCallback {
+ public:
+  explicit ReplacePost(Pf replacement) : d_replacement(std::move(replacement)) {}
+
+  bool shouldUpdatePost(Pf, const std::vector<Node>&) override {
+    return d_replacement != nullptr;
+  }
+
+  bool updatePost(Node, cvc5::ProofRule, const std::vector<Node>&,
+                  const std::vector<Node>&, CDProof* cdp) override {
+    return cdp->addProof(std::move(d_replacement));
+  }
+
+ private:
+  Pf d_replacement;
+};
+
 struct ProofCases {
   Options opts;ProofChecker pc;ProofNodeManager pnm;FrameworkRuleChecker normal,fail;
   theory::booleans::BoolProofRuleChecker boolean;
@@ -332,6 +349,15 @@ struct ProofCases {
     else if(action=="trans"){in>>exp;std::vector<Pf>c;while(in>>i)c.push_back(proofs[i]);p=pnm.mkTrans(c,term(exp));}
     else if(action=="scope"){int ensure,minimize;in>>i>>ensure>>minimize>>exp;std::vector<Node>a;while(in>>j)a.push_back(live[j]);p=pnm.mkScope(proofs[i],a,ensure!=0,minimize!=0,term(exp));std::sort(a.begin(),a.end());std::cout<<"pf= scope-args";for(auto& n:a)std::cout<<" "<<n.getId();std::cout<<"\n";proofs.push_back(p);return;}
     else if(action=="copy"){in>>i>>j;std::cout<<"pf= updated:"<<tf(pnm.updateNode(proofs[i].get(),proofs[j].get()))<<"\n";return;}
+    else if(action=="update-post"){
+      in>>i>>j;
+      ensureEnv();
+      ReplacePost cb(proofs[j]);
+      ProofNodeUpdater updater(*dbEnv,cb,true);
+      updater.process(proofs[i]);
+      describe(proofs[i]);
+      return;
+    }
     else if(action=="ensure"){in>>i;pnm.ensureChecked(proofs[i].get());std::cout<<"-\n";return;}
     else if(action=="info"){in>>i;describe(proofs[i]);return;}
     else throw std::runtime_error("proof command");

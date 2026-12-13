@@ -460,6 +460,7 @@
 #include "proof/proof_node.h"
 #include "proof/proof_node_algorithm.h"
 #include "proof/proof_node_manager.h"
+#include "proof/proof_node_updater.h"
 #include "proof/proof_checker.h"
 #include "proof/proof_rule_checker.h"
 

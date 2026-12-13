@@ -4,7 +4,7 @@
 //! floating-point, nullable and star-containment congruence cases. No tracing.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::expr::node::Node;
 use crate::expr::node_manager::NodeManager;
@@ -68,10 +68,13 @@ pub fn getSubproofRules(pn: &Pf, rs: &HashSet<ProofRule>, pfs: &mut Vec<Pf>) {
     }
 }
 
+/// Weak references reserve each identity if post-processing replaces a subtree.
+pub type AssumptionCache = HashMap<ProofNodeKey, (Weak<ProofNode>, bool)>;
+
 /// The cache must describe the same DAG and allowed set on reuse, as in cvc5.
 pub fn containsAssumption_cached(
     pn: &Pf,
-    caMap: &mut HashMap<ProofNodeKey, bool>,
+    caMap: &mut AssumptionCache,
     allowed: &HashSet<Node>,
 ) -> bool {
     let mut visited: HashMap<ProofNodeKey, bool> = HashMap::default();
@@ -79,7 +82,7 @@ pub fn containsAssumption_cached(
     let mut foundAssumption = false;
     while let Some(cur) = visit.pop() {
         let key = Rc::as_ptr(&cur);
-        if let Some(val) = caMap.get(&key) {
+        if let Some((_, val)) = caMap.get(&key) {
             if *val {
                 foundAssumption = true;
             }
@@ -88,12 +91,12 @@ pub fn containsAssumption_cached(
         if let Some(done) = visited.get_mut(&key) {
             if !*done {
                 *done = true;
-                caMap.insert(key, foundAssumption);
+                caMap.insert(key, (Rc::downgrade(&cur), foundAssumption));
             }
         } else if cur.getRule() == ProofRule::ASSUME {
             let ret = !allowed.contains(&cur.getArguments()[0]);
             visited.insert(key, ret);
-            caMap.insert(key, ret);
+            caMap.insert(key, (Rc::downgrade(&cur), ret));
             if ret {
                 foundAssumption = true;
             }
@@ -103,7 +106,7 @@ pub fn containsAssumption_cached(
             visit.extend(cur.getChildren().iter().cloned());
         }
     }
-    caMap[&Rc::as_ptr(pn)]
+    caMap[&Rc::as_ptr(pn)].1
 }
 
 pub fn containsAssumption(pn: &Pf) -> bool {

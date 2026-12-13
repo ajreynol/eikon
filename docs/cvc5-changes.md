@@ -2213,6 +2213,25 @@ new names are fresh in the formula. CPC already enforces the analogous
 side conditions when checking printed proofs.
 [CPC rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L5-L32) · [CPC renaming rule](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L115-L135) · [CPC binder handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Quantifiers.eo#L96-L126)
 
+## Proof merging can make a node its own child
+
+Give `ProofNodeUpdater` a proof of `(= p p)` by `REFL` and enable merging.
+Have its post-visit callback replace the root with an empty `SCOPE` around a
+separate `REFL` proof of the same fact. The empty scope preserves the
+conclusion. With eager proof checking, the pinned safe build aborts with
+`attempting to make cyclic proof!` while updating the `SCOPE` step.
+
+`runFinalize` registers the current node as the representative for its
+conclusion before it looks up replacement children. The lookup for the
+new child finds that same representative and inserts a self-edge.
+[Representative insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L444-L459) · [Child replacement](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L478-L513) · [Cycle check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L396-L419)
+
+**Suggested change**
+
+Keep the existing child when the representative is the node being finalized.
+eikon uses this guard. `--proof-database` compares the repaired replacement
+under eager checking.
+
 ## Illegal assertions can pass a second check
 
 In the pinned safe build, create an `Assertions` store in `QF_AUFLIA`, assert

@@ -17,6 +17,7 @@ use eikon::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use eikon::proof::proof_node::{Pf, ProofNode, ProofNodeHashFunction, ProofNodeKey};
 use eikon::proof::proof_node_algorithm as pa;
 use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_node_updater::{ProofNodeUpdater, ProofNodeUpdaterCallback};
 use eikon::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
 use eikon::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
 use eikon::proof::trust_id::{TrustId, getTrustId, mkTrustId};
@@ -180,6 +181,24 @@ impl ProofGenerator for TableGenerator {
         "TableGenerator".to_string()
     }
 }
+
+struct ReplacePost(Option<Pf>);
+impl ProofNodeUpdaterCallback for ReplacePost {
+    fn shouldUpdatePost(&mut self, _pn: &Pf, _fa: &[Node]) -> bool {
+        self.0.is_some()
+    }
+
+    fn updatePost(
+        &mut self,
+        _res: &Node,
+        _id: ProofRule,
+        _children: &[Node],
+        _args: &[Node],
+        cdp: &CDProof,
+    ) -> bool {
+        cdp.addProof(&self.0.take().unwrap(), CDPOverwrite::ASSUME_ONLY, false)
+    }
+}
 enum Database {
     Plain(CDProof),
     Lazy(LazyCDProof),
@@ -219,7 +238,7 @@ pub struct Cases {
     proofs: Vec<Pf>,
     ids: HashMap<ProofNodeKey, usize>,
     idRoots: Vec<Pf>,
-    assumptionCache: HashMap<ProofNodeKey, bool>,
+    assumptionCache: pa::AssumptionCache,
     trusts: Vec<TrustNode>,
     env: Rc<Env>,
     rtf: Rc<dyn TermContext>,
@@ -1271,6 +1290,13 @@ impl Cases {
                 let p = self.proofs[ix(2)].clone();
                 let b = self.pnm.updateNode_proof(&p, &self.proofs[ix(3)]);
                 writeln!(out, "pf= updated:{b}").unwrap();
+                return;
+            }
+            "update-post" => {
+                let p = self.proofs[ix(2)].clone();
+                let mut cb = ReplacePost(Some(self.proofs[ix(3)].clone()));
+                ProofNodeUpdater::new(&self.env, &mut cb, Some(true), None).process(&p);
+                self.describe(&p, out);
                 return;
             }
             "ensure" => {

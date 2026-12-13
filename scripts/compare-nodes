@@ -182,6 +182,10 @@ def link_inputs():
 # Pinned, for the comparisons that exercise both versions. Each correction is
 # documented in docs/cvc5-changes.md; the checkout in deps/cvc5 is untouched.
 CORRECTED = [
+    # "Proof merging can make a node its own child"
+    ("proof/proof_node_updater.cpp", [],
+     [("if (itr != resCache.end() && itr->second != cp)",
+       "if (itr != resCache.end() && itr->second != cp && itr->second != cur)")]),
     # "Popping a proof step leaves its symmetric conclusion in the uniqueness set"
     ("proof/proof_step_buffer.cpp", ["ProofStep", "ProofStepBuffer"],
      [("      d_allSteps.erase(d_steps.back().first);", """      d_allSteps.erase(d_steps.back().first);
@@ -6017,6 +6021,13 @@ def proof_database_script(seed,count):
     # later term ids. It exposes a proof/conclusion mismatch, not an SMT verdict.
     n("NOT",cp);n("NOT",n("IMPLIES",cq,cp));n("NOT",n("AND",cq,cp))
     lines.extend([f"PB pinned-eager {cp} {cq}",f"PB probe-eager {cp} {cq}"])
+    # The replacement adds a same-conclusion child below a new SCOPE.
+    reflexive=n("EQUAL",cp,cp)
+    lines.append("PC mode EAGER")
+    root=pf(f"PF node REFL {reflexive} 0 1 {cp}")
+    leaf=pf(f"PF node REFL {reflexive} 0 1 {cp}")
+    scope=pf(f"PF node SCOPE {reflexive} 1 {leaf} 0")
+    lines.extend([f"PF update-post {root} {scope}", "PC mode NONE"])
     i=0
     while len(lines)<count:
         sym=bool(i%2);bound=bool((i//2)%2)
