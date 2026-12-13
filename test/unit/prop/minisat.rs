@@ -13,7 +13,9 @@ use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::minisat::mtl::heap::Heap;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
 use eikon::prop::sat_solver::SatSolver;
-use eikon::prop::sat_solver_types::{SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause};
+use eikon::prop::sat_solver_types::{
+    SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral,
+};
 use eikon::smt::env::Env;
 use eikon::{Kind, NodeManager};
 
@@ -294,4 +296,63 @@ fn mini_sat_propagates_clauses_from_the_cnf_stream() {
     cnf.convertAndAssert(&r, false, true);
     assert!(!sat.ok());
     assert_eq!(sat.addClause(&SatClause(vec![p_lit]), false), ClauseIdUndef);
+}
+
+#[test]
+fn mini_sat_searches_clausified_formulas_and_reuses_the_root_after_assumptions() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(MinisatSatSolver::new());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let user = env.getUserContext();
+    let cnf = CnfStream::new(&env, &backend, &registrar, &user, None, None);
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    cnf.convertAndAssert(&nm.mkNode(Kind::OR, (&p, &q)), false, false);
+    let p = cnf.getLiteral(&p);
+    let q = cnf.getLiteral(&q);
+
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_FALSE);
+    assert_eq!(sat.modelValue(q), SAT_VALUE_TRUE);
+    assert_eq!(sat.value(p), SAT_VALUE_UNKNOWN);
+
+    let truth = SatLiteral::new(sat.trueVar(), false);
+    assert_eq!(sat.solveWithAssumptions(&[truth, !p, !q]), SAT_VALUE_FALSE);
+    assert_eq!(sat.getUnsatAssumptions(), vec![!q, !p]);
+    assert!(sat.ok());
+    assert_eq!(sat.modelValue(q), SAT_VALUE_UNKNOWN);
+
+    assert_eq!(sat.solveWithAssumptions(&[!q]), SAT_VALUE_TRUE);
+    assert!(sat.getUnsatAssumptions().is_empty());
+    assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(q), SAT_VALUE_FALSE);
+
+    sat.addClause(&SatClause(vec![q]), false);
+    assert_eq!(sat.modelValue(q), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(q), SAT_VALUE_TRUE);
+}
+
+#[test]
+fn mini_sat_search_closes_a_pigeonhole_conflict() {
+    let mut solver = Solver::new();
+    let pigeons = [[(); 5]; 6].map(|row| row.map(|()| mkLit(solver.newVar(), false)));
+    let mut id = ClauseIdError;
+    for pigeon in &pigeons {
+        assert!(solver.addClause(pigeon, &mut id));
+    }
+    for (i, left) in pigeons.iter().enumerate() {
+        for right in &pigeons[i + 1..] {
+            for (&p, &q) in left.iter().zip(right) {
+                assert!(solver.addClause(&[!p, !q], &mut id));
+            }
+        }
+    }
+    assert_eq!(solver.solve(&[]), l_False);
+    assert_eq!(solver.decisionLevel(), 0);
+    assert!(solver.nLearnts() > 0);
+    assert!(solver.assumptionConflict().is_empty());
+    assert_eq!(solver.modelValue(pigeons[0][0]), l_Undef);
+    assert!(!solver.ok());
 }

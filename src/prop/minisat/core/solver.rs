@@ -1,6 +1,6 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: Boolean clause insertion,
-//! watched propagation, decision selection, and conflict learning. User levels,
-//! proofs, theory callbacks and the search loop wait for their respective ports.
+//! watched propagation, conflict learning, and Boolean search. User levels,
+//! proofs, resource management, and theory callbacks await their ports.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -13,6 +13,7 @@ use crate::prop::minisat::core::solver_types::{
     lit_Undef, mkLit,
 };
 use crate::prop::minisat::mtl::heap::Heap;
+use crate::prop::minisat::mtl::sort::sort;
 
 struct VarData {
     d_reason: CRef,
@@ -32,6 +33,31 @@ struct Watcher {
     blocker: Lit,
 }
 
+struct LearntSizeLimit {
+    max_learnts: f64,
+    adjust_period: f64,
+    conflicts_left: usize,
+}
+
+impl LearntSizeLimit {
+    fn new(n_clauses: usize) -> Self {
+        Self {
+            max_learnts: n_clauses as f64,
+            adjust_period: 100.0,
+            conflicts_left: 100,
+        }
+    }
+
+    fn conflict(&mut self) {
+        self.conflicts_left -= 1;
+        if self.conflicts_left == 0 {
+            self.adjust_period *= 1.5;
+            self.conflicts_left = self.adjust_period as usize;
+            self.max_learnts *= 1.5;
+        }
+    }
+}
+
 /// The Boolean part of MiniSat. A conflict is local to the current decision
 /// trail unless it occurs while adding clauses at the root.
 pub struct Solver {
@@ -48,11 +74,15 @@ pub struct Solver {
     trail_lim: Vec<usize>,
     vardata: Vec<VarData>,
     qhead: usize,
+    simpDB_assigns: Option<usize>,
+    simpDB_props: usize,
     order_heap: Heap,
     ca: ClauseAllocator,
     seen: Vec<bool>,
     analyze_stack: Vec<Lit>,
     analyze_toclear: Vec<Lit>,
+    model: Vec<lbool>,
+    d_conflict: Vec<Lit>,
 }
 
 impl Default for Solver {
@@ -77,11 +107,15 @@ impl Solver {
             trail_lim: Vec::new(),
             vardata: Vec::new(),
             qhead: 0,
+            simpDB_assigns: None,
+            simpDB_props: 0,
             order_heap: Heap::default(),
             ca: ClauseAllocator::default(),
             seen: Vec::new(),
             analyze_stack: Vec::new(),
             analyze_toclear: Vec::new(),
+            model: Vec::new(),
+            d_conflict: Vec::new(),
         };
         let varTrue = solver.newVar();
         let varFalse = solver.newVar();
@@ -93,6 +127,8 @@ impl Solver {
     pub fn newVar(&mut self) -> Var {
         let v = Var::try_from(self.assigns.len()).expect("MiniSat variable index fits in Var");
         assert!(v <= Var::MAX / 2, "MiniSat literal space exhausted");
+        self.model.clear();
+        self.d_conflict.clear();
         self.watches.init(Self::watchIndex(mkLit(v, true)));
         self.assigns.push(l_Undef);
         self.vardata.push(VarData::UNASSIGNED);
@@ -142,6 +178,8 @@ impl Solver {
             previous = p;
         }
         ps.truncate(kept);
+        self.model.clear();
+        self.d_conflict.clear();
 
         match ps.as_slice() {
             [] => self.ok = false,
@@ -170,6 +208,18 @@ impl Solver {
             cref: cr,
             blocker: c[0],
         });
+    }
+
+    fn removeClause(&mut self, cr: CRef) {
+        let c = &self.ca[cr];
+        let first = c[0];
+        self.watches.smudge(Self::watchIndex(!first));
+        self.watches.smudge(Self::watchIndex(!c[1]));
+        if self.locked(cr) {
+            self.vardata[first.var() as usize].d_reason = CRef_Undef;
+        }
+        self.ca[cr].setMark(1);
+        self.ca.free(cr);
     }
 
     /// Restore assignments through `level`. Watches remain valid when
@@ -213,8 +263,9 @@ impl Solver {
     /// Resolve the conflict back through the trail to the first unique
     /// implication point. The complement of that assignment asserts the
     /// learned clause after backtracking to its second-highest decision level.
-    fn analyze(&mut self, mut confl: CRef) -> (Vec<Lit>, usize) {
-        let mut out_learnt = vec![lit_Undef];
+    fn analyze(&mut self, mut confl: CRef, out_learnt: &mut Vec<Lit>) -> usize {
+        out_learnt.clear();
+        out_learnt.push(lit_Undef);
         let mut pathC = 0;
         let mut index = self.trail.len();
         let mut skip = 0;
@@ -257,7 +308,7 @@ impl Solver {
         }
 
         self.analyze_toclear.clear();
-        self.analyze_toclear.extend_from_slice(&out_learnt);
+        self.analyze_toclear.extend_from_slice(out_learnt);
         let abstract_levels = out_learnt[1..]
             .iter()
             .fold(0, |mask, p| mask | self.abstractLevel(p.var()));
@@ -288,7 +339,7 @@ impl Solver {
         for p in self.analyze_toclear.drain(..) {
             self.seen[p.var() as usize] = false;
         }
-        (out_learnt, backtrack_level)
+        backtrack_level
     }
 
     fn litRedundant(&mut self, p: Lit, abstract_levels: u32) -> bool {
@@ -318,6 +369,36 @@ impl Solver {
         true
     }
 
+    /// Recover the complements of the assumptions responsible for an
+    /// assumption literal becoming false.
+    fn analyzeFinal(&mut self, p: Lit) {
+        self.d_conflict.clear();
+        self.d_conflict.push(p);
+        let Some(&root) = self.trail_lim.first() else {
+            return;
+        };
+
+        self.seen[p.var() as usize] = true;
+        for &lit in self.trail[root..].iter().rev() {
+            let x = lit.var() as usize;
+            if !self.seen[x] {
+                continue;
+            }
+            let reason = self.vardata[x].d_reason;
+            if reason == CRef_Undef {
+                self.d_conflict.push(!lit);
+            } else {
+                for &q in &self.ca[reason][1..] {
+                    if self.level(q.var()).is_some_and(|level| level > 0) {
+                        self.seen[q.var() as usize] = true;
+                    }
+                }
+            }
+            self.seen[x] = false;
+        }
+        self.seen[p.var() as usize] = false;
+    }
+
     fn uncheckedEnqueue(&mut self, p: Lit, from: CRef) {
         Assert!(self.value(p) == l_Undef);
         let x = p.var() as usize;
@@ -335,6 +416,7 @@ impl Solver {
         self.watches.cleanAll(|w| self.ca[w.cref].mark() == 1);
         while let Some(&p) = self.trail.get(self.qhead) {
             self.qhead += 1;
+            self.simpDB_props = self.simpDB_props.saturating_sub(1);
             let index = Self::watchIndex(p);
             // Keep this list's allocation and compact its retained entries in
             // order while moving watches to other lists.
@@ -402,20 +484,26 @@ impl Solver {
     /// root conflict. Otherwise, cancel the conflicting decisions and enqueue
     /// the learned clause's asserting literal for the next propagation.
     pub fn learnFromConflict(&mut self, confl: CRef) -> Option<Vec<Lit>> {
+        let mut learnt_clause = Vec::new();
+        self.learn(confl, &mut learnt_clause)
+            .then_some(learnt_clause)
+    }
+
+    fn learn(&mut self, confl: CRef, learnt_clause: &mut Vec<Lit>) -> bool {
         assert_ne!(confl, CRef_Undef, "propagation must return a conflict");
         Assert!(self.ca[confl].iter().all(|&p| self.value(p) == l_False));
         if self.decisionLevel() == 0 {
             self.ok = false;
-            return None;
+            return false;
         }
 
-        let (learnt_clause, backtrack_level) = self.analyze(confl);
+        let backtrack_level = self.analyze(confl, learnt_clause);
         self.cancelUntil(backtrack_level);
         let cr = if learnt_clause.len() == 1 {
             CRef_Undef
         } else {
             // All clauses are at user level zero in the Boolean core.
-            let cr = self.ca.alloc(0, &learnt_clause, true);
+            let cr = self.ca.alloc(0, learnt_clause, true);
             self.clauses_removable.push(cr);
             self.attachClause(cr);
             self.claBumpActivity(cr);
@@ -424,7 +512,202 @@ impl Solver {
         self.uncheckedEnqueue(learnt_clause[0], cr);
         self.var_inc *= 1.0 / 0.95;
         self.cla_inc *= 1.0 / 0.999;
-        Some(learnt_clause)
+        true
+    }
+
+    fn reduceDB(&mut self) {
+        let mut clauses = std::mem::take(&mut self.clauses_removable);
+        let extra_lim = self.cla_inc / clauses.len() as f64;
+        sort(&mut clauses, &|x, y| {
+            let x = &self.ca[x];
+            let y = &self.ca[y];
+            x.size() > 2 && (y.size() == 2 || x.activity() < y.activity())
+        });
+
+        let middle = clauses.len() / 2;
+        let mut i = 0;
+        clauses.retain(|&cr| {
+            let c = &self.ca[cr];
+            let remove = c.size() > 2
+                && !self.locked(cr)
+                && (i < middle || f64::from(c.activity()) < extra_lim);
+            i += 1;
+            if remove {
+                self.removeClause(cr);
+            }
+            !remove
+        });
+        self.clauses_removable = clauses;
+        self.checkGarbage();
+    }
+
+    fn removeSatisfied(&mut self, clauses: &mut Vec<CRef>) {
+        clauses.retain(|&cr| {
+            if self.ca[cr].iter().any(|&lit| self.value(lit) == l_True) {
+                self.removeClause(cr);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    fn simplify(&mut self) {
+        Assert!(self.decisionLevel() == 0 && self.qhead == self.trail.len());
+        if self.simpDB_assigns == Some(self.trail.len()) || self.simpDB_props > 0 {
+            return;
+        }
+
+        let mut removable = std::mem::take(&mut self.clauses_removable);
+        self.removeSatisfied(&mut removable);
+        self.clauses_removable = removable;
+        let mut persistent = std::mem::take(&mut self.clauses_persistent);
+        self.removeSatisfied(&mut persistent);
+        self.clauses_persistent = persistent;
+        self.checkGarbage();
+
+        let vars: Vec<_> = (self.falseVar() as usize + 1..self.assigns.len())
+            .filter(|&v| self.assigns[v] == l_Undef)
+            .collect();
+        self.order_heap
+            .build(&vars, |a, b| self.activity[a] > self.activity[b]);
+        self.simpDB_assigns = Some(self.trail.len());
+        self.simpDB_props = self
+            .clauses_persistent
+            .iter()
+            .chain(&self.clauses_removable)
+            .map(|&cr| self.ca[cr].size())
+            .sum();
+    }
+
+    fn search(
+        &mut self,
+        assumptions: &[Lit],
+        conflict_limit: usize,
+        limit: &mut LearntSizeLimit,
+    ) -> lbool {
+        let mut conflicts = 0;
+        let mut learnt_clause = Vec::new();
+        loop {
+            let confl = self.propagateBool();
+            if confl != CRef_Undef {
+                if !self.learn(confl, &mut learnt_clause) {
+                    return l_False;
+                }
+                conflicts += 1;
+                limit.conflict();
+                continue;
+            }
+
+            if conflicts >= conflict_limit {
+                self.cancelUntil(0);
+                return l_Undef;
+            }
+            if self.decisionLevel() == 0 {
+                self.simplify();
+            }
+            if self.clauses_removable.len() as f64 - self.trail.len() as f64 >= limit.max_learnts {
+                self.reduceDB();
+            }
+
+            let mut next = lit_Undef;
+            while let Some(&p) = assumptions.get(self.decisionLevel()) {
+                let value = self.value(p);
+                if value == l_False {
+                    self.analyzeFinal(!p);
+                    return l_False;
+                }
+                if value == l_Undef {
+                    next = p;
+                    break;
+                }
+                // Even an already true assumption gets a decision level.
+                self.newDecisionLevel();
+            }
+
+            if next == lit_Undef {
+                next = self.pickBranchLit();
+                if next == lit_Undef {
+                    return l_True;
+                }
+            }
+            self.newDecisionLevel();
+            self.uncheckedEnqueue(next, CRef_Undef);
+        }
+    }
+
+    fn luby(mut index: usize) -> u32 {
+        let mut size = 1;
+        let mut exponent = 0;
+        while size - 1 < index {
+            size = 2 * size + 1;
+            exponent += 1;
+        }
+        while size - 1 != index {
+            size = (size - 1) / 2;
+            exponent -= 1;
+            index %= size;
+        }
+        exponent
+    }
+
+    /// Run the Boolean backend on the current clauses and temporary
+    /// assumptions. A negative result is internal to the SAT backend.
+    pub fn solve(&mut self, assumptions: &[Lit]) -> lbool {
+        self.cancelUntil(0);
+        self.model.clear();
+        self.d_conflict.clear();
+        if !self.ok {
+            return l_False;
+        }
+
+        let mut limit = LearntSizeLimit::new(self.nClauses());
+        let mut restart = 0;
+        let status = loop {
+            // Safe mode keeps MiniSat's Luby schedule, base 25 and factor 3.
+            let conflict_limit =
+                25_usize.saturating_mul(3_usize.saturating_pow(Self::luby(restart)));
+            let status = self.search(assumptions, conflict_limit, &mut limit);
+            if status != l_Undef {
+                break status;
+            }
+            restart += 1;
+        };
+        if status == l_True {
+            self.model.clone_from(&self.assigns);
+        }
+        self.cancelUntil(0);
+        status
+    }
+
+    fn checkGarbage(&mut self) {
+        if f64::from(self.ca.wasted()) > f64::from(self.ca.size()) * 0.2 {
+            self.garbageCollect();
+        }
+    }
+
+    fn garbageCollect(&mut self) {
+        let mut to = ClauseAllocator::default();
+        self.watches.cleanAll(|w| self.ca[w.cref].mark() == 1);
+        for i in 0..2 * self.assigns.len() {
+            for w in &mut self.watches[i] {
+                self.ca.reloc(&mut w.cref, &mut to);
+            }
+        }
+        for p in &self.trail {
+            let reason = &mut self.vardata[p.var() as usize].d_reason;
+            if *reason != CRef_Undef {
+                self.ca.reloc(reason, &mut to);
+            }
+        }
+        for cr in self
+            .clauses_removable
+            .iter_mut()
+            .chain(&mut self.clauses_persistent)
+        {
+            self.ca.reloc(cr, &mut to);
+        }
+        to.moveTo(&mut self.ca);
     }
 
     pub fn ok(&self) -> bool {
@@ -450,6 +733,14 @@ impl Solver {
 
     pub fn value(&self, p: Lit) -> lbool {
         Self::valueOf(&self.assigns, p)
+    }
+
+    pub fn modelValue(&self, p: Lit) -> lbool {
+        self.model.get(p.var() as usize).copied().unwrap_or(l_Undef) ^ p.sign()
+    }
+
+    pub fn assumptionConflict(&self) -> &[Lit] {
+        &self.d_conflict
     }
 
     pub fn level(&self, v: Var) -> Option<usize> {
@@ -481,6 +772,11 @@ impl Solver {
             .level(v)
             .expect("assigned variable has a decision level")
             & 31)
+    }
+
+    fn locked(&self, cr: CRef) -> bool {
+        let p = self.ca[cr][0];
+        self.value(p) == l_True && self.reason(p.var()) == cr
     }
 
     fn insertVarOrder(&mut self, x: usize) {
