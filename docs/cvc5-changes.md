@@ -1363,6 +1363,14 @@ equalities above and what they are rewritten to under the same values.
   The comparator duplicates the lexicographic order of a vector of
   `SatLiteral`s. eikon uses vector order and omits the unused hasher.
   [Declarations](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.h#L175-L193) · [Comparator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.cpp#L20-L23)
+- `CnfStream` is constructed with `TRACK` by `PropEngine` and `INTERNAL` by
+  the BV bit-blaster. Its `TRACK_AND_NOTIFY` and `TRACK_AND_NOTIFY_VAR`
+  policies have no users, and nothing calls `isNotifyFormula`. The
+  `ProofCnfStream::dumpDimacs` overloads have no callers and are the only
+  external callers of `CnfStream::dumpDimacs`. `dumpDimacsInternal` has only
+  a declaration. `d_resourceManager` is unused and `d_name` is read only by
+  tracing. eikon omits these paths and members.
+  [Policies](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.h#L46-L54) · [Main solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L89-L95) · [BV solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L375-L383) · [DIMACS forwarding](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L848-L859)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -2235,6 +2243,33 @@ new child finds that same representative and inserts a self-edge.
 Keep the existing child when the representative is the node being finalized.
 eikon uses this guard. `--proof-database` compares the repaired replacement
 under eager checking.
+
+## CNF conversion can look up an unmapped nested negation
+
+Call `CnfStream::convertAndAssert` with `(or (not (not p)) q)` on a fresh
+stream. The pinned safe build segfaults before it submits the disjunction to
+the SAT solver. The `NOT` branch in `toCNF` checks its child's mapping and
+assumes the current term was mapped at the same time. Allocating `p` only
+adds reverse polarity for `(not p)`, leaving `(not (not p))` unmapped.
+[Pair insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L179-L205) · [NOT branch and lookup](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L536-L563)
+
+Give an unmapped `NOT` the complement of its child's literal when finishing
+its visit. `ensureLiteral` should also cache the requested negated term if
+it stripped the outer `NOT` and the term still lacks a mapping. eikon uses
+the existing SAT variable and submits the same clause as for `(or p q)`.
+
+## Lazy CNF reverse mapping can retain an expired term
+
+On a stream with the `INTERNAL` policy, call `ensureLiteral` twice on
+`(not p)`. In the pinned safe build `getNode(getLiteral(p))` prints
+`(not (not p))` and compares unequal to `p`. The second call fills the
+reverse cache by applying `notNode()` to `(not p)`. The double negation is
+absent from the owning forward cache, so the reverse `TNode` has no owning
+reference once the temporary is released.
+[Reverse mapping](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L107-L134)
+
+Use `negate()` to remove an outer `NOT` when computing the complement. eikon
+returns `p`, which the forward cache owns.
 
 ## CNF proof post-processing re-enters imported proofs
 

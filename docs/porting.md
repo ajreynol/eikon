@@ -372,6 +372,12 @@ how the comparisons treat them:
   imported CNF proof ("CNF proof post-processing re-enters imported proofs").
   `--proof-database` checks that a second traversal preserves the imported
   premise in eikon and rewrites it in pinned cvc5.
+- `CnfStream` maps each nested `NOT` to the complement of its child's SAT
+  literal and uses `negate()` for the reverse mapping of the opposite polarity
+  ("CNF conversion can look up an unmapped nested negation" and "Lazy CNF
+  reverse mapping can retain an expired term"). The reference reproductions
+  call `CnfStream` directly. The Rust CNF tests check both corrections and
+  compare ordinary Boolean clause sequences against the pinned implementation.
 - `ArithMSum::isolate` returns failure when constructing an equality would
   round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an

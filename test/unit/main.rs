@@ -50,6 +50,7 @@ mod printer {
 }
 
 mod prop {
+    mod cnf_stream_white;
     mod sat_solver_types;
 }
 

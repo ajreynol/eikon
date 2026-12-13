@@ -1,0 +1,231 @@
+//! Port of test/unit/prop/cnf_stream_white.cpp with checks of the emitted clauses.
+
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+use eikon::context::context::Context;
+use eikon::proof::clause_id::{ClauseId, ClauseIdUndef};
+use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
+use eikon::prop::registrar::{NullRegistrar, Registrar};
+use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver_types::{SatClause, SatVariable};
+use eikon::smt::env::Env;
+use eikon::util::resource_manager::Resource;
+use eikon::{Kind, Node, NodeManager};
+
+#[derive(Default)]
+struct FakeSatSolver {
+    next: Cell<SatVariable>,
+    clauses: RefCell<Vec<(bool, Vec<u64>)>>,
+    vars: RefCell<Vec<(bool, bool)>>,
+}
+
+impl FakeSatSolver {
+    fn alloc(&self) -> SatVariable {
+        let id = self.next.get();
+        self.next.set(id + 1);
+        id
+    }
+}
+
+impl SatSolver for FakeSatSolver {
+    fn addClause(&self, clause: &SatClause, removable: bool) -> ClauseId {
+        self.clauses
+            .borrow_mut()
+            .push((removable, clause.iter().map(|l| l.toInt()).collect()));
+        ClauseIdUndef
+    }
+
+    fn newVar(&self, theory: bool, erase: bool) -> SatVariable {
+        self.vars.borrow_mut().push((theory, erase));
+        self.alloc()
+    }
+
+    fn trueVar(&self) -> SatVariable {
+        self.alloc()
+    }
+    fn falseVar(&self) -> SatVariable {
+        self.alloc()
+    }
+}
+
+#[test]
+fn boolean_definitions_and_assertions_emit_reference_clauses_in_order() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(FakeSatSolver::default());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let ctx = Context::new();
+    let cnf = CnfStream::new(&env, &backend, &registrar, &ctx, None, None);
+    let [p, q, r] =
+        ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let forms = [
+        nm.mkNode(Kind::AND, (&p, &q, &r)),
+        nm.mkNode(Kind::OR, (&p, &q, &r)),
+        nm.mkNode(Kind::XOR, (&p, &q)),
+        p.eqNode(&q),
+        nm.mkNode(Kind::IMPLIES, (&p, &q)),
+        nm.mkNode(Kind::ITE, (&p, &q, &r)),
+    ];
+    // Each row records ensureLiteral followed by both assertion polarities.
+    let expected: [[&[&[u64]]; 3]; 6] = [
+        [
+            &[&[9, 2], &[9, 4], &[9, 6], &[3, 5, 7, 8]],
+            &[&[2], &[4], &[6]],
+            &[&[3, 5, 7]],
+        ],
+        [
+            &[&[8, 3], &[8, 5], &[8, 7], &[2, 4, 6, 9]],
+            &[&[2, 4, 6]],
+            &[&[3], &[5], &[7]],
+        ],
+        [
+            &[&[2, 4, 7], &[3, 5, 7], &[2, 5, 6], &[3, 4, 6]],
+            &[&[3, 5], &[2, 4]],
+            &[&[3, 4], &[2, 5]],
+        ],
+        [
+            &[&[3, 4, 7], &[2, 5, 7], &[3, 5, 6], &[2, 4, 6]],
+            &[&[3, 4], &[2, 5]],
+            &[&[3, 5], &[2, 4]],
+        ],
+        [&[&[7, 3, 4], &[2, 6], &[5, 6]], &[&[3, 4]], &[&[2], &[5]]],
+        [
+            &[
+                &[9, 4, 6],
+                &[9, 3, 4],
+                &[9, 2, 6],
+                &[8, 5, 7],
+                &[8, 3, 5],
+                &[8, 2, 7],
+            ],
+            &[&[3, 4], &[2, 6]],
+            &[&[3, 5], &[2, 7]],
+        ],
+    ];
+    for (formula, row) in forms.iter().zip(expected) {
+        for (mode, clauses) in row.into_iter().enumerate() {
+            ctx.push();
+            sat.next.set(1);
+            if mode == 0 {
+                cnf.ensureLiteral(&formula.notNode());
+                let lit = cnf.getLiteral(formula);
+                assert_eq!(cnf.getNode(&!lit), formula.notNode());
+                cnf.ensureLiteral(formula);
+            } else {
+                cnf.convertAndAssert(formula, false, mode == 2);
+                assert!(!cnf.hasLiteral(formula));
+            }
+            let emitted = sat.clauses.take();
+            assert_eq!(
+                emitted,
+                clauses
+                    .iter()
+                    .map(|c| (false, c.to_vec()))
+                    .collect::<Vec<_>>()
+            );
+            ctx.pop();
+            assert!(cnf.getTranslationCache().empty() && cnf.getNodeCache().empty());
+            let mut variables = Vec::new();
+            cnf.getBooleanVariables(&mut variables);
+            assert!(variables.is_empty());
+        }
+    }
+    assert_eq!(env.getResourceManager().getResource(Resource::CnfStep), 20);
+
+    let repeated = nm.mkNode(Kind::OR, (&p, &p, &q, &p));
+    cnf.convertAndAssert(&repeated, true, false);
+    cnf.convertAndAssert(&nm.mkConst(&true), false, false);
+    cnf.convertAndAssert(&nm.mkConst(&false), false, true);
+    assert_eq!(
+        sat.clauses.take(),
+        [(true, vec![8, 10]), (false, vec![12]), (false, vec![15])]
+    );
+}
+
+#[test]
+fn theory_preregistration_preserves_the_outer_clause_flags() {
+    struct ReentrantRegistrar {
+        cnf: RefCell<Weak<CnfStream>>,
+        lemma: Node,
+        notified: RefCell<Vec<Node>>,
+    }
+    impl Registrar for ReentrantRegistrar {
+        fn notifySatLiteral(&self, atom: &Node) {
+            self.notified.borrow_mut().push(atom.clone());
+            let cnf = self.cnf.borrow().upgrade().unwrap();
+            assert!(cnf.hasLiteral(atom));
+            if self.notified.borrow().len() == 1 {
+                cnf.convertAndAssert(&self.lemma, false, false);
+            }
+        }
+    }
+
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(FakeSatSolver::default());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let termSkolem = NodeManager::mkDummySkolem("k", &nm.booleanType(), None);
+    env.registerBooleanTermSkolem(&termSkolem);
+    let recorder = Rc::new(ReentrantRegistrar {
+        cnf: RefCell::default(),
+        lemma: p.clone(),
+        notified: RefCell::default(),
+    });
+    let registrar: Rc<dyn Registrar> = recorder.clone();
+    let user = env.getUserContext();
+    let cnf = Rc::new(CnfStream::new(
+        &env,
+        &backend,
+        &registrar,
+        &user,
+        Some(FormulaLitPolicy::TRACK),
+        None,
+    ));
+    *recorder.cnf.borrow_mut() = Rc::downgrade(&cnf);
+    let disj = nm.mkNode(Kind::OR, (&termSkolem, &p, &termSkolem));
+    cnf.convertAndAssert(&disj, true, false);
+    assert_eq!(*sat.vars.borrow(), [(true, false), (false, true)]);
+    assert_eq!(
+        *sat.clauses.borrow(),
+        [(false, vec![2]), (true, vec![0, 2])]
+    );
+    assert_eq!(
+        recorder.notified.borrow().as_slice(),
+        std::slice::from_ref(&termSkolem)
+    );
+    assert_eq!(cnf.getNode(&cnf.getLiteral(&p)), p);
+    let mut variables = Vec::new();
+    cnf.getBooleanVariables(&mut variables);
+    assert_eq!(variables, std::slice::from_ref(&p));
+}
+
+#[test]
+fn nested_negations_get_literals_and_reverse_mappings_reuse_live_nodes() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let sat = Rc::new(FakeSatSolver::default());
+    let backend: Rc<dyn SatSolver> = sat.clone();
+    let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
+    let ctx = Context::new();
+    let cnf = CnfStream::new(&env, &backend, &registrar, &ctx, None, None);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let q = NodeManager::mkDummySkolem("q", &nm.booleanType(), None);
+    let np = p.notNode();
+    let nnp = np.notNode();
+    let nnnp = nnp.notNode();
+    let disj = nm.mkNode(Kind::OR, (&nnp, &q));
+    cnf.convertAndAssert(&disj, false, false);
+    let lit = cnf.getLiteral(&p);
+    assert_eq!(cnf.getLiteral(&nnp), lit);
+    assert_eq!(*sat.clauses.borrow(), [(false, vec![0, 2])]);
+
+    cnf.ensureLiteral(&np);
+    assert_eq!(cnf.getNode(&lit), p);
+    assert_eq!(cnf.getNode(&!lit), np);
+    cnf.ensureLiteral(&nnnp);
+    assert_eq!(cnf.getLiteral(&nnnp), !lit);
+    assert_eq!(sat.clauses.borrow().len(), 1);
+}
