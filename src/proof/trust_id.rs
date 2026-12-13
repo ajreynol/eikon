@@ -17,6 +17,7 @@ pub enum TrustId {
     SUBS_MAP,
     SUBS_EQ,
     STRINGS_PP_STATIC_REWRITE,
+    UNKNOWN_PREPROCESS,
     UNKNOWN_PREPROCESS_LEMMA,
 }
 impl TrustId {
@@ -29,6 +30,7 @@ impl TrustId {
         Self::SUBS_MAP,
         Self::SUBS_EQ,
         Self::STRINGS_PP_STATIC_REWRITE,
+        Self::UNKNOWN_PREPROCESS,
         Self::UNKNOWN_PREPROCESS_LEMMA,
     ];
     pub fn toString(self) -> &'static str {
@@ -41,6 +43,7 @@ impl TrustId {
             Self::SUBS_MAP => "SUBS_MAP",
             Self::SUBS_EQ => "SUBS_EQ",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
+            Self::UNKNOWN_PREPROCESS => "UNKNOWN_PREPROCESS",
             Self::UNKNOWN_PREPROCESS_LEMMA => "UNKNOWN_PREPROCESS_LEMMA",
         }
     }

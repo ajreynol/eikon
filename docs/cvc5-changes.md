@@ -1345,6 +1345,11 @@ equalities above and what they are rewritten to under the same values.
   `RemoveTermFormulas::isBooleanTermSkolem` has only a declaration. Callers
   use `Env::isBooleanTermSkolem`.
   [Getter](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.cpp#L454-L457) · [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.h#L130-L136) · [Env method](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/env.cpp#L328-L331)
+- `PreprocessProofGenerator::checkEagerPedantic` and
+  `AssertionPipeline::markModelUnsound` have no callers. Consequently the
+  pipeline's model-unsound flag is always false. `AssertionPipeline::d_true`
+  is also unused. eikon omits these members and the pipeline flag's accessor.
+  [Pedantic check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/preprocess_proof_generator.cpp#L247-L263) · [Flag writer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.cpp#L287-L292) · [Constant field](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.h#L195-L199)
 
 We checked each by searching `src/` and `include/` for its name.
 

@@ -16,6 +16,7 @@ pub mod expr;
 #[path = "../include/mod.rs"]
 pub mod include;
 pub mod options;
+pub mod preprocessing;
 pub mod printer;
 pub mod proof;
 pub mod rewriter;

@@ -104,6 +104,7 @@ mod util {
 
 mod boolean_proofs;
 mod builtin_proofs;
+mod preprocessing_proofs;
 mod proof_foundations;
 
 mod lazy_proofs;
