@@ -17,6 +17,7 @@ use eikon::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral,
 };
 use eikon::smt::env::Env;
+use eikon::util::resource_manager::Resource;
 use eikon::{Kind, NodeManager};
 
 #[test]
@@ -454,4 +455,80 @@ fn mini_sat_keeps_removable_clauses_at_their_variables_birth_level() {
     let reused = SatLiteral::new(sat.newVar(false, true), false);
     assert_eq!(inner, reused);
     assert_eq!(sat.solveWithAssumptions(&[!a, reused]), SAT_VALUE_TRUE);
+}
+
+#[test]
+fn mini_sat_reports_budget_exhaustion_and_keeps_a_root_conflict() {
+    let sat = MinisatSatSolver::new();
+    let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
+    for lits in [[p, q], [p, !q], [!p, q], [!p, !q]] {
+        sat.addClause(&SatClause(lits.to_vec()), false);
+    }
+    let mut budget = 2;
+    assert_eq!(sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(budget, 2);
+    assert!(!sat.ok());
+    assert_eq!(sat.modelValue(p), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solve(), SAT_VALUE_FALSE);
+}
+
+#[test]
+fn mini_sat_reuses_propagations_after_a_limited_search() {
+    let sat = MinisatSatSolver::new();
+    let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
+    sat.addClause(&SatClause(vec![p, q]), false);
+    sat.addClause(&SatClause(vec![p, !q]), false);
+    let mut budget = 1;
+    assert_eq!(sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(budget, 1);
+    assert!(sat.ok());
+    assert_eq!(sat.value(p), SAT_VALUE_TRUE);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
+
+    let mut core = Solver::new();
+    core.setPropBudget(1);
+    assert_eq!(core.solveLimited(&[]), l_Undef);
+    assert_eq!(core.decisionLevel(), 0);
+    core.budgetOff();
+    assert_eq!(core.solveLimited(&[]), l_True);
+}
+
+#[test]
+fn mini_sat_resource_limits_and_interrupts_leave_the_backend_reusable() {
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let manager = env.getResourceManager();
+    let sat = Rc::new(MinisatSatSolver::new().withResourceManager(&manager));
+    let p = SatLiteral::new(sat.newVar(false, true), false);
+    env.getOptions()
+        .borrow_mut()
+        .write_base()
+        .perCallResourceLimit = 1;
+    manager.beginCall();
+    assert_eq!(sat.solveWithAssumptions(&[p]), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_UNKNOWN);
+    assert!(manager.getResource(Resource::SatConflictStep) > 0);
+    assert_eq!(manager.getResource(Resource::RestartStep), 1);
+    manager.refresh();
+
+    env.getOptions()
+        .borrow_mut()
+        .write_base()
+        .perCallResourceLimit = 0;
+    let handle = Rc::downgrade(&sat);
+    manager.setTerminator(Some(Rc::new(move || {
+        handle.upgrade().unwrap().interrupt();
+        false
+    })));
+    manager.beginCall();
+    assert_eq!(sat.solve(), SAT_VALUE_UNKNOWN);
+    manager.refresh();
+    manager.setTerminator(None);
+
+    manager.beginCall();
+    assert_eq!(sat.solveWithAssumptions(&[p]), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
+    assert_eq!(sat.value(p), SAT_VALUE_UNKNOWN);
+    manager.refresh();
 }

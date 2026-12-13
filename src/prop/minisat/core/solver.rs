@@ -1,10 +1,16 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: Boolean clause insertion,
 //! watched propagation, conflict learning, Boolean search and user scopes.
-//! Proofs, resource management and theory callbacks await their ports.
+//! SAT proofs and theory callbacks await their ports.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
 // MIT license, see licenses/minisat-LICENSE.
+
+use std::rc::{Rc, Weak};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::Assert;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
@@ -14,6 +20,7 @@ use crate::prop::minisat::core::solver_types::{
 };
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
+use crate::util::resource_manager::{Resource, ResourceManager};
 
 struct VarData {
     d_reason: CRef,
@@ -98,6 +105,12 @@ pub struct Solver {
     analyze_toclear: Vec<Lit>,
     model: Vec<lbool>,
     d_conflict: Vec<Lit>,
+    conflicts: u64,
+    propagations: u64,
+    conflict_budget: Option<u64>,
+    propagation_budget: Option<u64>,
+    asynch_interrupt: Arc<AtomicBool>,
+    resources: Weak<ResourceManager>,
 }
 
 impl Default for Solver {
@@ -137,12 +150,26 @@ impl Solver {
             analyze_toclear: Vec::new(),
             model: Vec::new(),
             d_conflict: Vec::new(),
+            conflicts: 0,
+            propagations: 0,
+            conflict_budget: None,
+            propagation_budget: None,
+            asynch_interrupt: Arc::default(),
+            resources: Weak::new(),
         };
         let varTrue = solver.newVar();
         let varFalse = solver.newVar();
         solver.uncheckedEnqueue(mkLit(varTrue, false), CRef_Undef);
         solver.uncheckedEnqueue(mkLit(varFalse, true), CRef_Undef);
         solver
+    }
+
+    pub(in crate::prop::minisat) fn setResourceManager(&mut self, manager: &Rc<ResourceManager>) {
+        self.resources = Rc::downgrade(manager);
+    }
+
+    pub(in crate::prop::minisat) fn interruptFlag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.asynch_interrupt)
     }
 
     pub fn newVar(&mut self) -> Var {
@@ -314,6 +341,7 @@ impl Solver {
     /// Pick a decision in MiniSat's activity order. The caller enqueues the
     /// result at a new decision level. `lit_Undef` means the heap is exhausted.
     pub fn pickBranchLit(&mut self) -> Lit {
+        self.spendResource(Resource::DecisionStep);
         // Random decisions and random polarities are disabled in safe mode.
         while !self.order_heap.empty() {
             let next = self
@@ -495,6 +523,7 @@ impl Solver {
         self.watches.cleanAll(|w| self.ca[w.cref].mark() == 1);
         while let Some(&p) = self.trail.get(self.qhead) {
             self.qhead += 1;
+            self.propagations = self.propagations.saturating_add(1);
             self.simpDB_props = self.simpDB_props.saturating_sub(1);
             let index = Self::watchIndex(p);
             // Keep this list's allocation and compact its retained entries in
@@ -683,6 +712,10 @@ impl Solver {
         loop {
             let confl = self.propagateBool();
             if confl != CRef_Undef {
+                self.conflicts = self.conflicts.saturating_add(1);
+                // Remember a root conflict even if the final budget check
+                // returns unknown (docs/cvc5-changes.md, "MiniSat can lose a
+                // root conflict when its budget expires").
                 if !self.learn(confl, &mut learnt_clause) {
                     return l_False;
                 }
@@ -691,8 +724,9 @@ impl Solver {
                 continue;
             }
 
-            if conflicts >= conflict_limit {
+            if conflicts >= conflict_limit || !self.withinBudget() {
                 self.cancelUntil(0);
+                self.spendResource(Resource::RestartStep);
                 return l_Undef;
             }
             if self.decisionLevel() == 0 {
@@ -746,6 +780,11 @@ impl Solver {
     /// Run the Boolean backend on the current clauses and temporary
     /// assumptions. A negative result is internal to the SAT backend.
     pub fn solve(&mut self, assumptions: &[Lit]) -> lbool {
+        self.budgetOff();
+        self.solveLimited(assumptions)
+    }
+
+    pub fn solveLimited(&mut self, assumptions: &[Lit]) -> lbool {
         self.cancelUntil(0);
         self.model.clear();
         self.d_conflict.clear();
@@ -755,21 +794,71 @@ impl Solver {
 
         let mut limit = LearntSizeLimit::new(self.nClauses());
         let mut restart = 0;
-        let status = loop {
+        let mut status = loop {
             // Safe mode keeps MiniSat's Luby schedule, base 25 and factor 3.
             let conflict_limit =
                 25_usize.saturating_mul(3_usize.saturating_pow(Self::luby(restart)));
             let status = self.search(assumptions, conflict_limit, &mut limit);
-            if status != l_Undef {
+            if !self.withinBudget() || status != l_Undef {
                 break status;
             }
             restart += 1;
         };
+        if !self.withinBudget() {
+            status = l_Undef;
+            self.d_conflict.clear();
+        }
         if status == l_True {
             self.model.clone_from(&self.assigns);
         }
         self.cancelUntil(0);
         status
+    }
+
+    pub fn setConfBudget(&mut self, limit: u64) {
+        self.conflict_budget = Some(self.conflicts.saturating_add(limit));
+    }
+
+    pub fn setPropBudget(&mut self, limit: u64) {
+        self.propagation_budget = Some(self.propagations.saturating_add(limit));
+    }
+
+    pub fn budgetOff(&mut self) {
+        self.conflict_budget = None;
+        self.propagation_budget = None;
+    }
+
+    pub fn interrupt(&self) {
+        self.asynch_interrupt.store(true, Ordering::Relaxed);
+    }
+
+    pub fn clearInterrupt(&self) {
+        self.asynch_interrupt.store(false, Ordering::Relaxed);
+    }
+
+    pub(in crate::prop::minisat) fn conflicts(&self) -> u64 {
+        self.conflicts
+    }
+
+    fn spendResource(&self, resource: Resource) {
+        if self
+            .resources
+            .upgrade()
+            .is_some_and(|rm| rm.spendResourceAndCheck(resource))
+        {
+            self.interrupt();
+        }
+    }
+
+    fn withinBudget(&self) -> bool {
+        self.spendResource(Resource::SatConflictStep);
+        !self.asynch_interrupt.load(Ordering::Relaxed)
+            && self
+                .conflict_budget
+                .is_none_or(|limit| self.conflicts < limit)
+            && self
+                .propagation_budget
+                .is_none_or(|limit| self.propagations < limit)
     }
 
     fn checkGarbage(&mut self) {

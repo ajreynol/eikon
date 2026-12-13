@@ -275,6 +275,9 @@ numbered without what was deleted (above).
 not copying a bug in cvc5 ([cvc5-changes.md](cvc5-changes.md) has each), and
 how the comparisons treat them:
 
+- MiniSat keeps a discovered root conflict across a budget-limited check
+  ("MiniSat can lose a root conflict when its budget expires"). A subsequent
+  unrestricted backend check reports the conflict.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.

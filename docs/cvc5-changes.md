@@ -2308,3 +2308,22 @@ check leaves those entries in the user context. Retrying then skips the
 cached terms. eikon keeps new entries local to each traversal and publishes
 them only on success, so either input is rejected on each attempt.
 [Kind traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L276-L306) · [Function traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L238-L274)
+
+## MiniSat can lose a root conflict when its budget expires
+
+In the pinned safe build, take the internal `Minisat::Solver` with a Boolean
+theory proxy and SAT proofs disabled. Allocate `p` and `q`, add the four
+clauses `(p or q)`, `(p or not q)`, `(not p or q)`, and `(not p or not q)`,
+then call `setConfBudget(2)` and `solveLimited` with no assumptions. Both
+variables use the default phases. The call returns `l_Undef`. Now call
+unrestricted `solve()` on the same instance with no changes. It returns
+`l_True` with `p = q = true`, which violates the fourth clause.
+
+The second conflict is at decision level zero. [`Solver::search` returns
+`l_False`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1497-L1514),
+but the last budget check in [`Solver::solve_`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1758-L1787)
+changes the result to `l_Undef` before setting `ok` to false. Propagation
+has already drained the root queue, so the retry skips the conflicting
+clause. Record the root conflict before applying the budget to the result.
+eikon records it as soon as it is found, returns unknown for the limited
+call, and keeps the conflict for the next call.

@@ -3,6 +3,11 @@
 //! preprocessing pass and CDCL(T) await their ports.
 
 use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
 use crate::prop::minisat::core::solver::Solver;
@@ -12,21 +17,38 @@ use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
     SatVariable,
 };
+use crate::util::resource_manager::ResourceManager;
 
-#[derive(Default)]
 pub struct MinisatSatSolver {
     d_minisat: RefCell<Solver>,
+    asynch_interrupt: Arc<AtomicBool>,
+}
+
+impl Default for MinisatSatSolver {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MinisatSatSolver {
     pub fn new() -> Self {
-        Self::default()
+        Self::fromSolver(Solver::new())
     }
 
     pub fn newIncremental() -> Self {
+        Self::fromSolver(Solver::withIncremental(true))
+    }
+
+    fn fromSolver(solver: Solver) -> Self {
         Self {
-            d_minisat: RefCell::new(Solver::withIncremental(true)),
+            asynch_interrupt: solver.interruptFlag(),
+            d_minisat: RefCell::new(solver),
         }
+    }
+
+    pub fn withResourceManager(mut self, manager: &Rc<ResourceManager>) -> Self {
+        self.d_minisat.get_mut().setResourceManager(manager);
+        self
     }
 
     pub fn getAssertionLevel(&self) -> u32 {
@@ -61,7 +83,22 @@ impl MinisatSatSolver {
 
     /// Check the Boolean database. Results stay at the SAT backend boundary.
     pub fn solve(&self) -> SatValue {
-        Self::toSatLiteralValue(self.d_minisat.borrow_mut().solve(&[]))
+        self.solveWithAssumptions(&[])
+    }
+
+    /// A zero budget runs without a conflict limit. On return, `resource`
+    /// holds the number of conflicts processed in this call.
+    pub fn solveWithBudget(&self, resource: &mut u64) -> SatValue {
+        let mut solver = self.d_minisat.borrow_mut();
+        solver.budgetOff();
+        if *resource != 0 {
+            solver.setConfBudget(*resource);
+        }
+        let before = solver.conflicts();
+        let result = solver.solveLimited(&[]);
+        solver.clearInterrupt();
+        *resource = solver.conflicts() - before;
+        Self::toSatLiteralValue(result)
     }
 
     pub fn solveWithAssumptions(&self, assumptions: &[SatLiteral]) -> SatValue {
@@ -70,7 +107,14 @@ impl MinisatSatSolver {
             .copied()
             .map(Self::toMinisatLit)
             .collect();
-        Self::toSatLiteralValue(self.d_minisat.borrow_mut().solve(&lits))
+        let mut solver = self.d_minisat.borrow_mut();
+        let result = solver.solve(&lits);
+        solver.clearInterrupt();
+        Self::toSatLiteralValue(result)
+    }
+
+    pub fn interrupt(&self) {
+        self.asynch_interrupt.store(true, Ordering::Relaxed);
     }
 
     pub fn getUnsatAssumptions(&self) -> Vec<SatLiteral> {

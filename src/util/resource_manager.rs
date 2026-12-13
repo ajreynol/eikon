@@ -238,14 +238,15 @@ impl ResourceManager {
     /// are no remaining resources.
     ///
     /// eikon: cvc5's `spendResource(amount)`, with the amount 1 (above).
-    fn spendResource_amount(&self) {
+    fn spendResource_amount(&self) -> bool {
         self.d_statistics.d_spendResourceCalls.inc();
         self.d_cumulativeResourceUsed
             .set(self.d_cumulativeResourceUsed.get() + 1);
 
         self.d_thisCallResourceUsed
             .set(self.d_thisCallResourceUsed.get() + 1);
-        if self.out() {
+        let out = self.out();
+        if out {
             // eikon: a copy, as a listener might register another
             let d_listeners = self.d_listeners.borrow().clone();
             for l in d_listeners {
@@ -254,13 +255,19 @@ impl ResourceManager {
                 }
             }
         }
+        out
     }
 
     /// Spends a given resource. Calls the listener to interrupt the solver if
     /// there are no remaining resources.
     pub fn spendResource(&self, r: Resource) {
+        self.spendResourceAndCheck(r);
+    }
+
+    /// Spend a step and return the limit check used to notify listeners.
+    pub(crate) fn spendResourceAndCheck(&self, r: Resource) -> bool {
         self.d_statistics.d_resourceSteps.add(r);
-        self.spendResource_amount();
+        self.spendResource_amount()
     }
 
     /// Gets the number of resources spent for r so far.
