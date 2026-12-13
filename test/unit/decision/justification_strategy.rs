@@ -7,15 +7,17 @@ use eikon::prop::cnf_stream::CnfStream;
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
 use eikon::prop::sat_solver::SatSolver;
-use eikon::prop::sat_solver_types::{SatClause, SatLiteral, undefSatLiteral};
+use eikon::prop::sat_solver_types::{
+    SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, undefSatLiteral,
+};
 use eikon::smt::env::Env;
 use eikon::{Kind, Node, NodeManager, TNode};
 
 struct Fixture {
-    strategy: JustificationStrategy,
+    strategy: Rc<JustificationStrategy>,
     cnf: Rc<CnfStream>,
     sat: Rc<MinisatSatSolver>,
-    _env: Rc<Env>,
+    env: Rc<Env>,
     _registrar: Rc<dyn Registrar>,
 }
 
@@ -34,12 +36,12 @@ impl Fixture {
             None,
             None,
         ));
-        let strategy = JustificationStrategy::new(&env, &backend, &cnf);
+        let strategy = Rc::new(JustificationStrategy::new(&env, &backend, &cnf));
         Self {
             strategy,
             cnf,
             sat,
-            _env: env,
+            env,
             _registrar: registrar,
         }
     }
@@ -65,6 +67,11 @@ impl Fixture {
         let mut stop = false;
         let lit = self.strategy.getNext(&mut stop);
         (lit, stop)
+    }
+
+    fn enableSearch(&self) {
+        let engine: Rc<dyn DecisionEngine> = self.strategy.clone();
+        self.sat.setDecisionEngine(Some(&engine));
     }
 
     fn push(&self) {
@@ -170,4 +177,68 @@ fn stop_only_waits_for_sat_and_miniscopes_negated_disjunctions() {
     fixture.push();
     fixture.assign(&q, false);
     assert_eq!(fixture.next(), (undefSatLiteral, true));
+}
+
+#[test]
+fn mini_sat_uses_justification_and_frozen_phases_during_search() {
+    let nm = NodeManager::new();
+    for (mode, expected_phase) in [
+        (DecisionMode::JUSTIFICATION, SAT_VALUE_TRUE),
+        (DecisionMode::STOPONLY, SAT_VALUE_FALSE),
+    ] {
+        let fixture = Fixture::new(&nm, mode);
+        fixture.enableSearch();
+        let [p, q, unused] = ["p", "q", "unused"]
+            .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+        let either = nm.mkNode(Kind::OR, (&p, &q));
+        fixture.cnf.convertAndAssert(&either, false, false);
+        fixture.add(&either, false);
+        fixture.cnf.ensureLiteral(&unused);
+        let p = fixture.cnf.getLiteral(&p);
+        let q = fixture.cnf.getLiteral(&q);
+        let unused = fixture.cnf.getLiteral(&unused);
+
+        assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+        assert_eq!(fixture.sat.modelValue(p), expected_phase);
+        assert_eq!(fixture.sat.modelValue(unused), SAT_VALUE_UNKNOWN);
+
+        fixture.sat.preferPhase(!p);
+        assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+        assert_eq!(fixture.sat.modelValue(p), SAT_VALUE_FALSE);
+        assert_eq!(fixture.sat.modelValue(q), SAT_VALUE_TRUE);
+    }
+}
+
+#[test]
+fn mini_sat_backtracks_justification_and_satisfies_untracked_clauses() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION);
+    fixture.enableSearch();
+    let [p, q, r, s, t] = ["p", "q", "r", "s", "t"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let either = nm.mkNode(Kind::OR, (&p, &q));
+    fixture.cnf.convertAndAssert(&either, false, false);
+    fixture.add(&either, false);
+    for n in [&r, &s, &t] {
+        fixture.cnf.ensureLiteral(n);
+    }
+    let [p, q, r, s, t] = [&p, &q, &r, &s, &t].map(|n| fixture.cnf.getLiteral(n));
+    for lits in [[!p, r], [!p, !r], [s, t]] {
+        fixture.sat.addClause(&SatClause(lits.to_vec()), false);
+    }
+    let base = fixture.env.getContext().getLevel();
+
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.value(p), SAT_VALUE_FALSE);
+    assert_eq!(fixture.sat.modelValue(q), SAT_VALUE_TRUE);
+    assert!(
+        [s, t]
+            .iter()
+            .any(|&lit| fixture.sat.modelValue(lit) == SAT_VALUE_TRUE)
+    );
+    assert_eq!(fixture.env.getContext().getLevel(), base);
+
+    assert_eq!(fixture.sat.solveWithAssumptions(&[!q]), SAT_VALUE_FALSE);
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.env.getContext().getLevel(), base);
 }

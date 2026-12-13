@@ -3,12 +3,13 @@
 //! queries. The SimpSolver preprocessing pass and CDCL(T) await their ports.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::decision::decision_engine::DecisionEngine;
 use crate::options::decision_options::DecisionMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
 use crate::prop::minisat::core::solver::Solver;
@@ -23,6 +24,8 @@ use crate::util::resource_manager::ResourceManager;
 
 pub struct MinisatSatSolver {
     d_minisat: RefCell<Solver>,
+    // The decision engine reads live assignments while search borrows d_minisat.
+    assigns: Weak<RefCell<Vec<lbool>>>,
     asynch_interrupt: Arc<AtomicBool>,
 }
 
@@ -53,6 +56,7 @@ impl MinisatSatSolver {
 
     fn fromSolver(solver: Solver) -> Self {
         Self {
+            assigns: solver.assignments(),
             asynch_interrupt: solver.interruptFlag(),
             d_minisat: RefCell::new(solver),
         }
@@ -61,6 +65,11 @@ impl MinisatSatSolver {
     pub fn withResourceManager(mut self, manager: &Rc<ResourceManager>) -> Self {
         self.d_minisat.get_mut().setResourceManager(manager);
         self
+    }
+
+    /// The caller owns the decision engine and its CNF stream.
+    pub fn setDecisionEngine(&self, engine: Option<&Rc<dyn DecisionEngine>>) {
+        self.d_minisat.borrow_mut().setDecisionEngine(engine);
     }
 
     pub fn getAssertionLevel(&self) -> u32 {
@@ -78,7 +87,7 @@ impl MinisatSatSolver {
         self.d_minisat.borrow_mut().pop();
     }
 
-    fn toMinisatLit(lit: SatLiteral) -> Lit {
+    pub(in crate::prop::minisat) fn toMinisatLit(lit: SatLiteral) -> Lit {
         mkLit(Self::toMinisatVar(lit.getSatVariable()), lit.isNegated())
     }
 
@@ -93,7 +102,12 @@ impl MinisatSatSolver {
     }
 
     pub fn value(&self, lit: SatLiteral) -> SatValue {
-        Self::toSatLiteralValue(self.d_minisat.borrow().value(Self::toMinisatLit(lit)))
+        let assigns = self
+            .assigns
+            .upgrade()
+            .expect("MiniSat owns the assignments");
+        let value = Solver::valueOf(&assigns.borrow(), Self::toMinisatLit(lit));
+        Self::toSatLiteralValue(value)
     }
 
     /// Check the Boolean database. Results stay at the SAT backend boundary.

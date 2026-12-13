@@ -6,6 +6,7 @@
 // Copyright (c) 2007-2010, Niklas Sorensson
 // MIT license, see licenses/minisat-LICENSE.
 
+use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::{
     Arc,
@@ -14,13 +15,16 @@ use std::sync::{
 
 use crate::Assert;
 use crate::context::context::Context;
+use crate::decision::decision_engine::DecisionEngine;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
 use crate::prop::minisat::core::solver_types::{
     CRef, CRef_Undef, Clause, ClauseAllocator, Lit, OccLists, Var, l_False, l_True, l_Undef, lbool,
     lit_Undef, mkLit,
 };
+use crate::prop::minisat::minisat::MinisatSatSolver;
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
+use crate::prop::sat_solver_types::undefSatLiteral;
 use crate::util::resource_manager::{Resource, ResourceManager};
 
 struct VarData {
@@ -90,6 +94,7 @@ pub struct Solver {
     ok: bool,
     incremental: bool,
     d_context: Weak<Context>,
+    d_decisionEngine: Option<Weak<dyn DecisionEngine>>,
     user_scopes: Vec<UserScope>,
     clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
@@ -97,7 +102,7 @@ pub struct Solver {
     activity: Vec<f64>,
     var_inc: f64,
     watches: OccLists<Watcher>,
-    assigns: Vec<lbool>,
+    assigns: Rc<RefCell<Vec<lbool>>>,
     polarity: Vec<Polarity>,
     trail: Vec<Lit>,
     trail_lim: Vec<usize>,
@@ -144,6 +149,7 @@ impl Solver {
             ok: true,
             incremental,
             d_context,
+            d_decisionEngine: None,
             user_scopes: Vec::new(),
             clauses_persistent: Vec::new(),
             clauses_removable: Vec::new(),
@@ -151,7 +157,7 @@ impl Solver {
             activity: Vec::new(),
             var_inc: 1.0,
             watches: OccLists::default(),
-            assigns: Vec::new(),
+            assigns: Rc::default(),
             polarity: Vec::new(),
             trail: Vec::new(),
             trail_lim: Vec::new(),
@@ -184,17 +190,36 @@ impl Solver {
         self.resources = Rc::downgrade(manager);
     }
 
+    pub(in crate::prop::minisat) fn setDecisionEngine(
+        &mut self,
+        engine: Option<&Rc<dyn DecisionEngine>>,
+    ) {
+        if let Some(engine) = engine {
+            let context = engine.envObj().env().getContext();
+            assert!(
+                self.d_context.ptr_eq(&Rc::downgrade(&context)),
+                "MiniSat and the decision engine must share the SAT context"
+            );
+        }
+        self.d_decisionEngine = engine.map(Rc::downgrade);
+    }
+
+    pub(in crate::prop::minisat) fn assignments(&self) -> Weak<RefCell<Vec<lbool>>> {
+        Rc::downgrade(&self.assigns)
+    }
+
     pub(in crate::prop::minisat) fn interruptFlag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.asynch_interrupt)
     }
 
     pub fn newVar(&mut self) -> Var {
-        let v = Var::try_from(self.assigns.len()).expect("MiniSat variable index fits in Var");
+        let v =
+            Var::try_from(self.assigns.borrow().len()).expect("MiniSat variable index fits in Var");
         assert!(v <= Var::MAX / 2, "MiniSat literal space exhausted");
         self.model.clear();
         self.d_conflict.clear();
         self.watches.init(Self::watchIndex(mkLit(v, true)));
-        self.assigns.push(l_Undef);
+        self.assigns.borrow_mut().push(l_Undef);
         self.vardata
             .push(VarData::unassigned(self.getAssertionLevel()));
         // The heap can still contain variables from a popped scope. Keep
@@ -359,7 +384,7 @@ impl Solver {
             .pop()
             .expect("assigned literal above the backtrack level");
         let x = p.var() as usize;
-        self.assigns[x] = l_Undef;
+        self.assigns.borrow_mut()[x] = l_Undef;
         self.vardata[x] = VarData::unassigned(self.vardata[x].d_intro_level);
         // Full phase saving keeps the last polarity of unfrozen variables.
         if !self.polarity[x].frozen {
@@ -368,16 +393,49 @@ impl Solver {
         self.insertVarOrder(x);
     }
 
-    /// Pick a decision in MiniSat's activity order. The caller enqueues the
-    /// result at a new decision level. `lit_Undef` means the heap is exhausted.
+    /// Ask the decision engine before using MiniSat's activity order. The
+    /// caller enqueues the result at a new decision level.
     pub fn pickBranchLit(&mut self) -> Lit {
-        self.spendResource(Resource::DecisionStep);
+        if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
+            loop {
+                let mut stopSearch = false;
+                let lit = engine.getNext(&mut stopSearch);
+                if stopSearch {
+                    // A standalone SAT client can add clauses the strategy
+                    // has not seen. Stop only when the clause database is satisfied.
+                    if self
+                        .clauses_persistent
+                        .iter()
+                        .chain(&self.clauses_removable)
+                        .all(|&cr| self.satisfied(cr))
+                    {
+                        return lit_Undef;
+                    }
+                    break;
+                }
+                if lit == undefSatLiteral {
+                    break;
+                }
+                let lit = MinisatSatSolver::toMinisatLit(lit);
+                if self.value(lit) == l_Undef {
+                    let phase = &self.polarity[lit.var() as usize];
+                    return if phase.frozen {
+                        mkLit(lit.var(), phase.sign)
+                    } else {
+                        lit
+                    };
+                }
+            }
+        } else {
+            self.spendResource(Resource::DecisionStep);
+        }
         // Random decisions and random polarities are disabled in safe mode.
+        let assigns = self.assigns.borrow();
         while !self.order_heap.empty() {
             let next = self
                 .order_heap
                 .removeMin(|a, b| self.activity[a] > self.activity[b]);
-            if self.assigns.get(next) == Some(&l_Undef) {
+            if assigns.get(next) == Some(&l_Undef) {
                 return mkLit(next as Var, self.polarity[next].sign);
             }
         }
@@ -536,7 +594,7 @@ impl Solver {
     fn uncheckedEnqueue(&mut self, p: Lit, from: CRef) {
         Assert!(self.value(p) == l_Undef);
         let x = p.var() as usize;
-        self.assigns[x] = lbool::from(!p.sign());
+        self.assigns.borrow_mut()[x] = lbool::from(!p.sign());
         self.vardata[x] = VarData {
             d_reason: from,
             d_level: Some(self.decisionLevel()),
@@ -581,22 +639,22 @@ impl Solver {
                     cref,
                     blocker: first,
                 };
-                let first_value = Self::valueOf(&self.assigns, first);
+                let assigns = self.assigns.borrow();
+                let first_value = Self::valueOf(&assigns, first);
                 if first != blocker && first_value == l_True {
                     ws[kept] = w;
                     kept += 1;
                     continue;
                 }
 
-                if let Some(k) =
-                    (2..c.size()).find(|&k| Self::valueOf(&self.assigns, c[k]) != l_False)
-                {
+                if let Some(k) = (2..c.size()).find(|&k| Self::valueOf(&assigns, c[k]) != l_False) {
                     c.swap(1, k);
                     let new_index = Self::watchIndex(!c[1]);
                     Assert!(new_index != index);
                     self.watches[new_index].push(w);
                     continue;
                 }
+                drop(assigns);
 
                 ws[kept] = w;
                 kept += 1;
@@ -680,13 +738,20 @@ impl Solver {
 
     fn removeSatisfied(&mut self, clauses: &mut Vec<CRef>) {
         clauses.retain(|&cr| {
-            if self.ca[cr].iter().any(|&lit| self.value(lit) == l_True) {
+            if self.satisfied(cr) {
                 self.removeClause(cr);
                 false
             } else {
                 true
             }
         });
+    }
+
+    fn satisfied(&self, cr: CRef) -> bool {
+        let assigns = self.assigns.borrow();
+        self.ca[cr]
+            .iter()
+            .any(|&lit| Self::valueOf(&assigns, lit) == l_True)
     }
 
     fn removeClausesAboveLevel(&mut self, clauses: &mut Vec<CRef>, level: i32) {
@@ -717,8 +782,9 @@ impl Solver {
         }
         self.checkGarbage();
 
-        let vars: Vec<_> = (self.falseVar() as usize + 1..self.assigns.len())
-            .filter(|&v| self.assigns[v] == l_Undef)
+        let assigns = self.assigns.borrow();
+        let vars: Vec<_> = (self.falseVar() as usize + 1..assigns.len())
+            .filter(|&v| assigns[v] == l_Undef)
             .collect();
         self.order_heap
             .build(&vars, |a, b| self.activity[a] > self.activity[b]);
@@ -816,6 +882,9 @@ impl Solver {
 
     pub fn solveLimited(&mut self, assumptions: &[Lit]) -> lbool {
         self.cancelUntil(0);
+        if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
+            engine.presolve();
+        }
         self.model.clear();
         self.d_conflict.clear();
         if !self.ok {
@@ -839,7 +908,7 @@ impl Solver {
             self.d_conflict.clear();
         }
         if status == l_True {
-            self.model.clone_from(&self.assigns);
+            self.model.clone_from(&self.assigns.borrow());
         }
         self.cancelUntil(0);
         status
@@ -900,7 +969,7 @@ impl Solver {
     fn garbageCollect(&mut self) {
         let mut to = ClauseAllocator::default();
         self.watches.cleanAll(|w| self.ca[w.cref].mark() == 1);
-        for i in 0..2 * self.assigns.len() {
+        for i in 0..2 * self.assigns.borrow().len() {
             for w in &mut self.watches[i] {
                 self.ca.reloc(&mut w.cref, &mut to);
             }
@@ -936,7 +1005,7 @@ impl Solver {
             "push requires the root decision level"
         );
         self.user_scopes.push(UserScope {
-            nvars: self.assigns.len(),
+            nvars: self.assigns.borrow().len(),
             ok: self.ok,
         });
         if let Some(context) = self.d_context.upgrade() {
@@ -975,7 +1044,7 @@ impl Solver {
             context.pop();
         }
         self.watches.resizeTo(2 * scope.nvars);
-        self.assigns.truncate(scope.nvars);
+        self.assigns.borrow_mut().truncate(scope.nvars);
         self.vardata.truncate(scope.nvars);
         self.polarity.truncate(scope.nvars);
         self.seen.truncate(scope.nvars);
@@ -1009,7 +1078,7 @@ impl Solver {
     }
 
     pub fn value(&self, p: Lit) -> lbool {
-        Self::valueOf(&self.assigns, p)
+        Self::valueOf(&self.assigns.borrow(), p)
     }
 
     pub fn modelValue(&self, p: Lit) -> lbool {
@@ -1080,7 +1149,7 @@ impl Solver {
     fn varBumpActivity(&mut self, x: usize) {
         self.activity[x] += self.var_inc;
         if self.activity[x] > 1e100 {
-            for score in &mut self.activity[..self.assigns.len()] {
+            for score in &mut self.activity[..self.assigns.borrow().len()] {
                 *score *= 1e-100;
             }
             self.var_inc *= 1e-100;
@@ -1103,7 +1172,7 @@ impl Solver {
         }
     }
 
-    fn valueOf(assigns: &[lbool], p: Lit) -> lbool {
+    pub(in crate::prop::minisat) fn valueOf(assigns: &[lbool], p: Lit) -> lbool {
         assigns[p.var() as usize] ^ p.sign()
     }
 

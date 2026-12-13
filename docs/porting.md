@@ -2279,6 +2279,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   scores for retired variables that still have heap entries. Selection
   skips those entries until a variable is reintroduced, preserving cvc5's
   decision order while keeping heap comparisons within allocated storage.
+  The solver owns the assignment vector and the adapter reads it through
+  a weak reference. Decision callbacks can read live values while search
+  borrows the solver. The standalone Boolean backend honors a request to
+  stop once its active clauses are satisfied, including clauses added
+  directly through its SAT interface.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.
