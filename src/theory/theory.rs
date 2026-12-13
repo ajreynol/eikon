@@ -1,5 +1,5 @@
 //! Port of src/theory/theory.{h,cpp}: the static functions theoryOf, for types
-//! and for terms (`theoryOf_node`), and isLeafOf.
+//! and for terms (`theoryOf_node`), `isLeafOf`, and theory check efforts.
 //!
 //! Not yet ported: the rest of Theory, which waits for the environment and
 //! theory engine. The optional owner of uninterpreted sorts defaults to
@@ -12,6 +12,14 @@ use crate::options::TheoryOfMode;
 use crate::theory::theory_id::*;
 
 pub struct Theory;
+
+/// The efforts a theory proxy requests during SAT search.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u16)]
+pub enum Effort {
+    EFFORT_STANDARD = 50,
+    EFFORT_FULL = 100,
+}
 
 impl Theory {
     /// Return the ID of the theory responsible for the given type.

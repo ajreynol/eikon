@@ -17,6 +17,7 @@ pub mod skolem_lemma;
 pub mod strings;
 pub mod substitutions;
 pub mod theory;
+pub mod theory_engine;
 pub mod theory_id;
 pub mod theory_rewriter;
 pub mod trust_substitutions;

@@ -1,27 +1,131 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::slice::from_ref;
 
 use eikon::expr::skolem_manager::SkolemManager;
 use eikon::options::decision_options::DecisionMode;
-use eikon::prop::cnf_stream::CnfStream;
+use eikon::options::prop_options::PreRegisterMode;
+use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::Registrar;
 use eikon::prop::sat_solver::SatSolver;
-use eikon::prop::sat_solver_types::{SAT_VALUE_TRUE, undefSatLiteral};
+use eikon::prop::sat_solver_types::{SAT_VALUE_TRUE, SatLiteral, undefSatLiteral};
 use eikon::prop::skolem_def_manager::SkolemDefManager;
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
+use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
+use eikon::theory::theory_engine::TheoryEngine;
 use eikon::util::hash::HashMap;
-use eikon::{Kind, Node, NodeManager};
+use eikon::{Kind, Node, NodeManager, TNode};
+
+#[derive(Debug, PartialEq, Eq)]
+enum TheoryEvent {
+    Register(Node),
+    Input(Vec<Node>),
+    Assert(Node),
+    Check(Effort),
+}
 
 #[derive(Default)]
 struct TheoryRecorder {
-    registered: RefCell<Vec<Node>>,
+    events: RefCell<Vec<TheoryEvent>>,
+    propagated: RefCell<Vec<TNode>>,
+    request: RefCell<Option<Node>>,
+    needCheck: Cell<bool>,
 }
 
 impl Registrar for TheoryRecorder {
     fn notifySatLiteral(&self, n: &Node) {
-        self.registered.borrow_mut().push(n.clone());
+        self.events
+            .borrow_mut()
+            .push(TheoryEvent::Register(n.clone()));
+    }
+}
+
+impl TheoryEngine for TheoryRecorder {
+    fn notifyPreprocessedAssertions(&self, assertions: &[Node]) {
+        self.events
+            .borrow_mut()
+            .push(TheoryEvent::Input(assertions.to_vec()));
+    }
+
+    fn assertFact(&self, literal: &TNode) {
+        self.events
+            .borrow_mut()
+            .push(TheoryEvent::Assert(Node::from(literal)));
+    }
+
+    fn check(&self, effort: Effort) {
+        self.events.borrow_mut().push(TheoryEvent::Check(effort));
+    }
+
+    fn getPropagatedLiterals(&self, output: &mut Vec<TNode>) {
+        output.extend(self.propagated.take());
+    }
+
+    fn getNextDecisionRequest(&self) -> TNode {
+        self.request
+            .borrow()
+            .as_ref()
+            .map(TNode::from)
+            .unwrap_or_default()
+    }
+
+    fn needCheck(&self) -> bool {
+        self.needCheck.get()
+    }
+}
+
+struct Fixture {
+    proxy: Rc<TheoryProxy>,
+    cnf: Rc<CnfStream>,
+    sat: Rc<MinisatSatSolver>,
+    _skdm: Rc<SkolemDefManager>,
+    recorder: Rc<TheoryRecorder>,
+    env: Rc<Env>,
+}
+
+impl Fixture {
+    fn new(nm: &NodeManager, mode: DecisionMode, preregister: PreRegisterMode) -> Self {
+        let env = Env::new(nm, None);
+        let options = env.getOptions();
+        options.borrow_mut().write_decision().decisionMode = mode;
+        options.borrow_mut().write_prop().preRegisterMode = preregister;
+        let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
+        let backend: Rc<dyn SatSolver> = sat.clone();
+        let recorder = Rc::new(TheoryRecorder::default());
+        let engine: Rc<dyn TheoryEngine> = recorder.clone();
+        let skdm = Rc::new(SkolemDefManager::new(
+            &env.getContext(),
+            &env.getUserContext(),
+        ));
+        let proxy = TheoryProxy::new(&env, &engine, &skdm);
+        let registrar: Rc<dyn Registrar> = proxy.clone();
+        let cnf = Rc::new(CnfStream::new(
+            &env,
+            &backend,
+            &registrar,
+            &env.getUserContext(),
+            Some(FormulaLitPolicy::TRACK),
+            None,
+        ));
+        proxy.finishInit(&backend, &cnf);
+        sat.setDecisionEngine(Some(proxy.getDecisionEngine()));
+        Self {
+            proxy,
+            cnf,
+            sat,
+            _skdm: skdm,
+            recorder,
+            env,
+        }
+    }
+
+    fn next(&self) -> (SatLiteral, bool, bool) {
+        let mut phase = true;
+        let mut stop = true;
+        let lit = self.proxy.getNextDecisionRequest(&mut phase, &mut stop);
+        (lit, phase, stop)
     }
 }
 
@@ -29,28 +133,7 @@ impl Registrar for TheoryRecorder {
 fn theory_proxy_keeps_inactive_definitions_out_of_search() {
     let nm = NodeManager::new();
     for mode in [DecisionMode::JUSTIFICATION, DecisionMode::INTERNAL] {
-        let env = Env::new(&nm, None);
-        env.getOptions().borrow_mut().write_decision().decisionMode = mode;
-        let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
-        let backend: Rc<dyn SatSolver> = sat.clone();
-        let engine: Rc<dyn Registrar> = Rc::new(TheoryRecorder::default());
-        let satContext = env.getContext();
-        let userContext = env.getUserContext();
-        let skdm = Rc::new(SkolemDefManager::new(&satContext, &userContext));
-        let proxy = TheoryProxy::new(&env, &engine, &skdm);
-        let registrar: Rc<dyn Registrar> = proxy.clone();
-        let cnf = Rc::new(CnfStream::new(
-            &env,
-            &backend,
-            &registrar,
-            &userContext,
-            None,
-            None,
-        ));
-        proxy.finishInit(&backend, &cnf);
-        let decision = proxy.getDecisionEngine();
-        sat.setDecisionEngine(Some(decision));
-
+        let fixture = Fixture::new(&nm, mode, PreRegisterMode::EAGER);
         let [p, q, r, s] = ["p", "q", "r", "s"]
             .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
         let definition = nm.mkNode(Kind::OR, (&r, &s));
@@ -58,54 +141,150 @@ fn theory_proxy_keeps_inactive_definitions_out_of_search() {
         let input = nm.mkNode(Kind::OR, (&p, &q));
         let assertions = [definition.clone(), nm.mkConst(&true), input.clone()];
         let skolemMap = HashMap::from_iter([(0, k.clone())]);
-        proxy.notifyInputFormulas(&assertions, &skolemMap);
-        cnf.convertAndAssert(&input, false, false);
-        cnf.ensureLiteral(&definition);
+        fixture.proxy.notifyInputFormulas(&assertions, &skolemMap);
+        assert_eq!(
+            fixture.recorder.events.take(),
+            [TheoryEvent::Input(assertions.to_vec())]
+        );
+        fixture.cnf.convertAndAssert(&input, false, false);
+        fixture.cnf.ensureLiteral(&definition);
 
         let (mut definitions, mut skolems) = (Vec::new(), Vec::new());
-        proxy.getSkolems(&k, &mut definitions, &mut skolems);
-        assert_eq!(definitions, [definition.clone()]);
-        assert_eq!(skolems, [k.clone()]);
+        fixture.proxy.getSkolems(&k, &mut definitions, &mut skolems);
+        assert_eq!(definitions, from_ref(&definition));
+        assert_eq!(skolems, from_ref(&k));
 
+        let satContext = fixture.env.getContext();
         satContext.push();
-        proxy.notifyAssertion(&definition, Some(&k), true);
-        let mut stop = false;
-        let next = decision.getNext(&mut stop);
-        assert!(!stop);
-        if mode == DecisionMode::JUSTIFICATION {
-            assert_eq!(next, cnf.getLiteral(&r));
+        fixture.proxy.notifyAssertion(&definition, Some(&k), true);
+        let expected = if mode == DecisionMode::JUSTIFICATION {
+            fixture.cnf.getLiteral(&r)
         } else {
-            assert_eq!(next, undefSatLiteral);
-        }
+            undefSatLiteral
+        };
+        assert_eq!(fixture.next(), (expected, false, false));
         satContext.pop();
 
-        assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+        assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+        let p = fixture.cnf.getLiteral(&p);
         let expected = if mode == DecisionMode::JUSTIFICATION {
-            cnf.getLiteral(&p)
+            p
         } else {
-            !cnf.getLiteral(&p)
+            !p
         };
-        assert_eq!(sat.modelValue(expected), SAT_VALUE_TRUE);
+        assert_eq!(fixture.sat.modelValue(expected), SAT_VALUE_TRUE);
     }
 }
 
 #[test]
 fn theory_proxy_forwards_eager_registration_and_backtracking() {
     let nm = NodeManager::new();
-    let env = Env::new(&nm, None);
-    let ctx = env.getContext();
-    let recorder = Rc::new(TheoryRecorder::default());
-    let engine: Rc<dyn Registrar> = recorder.clone();
-    let skdm = Rc::new(SkolemDefManager::new(&ctx, &env.getUserContext()));
-    let proxy = TheoryProxy::new(&env, &engine, &skdm);
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let ctx = fixture.env.getContext();
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
 
     ctx.push();
-    proxy.notifySatLiteral(&p);
-    assert_eq!(recorder.registered.take(), [p.clone()]);
+    fixture.proxy.notifySatLiteral(&p);
+    assert_eq!(
+        fixture.recorder.events.take(),
+        [TheoryEvent::Register(p.clone())]
+    );
     ctx.pop();
-    proxy.notifyBacktrack();
-    assert_eq!(recorder.registered.take(), [p]);
-    proxy.notifyBacktrack();
-    assert!(recorder.registered.borrow().is_empty());
+    fixture.proxy.notifyBacktrack();
+    assert_eq!(fixture.recorder.events.take(), [TheoryEvent::Register(p)]);
+    fixture.proxy.notifyBacktrack();
+    assert!(fixture.recorder.events.borrow().is_empty());
+}
+
+#[test]
+fn theory_proxy_restores_pending_facts_and_rechecks_after_activating_a_definition() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::LAZY);
+    let ctx = fixture.env.getContext();
+    let [p, q, r] =
+        ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let definition = nm.mkNode(Kind::OR, (&p, &q));
+    let k = SkolemManager::mkPurifySkolem(&definition);
+    fixture
+        .proxy
+        .notifyInputFormulas(from_ref(&definition), &HashMap::from_iter([(0, k.clone())]));
+    fixture.recorder.events.take();
+    for n in [&definition, &k, &r] {
+        fixture.cnf.ensureLiteral(n);
+    }
+    let rLit = fixture.cnf.getLiteral(&r);
+    let kLit = fixture.cnf.getLiteral(&k);
+
+    fixture.proxy.enqueueTheoryLiteral(&rLit);
+    ctx.push();
+    fixture.proxy.enqueueTheoryLiteral(&!kLit);
+    fixture.proxy.theoryCheck(EFFORT_FULL);
+    assert_eq!(
+        fixture.recorder.events.take(),
+        [
+            TheoryEvent::Register(r.clone()),
+            TheoryEvent::Assert(r.clone()),
+            TheoryEvent::Register(k.clone()),
+            TheoryEvent::Assert(k.notNode()),
+            TheoryEvent::Check(EFFORT_STANDARD),
+        ]
+    );
+    assert!(fixture.proxy.theoryNeedCheck());
+    assert_eq!(fixture.next(), (fixture.cnf.getLiteral(&p), false, false));
+    ctx.pop();
+
+    fixture.proxy.theoryCheck(EFFORT_STANDARD);
+    assert_eq!(
+        fixture.recorder.events.take(),
+        [
+            TheoryEvent::Register(r.clone()),
+            TheoryEvent::Assert(r),
+            TheoryEvent::Check(EFFORT_STANDARD),
+        ]
+    );
+    assert!(!fixture.proxy.theoryNeedCheck());
+    assert_eq!(fixture.next(), (undefSatLiteral, false, true));
+    ctx.push();
+    fixture.proxy.enqueueTheoryLiteral(&kLit);
+    fixture.proxy.theoryCheck(EFFORT_FULL);
+    assert!(fixture.proxy.theoryNeedCheck());
+    fixture.recorder.events.take();
+    fixture.proxy.theoryCheck(EFFORT_FULL);
+    assert_eq!(
+        fixture.recorder.events.take(),
+        [TheoryEvent::Check(EFFORT_FULL)]
+    );
+    assert!(!fixture.proxy.theoryNeedCheck());
+    fixture.recorder.needCheck.set(true);
+    assert!(fixture.proxy.theoryNeedCheck());
+    ctx.pop();
+}
+
+#[test]
+fn theory_proxy_preserves_the_sign_of_theory_decisions_and_propagations() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let input = nm.mkNode(Kind::OR, (&p, &q));
+    fixture
+        .proxy
+        .notifyInputFormulas(from_ref(&input), &HashMap::default());
+    fixture.cnf.ensureLiteral(&input);
+    let pLit = fixture.cnf.getLiteral(&p);
+    let qLit = fixture.cnf.getLiteral(&q);
+
+    fixture.recorder.request.replace(Some(q.notNode()));
+    assert_eq!(fixture.next(), (!qLit, true, false));
+    fixture.recorder.request.take();
+    assert_eq!(fixture.next(), (pLit, false, false));
+
+    fixture
+        .recorder
+        .propagated
+        .replace(vec![TNode::from(&p), TNode::from(&q.notNode())]);
+    let mut propagated = vec![qLit];
+    fixture.proxy.theoryPropagate(&mut propagated);
+    assert_eq!(propagated, [qLit, pLit, !qLit]);
+    fixture.proxy.theoryPropagate(&mut propagated);
+    assert_eq!(propagated, [qLit, pLit, !qLit]);
 }
