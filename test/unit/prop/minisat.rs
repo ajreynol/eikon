@@ -180,12 +180,19 @@ fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
     assert_eq!(solver.reason(a.var()), 0);
     assert_eq!(solver.reason(d.var()), 5);
     assert_eq!(solver.value(e), l_Undef);
+    assert!(solver.isDecision(f.var()));
+    assert!(solver.isDecision(c.var()));
+    for implied in [a, b, d, e] {
+        assert!(!solver.isDecision(implied.var()));
+    }
     assert!(solver.ok());
 
     solver.cancelUntil(1);
     assert_eq!(solver.value(f), l_False);
     assert_eq!(solver.value(a), l_Undef);
     assert_eq!(solver.level(d.var()), None);
+    assert!(solver.isDecision(f.var()));
+    assert!(!solver.isDecision(c.var()));
     solver.cancelUntil(0);
     assert_eq!(solver.value(b), l_False);
     assert_eq!(solver.value(f), l_Undef);
@@ -356,6 +363,58 @@ fn mini_sat_search_closes_a_pigeonhole_conflict() {
     assert!(solver.assumptionConflict().is_empty());
     assert_eq!(solver.modelValue(pigeons[0][0]), l_Undef);
     assert!(!solver.ok());
+}
+
+#[test]
+fn mini_sat_phase_preference_survives_backtracking_and_expires_for_popped_variables() {
+    let sat = MinisatSatSolver::newIncremental();
+    let p = SatLiteral::new(sat.newVar(false, false), false);
+    sat.preferPhase(p);
+    assert_eq!(sat.solveWithAssumptions(&[!p]), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_FALSE);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
+
+    sat.push();
+    let local = SatLiteral::new(sat.newVar(false, false), false);
+    sat.preferPhase(local);
+    sat.addClause(&SatClause(vec![!p]), false);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_FALSE);
+    assert_eq!(sat.modelValue(local), SAT_VALUE_TRUE);
+    sat.pop();
+
+    assert_eq!(sat.newVar(false, false), local.getSatVariable());
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(local), SAT_VALUE_FALSE);
+
+    sat.preferPhase(!p);
+    assert_eq!(sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(sat.modelValue(p), SAT_VALUE_FALSE);
+}
+
+#[test]
+fn mini_sat_fixed_variables_are_assigned_at_the_base_scope() {
+    let sat = MinisatSatSolver::newIncremental();
+    let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, false), false));
+    sat.addClause(&SatClause(vec![!p, q]), false);
+    assert!(sat.isFixed(sat.trueVar()));
+    assert!(sat.isFixed(sat.falseVar()));
+    assert!(!sat.isFixed(p.getSatVariable()));
+
+    sat.push();
+    sat.addClause(&SatClause(vec![p]), false);
+    assert_eq!(sat.value(q), SAT_VALUE_TRUE);
+    assert!(!sat.isFixed(p.getSatVariable()));
+    assert!(!sat.isFixed(q.getSatVariable()));
+    sat.pop();
+
+    assert_eq!(sat.value(q), SAT_VALUE_UNKNOWN);
+    assert!(!sat.isFixed(q.getSatVariable()));
+    sat.addClause(&SatClause(vec![p]), false);
+    assert!(sat.isFixed(p.getSatVariable()));
+    assert!(sat.isFixed(q.getSatVariable()));
 }
 
 #[test]

@@ -278,6 +278,9 @@ how the comparisons treat them:
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.
+- MiniSat clears the decision level of every backtracked assignment
+  ("MiniSat reports a decision after backtracking over it"). The unit test
+  checks that `isDecision` is false after the variable leaves the trail.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.

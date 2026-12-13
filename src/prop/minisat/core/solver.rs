@@ -47,6 +47,11 @@ struct UserScope {
     ok: bool,
 }
 
+struct Polarity {
+    sign: bool,
+    frozen: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Watcher {
     cref: CRef,
@@ -91,7 +96,7 @@ pub struct Solver {
     var_inc: f64,
     watches: OccLists<Watcher>,
     assigns: Vec<lbool>,
-    polarity: Vec<bool>,
+    polarity: Vec<Polarity>,
     trail: Vec<Lit>,
     trail_lim: Vec<usize>,
     vardata: Vec<VarData>,
@@ -190,7 +195,10 @@ impl Solver {
             self.activity[x] = 0.0;
         }
         self.seen.push(false);
-        self.polarity.push(v != self.falseVar());
+        self.polarity.push(Polarity {
+            sign: v != self.falseVar(),
+            frozen: false,
+        });
         self.insertVarOrder(v as usize);
         v
     }
@@ -201,6 +209,10 @@ impl Solver {
 
     pub fn falseVar(&self) -> Var {
         1
+    }
+
+    pub fn freezePolarity(&mut self, v: Var, sign: bool) {
+        self.polarity[v as usize] = Polarity { sign, frozen: true };
     }
 
     pub fn addClause(&mut self, lits: &[Lit], id: &mut ClauseId) -> bool {
@@ -333,8 +345,10 @@ impl Solver {
         let x = p.var() as usize;
         self.assigns[x] = l_Undef;
         self.vardata[x] = VarData::unassigned(self.vardata[x].d_intro_level);
-        // MiniSat's default full phase saving keeps the last polarity.
-        self.polarity[x] = p.sign();
+        // Full phase saving keeps the last polarity of unfrozen variables.
+        if !self.polarity[x].frozen {
+            self.polarity[x].sign = p.sign();
+        }
         self.insertVarOrder(x);
     }
 
@@ -348,7 +362,7 @@ impl Solver {
                 .order_heap
                 .removeMin(|a, b| self.activity[a] > self.activity[b]);
             if self.assigns.get(next) == Some(&l_Undef) {
-                return mkLit(next as Var, self.polarity[next]);
+                return mkLit(next as Var, self.polarity[next].sign);
             }
         }
         lit_Undef
@@ -981,8 +995,22 @@ impl Solver {
         &self.d_conflict
     }
 
+    pub fn isDecision(&self, v: Var) -> bool {
+        // See "MiniSat reports a decision after backtracking over it".
+        // eikon clears the assignment level when removing it from the trail.
+        self.reason(v) == CRef_Undef && self.level(v).is_some_and(|level| level > 0)
+    }
+
     pub fn level(&self, v: Var) -> Option<usize> {
         self.vardata[v as usize].d_level
+    }
+
+    pub(in crate::prop::minisat) fn user_level(&self, v: Var) -> i32 {
+        self.vardata[v as usize].d_user_level
+    }
+
+    pub(in crate::prop::minisat) fn intro_level(&self, v: Var) -> i32 {
+        self.vardata[v as usize].d_intro_level
     }
 
     pub fn reason(&self, v: Var) -> CRef {

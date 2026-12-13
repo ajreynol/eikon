@@ -2327,3 +2327,18 @@ has already drained the root queue, so the retry skips the conflicting
 clause. Record the root conflict before applying the budget to the result.
 eikon records it as soon as it is found, returns unknown for the limited
 call, and keeps the conflict for the next call.
+
+## MiniSat reports a decision after backtracking over it
+
+In the pinned safe build, use `Minisat::Solver` with an internal decision
+strategy and a Boolean theory proxy. Allocate `p`, propagate the root trail,
+call `newDecisionLevel()`, then `enqueue(mkLit(p))`. `isDecision(p)` returns
+true. After `cancelUntil(0)`, `value(mkLit(p))` returns `l_Undef` and
+`isDecision(p)` still returns true.
+
+[`Solver::cancelUntil`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L685-L712)
+clears the assignment and trail index but retains the old decision level.
+[`Solver::isDecision`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L640-L646)
+checks the retained level and reason. Require a live assignment in
+`isDecision`. Eikon clears the assignment level and reason on backtrack,
+so the query returns false for a variable removed from the trail.

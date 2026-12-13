@@ -1,6 +1,6 @@
 //! Partial port of src/prop/minisat/minisat.{h,cpp}. The adapter exposes
-//! Boolean search, assumptions, models and propagated values. The SimpSolver
-//! preprocessing pass and CDCL(T) await their ports.
+//! Boolean search, assumptions, models, phase preferences and assignment
+//! queries. The SimpSolver preprocessing pass and CDCL(T) await their ports.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -67,10 +67,13 @@ impl MinisatSatSolver {
     }
 
     fn toMinisatLit(lit: SatLiteral) -> Lit {
-        let var =
-            Var::try_from(lit.getSatVariable()).expect("MiniSat requires an allocated variable");
+        mkLit(Self::toMinisatVar(lit.getSatVariable()), lit.isNegated())
+    }
+
+    fn toMinisatVar(var: SatVariable) -> Var {
+        let var = Var::try_from(var).expect("MiniSat requires an allocated variable");
         assert!(var <= Var::MAX / 2, "MiniSat literal space exhausted");
-        mkLit(var, lit.isNegated())
+        var
     }
 
     pub fn ok(&self) -> bool {
@@ -131,6 +134,19 @@ impl MinisatSatSolver {
 
     pub fn modelValue(&self, lit: SatLiteral) -> SatValue {
         Self::toSatLiteralValue(self.d_minisat.borrow().modelValue(Self::toMinisatLit(lit)))
+    }
+
+    pub fn preferPhase(&self, lit: SatLiteral) {
+        let lit = Self::toMinisatLit(lit);
+        self.d_minisat
+            .borrow_mut()
+            .freezePolarity(lit.var(), lit.sign());
+    }
+
+    pub fn isFixed(&self, var: SatVariable) -> bool {
+        let var = Self::toMinisatVar(var);
+        let solver = self.d_minisat.borrow();
+        solver.intro_level(var) == 0 && solver.user_level(var) == 0 && solver.level(var) == Some(0)
     }
 
     fn toSatLiteralValue(value: lbool) -> SatValue {
