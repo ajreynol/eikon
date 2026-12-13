@@ -197,6 +197,73 @@ fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
 }
 
 #[test]
+fn mini_sat_minimizes_the_learned_clause_and_backjumps() {
+    let mut solver = Solver::new();
+    let [a, b, c, skipped, z, x] = [(); 6].map(|()| mkLit(solver.newVar(), false));
+    let mut id = ClauseIdError;
+    for clause in [&[!a, b][..], &[!b, c], &[!z, x], &[!z, !x, !a, !c]] {
+        assert!(solver.addClause(clause, &mut id));
+    }
+
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    assert_eq!(solver.pickBranchLit(), !a);
+    // Use the opposite phase on this decision, as an assumption would.
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(a));
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    assert_eq!(solver.value(c), l_True);
+
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(skipped));
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(z));
+    let conflict = solver.propagateBool();
+    assert_ne!(conflict, CRef_Undef);
+
+    // Resolving c's reason through b reaches a, which is already in the
+    // learned clause. Minimization removes !c, and level two is skipped.
+    assert_eq!(solver.learnFromConflict(conflict), Some(vec![!z, !a]));
+    assert_eq!(solver.decisionLevel(), 1);
+    assert_eq!(solver.value(skipped), l_Undef);
+    assert_eq!(solver.value(z), l_False);
+    assert_eq!(solver.level(z.var()), Some(1));
+    assert_eq!(solver.nLearnts(), 1);
+    let reason = solver.clause(solver.reason(z.var()));
+    assert_eq!(&reason[..], &[!z, !a]);
+    assert!(reason.removable());
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    // Conflict activity favors x over the unrelated variable. Its saved
+    // phase is positive because the conflicting branch propagated x.
+    assert_eq!(solver.pickBranchLit(), x);
+}
+
+#[test]
+fn mini_sat_asserts_learned_units_and_records_root_conflicts() {
+    let mut solver = Solver::new();
+    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(), false));
+    let mut id = ClauseIdError;
+    for clause in [[!p, q], [!p, !q], [p, q], [p, !q]] {
+        assert!(solver.addClause(&clause, &mut id));
+    }
+    assert_eq!(solver.propagateBool(), CRef_Undef);
+    solver.newDecisionLevel();
+    assert!(solver.enqueue(p));
+    let conflict = solver.propagateBool();
+    assert_ne!(conflict, CRef_Undef);
+    assert_eq!(solver.learnFromConflict(conflict), Some(vec![!p]));
+    assert_eq!(solver.decisionLevel(), 0);
+    assert_eq!(solver.value(p), l_False);
+    assert_eq!(solver.reason(p.var()), CRef_Undef);
+    assert_eq!(solver.nLearnts(), 0);
+
+    let conflict = solver.propagateBool();
+    assert_ne!(conflict, CRef_Undef);
+    assert_eq!(solver.learnFromConflict(conflict), None);
+    assert!(!solver.ok());
+}
+
+#[test]
 fn mini_sat_propagates_clauses_from_the_cnf_stream() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);

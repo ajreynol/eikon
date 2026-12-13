@@ -1,5 +1,5 @@
-//! Port of src/prop/minisat. The core implements Boolean propagation and the
-//! decision trail. Conflict analysis, theory callbacks and search are pending.
+//! Port of src/prop/minisat. The core implements Boolean propagation, decision
+//! selection and conflict learning. Theory callbacks and the search loop are pending.
 
 pub mod core;
 pub mod minisat;
