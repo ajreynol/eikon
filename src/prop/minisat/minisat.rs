@@ -173,4 +173,8 @@ impl SatSolver for MinisatSatSolver {
     fn falseVar(&self) -> SatVariable {
         self.d_minisat.borrow().falseVar() as SatVariable
     }
+
+    fn value(&self, lit: SatLiteral) -> SatValue {
+        Self::value(self, lit)
+    }
 }

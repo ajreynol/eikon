@@ -16,18 +16,18 @@
 //! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `hasFreeOrShadowedVar`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
-//! `getConversionConditions`, `isBooleanConnective`, `isTheoryAtom`,
+//! `getConversionConditions`, `isBooleanConnective`,
 //! `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
 use std::collections::BTreeMap;
 
-use crate::attribute;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
 use crate::util::hash::HashSet;
+use crate::{Assert, attribute};
 
 struct HasBoundVarTag;
 struct HasBoundVarComputedTag;
@@ -479,4 +479,15 @@ pub fn getComponentTypes(t: &TypeNode, types: &mut HashSet<TypeNode>) {
             }
         }
     }
+}
+
+/// Whether a non-negated Boolean formula is treated as an atom by the
+/// justification heuristic. Boolean variables and constants are atoms here.
+pub fn isTheoryAtom(n: &TNode) -> bool {
+    let kind = n.getKind();
+    Assert!(kind != Kind::NOT);
+    !matches!(
+        kind,
+        Kind::AND | Kind::OR | Kind::IMPLIES | Kind::ITE | Kind::XOR
+    ) && (kind != Kind::EQUAL || !n[0].getType(None).isBoolean())
 }

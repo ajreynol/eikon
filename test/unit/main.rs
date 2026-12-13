@@ -22,6 +22,7 @@ mod context {
 
 mod decision {
     mod justification;
+    mod justify_cache;
 }
 
 mod node {

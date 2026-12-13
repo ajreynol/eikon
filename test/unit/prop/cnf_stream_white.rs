@@ -16,7 +16,9 @@ use eikon::prop::proof_cnf_stream::ProofCnfStream;
 use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
 use eikon::prop::sat_solver::SatSolver;
-use eikon::prop::sat_solver_types::{SatClause, SatVariable};
+use eikon::prop::sat_solver_types::{
+    SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue, SatVariable,
+};
 use eikon::smt::env::Env;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
@@ -61,6 +63,10 @@ impl SatSolver for FakeSatSolver {
     }
     fn falseVar(&self) -> SatVariable {
         self.alloc()
+    }
+
+    fn value(&self, _lit: SatLiteral) -> SatValue {
+        SAT_VALUE_UNKNOWN
     }
 }
 
