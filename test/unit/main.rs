@@ -53,6 +53,8 @@ mod prop {
     mod cnf_stream_white;
     mod minisat;
     mod sat_solver_types;
+    mod skolem_def_manager;
+    mod theory_preregistrar;
 }
 
 mod theory {

@@ -8,3 +8,5 @@ pub mod prop_proof_manager;
 pub mod registrar;
 pub mod sat_solver;
 pub mod sat_solver_types;
+pub mod skolem_def_manager;
+pub mod theory_preregistrar;
