@@ -1,13 +1,24 @@
 use std::rc::Rc;
 
+use eikon::expr::skolem_manager::SkolemManager;
+use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
 use eikon::proof::method_id::{MethodId, addMethodIds, getMethodIds};
 use eikon::proof::proof_checker::ProofChecker;
 use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_rule_checker::ProofRuleChecker;
+use eikon::proof::trust_node::TrustNode;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
-use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_UF};
-use eikon::{Kind, LogicInfo, NodeManager, Options, Rational};
+use eikon::smt::term_formula_removal::RemoveTermFormulas;
+use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
+use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::uf::proof_checker::UfProofRuleChecker;
+use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
+use eikon::{Kind, LogicInfo, NodeManager, Options, ProofRule, Rational};
 
 #[test]
 fn boolean_term_skolems_follow_user_scope() {
@@ -70,6 +81,93 @@ fn proof_mode_uses_the_shared_solver_options_and_a_nonowning_manager() {
     assert_eq!(opts.smt().proofMode, ProofMode::FULL);
     drop(pnm);
     assert!(!env.isProofProducing());
+}
+
+#[test]
+fn term_formula_removal_proves_rewrites_and_nested_skolem_lemmas() {
+    let nm = NodeManager::new();
+    let mut opts = Options::default();
+    opts.write_smt().produceProofs = true;
+    opts.write_smt().proofMode = ProofMode::FULL;
+    opts.write_proof().proofCheck = ProofCheckMode::EAGER;
+    let env = Env::new(&nm, Some(&opts));
+    let rew = env.getRewriter();
+    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    rew.registerTheoryRewriter(
+        THEORY_BUILTIN,
+        Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+    );
+    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+    let pc = Rc::new(ProofChecker::new(
+        &env.getStatisticsRegistry(),
+        ProofCheckMode::EAGER,
+    ));
+    Rc::new(BuiltinProofRuleChecker::new(&nm, &rew, &env)).registerTo(&pc);
+    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
+    Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
+    let pnm = Rc::new(ProofNodeManager::new(&nm, &env.getOptions(), &rew, &pc));
+    env.finishInit(Some(&pnm));
+    let rtf = RemoveTermFormulas::new(&env);
+
+    let boolean = nm.booleanType();
+    let p = NodeManager::mkDummySkolem("p", &boolean, None);
+    let q = NodeManager::mkDummySkolem("q", &boolean, None);
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&boolean, &boolean), None);
+    let sort = nm.mkSort();
+    let a = NodeManager::mkDummySkolem("a", &sort, None);
+    let b = NodeManager::mkDummySkolem("b", &sort, None);
+    let boolean_term = nm.mkAnd(&[p, q]);
+    let condition = nm.mkNode(Kind::APPLY_UF, (&f, &boolean_term));
+    let ite = nm.mkNode(Kind::ITE, (&condition, &a, &b));
+    let assertion = ite.eqNode(&a);
+
+    let user = env.getUserContext();
+    user.push();
+    let mut lemmas = Vec::new();
+    let rewrite = rtf.run(&assertion, &mut lemmas, Some(true));
+    assert_eq!(lemmas.len(), 2);
+    let ite_skolem = &lemmas[0].d_skolem;
+    let bool_skolem = &lemmas[1].d_skolem;
+    let expected = ite_skolem.eqNode(&a);
+    assert_eq!(rewrite.getNode(), expected);
+    assert_eq!(rewrite.getProven(), assertion.eqNode(&expected));
+    assert!(rewrite.toProofNode().unwrap().isClosed());
+    assert_eq!(SkolemManager::getOriginalForm(ite_skolem), ite);
+    assert!(env.isBooleanTermSkolem(bool_skolem));
+    assert_eq!(lemmas[1].getProven(), bool_skolem.eqNode(&boolean_term));
+    let condition = nm.mkNode(Kind::APPLY_UF, (&f, bool_skolem));
+    assert_eq!(
+        lemmas[0].getProven(),
+        nm.mkNode(Kind::ITE, (&condition, &expected, &ite_skolem.eqNode(&b)))
+    );
+    assert_eq!(
+        lemmas[0].d_lemma.toProofNode().unwrap().getRule(),
+        ProofRule::EQ_RESOLVE
+    );
+    for lemma in &lemmas {
+        let proof = lemma.d_lemma.toProofNode().unwrap();
+        assert_eq!(proof.getResult(), lemma.getProven());
+        assert!(proof.isClosed());
+    }
+
+    let mut new_lemma = TrustNode::null();
+    let current = rtf.runCurrent(&ite, false, &mut new_lemma);
+    assert_eq!(current.getNode(), *ite_skolem);
+    assert!(current.toProofNode().unwrap().isClosed());
+    assert!(new_lemma.isNull());
+    let mut repeated = Vec::new();
+    assert_eq!(
+        rtf.run(&assertion, &mut repeated, Some(true)).getNode(),
+        expected
+    );
+    assert!(repeated.is_empty());
+    user.pop();
+    assert!(!env.isBooleanTermSkolem(bool_skolem));
+    assert_eq!(
+        rtf.run(&assertion, &mut repeated, Some(true)).getNode(),
+        expected
+    );
+    assert_eq!(repeated.len(), 2);
 }
 
 #[test]

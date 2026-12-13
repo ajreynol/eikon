@@ -1369,8 +1369,8 @@ compare. Meanwhile:
   distinct keys that ends. Integers name methods, annotations and theories
   that cvc5 and eikon number alike (for theories, up to `THEORY_BV`); eikon
   declines a number that names no method or annotation, as for `MethodId`
-  (below). `ITE_EQ` waits for `RemoveTermFormulas`, and `ENCODE_EQ_INTRO` and
-  `DSL_REWRITE` for the rewrite database; they are not registered yet.
+  (below). `ITE_EQ` uses `RemoveTermFormulas::getAxiomFor`.
+  `ENCODE_EQ_INTRO` and `DSL_REWRITE` await the rewrite database.
   Among these checks, `EQ tpsb` drives a `TheoryProofStepBuffer`
   (`src/proof/theory_proof_step_buffer.{h,cpp}`) over the same checker:
   `applyEqIntro`, `applyPredTransform`, `applyPredIntro` and `applyPredElim`

@@ -1341,6 +1341,10 @@ equalities above and what they are rewritten to under the same values.
   ([theory_preprocessor.cpp:65-66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_preprocessor.cpp#L65-L66)).
   The default should go, or the class should keep a context of its own for
   it, as `CDProof` does.
+- `RemoveTermFormulas::getTConvProofGenerator` has no callers, and
+  `RemoveTermFormulas::isBooleanTermSkolem` has only a declaration. Callers
+  use `Env::isBooleanTermSkolem`.
+  [Getter](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.cpp#L454-L457) · [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.h#L130-L136) · [Env method](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/env.cpp#L328-L331)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1360,12 +1364,25 @@ options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
 `getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
 and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
 `computeNodeHash`, `clear`, `size` and `getCurrentNode` of `TCtxStack`,
-and the default context of `TConvSeqProofGenerator`, which it requires;
-the others are in files it has not ported yet. It keeps the maps of kinds
+the default context of `TConvSeqProofGenerator`, which it requires,
+and the two unused `RemoveTermFormulas` members.
+The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,
 and passes it the file name.
+
+## The comment on `RemoveTermFormulas::run` describes an older interface
+
+The comment lists lambda lifting, witness elimination, `iteSkolemMap` and
+`reportDeps`. The implementation purifies non-Boolean ITEs and Boolean
+terms in term positions, and it appends the defining lemmas and their
+skolems to `newAsserts`. Lambda lifting belongs to `LambdaLift`, and
+`runCurrentInternal` asserts that its input is never a witness.
+[Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.h#L42-L93) · [Implementation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.cpp#L264-L372) · [Lambda lifting](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/lambda_lift.cpp#L438-L452)
+
+Update the comment to describe those two transformations and the output
+vector. The Rust port documents the current interface.
 
 ## Dead BV constant-evaluation rules
 

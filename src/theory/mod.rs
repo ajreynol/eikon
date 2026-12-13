@@ -13,6 +13,7 @@ pub mod quantifiers;
 pub mod rewriter;
 pub mod rewriter_attributes;
 pub mod sets;
+pub mod skolem_lemma;
 pub mod strings;
 pub mod substitutions;
 pub mod theory;

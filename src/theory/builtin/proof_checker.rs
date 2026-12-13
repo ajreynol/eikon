@@ -1,6 +1,5 @@
 //! Port of src/theory/builtin/proof_checker.{h,cpp}.
 //!
-//! Equality proof checker utility. ITE_EQ waits for RemoveTermFormulas, and
 //! ENCODE_EQ_INTRO and DSL_REWRITE (with `getEncodeEqIntro` and the rewrite
 //! database `d_rdb`) wait for the rewrite database and its term converter:
 //! they are neither registered nor checked yet.
@@ -19,6 +18,7 @@ use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
 use crate::rewriter::rewrites::getRewriteRule;
 use crate::smt::env::Env;
+use crate::smt::term_formula_removal::RemoveTermFormulas;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::substitutions::SubstitutionMap;
 use crate::theory::theory_id::TheoryId;
@@ -223,6 +223,7 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         pc.registerChecker(ProofRule::DISTINCT_VALUES, Some(self.clone()));
         pc.registerChecker(ProofRule::ACI_NORM, Some(self.clone()));
         pc.registerChecker(ProofRule::ABSORB, Some(self.clone()));
+        pc.registerChecker(ProofRule::ITE_EQ, Some(self.clone()));
         pc.registerChecker(ProofRule::THEORY_REWRITE, Some(self.clone()));
         pc.registerChecker(ProofRule::ANNOTATE, Some(self.clone()));
         // rules depending on the rewriter
@@ -418,6 +419,10 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
                 }
             }
             return args[0].clone();
+        } else if id == ProofRule::ITE_EQ {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            return RemoveTermFormulas::getAxiomFor(&args[0]);
         } else if id == ProofRule::TRUST {
             Assert!(args.len() >= 2);
             return args[1].clone();

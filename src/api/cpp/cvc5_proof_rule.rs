@@ -23,6 +23,7 @@ impl ProofRule {
             Self::MACRO_SR_PRED_ELIM => "MACRO_SR_PRED_ELIM",
             Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
             Self::THEORY_REWRITE => "THEORY_REWRITE",
+            Self::ITE_EQ => "ITE_EQ",
             Self::TRUST => "TRUST",
             Self::ANNOTATE => "ANNOTATE",
             Self::TRUST_THEORY_REWRITE => "TRUST_THEORY_REWRITE",
