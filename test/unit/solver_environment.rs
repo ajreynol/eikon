@@ -6,6 +6,7 @@ use eikon::expr::skolem_manager::SkolemManager;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::smt_options::ProofMode;
 use eikon::proof::annotation_id::mkAnnotationId;
+use eikon::proof::lazy_proof::LazyCDProof;
 use eikon::proof::method_id::{MethodId, addMethodIds, getMethodIds};
 use eikon::proof::proof::CDProof;
 use eikon::proof::proof_checker::ProofChecker;
@@ -16,6 +17,7 @@ use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_node_updater::{ProofNodeUpdater, ProofNodeUpdaterCallback};
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
+use eikon::prop::proof_post_processor::ProofPostprocess;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
@@ -122,6 +124,75 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
     env.finishInit(Some(&pnm));
     (env, pnm)
+}
+
+#[test]
+fn sat_proof_postprocessor_imports_clause_proofs_and_blocks_them_until_pop() {
+    let nm = NodeManager::new();
+    let (env, pnm) = eager_proof_environment(&nm);
+    let user = env.getUserContext();
+    let cnf = Rc::new(LazyCDProof::new(
+        &pnm,
+        None,
+        Some(&user),
+        "cnf",
+        false,
+        true,
+    ));
+    let external = Rc::new(CDProof::new(&pnm, None, "external", false));
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    let not_p = p.notNode();
+    let nn = not_p.notNode();
+    let nnnn = nn.notNode().notNode();
+    assert!(cnf.addStep(
+        &nn,
+        ProofRule::NOT_NOT_ELIM,
+        std::slice::from_ref(&nnnn),
+        &[],
+        false,
+        CDPOverwrite::ASSUME_ONLY
+    ));
+    assert!(external.addStep(
+        &p,
+        ProofRule::NOT_NOT_ELIM,
+        std::slice::from_ref(&nn),
+        &[],
+        false,
+        CDPOverwrite::ASSUME_ONLY
+    ));
+
+    let left = pnm.mkAssume(&p);
+    let right = pnm.mkAssume(&p);
+    let missing = pnm.mkAssume(&not_p);
+    let root = pnm
+        .mkNode(
+            ProofRule::AND_INTRO,
+            &[left.clone(), right.clone(), missing.clone()],
+            &[],
+            &Node::null(),
+        )
+        .unwrap();
+    let mut post = ProofPostprocess::new(&env, &cnf);
+    user.push();
+    let pg: Rc<dyn ProofGenerator> = external;
+    cnf.addLazyStep(&p, &pg, false, "test", false);
+
+    post.process(&root);
+    let leaf = left.getChildren()[0].clone();
+    assert_eq!(left.getRule(), ProofRule::NOT_NOT_ELIM);
+    assert_eq!(right.getRule(), ProofRule::NOT_NOT_ELIM);
+    assert!(Rc::ptr_eq(&leaf, &right.getChildren()[0]));
+    assert_eq!(missing.getRule(), ProofRule::ASSUME);
+    post.process(&root);
+    assert_eq!(leaf.getRule(), ProofRule::ASSUME);
+    assert_eq!(leaf.getResult(), nn);
+
+    user.pop();
+    assert!(!cnf.hasStep(&p));
+    assert!(!cnf.hasGenerator(&p));
+    post.process(&root);
+    assert_eq!(leaf.getRule(), ProofRule::NOT_NOT_ELIM);
+    assert_eq!(leaf.getChildren()[0].getResult(), nnnn);
 }
 
 #[test]
@@ -480,7 +551,7 @@ fn assertion_store_registers_quantified_definitions_and_constant_definition_proo
     assert_eq!(expansion_proof.getResult(), fp.eqNode(&p));
     let mut assumptions = Vec::new();
     getFreeAssumptions(&expansion_proof, &mut assumptions);
-    assert_eq!(assumptions, [q.clone()]);
+    assert_eq!(assumptions, std::slice::from_ref(&q));
 
     let alias = NodeManager::mkDummySkolem("alias", &boolean, None);
     let aliasDef = alias.eqNode(&fp);

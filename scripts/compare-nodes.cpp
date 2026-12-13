@@ -461,6 +461,7 @@
 #include "proof/proof_node_algorithm.h"
 #include "proof/proof_node_manager.h"
 #include "proof/proof_node_updater.h"
+#include "prop/proof_post_processor.h"
 #include "proof/proof_checker.h"
 #include "proof/proof_rule_checker.h"
 

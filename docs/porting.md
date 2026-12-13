@@ -368,6 +368,10 @@ how the comparisons treat them:
   its own child ("Proof merging can make a node its own child").
   `--proof-database` compares the corrected post-visit replacement. The
   reproduction uses an internal callback.
+- The SAT proof post-processor blocks the SAT node it updates as well as the
+  imported CNF proof ("CNF proof post-processing re-enters imported proofs").
+  `--proof-database` checks that a second traversal preserves the imported
+  premise in eikon and rewrites it in pinned cvc5.
 - `ArithMSum::isolate` returns failure when constructing an equality would
   round a Real right side to Int, where cvc5 floors it and so introduces
   solutions ("Integer isolation floors a Real expression and weakens an

@@ -6083,6 +6083,20 @@ def proof_database_script(seed,count):
         conv_cases(i)
         seq_cases(i)
         i+=1
+    # Once a lazy CNF proof is imported, subsequent passes should leave its
+    # premise alone, even if the stream has a separate proof of it.
+    p=node("S prop_post_p B")
+    nn=n("NOT",n("NOT",p))
+    nnnn=n("NOT",n("NOT",nn))
+    lines.extend(["PC reset", "PC boolean", "PC mode EAGER"])
+    premises=pf(f"PF assume {nn}")
+    external=pf(f"PF node NOT_NOT_ELIM {p} 1 {premises} 0")
+    g=table();lines.append(f"PG set {g} {p} {external}")
+    cnf=lazy(sym=False)
+    step(cnf,nn,"NOT_NOT_ELIM",[nnnn])
+    link(cnf,p,g)
+    root=pf(f"PF assume {p}")
+    lines.append(f"PF prop-post {root} {cnf}")
     return "\n".join(lines)+"\n"
 
 
@@ -7594,6 +7608,9 @@ def main():
             expected_differences += 1
             continue
         if lines[i].startswith("PB pinned-eager ") and a == "eagerguard= consistent:false" and b == "eagerguard= consistent:true":
+            expected_differences += 1
+            continue
+        if lines[i].startswith("PF prop-post ") and a == "propguard= ASSUME NOT_NOT_ELIM" and b == "propguard= ASSUME ASSUME":
             expected_differences += 1
             continue
         if lines[i].startswith("AS mixed "):

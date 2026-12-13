@@ -23,6 +23,7 @@ use eikon::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
 use eikon::proof::trust_id::{TrustId, getTrustId, mkTrustId};
 use eikon::proof::trust_node::TrustNode;
 use eikon::proof::trust_proof_generator::TrustProofGenerator;
+use eikon::prop::proof_post_processor::ProofPostprocess;
 use eikon::rewriter::rewrites::{getRewriteRule, mkRewriteRuleNode};
 use eikon::smt::env::Env;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
@@ -201,7 +202,7 @@ impl ProofNodeUpdaterCallback for ReplacePost {
 }
 enum Database {
     Plain(CDProof),
-    Lazy(LazyCDProof),
+    Lazy(Rc<LazyCDProof>),
     Chain(LazyCDProofChain),
 }
 impl std::ops::Deref for Database {
@@ -422,14 +423,14 @@ impl Cases {
                         Some(self.generators[ix(5)].shared())
                     };
                     let d = if f[1] == "lazy" {
-                        Database::Lazy(LazyCDProof::new(
+                        Database::Lazy(Rc::new(LazyCDProof::new(
                             &self.pnm,
                             default.as_ref(),
                             bound,
                             f[6],
                             f[3] == "1",
                             f[4] == "1",
-                        ))
+                        )))
                     } else {
                         Database::Chain(LazyCDProofChain::new(
                             &self.pnm,
@@ -1297,6 +1298,19 @@ impl Cases {
                 let mut cb = ReplacePost(Some(self.proofs[ix(3)].clone()));
                 ProofNodeUpdater::new(&self.env, &mut cb, Some(true), None).process(&p);
                 self.describe(&p, out);
+                return;
+            }
+            "prop-post" => {
+                let p = &self.proofs[ix(2)];
+                let Database::Lazy(cnf) = &self.dbs[ix(3)] else {
+                    panic!("expected a CNF proof database");
+                };
+                let mut post = ProofPostprocess::new(&self.env, cnf);
+                post.process(p);
+                let first = p.getChildren()[0].getRule();
+                post.process(p);
+                let second = p.getChildren()[0].getRule();
+                writeln!(out, "propguard= {first} {second}").unwrap();
                 return;
             }
             "ensure" => {

@@ -6,9 +6,12 @@ use std::rc::Rc;
 
 use adapter::{RefutationError, check_refutation};
 use eikon::options::proof_options::ProofCheckMode;
+use eikon::proof::lazy_proof::LazyCDProof;
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_generator::CDPOverwrite;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
+use eikon::prop::proof_post_processor::ProofPostprocess;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
@@ -40,14 +43,24 @@ fn main() -> std::io::Result<()> {
     let not_q = q.notNode();
     let not_not_p = not_p.notNode();
     let falsity = nm.mkConst(&false);
-    let p_proof = pnm
-        .mkNode(
-            ProofRule::NOT_NOT_ELIM,
-            &[pnm.mkAssume(&not_not_p)],
-            &[],
-            &p,
-        )
-        .unwrap();
+    let user = env.getUserContext();
+    let cnf = Rc::new(LazyCDProof::new(
+        &pnm,
+        None,
+        Some(&user),
+        "cnf",
+        false,
+        true,
+    ));
+    assert!(cnf.addStep(
+        &p,
+        ProofRule::NOT_NOT_ELIM,
+        std::slice::from_ref(&not_not_p),
+        &[],
+        false,
+        CDPOverwrite::ASSUME_ONLY,
+    ));
+    let p_proof = pnm.mkAssume(&p);
     let proof = pnm
         .mkNode(
             ProofRule::CONTRA,
@@ -56,10 +69,10 @@ fn main() -> std::io::Result<()> {
             &falsity,
         )
         .unwrap();
+    ProofPostprocess::new(&env, &cnf).process(&proof);
 
     let mut assertions = Assertions::new(&env);
     assertions.assertFormula(&not_not_p);
-    let user = env.getUserContext();
     user.push();
     assertions.assertFormula(&not_p);
     let cpc =

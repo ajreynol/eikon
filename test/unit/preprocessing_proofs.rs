@@ -65,7 +65,7 @@ fn assertion_pipeline_reconstructs_preprocessing_proofs_from_input() {
     assert_eq!(proof.getChildren()[1].getRule(), ProofRule::TRANS);
     let mut assumptions = Vec::new();
     getFreeAssumptions(&proof, &mut assumptions);
-    assert_eq!(assumptions, [input.clone()]);
+    assert_eq!(assumptions, std::slice::from_ref(&input));
 
     let lemma = q.eqNode(&q);
     pipeline.pushBackTrusted(

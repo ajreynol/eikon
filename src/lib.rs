@@ -19,6 +19,7 @@ pub mod options;
 pub mod preprocessing;
 pub mod printer;
 pub mod proof;
+pub mod prop;
 pub mod rewriter;
 pub mod smt;
 pub mod theory;

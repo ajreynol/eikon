@@ -2232,6 +2232,26 @@ Keep the existing child when the representative is the node being finalized.
 eikon uses this guard. `--proof-database` compares the repaired replacement
 under eager checking.
 
+## CNF proof post-processing re-enters imported proofs
+
+Register a lazy CNF proof of `p` by `NOT_NOT_ELIM` from `(not (not p))`.
+Also register a CNF proof of `(not (not p))` by `NOT_NOT_ELIM` from four
+negations of `p`. Run `prop::ProofPostprocess` twice on the same SAT leaf
+`(ASSUME p)`. After the first run its child is `ASSUME`, the premise of the
+imported proof. After the second run the pinned safe build changes that child
+to `NOT_NOT_ELIM`. This also mutates the shared premise of the external proof.
+
+The callback blocks the CNF proof returned by the database. The updater copies
+its step into the existing SAT proof node, which has a different identity and
+remains eligible for traversal on the next run.
+[Blocking in the callback](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_post_processor.cpp#L79-L109) · [In-place proof update](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L385-L399)
+
+**Suggested change**
+
+Block the updated SAT node as well as the imported proof whenever the callback
+installs a step. eikon does this in the active user context. The
+`--proof-database` comparison exercises the two passes and checks both outcomes.
+
 ## Illegal assertions can pass a second check
 
 In the pinned safe build, create an `Assertions` store in `QF_AUFLIA`, assert

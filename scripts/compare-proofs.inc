@@ -358,6 +358,19 @@ struct ProofCases {
       describe(proofs[i]);
       return;
     }
+    else if(action=="prop-post"){
+      in>>i>>j;
+      ensureEnv();
+      auto* cnf=dynamic_cast<LazyCDProof*>(dbs[j].get());
+      if(!cnf)throw std::runtime_error("expected a CNF proof database");
+      prop::ProofPostprocess post(*dbEnv,cnf);
+      const Pf& root=proofs[i];
+      post.process(root);
+      auto first=root->getChildren().at(0)->getRule();
+      post.process(root);
+      std::cout<<"propguard= "<<first<<" "<<root->getChildren().at(0)->getRule()<<"\n";
+      return;
+    }
     else if(action=="ensure"){in>>i;pnm.ensureChecked(proofs[i].get());std::cout<<"-\n";return;}
     else if(action=="info"){in>>i;describe(proofs[i]);return;}
     else throw std::runtime_error("proof command");
