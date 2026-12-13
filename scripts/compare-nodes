@@ -132,6 +132,7 @@ import argparse
 import os
 import random
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -157,16 +158,19 @@ def link_inputs():
     """What libcvc5 is linked from, as its link.txt says, but for itself."""
     src = os.path.join(BUILD, "src")
     with open(os.path.join(src, "CMakeFiles", "cvc5.dir", "link.txt")) as f:
-        words = f.read().split()
+        words = iter(shlex.split(f.read()))
     inputs = []
     # The objects may come in a response file (@file), as CMake's Makefile
     # generator writes them on Linux.
     expanded = []
     for w in words:
-        w = w.strip('"')
+        if w == "-install_name":
+            # macOS uses @rpath in the output library's install name.
+            next(words)
+            continue
         if w.startswith("@"):
             with open(os.path.join(src, w[1:])) as r:
-                expanded.extend(o.strip('"') for o in r.read().split())
+                expanded.extend(shlex.split(r.read()))
         else:
             expanded.append(w)
     for w in expanded:
