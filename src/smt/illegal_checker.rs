@@ -13,7 +13,7 @@ use crate::smt::assertions::Assertions;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
-use crate::theory::{THEORY_ARITH, THEORY_ARRAYS, THEORY_SETS};
+use crate::theory::{THEORY_ARITH, THEORY_ARRAYS};
 use crate::util::hash::HashSet;
 use crate::{Kind, Node, TNode, throw};
 
@@ -35,9 +35,6 @@ impl IllegalChecker {
         }
         if logic.isTheoryEnabled(THEORY_ARITH) {
             d_illegalKinds.extend([Kind::POW2, Kind::INTS_LOG2]);
-        }
-        if logic.isTheoryEnabled(THEORY_SETS) {
-            d_illegalKinds.insert(Kind::SET_CARD);
         }
         let user = env.getUserContext();
         Self {

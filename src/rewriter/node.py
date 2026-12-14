@@ -10,8 +10,8 @@
 # Term data structures for different kinds of terms, sorts and values in the DSL
 #
 # eikon: port of src/rewriter/node.py, without the operators and sorts of
-# what safe mode excludes (the transcendental functions, the constant pi and
-# bags), which only the expert RARE files use.
+# what safe mode excludes (the transcendental functions, the constant pi,
+# set cardinality and bags), which only the expert RARE files use.
 ##
 
 from enum import Enum, auto
@@ -219,7 +219,6 @@ class Op(Enum):
     SET_SINGLETON = ('set.singleton', 'SET_SINGLETON')
     SET_INSERT = ('set.insert', 'SET_INSERT')
     SET_CHOOSE = ('set.choose', 'SET_CHOOSE')
-    SET_CARD = ('set.card', 'SET_CARD')
     SET_IS_EMPTY = ('set.is_empty', 'SET_IS_EMPTY')
     SET_IS_SINGLETON = ('set.is_singleton', 'SET_IS_SINGLETON')
     SET_EMPTY_OF_TYPE = ('@set.empty_of_type', 'SET_EMPTY_OF_TYPE')

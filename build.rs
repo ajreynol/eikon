@@ -57,8 +57,10 @@ const OPTIONS_TOML_FILES: &[&str] = &[
 ];
 
 /// `REWRITES_FILES` in src/CMakeLists.txt, in its order, which is the order
-/// of the RARE rules in `ProofRewriteRule`, before those of
-/// `REWRITES_FILES_EXPERT`.
+/// of the RARE rules in `ProofRewriteRule`. Without `REWRITES_FILES_EXPERT`
+/// (arith/rewrites-transcendentals, sets/rewrites-card, bags/rewrites),
+/// whose rules are about what safe mode excludes: transcendental functions,
+/// set cardinality and bags.
 const REWRITES_FILES: &[&str] = &[
     "src/theory/arith/rewrites",
     "src/theory/arrays/rewrites",
@@ -72,13 +74,6 @@ const REWRITES_FILES: &[&str] = &[
     "src/theory/strings/rewrites-regexp-membership",
     "src/theory/uf/rewrites",
 ];
-
-/// `REWRITES_FILES_EXPERT` in src/CMakeLists.txt, whose rules have the
-/// expert level; without arith/rewrites-transcendentals and bags/rewrites,
-/// whose rules are about what safe mode excludes (transcendental functions
-/// and bags). Bounded integers build `set.card`, which sets/rewrites-card is
-/// about.
-const REWRITES_FILES_EXPERT: &[&str] = &["src/theory/sets/rewrites-card"];
 
 pub(crate) fn python() -> String {
     println!("cargo:rerun-if-env-changed=PYTHON");
@@ -166,8 +161,7 @@ pub(crate) fn generate_options(python: &str, root: &Path, out: &Path) {
 
 /// The `add_custom_command` of src/rewriter/CMakeLists.txt that runs
 /// mkrewrites.py: `mkrewrites.py rewrite-db --src_dir <src> --bin_dir <build>
-/// --rewrites_files <file>+ --rewrites_files_expert <file>+`, with OUT_DIR as
-/// the build directory. It writes
+/// --rewrites_files <file>+`, with OUT_DIR as the build directory. It writes
 /// src/rewriter/rewrites.rs and one rewrites-<theory>-<file>.rs for each
 /// RARE file, which src/rewriter/mod.rs includes, and the RARE rules of
 /// `ProofRewriteRule` into include/cvc5/cvc5_proof_rule.rs and
@@ -184,8 +178,6 @@ fn generate_rewrites(python: &str, root: &Path, out: &Path) {
         .arg(out)
         .arg("--rewrites_files")
         .args(REWRITES_FILES)
-        .arg("--rewrites_files_expert")
-        .args(REWRITES_FILES_EXPERT)
         .status()
         .expect("could not run the generator");
     assert!(status.success(), "{script} failed");
@@ -202,7 +194,6 @@ fn generate_rewrites(python: &str, root: &Path, out: &Path) {
     ]
     .iter()
     .chain(REWRITES_FILES)
-    .chain(REWRITES_FILES_EXPERT)
     {
         println!("cargo:rerun-if-changed={}", root.join(input).display());
     }

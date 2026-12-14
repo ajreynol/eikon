@@ -403,7 +403,7 @@ impl NotifyMatch for RareMatches {
 fn rewrite_db_holds_the_rare_rules_and_matches_them() {
     let nm = NodeManager::new();
     let db = RewriteDb::new(&nm);
-    assert_eq!(db.getAllRules().len(), 469);
+    assert_eq!(db.getAllRules().len(), 465);
     let int = nm.integerType();
     let a = NodeManager::mkDummySkolem("a", &NodeManager::mkArrayType(&int, &int), None);
     let i = NodeManager::mkDummySkolem("i", &int, None);

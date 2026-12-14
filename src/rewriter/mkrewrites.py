@@ -13,9 +13,10 @@
 # and fills Rust templates (theory_rewrites_template.rs,
 # rewrites_template.rs, include/cvc5/cvc5_proof_rule.rs and
 # src/api/cpp/cvc5_proof_rule_template.rs), so the code it emits is Rust.
-# Without the operators and sorts that only the expert RARE files of what
-# safe mode excludes use (node.py). It writes every file under the binary
-# directory (cvc5 writes rewrites.cpp and the files of the RARE files
+# Without the expert RARE files (`--rewrites_files_expert`), whose rules are
+# about what safe mode excludes (transcendental functions, set cardinality
+# and bags), and without the operators and sorts that only they use
+# (node.py). It writes every file under the binary directory (cvc5 writes rewrites.cpp and the files of the RARE files
 # to the current directory, which is build/src/rewriter), and does not
 # format what it writes (cvc5 runs clang-format).
 ##
@@ -401,7 +402,7 @@ def gen_rewrite_db(args):
     decl_individual_rewrites = []
     call_individual_rewrites = []
     os.makedirs(bin_rewriter_dir, exist_ok=True)
-    rewrites_files = [(False, f) for f in args.rewrites_files] + [(True, f) for f in args.rewrites_files_expert]
+    rewrites_files = [(False, f) for f in args.rewrites_files]
     for flag_expert, rewrites_file in rewrites_files:
         db = gen_individual_rewrite_db(Path(rewrites_file), individual_rewrites_cpp, flag_expert,
                                        bin_rewriter_dir)
@@ -447,10 +448,6 @@ def main():
     parser_compile.add_argument("--src_dir", help="Source directory")
     parser_compile.add_argument("--bin_dir", help="Binary directory")
     parser_compile.add_argument("--rewrites_files",
-                                nargs='+',
-                                type=str,
-                                help="Rule files")
-    parser_compile.add_argument("--rewrites_files_expert",
                                 nargs='+',
                                 type=str,
                                 help="Rule files")

@@ -872,7 +872,6 @@ static Kind kindOf(const std::string& k)
       {"SET_CHOOSE", Kind::SET_CHOOSE},
       {"SET_IS_EMPTY", Kind::SET_IS_EMPTY},
       {"SET_IS_SINGLETON", Kind::SET_IS_SINGLETON},
-      {"SET_CARD", Kind::SET_CARD},
       {"SEQ_UNIT", Kind::SEQ_UNIT},
       {"STRING_UNIT", Kind::STRING_UNIT},
       {"SEQ_NTH", Kind::SEQ_NTH},

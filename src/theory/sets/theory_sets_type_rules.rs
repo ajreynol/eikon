@@ -5,7 +5,7 @@
 //! Not ported, because safe mode excludes their kinds (docs/porting.md,
 //! "Safe mode decides the scope"): the type rules of the extended set
 //! operators, `ComplementTypeRule`, `UniverseSetTypeRule` and
-//! `ComprehensionTypeRule`; of the set operators that take a function,
+//! `ComprehensionTypeRule`; of set cardinality, `CardTypeRule`; of the set operators that take a function,
 //! `SetMapTypeRule`, `SetFilterTypeRule`, `SetAllSomeTypeRule` and
 //! `SetFoldTypeRule`, with `checkFunctionTypeFor`, which only they call; and
 //! of the relations, `RelBinaryOperatorTypeRule`,
@@ -209,35 +209,6 @@ impl EmptySetTypeRule {
         Assert!(n.getKind() == Kind::SET_EMPTY);
         let emptySet: EmptySet = n.getConst::<EmptySet>().clone();
         emptySet.getType().clone()
-    }
-}
-
-/// Type rule for (bag.card A) to check the argument A is a set.
-pub struct CardTypeRule;
-
-impl CardTypeRule {
-    pub fn preComputeType(nm: &NodeManager, _n: &TNode) -> TypeNode {
-        nm.integerType()
-    }
-
-    pub fn computeType(
-        nodeManager: &NodeManager,
-        n: &TNode,
-        check: bool,
-        errOut: Option<&mut dyn ostream>,
-    ) -> TypeNode {
-        Assert!(n.getKind() == Kind::SET_CARD);
-        let setType = n[0].getTypeOrNull(None);
-        if check && !setType.isMaybeKind(Kind::SET_TYPE) {
-            if let Some(errOut) = errOut {
-                let _ = write!(
-                    errOut,
-                    "cardinality operates on a set, non-set object found"
-                );
-            }
-            return TypeNode::null();
-        }
-        nodeManager.integerType()
     }
 }
 

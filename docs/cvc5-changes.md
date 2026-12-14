@@ -166,6 +166,115 @@ codatatype, in `Solver::mkDatatypeSorts` and the other API calls that make
 datatype sorts, with a `SafeLogicException`, so that safe mode rejects every
 input with a codatatype in the same place.
 
+## Bounded integers build `set.card` in safe mode
+
+Safe mode turns off set cardinality: `setDefaultsPre` sets
+`--sets-card-exp` to false
+([set_defaults.cpp:149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L149)),
+and `--sets-card-exp` is an expert option
+([sets_options.toml:28-34](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/sets_options.toml#L28-L34)).
+With it off, `IllegalChecker` rejects `set.card` in assertions
+([illegal_checker.cpp:97-102](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L97-L102)),
+the sets rewriter leaves it alone
+([theory_sets_rewriter.cpp:307-313](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_rewriter.cpp#L307-L313)),
+and the sets solver refuses it if it is ever registered
+([theory_sets_private.cpp:203-221](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L203-L221)).
+
+But `--fmf-bound`, a regular option that safe mode allows, builds
+`set.card` itself. When a quantified variable is bounded by a set
+membership, bounded integers make `(set.card S)` the variable's range
+([bounded_integers.cpp:521-533](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L521-L533))
+and register a decision strategy for it
+([bounded_integers.cpp:682-710](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L682-L710)).
+That strategy works around the missing cardinality: it always puts a proxy
+in place of a `set.card` range, and it asserts that `S` equals a
+characteristic set instead of a bound on `(set.card S)`
+([bounded_integers.cpp:40-103](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L40-L103)).
+So the term is built but never asserted, and the answers are right:
+
+```smt2
+(set-logic ALL)
+(declare-fun S () (Set Int))
+(assert (forall ((x Int)) (=> (set.member x S) (> x 0))))
+(assert (set.member 3 S))
+(check-sat)
+```
+
+The safe build answers `sat` with `--fmf-bound` and `unknown` without it.
+
+Even so, safe mode means to leave set cardinality out, and here code that
+safe mode runs depends on it. A safe build cannot drop `SET_CARD`, its type
+rule or the cardinality extension, and the code stays correct only because
+every use of the range checks for this kind and avoids it. If a `set.card`
+range ever reached the sets solver, the solver would stop with "Set
+cardinality is not supported in this configuration, try --sets-card-exp.",
+which suggests an option that safe mode refuses ("Safe-mode errors suggest
+options that safe mode refuses", below).
+
+**Suggested change:** keep a set-membership bound without building
+`set.card`. Give `IntRangeDecisionHeuristic` the set and the kind of bound,
+and test the bound type (`BOUND_SET_MEMBER`) instead of
+`r.getKind() == Kind::SET_CARD`. Key `d_rms` on the set or on the proxy.
+Then `SET_CARD` is built only when `--sets-card-exp` is on.
+
+eikon has no set cardinality: no `SET_CARD` kind or API kind, no
+`set.card` symbol, type rule, printer or rewriter case, no `SETS_CARD_*`
+inferences, and not the RARE rules of sets/rewrites-card. When bounded
+integers are ported, a variable bounded by a set membership will keep the
+set as its range, as suggested.
+
+## Safe mode accepts logic names of the theories it disables
+
+Safe mode disables floating point, finite fields and separation logic, and
+refuses their terms in assertions. But `LogicInfo` parses their logic names
+in every build
+([logic_info.cpp:531-535](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L531-L535),
+[578-589](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L578-L589)),
+and the safe build accepts them:
+
+```smt2
+(set-logic QF_FP)
+(declare-const b Bool)
+(assert b)
+(check-sat)
+```
+
+gives `sat`, and so do `QF_FF`, `QF_BVFP`, `QF_FFDT`, `AUFBVFPDTNIRA`,
+`SEP_LIA` and `QF_SEP_LIA`. Only a term of the disabled theory is refused:
+with `(declare-const x Float32)` and `(assert (fp.isNaN x))`, `QF_FP` gives
+
+```
+(error "Logic restricted in safe mode. Cannot handle assertion with term of kind fp.isNaN in this configuration.")
+```
+
+Seven regressions in regress0 are answered this way. Their logic names name
+floating point or finite fields, and their terms do not use them:
+`arith/issue9427-cdiv-neg`, `bv/issue9415-bv2nat`, `nl/issue9420-mod-abs`
+and `quantifiers/issue8575-bv2nat` (`AUFBVFPDTNIRA`),
+`datatypes/proj-issue752-ipc` (`QF_FFDT`), `parser/non-std-char` (`ABVFP`)
+and `preprocess/proj-issue749-ensureRew` (`QF_ABVFFLIA`).
+
+Safe mode refuses the logic names of the other things it disables. A
+higher-order logic (`HO_`) and one with cardinality constraints (`C`) are
+refused when `TheoryUF` is set up, before any term is seen
+([theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L102-L111),
+[123-131](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L123-L131)). So a logic that safe
+mode cannot support is accepted or refused depending on which theory it
+names. Accepting it also says that the theory is available, which it is not.
+
+**Suggested change:** in safe mode, refuse a logic that names floating
+point, finite fields or separation logic, with a `SafeLogicException` like
+the ones for `HO_` and `C`. Check this where the user's logic is
+finalized, for instance in `setDefaultsPre`, which already holds safe
+mode's other restrictions
+([set_defaults.cpp:134-197](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L197)).
+`ALL` names none of them and should stay accepted, with those theories
+disabled.
+
+eikon does not know these logic names: `set-logic` refuses `FP`, `FF` and
+`SEP_`, as it refuses `HO_` and `C` (porting.md, "Logic names"), so it
+refuses the seven regressions above.
+
 ## Safe-mode errors suggest options that safe mode refuses
 
 In safe and stable builds, the illegal-kind hints in `IllegalChecker` and
@@ -3062,7 +3171,10 @@ unchanged. After
 `(check-sat)` with `:produce-models`,
 `(get-value ((^ 2 3) ((_ iand 4) 3 5) (int.log2 8)))` prints
 `(((^ 2 3) (^ 2 3)) (((_ iand 4) 3 5) ((_ iand 4) 3 5)) ((int.log2 8) 3))`.
-The first two are not values.
+The first two are not values. With `S` a `(Set Int)` and
+`(assert (set.member 3 S))`, `(get-value ((set.card S)))` prints
+`(((set.card S) (set.card (set.singleton 3))))`, which is not a value
+either.
 
 **Suggested change**
 

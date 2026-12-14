@@ -13,10 +13,10 @@
 //!
 //! eikon: not the kinds of what safe mode excludes, which have no internal
 //! kind in eikon (docs/porting.md): `IAND`, `PIAND`, `POW` and
-//! the other 107 kinds of `iand`, transcendental functions, `^`, `sqrt`,
+//! the other 108 kinds of `iand`, transcendental functions, `^`, `sqrt`,
 //! `int.star-contains` (normaliz), finite fields, floating point, `match`,
-//! nullables, separation logic, the extended and higher-order set operators,
-//! relations, bags and tables; and the sort kinds `BAG_SORT`,
+//! nullables, separation logic, set cardinality (`SET_CARD`), the extended
+//! and higher-order set operators, relations, bags and tables; and the sort kinds `BAG_SORT`,
 //! `FINITE_FIELD_SORT`, `FLOATINGPOINT_SORT`, `ROUNDINGMODE_SORT`,
 //! `NULLABLE_SORT`. The kinds after them are numbered without them. The
 //! `\rst` blocks of the doc comments are fenced as text.
@@ -1917,21 +1917,6 @@ pub enum Kind {
     ///     ``(set.insert a (set.insert b S))``.
     /// ```
     SET_INSERT,
-    /// Set cardinality.
-    ///
-    /// - Arity: ``1``
-    ///
-    ///   - ``1:`` Term of set Sort
-    ///
-    /// - Create Term of this Kind with:
-    ///
-    ///   - TermManager::mkTerm(Kind, const std::vector<Term>&)
-    ///   - TermManager::mkTerm(const Op&, const std::vector<Term>&)
-    ///
-    /// - Create Op of this kind with:
-    ///
-    ///   - TermManager::mkOp(Kind, const std::vector<uint32_t>&)
-    SET_CARD,
     /// Set choose.
     ///
     /// ```text

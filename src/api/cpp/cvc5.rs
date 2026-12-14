@@ -457,7 +457,6 @@ static s_kinds: LazyLock<HashMap<Kind, (internal::Kind, &'static str)>> = LazyLo
             (internal::Kind::SET_SINGLETON, "SET_SINGLETON"),
         ),
         (Kind::SET_INSERT, (internal::Kind::SET_INSERT, "SET_INSERT")),
-        (Kind::SET_CARD, (internal::Kind::SET_CARD, "SET_CARD")),
         (Kind::SET_CHOOSE, (internal::Kind::SET_CHOOSE, "SET_CHOOSE")),
         (
             Kind::SET_IS_EMPTY,
@@ -973,7 +972,6 @@ static s_kinds_internal: LazyLock<HashMap<internal::Kind, Kind>> = LazyLock::new
         (internal::Kind::SET_MEMBER, Kind::SET_MEMBER),
         (internal::Kind::SET_SINGLETON, Kind::SET_SINGLETON),
         (internal::Kind::SET_INSERT, Kind::SET_INSERT),
-        (internal::Kind::SET_CARD, Kind::SET_CARD),
         (internal::Kind::SET_CHOOSE, Kind::SET_CHOOSE),
         (internal::Kind::SET_IS_EMPTY, Kind::SET_IS_EMPTY),
         (internal::Kind::SET_IS_SINGLETON, Kind::SET_IS_SINGLETON),

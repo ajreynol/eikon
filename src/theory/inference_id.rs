@@ -11,9 +11,10 @@
 //! which need libpoly (`ARITH_NL_COVERING_*`, `ARITH_NL_ICP_*`), of `iand`,
 //! `piand` and the transcendental functions (`ARITH_NL_IAND_*`,
 //! `ARITH_NL_PIAND_*`, `ARITH_NL_T_*`, `ARITH_NL_CONGRUENCE`) and of
-//! `int.star-contains` (`ARITH_LIA_STAR_*`); of relations and the set operators
-//! that safe mode excludes (`SETS_RELS_*`, `SETS_FILTER_*`, `SETS_MAP_*`,
-//! `SETS_FOLD`, `SETS_COMPREHENSION`, `SETS_UP_UNIV`); and of oracles
+//! `int.star-contains` (`ARITH_LIA_STAR_*`); of relations, set cardinality and the set
+//! operators that safe mode excludes (`SETS_RELS_*`, `SETS_CARD_*`,
+//! `SETS_FILTER_*`, `SETS_MAP_*`, `SETS_FOLD`, `SETS_COMPREHENSION`,
+//! `SETS_UP_UNIV`); and of oracles
 //! (`QUANTIFIERS_ORACLE_*`). The rest stay until the files that make them are
 //! ported, which will show whether safe mode reaches them.
 
@@ -400,30 +401,6 @@ pub enum InferenceId {
     SETS_SINGLETON_EQ,
     SETS_UP_CLOSURE,
     SETS_UP_CLOSURE_2,
-    //-------------------- sets cardinality solver
-    // split on emptyset
-    SETS_CARD_SPLIT_EMPTY,
-    // split on equality between two distinct Venn regions
-    SETS_CARD_SPLIT_EQ,
-    // cycle of cardinalities, hence all sets have the same
-    SETS_CARD_CYCLE,
-    // two sets have the same cardinality
-    SETS_CARD_EQUAL,
-    SETS_CARD_GRAPH_EMP,
-    SETS_CARD_GRAPH_EMP_PARENT,
-    SETS_CARD_GRAPH_EQ_PARENT,
-    SETS_CARD_GRAPH_EQ_PARENT_2,
-    SETS_CARD_GRAPH_PARENT_SINGLETON,
-    // cardinality is at least the number of elements we already know
-    SETS_CARD_MINIMAL,
-    // negative members are part of the universe
-    SETS_CARD_NEGATIVE_MEMBER,
-    // all sets have non-negative cardinality
-    SETS_CARD_POSITIVE,
-    // the universe is a superset of every set
-    SETS_CARD_UNIV_SUPERSET,
-    // cardinality of the universe is at most cardinality of the type
-    SETS_CARD_UNIV_TYPE,
     //-------------------------------------- strings theory
     //-------------------- base solver
     // initial normalize singular
@@ -954,20 +931,6 @@ impl InferenceId {
         Self::SETS_SINGLETON_EQ,
         Self::SETS_UP_CLOSURE,
         Self::SETS_UP_CLOSURE_2,
-        Self::SETS_CARD_SPLIT_EMPTY,
-        Self::SETS_CARD_SPLIT_EQ,
-        Self::SETS_CARD_CYCLE,
-        Self::SETS_CARD_EQUAL,
-        Self::SETS_CARD_GRAPH_EMP,
-        Self::SETS_CARD_GRAPH_EMP_PARENT,
-        Self::SETS_CARD_GRAPH_EQ_PARENT,
-        Self::SETS_CARD_GRAPH_EQ_PARENT_2,
-        Self::SETS_CARD_GRAPH_PARENT_SINGLETON,
-        Self::SETS_CARD_MINIMAL,
-        Self::SETS_CARD_NEGATIVE_MEMBER,
-        Self::SETS_CARD_POSITIVE,
-        Self::SETS_CARD_UNIV_SUPERSET,
-        Self::SETS_CARD_UNIV_TYPE,
         Self::STRINGS_I_NORM_S,
         Self::STRINGS_I_CONST_MERGE,
         Self::STRINGS_I_CONST_CONFLICT,
@@ -1265,20 +1228,6 @@ impl InferenceId {
             Self::SETS_SINGLETON_EQ => "SETS_SINGLETON_EQ",
             Self::SETS_UP_CLOSURE => "SETS_UP_CLOSURE",
             Self::SETS_UP_CLOSURE_2 => "SETS_UP_CLOSURE_2",
-            Self::SETS_CARD_SPLIT_EMPTY => "SETS_CARD_SPLIT_EMPTY",
-            Self::SETS_CARD_SPLIT_EQ => "SETS_CARD_SPLIT_EQ",
-            Self::SETS_CARD_CYCLE => "SETS_CARD_CYCLE",
-            Self::SETS_CARD_EQUAL => "SETS_CARD_EQUAL",
-            Self::SETS_CARD_GRAPH_EMP => "SETS_CARD_GRAPH_EMP",
-            Self::SETS_CARD_GRAPH_EMP_PARENT => "SETS_CARD_GRAPH_EMP_PARENT",
-            Self::SETS_CARD_GRAPH_EQ_PARENT => "SETS_CARD_GRAPH_EQ_PARENT",
-            Self::SETS_CARD_GRAPH_EQ_PARENT_2 => "SETS_CARD_GRAPH_EQ_PARENT_2",
-            Self::SETS_CARD_GRAPH_PARENT_SINGLETON => "SETS_CARD_GRAPH_PARENT_SINGLETON",
-            Self::SETS_CARD_MINIMAL => "SETS_CARD_MINIMAL",
-            Self::SETS_CARD_NEGATIVE_MEMBER => "SETS_CARD_NEGATIVE_MEMBER",
-            Self::SETS_CARD_POSITIVE => "SETS_CARD_POSITIVE",
-            Self::SETS_CARD_UNIV_SUPERSET => "SETS_CARD_UNIV_SUPERSET",
-            Self::SETS_CARD_UNIV_TYPE => "SETS_CARD_UNIV_TYPE",
             Self::STRINGS_I_NORM_S => "STRINGS_I_NORM_S",
             Self::STRINGS_I_CONST_MERGE => "STRINGS_I_CONST_MERGE",
             Self::STRINGS_I_CONST_CONFLICT => "STRINGS_I_CONST_CONFLICT",

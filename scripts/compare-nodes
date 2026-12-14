@@ -3493,7 +3493,6 @@ def extended_rewriter_script(seed,count):
             if c < 7: return node("MULT",constant(t),sub(),t=t)
             if c == 7: return node("MULT",sub(),sub(),t=t)
             if c == 8: return node("APPLY_UF",functions["I"],sub(),t=t)
-            if c == 9: return node("SET_CARD",sub("ZI"),t=t)
             if c == 10: return node("BITVECTOR_UBV_TO_INT",sub("V2"),t=t) if rng.randrange(2) else node("TO_INTEGER",sub("R"),t=t)
             return g.draw(t,min(d,2))
         if t == "R":
@@ -5312,7 +5311,7 @@ def sets_rewriter_script(seed, count):
 
     def node(k, *args, keep=False):
         t = ("B" if k in ["EQUAL", "SET_MEMBER", "SET_SUBSET", "SET_IS_EMPTY", "SET_IS_SINGLETON"] else
-             "Z" + types[args[0]] if k == "SET_SINGLETON" else "I" if k == "SET_CARD" else
+             "Z" + types[args[0]] if k == "SET_SINGLETON" else
              types[args[0]][1:] if k == "SET_CHOOSE" else types[args[1]] if k in ["SET_INSERT", "ITE"] else types[args[0]])
         n = push(f"N {k} " + " ".join(map(str, args)), t, args, k, keep)
         lines.append(f"G {n} 1")
@@ -5391,7 +5390,7 @@ def sets_rewriter_script(seed, count):
             for lhs, rhs in [(single, other), (both, single), (empty, both)]:
                 named(node(kind, lhs, rhs), True)
         for set_term in [empty, single, both, sx, a]:
-            for kind in ["SET_CHOOSE", "SET_IS_EMPTY", "SET_IS_SINGLETON", "SET_CARD"]:
+            for kind in ["SET_CHOOSE", "SET_IS_EMPTY", "SET_IS_SINGLETON"]:
                 check(node(kind, set_term))
             for element in [x] + constants[et][:2]: check(node("SET_MEMBER", element, set_term))
             for card in [0, 1, 2, 4]: push(f"SN characteristic {set_term} {card}", s)
@@ -5422,7 +5421,7 @@ def sets_rewriter_script(seed, count):
         elif choice == 4: n = node(rng.choice(["EQUAL", "SET_SUBSET"]), a, b, keep=True)
         elif choice == 5: n = node("SET_SINGLETON", x, keep=True)
         elif choice == 6: n = node("SET_INSERT", x, a, keep=True)
-        elif choice == 7: n = node(rng.choice(["SET_CHOOSE", "SET_IS_EMPTY", "SET_IS_SINGLETON", "SET_CARD"]), a, keep=True)
+        elif choice == 7: n = node(rng.choice(["SET_CHOOSE", "SET_IS_EMPTY", "SET_IS_SINGLETON"]), a, keep=True)
         elif choice == 8: n = node("ITE", pick("B"), a, b, keep=True)
         else:
             els = rng.choices(constants[et], k=rng.randrange(6))

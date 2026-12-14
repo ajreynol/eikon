@@ -13,9 +13,7 @@ use eikon::theory::rewriter::Rewriter;
 use eikon::theory::sets::normal_form::NormalForm;
 use eikon::theory::sets::theory_sets_rewriter::TheorySetsRewriter;
 use eikon::theory::theory_id::*;
-use eikon::theory::theory_rewriter::{
-    REWRITE_AGAIN, REWRITE_DONE, TheoryRewriteCtx, TheoryRewriter,
-};
+use eikon::theory::theory_rewriter::{REWRITE_AGAIN, TheoryRewriteCtx, TheoryRewriter};
 use eikon::{EmptySet, Kind, Node, NodeManager, ProofRewriteRule, Rational};
 
 fn with_rewriter(f: impl FnOnce(&NodeManager, &TheorySetsRewriter, &Rewriter)) {
@@ -123,7 +121,7 @@ fn symbolic_set_identities_and_membership_expansion() {
 }
 
 #[test]
-fn insert_choice_predicates_and_opaque_cardinality() {
+fn insert_choice_and_predicates() {
     with_rewriter(|nm, sets, rr| {
         let tn = nm.mkSetType(&nm.integerType());
         let x = NodeManager::mkBoundVar("x", &nm.integerType());
@@ -160,12 +158,6 @@ fn insert_choice_predicates_and_opaque_cardinality() {
             rr.rewrite(&predicate),
             rr.rewrite(&nm.mkNode(Kind::EQUAL, (&a, &empty)))
         );
-        for n in [&empty, &singleton, &a] {
-            let card = nm.mkNode(Kind::SET_CARD, n);
-            assert_eq!(sets.postRewrite(&card).d_status, REWRITE_DONE);
-            assert_eq!(sets.postRewrite(&card).d_node, card);
-            assert_eq!(rr.rewrite(&card), card);
-        }
     });
 }
 

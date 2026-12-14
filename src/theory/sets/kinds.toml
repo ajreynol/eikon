@@ -95,13 +95,6 @@ children = 2
 comment  = "set obtained by inserting an element (first parameter) into a set (second parameter)"
 typerule = "::cvc5::internal::theory::sets::InsertTypeRule"
 
-[[kinds]]
-type     = "operator"
-name     = "SET_CARD"
-children = 1
-comment  = "set cardinality operator"
-typerule = "::cvc5::internal::theory::sets::CardTypeRule"
-
 # The operator choose returns an element from a given set.
 # If set A = {x}, then the term (choose A) is equivalent to the term x.
 # If the set is empty, then (choose A) is an arbitrary value.

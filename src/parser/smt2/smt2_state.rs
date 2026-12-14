@@ -712,7 +712,6 @@ impl<'a> Smt2State<'a> {
             self.addOperator(Kind::SET_MEMBER, "set.member");
             self.addOperator(Kind::SET_SINGLETON, "set.singleton");
             self.addOperator(Kind::SET_INSERT, "set.insert");
-            self.addOperator(Kind::SET_CARD, "set.card");
             self.addOperator(Kind::SET_CHOOSE, "set.choose");
             self.addOperator(Kind::SET_IS_EMPTY, "set.is_empty");
             self.addOperator(Kind::SET_IS_SINGLETON, "set.is_singleton");

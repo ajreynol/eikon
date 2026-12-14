@@ -70,6 +70,10 @@ developer finds everything else where cvc5 has it. In detail:
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
   codatatypes, likewise (`--datatypes-exp` is expert;
   [cvc5-changes.md](cvc5-changes.md#codatatypes-get-past-safe-mode));
+  set cardinality (`set.card` and the sets solver's cardinality extension),
+  likewise (`--sets-card-exp` is expert), which cvc5's bounded integers
+  build all the same
+  ([cvc5-changes.md](cvc5-changes.md#bounded-integers-build-setcard-in-safe-mode));
   and code that only the libraries the safe build lacks reach (libpoly:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
   normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
@@ -149,8 +153,10 @@ developer finds everything else where cvc5 has it. In detail:
   name that names a disabled theory or extension (`FP`, `FF`, the prefixes
   `SEP_` and `HO_`, cardinality constraints `C`) is not a logic name in
   eikon, and `set-logic` refuses it as it refuses junk, although the safe
-  binary accepts the name and checks the terms it sees (decided by the
-  maintainer, 2026-12-14: no trace of what safe mode excludes). So eikon
+  binary accepts the names `FP`, `FF` and `SEP_` and checks the terms it
+  sees (decided by the maintainer, 2026-12-14: no trace of what safe mode
+  excludes, and cvc5 should refuse them too;
+  [cvc5-changes.md](cvc5-changes.md#safe-mode-accepts-logic-names-of-the-theories-it-disables)). So eikon
   refuses seven regressions of regress0 that cvc5 answers, whose logic
   names (`AUFBVFPDTNIRA`, `QF_FFDT`, ...) name a disabled theory that their
   terms do not use; compare-regress lists them as expected. Comparisons
@@ -160,7 +166,7 @@ developer finds everything else where cvc5 has it. In detail:
   term layer excludes transcendental operators.
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
-  `set.card` (bounded integers under finite model finding), `int.pow2`,
+  `int.pow2`,
   `int.ispow2` and `int.log2` (the RARE rewrites of bit-vectors, and of UF
   for `int.pow2`), array constants (models), `HO_APPLY` and function
   constants, and pools (`:pool` annotations need no `declare-pool`).
@@ -1227,7 +1233,8 @@ Below whole runs, the components are compared one by one:
   (`src/theory/sets/theory_sets_rewriter.{h,cpp}`) and the remaining normal-form
   helpers (`src/theory/sets/normal_form.h`). The constructor fixes cardinality
   and relation rewriting off, as `TheorySets` does after safe-mode defaults.
-  Internally introduced `SET_CARD` terms are retained and left unchanged.
+  Set cardinality is deleted ("Safe mode decides the scope"), so there is
+  no `SET_CARD` case.
   The excluded relation, complement, comprehension and function-taking
   operators and their helpers are not ported.
   This mode enables the scalar and array rewriters too, and compares pre/post
@@ -1776,11 +1783,11 @@ with cvc5's parser and term classes (`rw_parser.py`, `node.py`, `rule.py`,
 [include/cvc5/cvc5_proof_rule.rs](../include/cvc5/cvc5_proof_rule.rs) (a
 template, as cvc5's header is), and their names in the printer of
 [src/api/cpp/cvc5_proof_rule_template.rs](../src/api/cpp/cvc5_proof_rule_template.rs).
-Of cvc5's expert RARE files, eikon has sets/rewrites-card, as bounded
-integers build `set.card`, and leaves out arith/rewrites-transcendentals and
-bags/rewrites, so the safe build's 485 RARE rules are 469 in eikon, in cvc5's
+eikon leaves out cvc5's expert RARE files (arith/rewrites-transcendentals,
+sets/rewrites-card and bags/rewrites), whose rules are about what safe mode
+excludes, so the safe build's 485 RARE rules are 465 in eikon, in cvc5's
 order (compare-generated). `node.py` and `rw_parser.py` leave out the
-operators and sorts that only those two files use.
+operators and sorts that only those files use.
 
 The build runs Python 3.11 or later, or an older Python with the `tomli`
 package, and the `pyparsing` package, as cvc5's does; set `PYTHON` to

@@ -3,7 +3,10 @@
 //! This class manages integer bounds for quantifiers.
 //!
 //! Not yet ported: all but the two static methods that mark a quantified
-//! formula as internal, which strings use.
+//! formula as internal, which strings use. When it is, a variable bounded by
+//! a set membership keeps the set as its range, without `set.card`, which
+//! eikon does not have (docs/cvc5-changes.md, "Bounded integers build
+//! `set.card` in safe mode").
 
 use crate::expr::node::Node;
 use crate::expr::node_manager::NodeManager;

@@ -356,7 +356,6 @@ impl Smt2Printer {
             Kind::SET_TYPE => return "Set".into(),
             Kind::SET_SINGLETON => return "set.singleton".into(),
             Kind::SET_INSERT => return "set.insert".into(),
-            Kind::SET_CARD => return "set.card".into(),
             Kind::SET_CHOOSE => return "set.choose".into(),
             Kind::SET_IS_EMPTY => return "set.is_empty".into(),
             Kind::SET_IS_SINGLETON => return "set.is_singleton".into(),

@@ -192,9 +192,6 @@ impl TheoryRewriter for TheorySetsRewriter {
                     return RewriteResponse::new(REWRITE_DONE, newNode);
                 }
             }
-            // Safe mode fixes d_cardEnabled to false, including for set.card
-            // terms introduced internally by bounded integer reasoning.
-            Kind::SET_CARD => return RewriteResponse::new(REWRITE_DONE, Node::from(node)),
             Kind::SET_CHOOSE => {
                 if node[0].getKind() == Kind::SET_SINGLETON {
                     return RewriteResponse::new(REWRITE_AGAIN, Node::from(&node[0][0]));

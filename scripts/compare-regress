@@ -57,7 +57,7 @@ EXPECTED = {
 # Inputs whose logic name names a theory safe mode disables, without a term
 # of it: cvc5 answers, eikon refuses the logic name (porting.md, "Logic
 # names").
-EXPECTED.update({f: "its logic name names a disabled theory (porting.md, \"Logic names\")" for f in [
+EXPECTED.update({f: "its logic name names a disabled theory (cvc5-changes.md, \"Safe mode accepts logic names of the theories it disables\")" for f in [
     "regress0/arith/issue9427-cdiv-neg.smt2",
     "regress0/bv/issue9415-bv2nat.smt2",
     "regress0/datatypes/proj-issue752-ipc.smt2",

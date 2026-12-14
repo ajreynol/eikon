@@ -13,7 +13,7 @@ before they are compared, so that the rest must agree, in cvc5's order.
 Likewise eikon has no options modules for the theories safe mode disables
 (OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
 must the public tables of the options it has (options_public). eikon's
-RARE rules are cvc5's without those of two expert RARE files
+RARE rules are cvc5's without those of the expert RARE files
 (RARE_FILES_LEFT_OUT), which mkrewrites.py writes into the
 ProofRewriteRule enum and its printer.
 
@@ -97,10 +97,10 @@ def left_out():
 # What eikon leaves out: set by main.
 LEFT_OUT = set()
 
-# The RARE files eikon leaves out: those of REWRITES_FILES_EXPERT in cvc5's
-# src/CMakeLists.txt whose rules are about what safe mode excludes
-# (build.rs, REWRITES_FILES_EXPERT).
-RARE_FILES_LEFT_OUT = ("arith/rewrites-transcendentals", "bags/rewrites")
+# The RARE files eikon leaves out: REWRITES_FILES_EXPERT of cvc5's
+# src/CMakeLists.txt, whose rules are about what safe mode excludes
+# (build.rs, REWRITES_FILES).
+RARE_FILES_LEFT_OUT = ("arith/rewrites-transcendentals", "sets/rewrites-card", "bags/rewrites")
 
 
 def rare_left_out():
@@ -674,7 +674,7 @@ def main():
 
     # ProofRewriteRule, as mkrewrites.py fills the header and the printer:
     # the custom identifiers are ported incrementally, in the header's order;
-    # the RARE rules are cvc5's, in its order, without those of two expert
+    # the RARE rules are cvc5's, in its order, without those of the expert
     # RARE files (RARE_FILES_LEFT_OUT).
     rs = read(os.path.join(out, "include", "cvc5", "cvc5_proof_rule.rs"))
     hdr = read(os.path.join(CVC5_BUILD, "include", "cvc5", "cvc5_proof_rule.h"))
@@ -780,7 +780,7 @@ def main():
 
     # The inferences, whose numbers proofs store, and the resources: all but
     # those of what safe mode excludes, and the resources that nothing spends.
-    excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|MAP|FILTER)|QUANTIFIERS_ORACLE|UF_HO|QUANTIFIERS_HO)_\w+"
+    excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|CARD|MAP|FILTER)|QUANTIFIERS_ORACLE|UF_HO|QUANTIFIERS_HO)_\w+"
                           r"|QUANTIFIERS_INST_E_MATCHING_HO|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
     def members(text, start, end):
         """Those of an enumeration with braces in its comments, or whose names
