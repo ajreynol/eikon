@@ -225,6 +225,18 @@ does. Don't print the "already its current value" remark for an option that
 Eikon rejects higher-order and cardinality constraint logic names when it
 parses them. Those diagnostics omit the unusable option hints. The other
 messages will follow the same convention as their checks are ported.
+TheoryUF's own errors also suggest what safe mode refuses: "Try adding the
+logic prefix HO_." for function terms and higher-order applications
+([ppRewrite](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L253-L283),
+[preRegisterTerm](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L323-L331),
+[default case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L383-L389)),
+and "Try using a logic containing "UFC"." for an asserted cardinality
+constraint
+([notifyFact](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L215-L227)).
+On the inputs we tried, the parser rejects first (`->` is not a type,
+`fmf.card` is not declared, and equality of functions needs `HO_`), so the
+safe build does not print them from SMT-LIB. eikon's TheoryUF keeps the
+reasons and omits the hints.
 
 ## Kinds that nothing builds
 
@@ -1491,6 +1503,12 @@ equalities above and what they are rewritten to under the same values.
   `ModelBasisAttribute` describes no caller. eikon leaves all of these out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.h#L80-L135) · [`setValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L35-L63) · [`update`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L111-L127) · [`debugPrint`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L210-L248) · [The caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L793-L840)
 
+- `TheoryUF::d_true` is set in the constructor and never read, and the
+  private overload `TheoryUF::explain(TNode literal, Node& exp)` is never
+  called; the public `explain` goes through the inference manager. eikon
+  leaves both out.
+  [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L61) · [`explain`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L410-L426)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
@@ -1517,8 +1535,9 @@ debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
 `ProofCnfStream::convertAndAssert`, MiniSat's removal of satisfied
 original clauses, SimpSolver's asymmetric branching, implication check,
 substitution, overloads and counters, `Theory::d_decManager`,
-OutputChannel's default constructors and `d_name`, `RepSet::toStream`, and
-the parts of UfModelTree above.
+OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
+the parts of UfModelTree above, and `TheoryUF::d_true` and its private
+`explain`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,

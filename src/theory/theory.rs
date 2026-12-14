@@ -15,9 +15,7 @@
 //! channel (tracing is not ported).
 //!
 //! Not yet ported, as what they reach is not: the quantifiers engine
-//! (`d_quantEngine`, `setQuantifiersEngine`, `getQuantifiersEngine`) and the
-//! model (`collectModelInfo`, `collectAssertedTermsForModel`,
-//! `collectModelValues`, `postProcessModel`).
+//! (`d_quantEngine`, `setQuantifiersEngine`, `getQuantifiersEngine`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -45,6 +43,7 @@ use crate::theory::output_channel::OutputChannel;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory_id::*;
 use crate::theory::theory_inference_manager::TheoryInferenceManager;
+use crate::theory::theory_model::TheoryModel;
 use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::theory_state::TheoryState;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
@@ -590,6 +589,31 @@ pub trait Theory {
     //--------------------------------- end check
 
     //--------------------------------- collect model info
+    /// Get all relevant information in this theory regarding the current
+    /// model.  This should be called after a call to check( FULL_EFFORT )
+    /// for all theories with no conflicts and no lemmas added.
+    ///
+    /// This method returns true if and only if the equality engine of m is
+    /// consistent as a result of this call.
+    ///
+    /// The standard method for collectModelInfo computes the relevant terms,
+    /// asserts the theory's equality engine to the model (if necessary) and
+    /// then calls computeModelValues.
+    ///
+    /// TODO (project #39): this method should be non-virtual, once all theories
+    /// conform to the new standard, delete, move to model manager distributed.
+    fn collectModelInfo(&self, m: &dyn TheoryModel, termSet: &BTreeSet<Node>) -> bool {
+        // if we are using an equality engine, assert it to the model
+        if let Some(ee) = self.Theory_data().equalityEngine()
+            && !termSet.is_empty()
+            && !m.assertEqualityEngine(&ee, Some(termSet))
+        {
+            return false;
+        }
+        // now, collect theory-specific value assigments
+        self.collectModelValues(m, termSet)
+    }
+
     /// Compute terms that are not necessarily part of the assertions or
     /// shared terms that should be considered relevant, add them to termSet.
     fn computeRelevantTerms(&self, _termSet: &mut BTreeSet<Node>) {
@@ -624,6 +648,23 @@ pub trait Theory {
         }
     }
 
+    /// Same as above, using the irrelevant model kinds for irrKinds.
+    fn collectAssertedTermsForModel(
+        &self,
+        termSet: &mut BTreeSet<Node>,
+        includeShared: Option<bool>,
+    ) {
+        let includeShared = includeShared.unwrap_or(true);
+        // use the irrelevant model kinds from the theory state
+        let model = self
+            .Theory_data()
+            .theoryState()
+            .getModel()
+            .expect("a theory state without a model");
+        let irrKinds = model.getIrrelevantKinds().clone();
+        self.collectAssertedTerms(termSet, includeShared, &irrKinds);
+    }
+
     /// Helper function for collectAssertedTerms, adds all subterms
     /// belonging to this theory to termSet.
     fn collectTerms(&self, n: &TNode, termSet: &mut BTreeSet<Node>, irrKinds: &BTreeSet<Kind>) {
@@ -650,6 +691,16 @@ pub trait Theory {
             }
         }
     }
+
+    /// Collect model values, after equality information is added to the model.
+    /// The argument termSet is the set of relevant terms returned by
+    /// computeRelevantTerms.
+    fn collectModelValues(&self, _m: &dyn TheoryModel, _termSet: &BTreeSet<Node>) -> bool {
+        true
+    }
+
+    /// if theories want to do something with model after building, do it here
+    fn postProcessModel(&self, _m: &dyn TheoryModel) {}
     //--------------------------------- end collect model info
 
     //--------------------------------- preprocessing
@@ -1085,6 +1136,14 @@ impl Theory_data {
 
     pub(crate) fn equalityEngine(&self) -> Option<Rc<EqualityEngine>> {
         self.d_equalityEngine.borrow().as_ref().map(Pointer::get)
+    }
+
+    /// The equality engine, which must have been set: cvc5 dereferences
+    /// `d_equalityEngine` where the theory knows it has one.
+    pub(crate) fn ee(&self) -> Rc<EqualityEngine> {
+        let ee = self.equalityEngine();
+        Assert!(ee.is_some());
+        ee.expect("a theory without an equality engine")
     }
 
     pub(crate) fn theoryStateOpt(&self) -> Option<Rc<dyn TheoryState>> {
