@@ -2447,3 +2447,77 @@ that reads the responses gets the table first.
 Write the table to `verbose(1)`, or leave it out. `SimpSolver` prints in
 the same way. eikon does not print it. Verbose output is not compared,
 and eikon writes nothing of MiniSat's to standard output.
+
+## MiniSat keeps queued lemmas across a user pop
+
+While MiniSat searches, `addClause_` queues each new clause in `lemmas`,
+and `updateLemmas` adds the queue at the next `propagate`. A restart can
+leave lemmas in the queue. It backtracks to level 0, which reregisters
+literals with the theories, and notifies the restart. Then `solve_` stops if
+the budget is spent. `Solver::pop` removes the popped level's clauses and
+variables (`resizeVars`) but not the queue. A lemma queued during a
+`check-sat` can then refer to variables that no longer exist, and
+`updateLemmas` adds it at the next solve.
+[Queue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L450-L463) · [Restart](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1618-L1628) · [Budget](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1761-L1767) · [`Solver::pop`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1944-L1994) · [`updateLemmas`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1996-L2140)
+
+We found no input that reaches this in the safe build. Only arithmetic
+implements `notifyRestart`, and it sends no lemma. The lemmas a theory sends
+when a term is preregistered (strings' `RE_EQ_ELIM` equivalence and constant
+sequence purification, sets' `set.choose` axiom, quantifier preregistration)
+are cached for the user context. Reregistration after a backtrack sends
+them again, and the cache drops them. Any theory that sends a fresh lemma
+from `preRegisterTerm` or `notifyRestart` would reach it.
+[`notifyBacktrack`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L87-L121) · [`notifyRestart`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L4777-L4789) · [Lemma cache](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_inference_manager.cpp#L561-L570)
+
+To show what follows, we drove the safe build's objects from C++. We set
+MiniSat's `minisat_busy` around one `addClause_` call, as the restart
+leaves it, with options `incremental`, `sat-solver=minisat` and
+`simplification=none`:
+
+```
+(set-logic QF_UF)
+(declare-const a Bool) (declare-const b Bool)
+(assert (or a b))
+(check-sat)
+(push 1)
+(declare-const p Bool) (declare-const q Bool)
+(assert (or p q))
+(check-sat)
+; reset the trail, then queue (or (not p) (not q)) while busy
+(pop 1)
+(push 1)
+(declare-const r Bool) (declare-const t Bool)
+(assert (and r t))
+(check-sat)
+```
+
+It printed, with variables numbered as in MiniSat (`@` gives the level):
+
+```
+before pop: 6 variables, 1 queued lemma over variables 4 and 5
+after pop: 4 variables, 1 queued lemma over variables 4 5
+sat
+trail: 0@0 -1@0 4@0 -5@0 5@0 -2@1 3@1
+r is variable 4, t is variable 5
+removable clause: -5 -4
+```
+
+After the pop, `r` takes variable 4. Adding the unit `r` runs
+`propagate`, which first adds the queued lemma. Variable 5 does not exist
+yet, but the lemma propagates `(not 5)`. `uncheckedEnqueue` writes past the
+end of `assigns`, since `vec::operator[]` checks no bounds. `t` then takes
+variable 5, `newVar` resets its value, and the unit `t` goes on the trail.
+The trail holds both `t` and `(not t)` at level 0. The lemma about `p` and
+`q` stays as the clause `(or (not r) (not t))`. The answer `sat` happens to
+be right.
+[`vec::operator[]`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/mtl/Vec.h#L124-L125)
+
+**Suggested change**
+
+In `Solver::pop`, drop the queued lemmas that mention a variable the pop
+removes. They were sent in the popped user context, whose lemma caches are
+popped too, so a theory sends again any lemma that still matters. Or, if
+the queue is meant to be empty there, assert it and empty it before
+`solve_` returns. eikon drops the queued lemmas whose clause level is above
+the popped level, which include every one that mentions a removed
+variable (`Solver::pop`).

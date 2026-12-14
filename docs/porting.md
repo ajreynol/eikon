@@ -285,6 +285,9 @@ how the comparisons treat them:
   writes its progress table to standard output"). A comparison of whole runs
   with a verbosity above 0 and MiniSat must drop those lines from cvc5's
   output; no comparison runs whole solves yet.
+- A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
+  keeps queued lemmas across a user pop"). No input is known to reach the
+  difference in the safe build.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.

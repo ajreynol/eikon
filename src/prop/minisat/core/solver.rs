@@ -1527,6 +1527,9 @@ impl Solver {
         self.theory.truncate(scope.nvars);
         self.polarity.truncate(scope.nvars);
         self.seen.truncate(scope.nvars);
+        // cvc5 keeps the whole queue, so a lemma can refer to variables the
+        // pop removes (docs/cvc5-changes.md, "MiniSat keeps queued lemmas
+        // across a user pop"). eikon drops those above the popped level.
         self.lemmas.retain(|lemma| lemma.level <= level);
         self.model.clear();
         self.d_conflict.clear();
