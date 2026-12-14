@@ -191,8 +191,9 @@ the arithmetic extensions (`--arith-exp`,
 [theory_arith.cpp:137-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L137-L144)),
 set cardinality (`--sets-card-exp`) and relations (`--rels-exp`,
 [theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L212-L237)).
-In those cases `IllegalChecker` rejects the input first, so the hint is not
-printed.
+In those cases `IllegalChecker` usually rejects the input first, so the
+hint is not printed. It does not on the paths of "Safe mode checks the
+assertions before global definitions join them".
 
 `IllegalChecker` itself suggests the `HO_` logic prefix when it rejects a
 function term in first-order logic. The prefix is unavailable in safe mode.
@@ -2572,3 +2573,132 @@ rewritten terms, which always carry the ascription, nothing changes.
 `DT_CONS_EQ` has the same operator test and returns null for such a pair,
 which only loses a rewrite. eikon compares the indices, and the comparison
 links cvc5 with this change (`scripts/compare-nodes`, `CORRECTED`).
+
+## A SyGuS assertion of an equality skips the free-variable check
+
+Run the pinned safe build on this SyGuS file:
+
+```
+(set-logic LIA)
+(synth-fun f ((y Int)) Int)
+(declare-var x Int)
+(assert (= x 0))
+(constraint (= (f x) x))
+(check-synth)
+```
+
+It prints `(define-fun f ((y Int)) Int 0)`. That is not a solution: the
+constraint holds for every `x`, and `x` is not fixed by `(assert (= x 0))`.
+With `(assert (= 0 x))`, with `(assert (> x 0))`, or with `--incremental`,
+it prints `(error "Cannot process assertion with free variable. Perhaps you
+meant `constraint` instead of `assert`?")`. With `(assert (= x 1))` and
+`(assert (= x 2))` it prints `infeasible`, although `f(y) = y` is a
+solution.
+
+Outside incremental mode, `Assertions::addFormula` treats an equality whose
+left side is a variable as a possible definition. If it is not one, it
+returns early. That return skips the free-variable check at the end of the
+function, which is what refuses `assert` over a `declare-var`. The
+assertion stays in the list, and the variable is solved for as if it were a
+constant.
+[Shortcut](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L121-L134) · [Free-variable check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L262-L288)
+
+**Suggested change**
+
+Run the free-variable check before that early return. Do not move the whole
+check ahead of the shortcut: a SyGuS `define-fun` may use a `declare-var`,
+which the substitution then replaces, and the safe build accepts that
+today. eikon checks before returning (`Assertions::addFormula`). It keeps
+only the message for assertions: every definition becomes a substitution,
+so the message for a definition with a free variable cannot be reached.
+
+## Safe mode checks the assertions before global definitions join them
+
+Run the pinned safe build with `--global-declarations` on
+
+```
+(set-logic ALL)
+(declare-const x Real)
+(define-fun g () Real (exp x))
+(assert (distinct g g))
+(check-sat)
+```
+
+It prints `unsat`. Without the option it prints `(error "Logic restricted in
+safe mode. Cannot handle assertion with term of kind exp in this
+configuration.")`. With `(define-fun g () Int (int.pow2 y))` and
+`(assert (= x g))` it prints `sat`. With an array constant in a definition,
+and with `--incremental`, the first `check-sat` answers `unsat` and the
+second refuses the same input (`STORE_ALL`).
+
+`SmtDriver::checkSat` calls `IllegalChecker::checkAssertions` after setting
+the assumptions. Global definitions enter the assertion list later, in
+`Assertions::refresh`, which `getNextAssertionsInternal` calls when
+preprocessing starts. The checker covers only the assertions it has not
+seen, counted before the refresh. The next `check-sat` sees the definitions.
+`SmtDriver::refreshAssertions` preprocesses without any check. It serves
+`get-timeout-core`, `get-interpolant`, `get-abduct`, `simplify` with
+substitutions, and `push`:
+
+```
+(set-logic ALL)
+(set-option :produce-unsat-cores true)
+(declare-const x Int)
+(assert (! (= x (int.pow2 3)) :named A1))
+(assert (! (= x 9) :named A2))
+(get-timeout-core)
+```
+
+prints `unsat` and the core `(A1 A2)`, where `check-sat` refuses the input.
+Through these paths, the hints of "Safe-mode errors suggest options that
+safe mode refuses" are printed. That entry says `IllegalChecker` prevents
+them: `(define-fun g () Int (int.pow2 y))` with `(assert (> g 5))` under
+`--global-declarations` prints `... not available in this configuration,
+try --arith-exp.`
+[Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L60-L67) · [Refresh](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L198-L215) · [Global definitions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L50-L61) · [Checked range](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L178-L236)
+
+**Suggested change**
+
+Call the checker after `refresh`, in `getNextAssertionsInternal`, so that
+`refreshAssertions` checks too. eikon has ported `Assertions` and
+`IllegalChecker` as they are, but not `SmtDriver` yet. It will check there.
+
+## `simplify` and `get-value` accept operators safe mode refuses
+
+`IllegalChecker` sees only assertions. In the pinned safe build,
+`(simplify (^ 2 3))` prints `(^ 2 3)`. Terms with `exp`, `sqrt`, `sin`,
+`(_ iand 4)`, `match`, `rel.transpose` and `set.card` also come back
+unchanged. After
+`(check-sat)` with `:produce-models`,
+`(get-value ((^ 2 3) ((_ iand 4) 3 5) (int.log2 8)))` prints
+`(((^ 2 3) (^ 2 3)) (((_ iand 4) 3 5) ((_ iand 4) 3 5)) ((int.log2 8) 3))`.
+The first two are not values.
+
+**Suggested change**
+
+Check the terms of `simplify`, `get-value` and the other commands that take
+terms, as assertions are checked. eikon has deleted most of these kinds, so
+it refuses them when it reads them. It has not ported `simplify` or
+`get-value` yet.
+
+## Excluded sorts get past safe mode inside constants
+
+`IllegalChecker::checkInternal` collects the component types of variables
+only. A sort that safe mode disables gets through inside a constant of
+another sort. In the pinned safe build:
+
+- `(assert (= (seq.len (as seq.empty (Seq RoundingMode))) 1))` gives `unsat`.
+- `(declare-const i Int)` and
+  `(assert (= (seq.len (seq.unit (seq.nth (as seq.empty (Seq RoundingMode)) i))) 1))`
+  give `sat`, with a term of sort `RoundingMode` in the assertion.
+- `(Seq (Bag Int))` and `(Set (_ FiniteField 3))` in the same way give
+  `sat` and `unsat`.
+
+`(declare-const r RoundingMode)` with `(assert (= r RNE))` is refused, by
+the kind of `RNE`.
+[Types of variables](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L288-L300)
+
+**Suggested change**
+
+Collect the component types of every term's type, not only of variables.
+eikon has deleted these sorts, so it refuses them when it reads them.

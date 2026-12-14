@@ -729,3 +729,31 @@ fn rewrite_method_ids_preserve_default_arguments_and_evaluate() {
     args[3] = nm.mkConstInt(&Rational::from(14));
     assert_eq!(getMethodIds(&args, 1), None);
 }
+
+#[test]
+fn sygus_assertion_of_an_equality_is_checked_for_free_variables() {
+    // docs/cvc5-changes.md, "A SyGuS assertion of an equality skips the
+    // free-variable check": cvc5 accepts `(assert (= x 0))` over a declare-var.
+    let nm = NodeManager::new();
+    let mut opts = Options::default();
+    opts.write_base().inputLanguage = eikon::options::language::Language::LANG_SYGUS_V2;
+    // The binary reads a file non-incrementally, where the shortcut applies.
+    opts.write_base().incrementalSolving = false;
+    let env = Env::new(&nm, Some(&opts));
+    env.finishInit(None);
+    let mut assertions = Assertions::new(&env);
+    let x = NodeManager::mkBoundVar("x", &nm.integerType());
+    let zero = nm.mkConstInt(&Rational::from(0));
+    for formula in [x.eqNode(&zero), zero.eqNode(&x)] {
+        let error = catch(|| assertions.assertFormula(&formula)).unwrap_err();
+        assert!(
+            error
+                .get::<eikon::base::modal_exception::ModalException>()
+                .is_some()
+        );
+    }
+    // A definition over a declare-var becomes a substitution, as in cvc5.
+    let g = NodeManager::mkDummySkolem("g", &nm.integerType(), None);
+    assertions.addDefineFunDefinition(g.eqNode(&x), false);
+    assert_eq!(env.getTopLevelSubstitutions().get().apply(&g, None), x);
+}

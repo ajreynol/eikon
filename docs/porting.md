@@ -60,7 +60,10 @@ developer finds everything else where cvc5 has it. In detail:
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
-  logic); oracles, whose option `--oracles` is expert; the extended set
+  logic; cvc5 lets some through `simplify`, `get-value` and global
+  definitions, see
+  [cvc5-changes.md](cvc5-changes.md#simplify-and-get-value-accept-operators-safe-mode-refuses));
+  oracles, whose option `--oracles` is expert; the extended set
   operators `set.universe`, `set.complement` and `set.comprehension`, which
   safe mode means to exclude (`--sets-exp` is expert) although cvc5 lets
   some inputs with them through
@@ -288,6 +291,10 @@ how the comparisons treat them:
 - A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
   keeps queued lemmas across a user pop"). No input is known to reach the
   difference in the safe build.
+- A SyGuS assertion `(= x t)` over a `declare-var` is refused for its free
+  variable outside incremental mode too ("A SyGuS assertion of an equality
+  skips the free-variable check"). cvc5 solves for `x` as for a constant
+  and can print a wrong solution.
 - `utils::checkClash` compares constructor indices, so a parametric
   constructor does not clash with its own ascription ("A parametric
   constructor clashes with its own ascription"). The comparison links the

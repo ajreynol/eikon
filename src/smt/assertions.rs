@@ -1,6 +1,8 @@
 //! Port of src/smt/assertions.{h,cpp}.
 //! Safe mode uses first-order logic and quantified proofs of definitions.
-//! Recursive definitions are excluded and tracing is omitted.
+//! Recursive definitions are excluded and tracing is omitted, and so is the
+//! message for a definition with a free variable, which every definition
+//! avoids by becoming a substitution.
 
 use std::rc::Rc;
 
@@ -115,6 +117,11 @@ impl Assertions {
             let tsm = env.getTopLevelSubstitutions();
             let isLambda = n[1].getKind() == Kind::LAMBDA;
             if !isFunDef && (tsm.get().hasSubstitution(&n[0]) || !isLambda) {
+                // cvc5 returns here before its free-variable check, so a
+                // SyGuS `(assert (= x 0))` over a declare-var is solved as a
+                // constraint on a constant (docs/cvc5-changes.md, "A SyGuS
+                // assertion of an equality skips the free-variable check").
+                Self::checkFreeVariables(n, maybeHasFv);
                 return;
             }
 
@@ -211,13 +218,17 @@ impl Assertions {
             return;
         }
 
+        Self::checkFreeVariables(n, maybeHasFv);
+    }
+
+    /// Refuse an assertion with a free variable. A definition always takes
+    /// the substitution above, so cvc5's message for a definition with a free
+    /// variable is not kept.
+    fn checkFreeVariables(n: &Node, maybeHasFv: bool) {
         if maybeHasFv && hasFreeVar(n) {
-            let message = if isFunDef {
-                "Cannot process function definition with free variable."
-            } else {
+            throw!(ModalException::new(
                 "Cannot process assertion with free variable. Perhaps you meant `constraint` instead of `assert`?"
-            };
-            throw!(ModalException::new(message));
+            ));
         }
     }
 
