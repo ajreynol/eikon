@@ -1554,6 +1554,10 @@ equalities above and what they are rewritten to under the same values.
   format, which `--proof-format-mode` reaches; the option is expert).
   [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L997)
 
+- The local `orig` in `ExpandDefs::expandDefinitions` is declared and never
+  read. eikon leaves it out.
+  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/expand_definitions.cpp#L43)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`;
@@ -1588,7 +1592,8 @@ the parts of UfModelTree above, `TheoryUF::d_true` and its private
 `TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
 the two unused vectors of `TheoryEngine::conflict`,
 `PreprocessingPassContext::printSubstitution`, the vector `toProcess` of
-`StaticLearning::applyInternal` and, with the converter, `ctnp`.
+`StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`
+and, with the converter, `ctnp`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
