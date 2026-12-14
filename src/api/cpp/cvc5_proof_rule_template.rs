@@ -98,6 +98,8 @@ impl ProofRule {
             Self::FALSE_ELIM => "FALSE_ELIM",
             Self::HO_CONG => "HO_CONG",
             Self::UBV_TO_INT_RANGE => "UBV_TO_INT_RANGE",
+            Self::BV_POLY_NORM => "BV_POLY_NORM",
+            Self::BV_POLY_NORM_EQ => "BV_POLY_NORM_EQ",
             Self::SKOLEM_INTRO => "SKOLEM_INTRO",
             Self::INSTANTIATE => "INSTANTIATE",
             Self::ALPHA_EQUIV => "ALPHA_EQUIV",
@@ -106,6 +108,8 @@ impl ProofRule {
             Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
             Self::CONCAT_LPROP => "CONCAT_LPROP",
             Self::CONCAT_CPROP => "CONCAT_CPROP",
+            Self::ARITH_POLY_NORM => "ARITH_POLY_NORM",
+            Self::ARITH_POLY_NORM_REL => "ARITH_POLY_NORM_REL",
             Self::UNKNOWN => "UNKNOWN",
         }
     }

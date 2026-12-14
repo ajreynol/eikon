@@ -30,6 +30,11 @@ pub enum TrustId {
     SUBS_MAP,
     SUBS_EQ,
     STRINGS_PP_STATIC_REWRITE,
+    /// A rewrite required for showing a macro theory rewrite
+    MACRO_THEORY_REWRITE_RCONS,
+    /// A rewrite required for showing a macro theory rewrite that should not
+    /// require the use of theory rewrites to prove.
+    MACRO_THEORY_REWRITE_RCONS_SIMPLE,
     UNKNOWN_PREPROCESS,
     UNKNOWN_PREPROCESS_LEMMA,
 }
@@ -49,6 +54,8 @@ impl TrustId {
         Self::SUBS_MAP,
         Self::SUBS_EQ,
         Self::STRINGS_PP_STATIC_REWRITE,
+        Self::MACRO_THEORY_REWRITE_RCONS,
+        Self::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
         Self::UNKNOWN_PREPROCESS,
         Self::UNKNOWN_PREPROCESS_LEMMA,
     ];
@@ -68,6 +75,8 @@ impl TrustId {
             Self::SUBS_MAP => "SUBS_MAP",
             Self::SUBS_EQ => "SUBS_EQ",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
+            Self::MACRO_THEORY_REWRITE_RCONS => "MACRO_THEORY_REWRITE_RCONS",
+            Self::MACRO_THEORY_REWRITE_RCONS_SIMPLE => "MACRO_THEORY_REWRITE_RCONS_SIMPLE",
             Self::UNKNOWN_PREPROCESS => "UNKNOWN_PREPROCESS",
             Self::UNKNOWN_PREPROCESS_LEMMA => "UNKNOWN_PREPROCESS_LEMMA",
         }

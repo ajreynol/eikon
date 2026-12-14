@@ -206,6 +206,7 @@ histogram_integral!(
     crate::theory::strings::rewrites::Rewrite,
     crate::util::resource_manager::Resource,
     crate::ProofRule,
+    crate::ProofRewriteRule,
 );
 
 /// Holds the data for a histogram. We assume the type to be (convertible to)

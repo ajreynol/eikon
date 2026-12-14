@@ -1,4 +1,5 @@
 //! src/rewriter.
+pub mod basic_rewrite_rcons;
 pub mod rewrite_db;
 pub mod rewrite_db_term_process;
 pub mod rewrite_proof_rule;

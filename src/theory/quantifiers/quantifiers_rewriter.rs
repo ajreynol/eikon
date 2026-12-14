@@ -1033,7 +1033,9 @@ impl QuantifiersRewriter {
         let mut args: Vec<Node> = f[0].begin().map(Node::from).collect();
         let mut n = Node::from(&f[1]);
         match computeOption {
-            COMPUTE_ELIM_SYMBOLS => n = TheoryBoolRewriter::computeNnfNorm(self.nodeManager(), &n),
+            COMPUTE_ELIM_SYMBOLS => {
+                n = TheoryBoolRewriter::computeNnfNorm(self.nodeManager(), &n, None)
+            }
             COMPUTE_AGGRESSIVE_MINISCOPING => return self.computeAggressiveMiniscoping(&args, &n),
             COMPUTE_PROCESS_TERMS => n = self.computeProcessTerms(f, &args, &n, qa),
             COMPUTE_COND_SPLIT => n = self.computeCondSplit(&n, &args, qa),

@@ -1859,6 +1859,13 @@ eikon leaves these out of its parser.
   called, and `progPath` is set
   ([driver_unified.cpp:62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L62)) and never
   read. eikon leaves them out of its driver.
+- `BasicRewriteRCons::proveSymm` and `BasicRewriteRCons::proveDualImplication`
+  ([basic_rewrite_rcons.cpp:2053-2107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L2053-L2107)):
+  private, and never called. The strings macro elaborator, which uses them,
+  has its own copies
+  ([theory/strings/macro_rewrite_elaborator.cpp:1677-1701](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1677-L1701)).
+  Suggested change: delete them, with their declarations. eikon leaves
+  them out of `rewriter/basic_rewrite_rcons`.
 
 ## A misspelt argument name in an error message
 

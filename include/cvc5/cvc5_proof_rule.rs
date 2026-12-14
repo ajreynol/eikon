@@ -6,11 +6,13 @@
 //
 // The ProofRule identifiers are those that the proof DAG framework,
 // built-in, Boolean, UF and quantifier checkers, TrustSubstitutionMap and
-// ported string-rule conclusions ask for, and the RARE term processor
-// (ENCODE_EQ_INTRO); the ProofRewriteRule identifiers are those used by
-// ported UF, Boolean, arithmetic, BV, array, string, set, datatype and
-// quantifier named rules, in header order, and the RARE rules of the RARE
-// files that safe mode reaches (src/rewriter/mkrewrites.py).
+// ported string-rule conclusions ask for, the RARE term processor
+// (ENCODE_EQ_INTRO) and the reconstruction of theory rewrites
+// (rewriter/basic_rewrite_rcons: the polynomial normalization rules); the
+// ProofRewriteRule identifiers are those used by ported UF, Boolean,
+// arithmetic, BV, array, string, set, datatype and quantifier named rules,
+// in header order, and the RARE rules of the RARE files that safe mode
+// reaches (src/rewriter/mkrewrites.py).
 //
 // This is an incremental port: the other proof rules and the other custom
 // rewrite identifiers wait for their users. Rewrite identifiers are encoded
@@ -104,6 +106,8 @@ pub enum ProofRule {
     FALSE_ELIM,
     HO_CONG,
     UBV_TO_INT_RANGE,
+    BV_POLY_NORM,
+    BV_POLY_NORM_EQ,
     SKOLEM_INTRO,
     INSTANTIATE,
     ALPHA_EQUIV,
@@ -112,6 +116,8 @@ pub enum ProofRule {
     CONCAT_CSPLIT,
     CONCAT_LPROP,
     CONCAT_CPROP,
+    ARITH_POLY_NORM,
+    ARITH_POLY_NORM_REL,
     UNKNOWN,
 }
 

@@ -16,10 +16,12 @@
 //! isBooleanConnective, used by the zero-level learner.
 //! hasFreeOrShadowedVar, used by the API's `Solver::getValue`.
 //! getKindSubterms and match (`r#match`), used by the RARE rules
-//! (rewriter/rewrite_proof_rule, rewriter/rewrite_db).
+//! (rewriter/rewrite_proof_rule, rewriter/rewrite_db);
+//! getConversionConditions, used by proof reconstruction
+//! (rewriter/basic_rewrite_rcons).
 //! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getOperatorsMap`,
-//! `getConversionConditions`, `hasAbstractSubterm`).
+//! `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
@@ -636,6 +638,84 @@ pub fn r#match(x: &Node, y: &Node, subs: &mut HashMap<Node, Node>) -> bool {
         }
     }
     true
+}
+
+/// For each subterm of n1 and n2 at the same position that have different
+/// operators, we add the corresponding equality to eqs.
+///
+/// Additionally, we use an isHo flag to determine if we are traversing
+/// operators. As an example of the difference:
+/// Given n1 = (f (g a) b), n2 = (f (h b) c),
+/// If isHo is false, we return eqs = { b = c, (g a) = (h b) }.
+/// If isHo is true, we return eqs = { b = c, g = h, a = b }.
+///
+/// This method will never traverse binders that have disequal variable lists.
+///
+/// Intuitively, this method returns a set of equalities that suffices to
+/// show that n1 rewrites to n2 using the "term conversion proof generator"
+/// which is configured to rewrite operators iff isHo is true.
+///
+/// @param n1 the term (containing free vars) to compare an instance term
+/// against
+/// @param n2 the instance term in question
+/// @param eqs The list of equalities we are populating.
+/// @param isHo If true, we consider matching on operators. This means that
+/// an APPLY_UF with distinct operators with the same type will be added as
+/// a match condition.
+pub fn getConversionConditions(n1: &Node, n2: &Node, eqs: &mut Vec<Node>, isHo: bool) {
+    let mut visited: HashSet<(TNode, TNode)> = HashSet::default();
+    let mut stack: Vec<(TNode, TNode)> = vec![(TNode::from(n1), TNode::from(n2))];
+    while let Some(curr) = stack.pop() {
+        if curr.0 == curr.1 {
+            // holds trivially
+            continue;
+        }
+        Assert!(curr.0.getType(None) == curr.1.getType(None));
+        if visited.contains(&curr) {
+            // already processed
+            continue;
+        }
+        visited.insert(curr.clone());
+        let mut rec = false;
+        if curr.0.getNumChildren() > 0 && curr.0.getNumChildren() == curr.1.getNumChildren() {
+            let prevSize = stack.len();
+            if curr.0.getOperator() == curr.1.getOperator() {
+                if curr.0.isClosure() {
+                    // only recurse if equal variable lists
+                    rec = curr.0[0] == curr.1[0];
+                } else {
+                    rec = true;
+                }
+            } else if isHo
+                && curr.0.getKind() == Kind::APPLY_UF
+                && curr.1.getKind() == Kind::APPLY_UF
+            {
+                rec = true;
+                // if isHo, we recurse on distinct operators with the same type
+                // note that it is redundant to check type here, as we check the
+                // types of arguments below and undo if necessary
+                stack.push((
+                    TNode::from(&curr.0.getOperator()),
+                    TNode::from(&curr.1.getOperator()),
+                ));
+            }
+            if rec {
+                // recurse on children
+                for i in 0..curr.0.getNumChildren() {
+                    // if there is a type mismatch, we can't unify
+                    if curr.0[i].getType(None) != curr.1[i].getType(None) {
+                        stack.truncate(prevSize);
+                        rec = false;
+                        break;
+                    }
+                    stack.push((curr.0[i].clone(), curr.1[i].clone()));
+                }
+            }
+        }
+        if !rec {
+            eqs.push(Node::from(&curr.0).eqNode(&curr.1));
+        }
+    }
 }
 
 /// Is the top symbol of cur a Boolean connective?

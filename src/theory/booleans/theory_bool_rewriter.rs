@@ -1,8 +1,9 @@
 //! Port of src/theory/booleans/theory_bool_rewriter.{h,cpp}.
 //!
-//! Ported: ordinary pre/post rewriting, NNF normalization and the independent
-//! Boolean named rules and safe equality inversion. Proof production waits
-//! for proof generators.
+//! Ported: ordinary pre/post rewriting, NNF normalization (with its optional
+//! conversion proof generator) and the independent Boolean named rules and
+//! safe equality inversion. Not yet ported: the proof that getBvInvertSolve
+//! adds to its optional CDProof.
 //! Trace output is omitted, as in the safe build.
 
 use std::collections::BTreeMap;
@@ -12,6 +13,8 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_value::NodeValue;
+use crate::proof::conv_proof_generator::TConvProofGenerator;
+use crate::proof::trust_id::TrustId;
 use crate::theory::quantifiers::bv_inverter::BvInverter;
 use crate::theory::theory_rewriter::*;
 use crate::util::hash::{HashMap, HashSet};
@@ -78,9 +81,9 @@ impl TheoryBoolRewriter {
     }
 
     /// Eliminate IMPLIES/XOR, deduplicate/flatten AND/OR, and compute NNF.
-    /// Only the propositional skeleton is traversed. This is the no-proof
-    /// version; the optional conversion proof generator is not ported yet.
-    pub fn computeNnfNorm(nm: &NodeManager, n: &Node) -> Node {
+    /// Only the propositional skeleton is traversed. If pg is provided, the
+    /// small-step rewrites are added to it.
+    pub fn computeNnfNorm(nm: &NodeManager, n: &Node, pg: Option<&TConvProofGenerator>) -> Node {
         let nnfa = NnfAttribute;
         let mut preKind: HashMap<TNode, Kind> = HashMap::default();
         let mut preChildren: HashMap<TNode, Vec<Node>> = HashMap::default();
@@ -88,7 +91,7 @@ impl TheoryBoolRewriter {
         let mut visit = vec![TNode::from(n)];
         while let Some(cur) = visit.pop() {
             if !visited.contains_key(&cur) {
-                if cur.hasAttribute(nnfa) {
+                if pg.is_none() && cur.hasAttribute(nnfa) {
                     visited.insert(cur.clone(), cur.getAttribute(nnfa));
                     continue;
                 }
@@ -149,13 +152,32 @@ impl TheoryBoolRewriter {
                         pc.push(c.clone());
                         visit.push(TNode::from(&c));
                     }
+                    if pg.is_some() {
+                        preCur = nm.mkNode(k, &pc[..]);
+                    }
                 } else {
-                    // Double negation reconstructs the inner child unchanged.
+                    // double negation visits the child
+                    // we set the preKind to UNDEFINED_KIND, which indicates a no-op when
+                    // reconstructing the node at post-rewrite.
                     preKind.insert(cur.clone(), Kind::UNDEFINED_KIND);
                     visited.insert(cur.clone(), Node::null());
                     visit.push(cur.clone());
                     visit.push(TNode::from(&preCur));
-                    pc.push(preCur);
+                    pc.push(preCur.clone());
+                }
+                // if proof producing, possibly add a pre-rewrite step
+                if let Some(pg) = pg
+                    && preCur != Node::from(&cur)
+                {
+                    pg.addRewriteStep(
+                        &Node::from(&cur),
+                        &preCur,
+                        None,
+                        Some(true),
+                        Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                        None,
+                        None,
+                    );
                 }
             } else if visited[&cur].isNull() {
                 let ok = cur.getKind();
@@ -212,6 +234,32 @@ impl TheoryBoolRewriter {
                     } else {
                         nm.mkNode(k, children)
                     };
+                }
+                // if proof producing, possibly add a post-rewrite step
+                if let Some(pg) = pg {
+                    let mut pcc = Vec::new();
+                    for cn in pc {
+                        Assert!(visited.contains_key(&TNode::from(cn)));
+                        Assert!(!visited[&TNode::from(cn)].isNull());
+                        pcc.push(visited[&TNode::from(cn)].clone());
+                    }
+                    let pcpc = if k == Kind::UNDEFINED_KIND {
+                        Assert!(pcc.len() == 1);
+                        pcc[0].clone()
+                    } else {
+                        nm.mkNode(k, pcc)
+                    };
+                    if pcpc != ret {
+                        pg.addRewriteStep(
+                            &pcpc,
+                            &ret,
+                            None,
+                            Some(false),
+                            Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                            None,
+                            None,
+                        );
+                    }
                 }
                 visited.insert(cur.clone(), ret.clone());
                 cur.setAttribute(nnfa, ret);
@@ -376,7 +424,7 @@ impl TheoryRewriter for TheoryBoolRewriter {
     fn rewriteViaRule(&self, id: ProofRewriteRule, n: &Node) -> Node {
         match id {
             ProofRewriteRule::MACRO_BOOL_NNF_NORM => {
-                let nn = Self::computeNnfNorm(self.nodeManager(), n);
+                let nn = Self::computeNnfNorm(self.nodeManager(), n, None);
                 if nn != *n {
                     return nn;
                 }
