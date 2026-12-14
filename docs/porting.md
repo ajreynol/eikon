@@ -244,7 +244,10 @@ still define the port.
 **Verdicts and models.** On the same input and options, eikon gives the same
 `sat`, `unsat` or `unknown` as cvc5, and the same values for `get-model` and
 `get-value`. The options compared are the ones safe mode admits: the
-defaults, and the defaults with any one regular option. An input that cvc5
+defaults, and the defaults with any one regular option. eikon's defaults
+check proofs ("The rule for `unsat`", below), so eikon is compared with
+cvc5 given `--check-proofs` as well, and eikon given `--no-check-proofs`
+with cvc5 as it is. An input that cvc5
 rejects in safe mode is out of scope: eikon must reject it too, in any way.
 So is an input that cvc5 lets through although safe mode means to exclude
 it (above): eikon rejects it.
@@ -2477,12 +2480,33 @@ points to a local of its caller").
 ## The rule for `unsat`
 
 eikon answers `unsat` only when pathos's verified checker returns `correct`
-on the CPC proof of that `unsat`. No other path produces an `unsat`. pathos's
+on the CPC proof of that `unsat`, unless the user has turned proof checking
+off (below). No other path produces an `unsat`. pathos's
 theorem then says the proof's assumptions are unsatisfiable under logos's
 semantics. What eikon must add is that those assumptions are its input, and
 that is trusted, in the same way pathos's own front end is trusted: eikon's
 parser and the step that turns the input into the proof's assumptions are
 tested, not verified.
+
+**Proofs are checked by default; `--no-check-proofs` turns them off**
+(decided by the maintainer, 2026-12-14; the spelling by Claude). By default
+eikon runs as cvc5 does with `--check-proofs`: proofs are produced, at
+`dsl-rewrite` granularity, and safe mode makes the check complete
+(`check-proofs-complete`,
+[set_defaults.cpp:183-191](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L183-L191)),
+so a trusted step fails it. The one difference is the final check of an
+`unsat`: where cvc5's `SolverEngine::checkProof` checks the proof with its
+own `PfManager::checkFinalProof`
+([solver_engine.cpp:1721-1758](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1721-L1758)),
+eikon asks pathos. With `--no-check-proofs` eikon runs as cvc5 does with
+its defaults: it produces no proofs, does not call pathos, and answers
+`unsat` unchecked, as cvc5 does. That mode exists to compare eikon with
+cvc5 as cvc5 is usually run; it is the only other path to `unsat`, and only
+the user takes it. `check-proofs` is cvc5's own option, of category
+`common`, so turning it off does not use up the one regular option that
+safe mode allows. eikon changes only its default: SetDefaults sets it when
+the user has not, before safe mode's options are set (a comment there names
+this section).
 
 The intended integration is a direct, in-process call to pathos's structured
 Rust checker API: eikon adapts its proof DAG to CPC terms, assumptions and
@@ -2504,8 +2528,11 @@ Open, each to be settled before eikon first answers `unsat`:
 - the supported structured API and its resource/error handling, and the build
   conditions required by pathos's theorem (including overflow checking);
 - how "no other path" is checked. One cheap way is a result type whose
-  `unsat` can be built only from pathos's `correct`, which keeps the
+  `unsat` can be built only from pathos's `correct`, or, when proof
+  checking is off, from a solver whose options say so, which keeps the
   argument inside one module;
+- what eikon answers when pathos does not return `correct` (cvc5 with
+  `--check-proofs` fails with an internal error);
 - the pathos pin and CPC compatibility across safe mode. A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5
   safe build with MiniSat: a Boolean resolution proof, UF congruence, and a

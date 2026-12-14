@@ -114,6 +114,9 @@ reviewed informally; it is not a required check before each commit or merge.
   No dependency that binds C or C++; ask the user before adding any dependency
   that contains `unsafe` code.
 - **`unsat` comes only from pathos's `correct`.** Never add another path.
+  The one exception is the user's `--no-check-proofs`, which runs eikon as
+  cvc5 runs without proofs, for comparison (docs/porting.md, "The rule for
+  `unsat`"). Proof checking is the default.
 - **No special cases for particular inputs.** Every fix follows from cvc5's
   behaviour in general.
 

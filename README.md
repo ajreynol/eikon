@@ -29,16 +29,22 @@ The reference is a pinned revision of cvc5 1.5.0. See the
 - **Verified proof checking.** Report `unsat` only after a proof in cvc5's
   CPC format passes the verified checker in [pathos](https://github.com/daniel-larraz/pathos).
   The checker establishes that the proof's assumptions are unsatisfiable.
+  This is the default; `--no-check-proofs` runs eikon as cvc5 runs without
+  proofs, to compare the two, and its `unsat` is unchecked.
   eikon is responsible for connecting those assumptions to the input. Model
   validation follows cvc5's approach.
 
 ## Current state
 
 The library represents, evaluates and simplifies terms. The port now includes
-proof-producing equality, preprocessing proof generators and the SMT assertion
-store. The next integration milestone is a small refutation checked through
-Pathos's structured API, with its assumptions tied to the active input.
-[The rule for `unsat`](docs/porting.md#the-rule-for-unsat).
+proof-producing equality, preprocessing proof generators, the SMT assertion
+store, and the propositional engine: clausification, MiniSat's CDCL(T) search
+and its proofs, and the decision engine. A refutation built by hand passes
+Pathos's structured API, with its assumptions tied to the active input
+([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). eikon gives
+no verdicts yet. The next milestone is the first one on QF_UF: the theory
+engine and its UF, Boolean and builtin theories, then SMT control and the
+parser, compared with cvc5 on its regressions.
 
 The December 11 [progress assessment](docs/porting.md#progress-assessment-2026-12-11)
 estimated about 20% of the work for the full safe-mode port.
