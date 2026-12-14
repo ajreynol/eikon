@@ -267,11 +267,11 @@ impl Env {
     }
 
     pub fn theoryOf(&self, tn: &TypeNode) -> TheoryId {
-        Theory::theoryOf(tn, Some(self.getUninterpretedSortOwner()))
+        <dyn Theory>::theoryOf(tn, Some(self.getUninterpretedSortOwner()))
     }
 
     pub fn theoryOf_node(&self, node: &TNode) -> TheoryId {
-        let tid = Theory::theoryOf_node(
+        let tid = <dyn Theory>::theoryOf_node(
             node,
             Some(self.d_options.borrow().theory().theoryOfMode),
             Some(self.getUninterpretedSortOwner()),

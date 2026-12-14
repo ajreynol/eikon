@@ -3381,11 +3381,11 @@ fn main() {
                     writeln!(
                         out,
                         "tu= type:{} term:{} owner:{} leaf:{}{}",
-                        Theory::theoryOf_node(n, None, None),
-                        Theory::theoryOf_node(n, tb, None),
-                        Theory::theoryOf_node(n, tb, Some(THEORY_ARRAYS)),
-                        tf(Theory::isLeafOf(n, THEORY_UF, None)),
-                        tf(Theory::isLeafOf(n, THEORY_ARITH, tb))
+                        <dyn Theory>::theoryOf_node(n, None, None),
+                        <dyn Theory>::theoryOf_node(n, tb, None),
+                        <dyn Theory>::theoryOf_node(n, tb, Some(THEORY_ARRAYS)),
+                        tf(<dyn Theory>::isLeafOf(n, THEORY_UF, None)),
+                        tf(<dyn Theory>::isLeafOf(n, THEORY_ARITH, tb))
                     )
                     .unwrap();
                     continue;

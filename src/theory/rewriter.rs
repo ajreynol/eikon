@@ -34,7 +34,7 @@ use crate::{Assert, Unreachable};
 
 fn theoryOf(node: &TNode) -> TheoryId {
     if node.getKind() == Kind::EQUAL {
-        return Theory::theoryOf(&node[0].getType(None), None);
+        return <dyn Theory>::theoryOf(&node[0].getType(None), None);
     }
     kindToTheoryId(node.getKind())
 }

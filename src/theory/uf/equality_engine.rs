@@ -12,6 +12,7 @@ use std::rc::{Rc, Weak};
 use super::eq_proof::EqProof;
 use super::equality_engine_notify::EqualityEngineNotify;
 use super::equality_engine_types::*;
+use super::proof_equality_engine::ProofEqEngine;
 use FunctionApplicationType::*;
 use MergeReasonType::*;
 
@@ -165,6 +166,8 @@ struct EqualityEngineState {
 pub struct EqualityEngine {
     d_env: EnvObj,
     d_masterEqualityEngine: RefCell<Option<Weak<EqualityEngine>>>,
+    /// Proof equality engine, which an inference manager owns.
+    d_proofEqualityEngine: RefCell<Option<Weak<ProofEqEngine>>>,
     d_state: RefCell<EqualityEngineState>,
     d_done: CDO<bool>,
     d_notify: Option<Weak<dyn EqualityEngineNotify>>,
@@ -211,6 +214,7 @@ impl EqualityEngine {
         let mut ee = Self {
             d_env: EnvObj::new(env),
             d_masterEqualityEngine: RefCell::default(),
+            d_proofEqualityEngine: RefCell::default(),
             d_state: RefCell::default(),
             d_done: CDO::new(context, Some(&false)),
             d_notify: None,
@@ -245,6 +249,21 @@ impl EqualityEngine {
         let mut current = self.d_masterEqualityEngine.borrow_mut();
         Assert!(current.is_none());
         *current = master.map(Rc::downgrade);
+    }
+
+    /// Set the proof equality engine for this one.
+    pub fn setProofEqualityEngine(&self, pfee: Option<&Rc<ProofEqEngine>>) {
+        let mut current = self.d_proofEqualityEngine.borrow_mut();
+        Assert!(current.is_none());
+        *current = pfee.map(Rc::downgrade);
+    }
+
+    /// Get the proof equality engine, if it exists.
+    pub fn getProofEqualityEngine(&self) -> Option<Rc<ProofEqEngine>> {
+        self.d_proofEqualityEngine.borrow().as_ref().map(|pfee| {
+            pfee.upgrade()
+                .expect("proof equality engine must outlive its equality engine")
+        })
     }
 
     fn masterEqualityEngine(&self) -> Option<Rc<EqualityEngine>> {

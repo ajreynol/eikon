@@ -263,9 +263,9 @@ impl<'a> ExtendedRewriter<'a> {
         //----------------------theory-specific post-rewriting
         if new_ret.isNull() {
             let tid = if ret.getKind() == Kind::ITE {
-                Theory::theoryOf(&ret.getType(None), None)
+                <dyn Theory>::theoryOf(&ret.getType(None), None)
             } else {
-                Theory::theoryOf_node(&ret, None, None)
+                <dyn Theory>::theoryOf_node(&ret, None, None)
             };
             match tid {
                 THEORY_STRINGS => new_ret = self.extendedRewriteStrings(&ret),

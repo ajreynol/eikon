@@ -215,24 +215,33 @@ fn theory_of_and_leaves() {
             TheoryOfMode::THEORY_OF_TYPE_BASED,
             TheoryOfMode::THEORY_OF_TERM_BASED,
         );
-        assert_eq!(Theory::theoryOf_node(&sum, None, None), THEORY_ARITH);
+        assert_eq!(<dyn Theory>::theoryOf_node(&sum, None, None), THEORY_ARITH);
         // a variable belongs to the theory of its type, or to UF
-        assert_eq!(Theory::theoryOf_node(&x, Some(types), None), THEORY_ARITH);
-        assert_eq!(Theory::theoryOf_node(&x, Some(terms), None), THEORY_UF);
+        assert_eq!(
+            <dyn Theory>::theoryOf_node(&x, Some(types), None),
+            THEORY_ARITH
+        );
+        assert_eq!(
+            <dyn Theory>::theoryOf_node(&x, Some(terms), None),
+            THEORY_UF
+        );
         // an equality goes by its sides
-        assert_eq!(Theory::theoryOf_node(&eq, None, None), THEORY_ARITH);
-        assert_eq!(Theory::theoryOf_node(&eq, Some(terms), None), THEORY_UF);
+        assert_eq!(<dyn Theory>::theoryOf_node(&eq, None, None), THEORY_ARITH);
+        assert_eq!(
+            <dyn Theory>::theoryOf_node(&eq, Some(terms), None),
+            THEORY_UF
+        );
         // the owner of uninterpreted sorts
         let u = NodeManager::mkBoundVar("u", &nm.mkRawSymbolType("U"));
-        assert_eq!(Theory::theoryOf_node(&u, None, None), THEORY_UF);
+        assert_eq!(<dyn Theory>::theoryOf_node(&u, None, None), THEORY_UF);
         assert_eq!(
-            Theory::theoryOf_node(&u, None, Some(THEORY_ARRAYS)),
+            <dyn Theory>::theoryOf_node(&u, None, Some(THEORY_ARRAYS)),
             THEORY_ARRAYS
         );
 
-        assert!(Theory::isLeafOf(&x, THEORY_ARITH, None));
-        assert!(!Theory::isLeafOf(&sum, THEORY_ARITH, None));
-        assert!(Theory::isLeafOf(&sum, THEORY_BV, None));
+        assert!(<dyn Theory>::isLeafOf(&x, THEORY_ARITH, None));
+        assert!(!<dyn Theory>::isLeafOf(&sum, THEORY_ARITH, None));
+        assert!(<dyn Theory>::isLeafOf(&sum, THEORY_BV, None));
     });
 }
 

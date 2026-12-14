@@ -2400,6 +2400,29 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   (`NfaState` in [src/theory/strings/regexp_eval.rs](../src/theory/strings/regexp_eval.rs)).
   `Rc` would leak the cycles, and `Weak` would need a check at each step for
   what the vector already guarantees.
+- A class with virtual methods whose own objects cvc5 makes, not only those
+  of classes derived from it (`OutputChannel`, one per theory, made by the
+  theory engine; `TheoryState`; `TheoryInferenceManager`), has its
+  `<Class>_data` implement the trait, with cvc5's methods and an accessor
+  that returns itself; a derived class still holds it as `base` (decided by
+  Claude, 2026-12-14;
+  [src/theory/output_channel.rs](../src/theory/output_channel.rs)).
+- A class whose port is partial while code already ported keeps pointers to
+  it (`TheoryEngine`) is a trait of its name with the methods that code
+  calls, reached as `dyn TheoryEngine`. A friend's read or write of one of
+  its private members is a method named for the member (`d_interrupted()`,
+  `set_d_outputChannelUsed(used)`). When the class is ported, the trait
+  becomes the struct, and the tests that implement the trait with a mock are
+  rewritten with dummy theories, as cvc5's test_smt.h does (decided by
+  Claude, 2026-12-14;
+  [src/theory/theory_engine.rs](../src/theory/theory_engine.rs)).
+- A member that cvc5 initialises from the object under construction
+  (`TheoryInferenceManager::d_out(t.getOutputChannel())`, where `t` is the
+  theory that is making it) is read through that object when it is used
+  (`d_out()`): the `Weak` from `Rc::new_cyclic` cannot be followed until the
+  constructor returns. The value is the same, as the theory never changes
+  its output channel (decided by Claude, 2026-12-14;
+  [src/theory/theory_inference_manager.rs](../src/theory/theory_inference_manager.rs)).
 
 **Mutual references** (decided by an agent with the maintainer's leave,
 2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's

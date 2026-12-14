@@ -585,7 +585,8 @@ impl ArithEntail {
                 Kind::ADD | Kind::MULT | Kind::SUB | Kind::EQUAL
             ) {
                 toVisit.extend(curr.begin().map(Node::from));
-            } else if (curr.isVar() && Theory::theoryOf(&curr.getType(None), None) == THEORY_ARITH)
+            } else if (curr.isVar()
+                && <dyn Theory>::theoryOf(&curr.getType(None), None) == THEORY_ARITH)
                 || curr.getKind() == Kind::STRING_LENGTH
             {
                 candVars.insert(curr);

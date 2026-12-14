@@ -1468,6 +1468,15 @@ equalities above and what they are rewritten to under the same values.
   same way. eikon keeps the flag, so that `computeLearnedLiteralType` reads
   as cvc5's.
   [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L60) · [Tests](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L247-L311)
+- `Theory::d_decManager` is declared and never set or read. `setDecisionManager`
+  hands the decision manager to the theory's inference manager, which keeps
+  its own `d_decManager`. eikon leaves the member out.
+  [Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.h#L816-L817) · [`setDecisionManager`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L110-L117)
+- `OutputChannel`'s default constructor, and that of its `Statistics`, are
+  declared, never defined or called. `OutputChannel::d_name` is set by both
+  other constructors and never read; nothing in `src/` derives from the
+  class. eikon leaves out all three.
+  [Constructors](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L48-L59) · [`Statistics()`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L171) · [`d_name`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L179-L180) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.cpp#L35-L53)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1493,8 +1502,9 @@ the two unused `RemoveTermFormulas` members, MiniSat's
 debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
 `hasValue`, `TheoryPreregistrar`'s hooks, the double negation branch of
 `ProofCnfStream::convertAndAssert`, MiniSat's removal of satisfied
-original clauses, and SimpSolver's asymmetric branching, implication check,
-substitution, overloads and counters.
+original clauses, SimpSolver's asymmetric branching, implication check,
+substitution, overloads and counters, `Theory::d_decManager`, and
+OutputChannel's default constructors and `d_name`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,

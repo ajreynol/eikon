@@ -2,15 +2,22 @@
 
 pub mod arith;
 pub mod arrays;
+pub mod assertion;
 pub mod booleans;
 pub mod builtin;
 pub mod bv;
+pub mod care_graph;
 pub mod datatypes;
+pub mod decision_manager;
+pub mod decision_strategy;
+pub mod ee_setup_info;
 pub mod evaluator;
 pub mod incomplete_id;
 pub mod inference_id;
+pub mod interrupted;
 pub mod lemma_property;
 pub mod logic_info;
+pub mod output_channel;
 pub mod quantifiers;
 pub mod rewriter;
 pub mod rewriter_attributes;
@@ -20,12 +27,17 @@ pub mod strings;
 pub mod substitutions;
 pub mod theory;
 pub mod theory_engine;
+pub mod theory_eq_notify;
 pub mod theory_id;
+pub mod theory_inference;
+pub mod theory_inference_manager;
 pub mod theory_preprocessor;
 pub mod theory_rewriter;
+pub mod theory_state;
 pub mod trust_substitutions;
 pub mod type_enumerator;
 pub mod uf;
+pub mod valuation;
 
 /// The namespace `theory::boolean`, whose files are in `src/theory/booleans/`.
 pub use self::booleans as boolean;

@@ -185,6 +185,69 @@ impl TheoryEngine for TheoryRecorder {
     fn getRefutationUnsoundId(&self) -> IncompleteId {
         self.refutationUnsound.get()
     }
+    fn spendResource(&self, _r: eikon::util::resource_manager::Resource) {
+        unimplemented!()
+    }
+    fn getPropEngine(&self) -> Rc<eikon::prop::prop_engine::PropEngine> {
+        unimplemented!()
+    }
+    fn isRelevant(&self, _lit: &Node) -> bool {
+        unimplemented!()
+    }
+    fn isLegalElimination(&self, _x: &TNode, _val: &TNode) -> bool {
+        unimplemented!()
+    }
+    fn hasSatValue(&self, _n: &TNode, _value: Option<&mut bool>) -> bool {
+        unimplemented!()
+    }
+    fn getEqualityStatus(
+        &self,
+        _a: &TNode,
+        _b: &TNode,
+    ) -> eikon::theory::valuation::EqualityStatus {
+        unimplemented!()
+    }
+    fn getCandidateModelValue(&self, _var: &TNode) -> Node {
+        unimplemented!()
+    }
+    fn entailmentCheck(&self, _mode: eikon::options::TheoryOfMode, _lit: &TNode) -> (bool, Node) {
+        unimplemented!()
+    }
+    fn conflict(
+        &self,
+        _conflict: &TrustNode,
+        _id: eikon::theory::inference_id::InferenceId,
+        _theoryId: eikon::theory::TheoryId,
+    ) {
+        unimplemented!()
+    }
+    fn setModelUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
+        unimplemented!()
+    }
+    fn setRefutationUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
+        unimplemented!()
+    }
+    fn propagate(&self, _literal: &TNode, _theory: eikon::theory::TheoryId) -> bool {
+        unimplemented!()
+    }
+    fn lemma(
+        &self,
+        _node: &TrustNode,
+        _id: eikon::theory::inference_id::InferenceId,
+        _p: eikon::theory::lemma_property::LemmaProperty,
+        _from: Option<eikon::theory::TheoryId>,
+    ) {
+        unimplemented!()
+    }
+    fn ensureLemmaAtoms(&self, _n: &TNode, _atomsTo: eikon::theory::TheoryId) {
+        unimplemented!()
+    }
+    fn d_interrupted(&self) -> bool {
+        unimplemented!()
+    }
+    fn set_d_outputChannelUsed(&self, _used: bool) {
+        unimplemented!()
+    }
 }
 
 struct Fixture {
