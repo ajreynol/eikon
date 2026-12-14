@@ -1,7 +1,7 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: clause insertion,
 //! watched propagation, conflict learning, CDCL(T) search with theory checks,
-//! propagations and lemmas, and user scopes. Not yet ported: SAT proofs,
-//! clause levels for unsat cores without proofs (assertionLevelOnly) and the
+//! propagations and lemmas, user scopes, and the calls to the SAT proof
+//! manager (src/prop/minisat/sat_proof_manager.rs). Not yet ported: the
 //! notification of learned clauses to plugins. (The zero-level learner asks
 //! the search to stop only for a deep restart, which safe mode leaves out.)
 //! A unit clause added outside search propagates only on
@@ -30,7 +30,9 @@ use std::sync::{
 use crate::Assert;
 use crate::context::context::Context;
 use crate::decision::decision_engine::DecisionEngine;
+use crate::options::smt_options::ProofMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
+use crate::proof::proof_node::Pf;
 use crate::prop::minisat::core::solver_types::{
     CRef, CRef_Lazy, CRef_Undef, Clause, ClauseAllocator, Lit, OccLists, Var, l_False, l_True,
     l_Undef, lbool, lit_Undef, mkLit,
@@ -39,8 +41,11 @@ use crate::prop::minisat::minisat::MinisatSatSolver;
 use crate::prop::minisat::mtl::alg::remove;
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
+use crate::prop::minisat::sat_proof_manager::SatProofManager;
+use crate::prop::prop_proof_manager::PropPfManager;
 use crate::prop::sat_solver_types::{SatClause, SatLiteral, undefSatLiteral};
 use crate::prop::theory_proxy::TheoryProxy;
+use crate::smt::env::Env;
 use crate::theory::theory::Effort;
 use crate::util::resource_manager::{Resource, ResourceManager};
 
@@ -206,11 +211,17 @@ pub(in crate::prop::minisat) enum SearchStep {
 /// The Boolean part of MiniSat. A conflict is local to the current decision
 /// trail unless it occurs while adding clauses at the root.
 pub struct Solver {
+    /// cvc5's `EnvObj` base: empty for the solvers that unit tests make
+    /// without an environment.
+    d_env: Weak<Env>,
     pub(in crate::prop::minisat) ok: bool,
     incremental: bool,
     d_context: Weak<Context>,
     d_decisionEngine: Option<Weak<dyn DecisionEngine>>,
     d_proxy: Weak<TheoryProxy>,
+    /// The proof manager, if proofs are enabled. It is in an `Rc` because the
+    /// PropPfManager points at it too.
+    d_pfManager: Option<Rc<SatProofManager>>,
     notify_backtrack: bool,
     minisat_busy: bool,
     lemmas: Vec<Lemma>,
@@ -266,13 +277,22 @@ impl Solver {
         Self::newInternal(incremental, Rc::downgrade(&context.this()))
     }
 
+    /// The solver cvc5 makes: its SAT context and options come from `env`.
+    pub fn withEnv(incremental: bool, env: &Rc<Env>) -> Self {
+        let mut solver = Self::withContext(incremental, &env.getContext());
+        solver.d_env = Rc::downgrade(env);
+        solver
+    }
+
     fn newInternal(incremental: bool, d_context: Weak<Context>) -> Self {
         let mut solver = Self {
+            d_env: Weak::new(),
             ok: true,
             incremental,
             d_context,
             d_decisionEngine: None,
             d_proxy: Weak::new(),
+            d_pfManager: None,
             notify_backtrack: false,
             minisat_busy: false,
             lemmas: Vec::new(),
@@ -317,6 +337,19 @@ impl Solver {
 
     pub(in crate::prop::minisat) fn setResourceManager(&mut self, manager: &Rc<ResourceManager>) {
         self.resources = Rc::downgrade(manager);
+    }
+
+    pub fn attachProofManager(&mut self, ppm: &Rc<PropPfManager>) {
+        Assert!(self.d_pfManager.is_none());
+        let env = self
+            .d_env
+            .upgrade()
+            .expect("SAT proofs require the solver's environment");
+        let cnfStream = self
+            .theoryProxy()
+            .expect("SAT proofs require the theory proxy")
+            .getCnfStream();
+        self.d_pfManager = Some(SatProofManager::new(&env, &cnfStream, ppm));
     }
 
     pub(in crate::prop::minisat) fn setDecisionEngine(
@@ -444,7 +477,8 @@ impl Solver {
         let mut previous = lit_Undef;
         let mut kept = 0;
         let mut false_literals = 0;
-        let mut clause_level = if removable {
+        let assertionLevelOnly = self.assertionLevelOnly();
+        let mut clause_level = if removable && !assertionLevelOnly {
             0
         } else {
             self.getAssertionLevel()
@@ -453,16 +487,28 @@ impl Solver {
             let p = ps[i];
             let value = self.value(p);
             let data = &self.vardata[p.var() as usize];
-            clause_level = clause_level.max(data.d_intro_level);
+            clause_level = if assertionLevelOnly {
+                self.getAssertionLevel()
+            } else {
+                clause_level.max(data.d_intro_level)
+            };
             let fixed = data.d_level == Some(0) && data.d_user_level == 0;
             if p == !previous || (value == l_True && fixed) {
                 *id = ClauseIdUndef;
                 return true;
             }
-            if p == previous || (value == l_False && fixed) {
+            if p == previous {
                 continue;
             }
+            // If a literal is false at 0 level (both sat and user level) we
+            // also ignore it, unless we are tracking the SAT solver's
+            // reasoning
             if value == l_False {
+                if !self.produceUnsatCores() && !self.needProof() && fixed {
+                    continue;
+                }
+                // If we decide to keep it, we count it into the false
+                // literals
                 false_literals += 1;
             }
             ps[kept] = p;
@@ -480,9 +526,23 @@ impl Solver {
         }
         self.model.clear();
         self.d_conflict.clear();
+        // If all false, we're in conflict
         if ps.len() == false_literals {
-            self.ok = false;
-            return false;
+            if self.produceUnsatCores() || self.needProof() {
+                // Take care of false units here; otherwise, we need to
+                // construct the clause below to give to the proof manager as
+                // the final conflict.
+                if false_literals == 1 {
+                    if self.needProof() {
+                        self.pfManager().finalizeProof_lit(self, ps[0], Some(true));
+                    }
+                    self.ok = false;
+                    return false;
+                }
+            } else {
+                self.ok = false;
+                return false;
+            }
         }
 
         let cr = if ps.len() > 1 {
@@ -490,13 +550,43 @@ impl Solver {
             let cr = self.ca.alloc(clause_level, ps, false);
             self.clauses_persistent.push(cr);
             self.attachClause(cr);
+            if self.needProof() && clause_level < self.getAssertionLevel() {
+                let mut satClause = SatClause::default();
+                MinisatSatSolver::toSatClause(&self.ca[cr], &mut satClause);
+                self.pfManager()
+                    .notifyClauseInsertedAtLevel(&satClause, clause_level as u32);
+            }
+            if (self.produceUnsatCores() || self.needProof()) && ps.len() == false_literals {
+                if self.needProof() {
+                    self.pfManager().finalizeProof_clause(self, cr, Some(true));
+                }
+                self.ok = false;
+                return false;
+            }
             cr
         } else {
             CRef_Undef
         };
         if ps.len() == false_literals + 1 && self.value(ps[0]) == l_Undef {
             self.uncheckedEnqueue(ps[0], cr);
-            self.ok = self.propagateBool() == CRef_Undef;
+            if ps.len() == 1 && self.needProof() {
+                // We need to do this so that the closedness check, if being
+                // done, goes through when we have unit assumptions whose
+                // literal has already been registered, as the ProofCnfStream
+                // will not register them and as they are not the result of
+                // propagation will be left hanging in assumptions accumulator
+                self.pfManager().registerSatLitAssumption(ps[0]);
+            }
+            let confl = self.propagateBool();
+            self.ok = confl == CRef_Undef;
+            if !self.ok && self.needProof() {
+                if self.ca[confl].size() == 1 {
+                    let lit = self.ca[confl][0];
+                    self.pfManager().finalizeProof_lit(self, lit, None);
+                } else {
+                    self.pfManager().finalizeProof_clause(self, confl, None);
+                }
+            }
         }
         self.ok
     }
@@ -558,6 +648,29 @@ impl Solver {
         self.detachClause(cr, None);
         let first = self.ca[cr][0];
         if self.locked(cr) {
+            // a locked clause c is one whose first literal c[0] is true and
+            // is propagated by c itself, i.e. vardata[var(c[0])].d_reason ==
+            // c. Because of this if we need to justify the propagation of
+            // c[0], via Solver::reason, if it appears in a resolution chain
+            // built lazily we will be unable to do so after the step below.
+            // Thus we eagerly justify this propagation here.
+            if self.needProof() {
+                let pm = self.pfManager();
+                pm.startResChain(&self.ca[cr]);
+                for i in 1..self.ca[cr].size() {
+                    pm.addResolutionStep(self.ca[cr][i], None);
+                }
+                // The propagated literal c[0] remains valid at its own user
+                // level, which may be below the current user level (e.g. it
+                // is a level-zero propagation but the clause is being removed
+                // during a push). We pass this level so that the eagerly
+                // computed proof is saved and restored across backtracking,
+                // rather than being lost when the user context is popped.
+                // Otherwise the propagation, which stays asserted, would be
+                // left as an unjustified free assumption in the final proof.
+                let userLevel = self.vardata[first.var() as usize].d_user_level;
+                pm.endResChain(self, first, Some((userLevel + 1) as u32));
+            }
             self.vardata[first.var() as usize].d_reason = CRef_Undef;
         }
         self.ca[cr].setMark(1);
@@ -672,6 +785,9 @@ impl Solver {
         let mut index = self.trail.len();
         let mut skip = 0;
         let mut max_resolution_level = 0;
+        if self.needProof() {
+            self.pfManager().startResChain(&self.ca[confl]);
+        }
         loop {
             max_resolution_level = max_resolution_level.max(self.ca[confl].level());
             if self.ca[confl].removable() {
@@ -686,7 +802,12 @@ impl Solver {
                     continue;
                 }
                 if level == 0 {
+                    // We could be resolving a literal propagated by a
+                    // clause/theory using information from a higher level
                     max_resolution_level = max_resolution_level.max(self.vardata[x].d_user_level);
+                    if self.needProof() {
+                        self.pfManager().addResolutionStep(q, None);
+                    }
                 } else {
                     self.varBumpActivity(x);
                     self.seen[x] = true;
@@ -714,6 +835,10 @@ impl Solver {
                 out_learnt[0] = !p;
                 break;
             }
+            if confl != CRef_Undef && self.needProof() {
+                self.pfManager()
+                    .addResolutionStep_clause(&self.ca[confl], p);
+            }
             // A reason has its propagated literal at index zero.
             skip = 1;
         }
@@ -730,6 +855,11 @@ impl Solver {
                 out_learnt[kept] = p;
                 kept += 1;
             } else {
+                if self.needProof() {
+                    self.pfManager().addResolutionStep(p, Some(true));
+                }
+                // Literal is redundant, to be safe, mark the level as current
+                // assertion level
                 max_resolution_level =
                     max_resolution_level.max(self.vardata[p.var() as usize].d_user_level);
             }
@@ -1073,6 +1203,13 @@ impl Solver {
             self.ca[confl].iter().all(|&p| self.value(p) == l_False)
         });
         if self.decisionLevel() == 0 {
+            if self.needProof() {
+                if confl == CRef_Lazy {
+                    self.pfManager().finalizeProof(self);
+                } else {
+                    self.pfManager().finalizeProof_clause(self, confl, None);
+                }
+            }
             // Remember a root conflict even if the final budget check
             // returns unknown (docs/cvc5-changes.md, "MiniSat can lose a
             // root conflict when its budget expires").
@@ -1088,13 +1225,25 @@ impl Solver {
         let cr = if learnt_clause.len() == 1 {
             CRef_Undef
         } else {
-            let cr = self.ca.alloc(max_level, learnt_clause, true);
+            let level = if self.assertionLevelOnly() {
+                self.getAssertionLevel()
+            } else {
+                max_level
+            };
+            let cr = self.ca.alloc(level, learnt_clause, true);
             self.clauses_removable.push(cr);
             self.attachClause(cr);
             self.claBumpActivity(cr);
             cr
         };
         self.uncheckedEnqueue(learnt_clause[0], cr);
+        if self.needProof() {
+            if cr == CRef_Undef {
+                self.pfManager().endResChain(self, learnt_clause[0], None);
+            } else {
+                self.pfManager().endResChain_clause(self, cr);
+            }
+        }
         self.var_inc *= 1.0 / 0.95;
         self.cla_inc *= 1.0 / 0.999;
     }
@@ -1626,6 +1775,12 @@ impl Solver {
             0,
             "pop requires the root decision level"
         );
+        // Notify sat proof manager that we have popped and now potentially we
+        // need to retrieve the proofs for the clauses inserted into optimized
+        // levels
+        if self.needProof() {
+            self.pfManager().notifyPop();
+        }
         let scope = self
             .user_scopes
             .pop()
@@ -1736,12 +1891,20 @@ impl Solver {
                 // assertion level at which it is added, not the one at which
                 // it was queued. A removable lemma's level depends only on
                 // its variables.
-                let level = if lemma.removable {
+                let level = if lemma.removable && !self.assertionLevelOnly() {
                     lemma.level
                 } else {
                     self.getAssertionLevel()
                 };
                 let cr = self.ca.alloc(level, &lemma.lits, lemma.removable);
+                // notify cnf stream that this clause's proof must be saved
+                // to resist context-popping
+                if self.needProof() && level < self.getAssertionLevel() {
+                    let mut satClause = SatClause::default();
+                    MinisatSatSolver::toSatClause(&self.ca[cr], &mut satClause);
+                    self.pfManager()
+                        .notifyClauseInsertedAtLevel(&satClause, level as u32);
+                }
                 if lemma.removable {
                     self.clauses_removable.push(cr);
                 } else {
@@ -1759,13 +1922,68 @@ impl Solver {
             });
             if is_unit {
                 if self.value(*first) == l_False {
-                    *conflict = if cr == CRef_Undef { CRef_Lazy } else { cr };
+                    // We have a conflict
+                    if cr == CRef_Undef {
+                        *conflict = CRef_Lazy;
+                        if self.needProof() {
+                            self.pfManager().storeUnitConflict(*first);
+                        }
+                    } else {
+                        *conflict = cr;
+                    }
                 } else {
                     self.uncheckedEnqueue(*first, cr);
                 }
             }
         }
         Some(update.conflict)
+    }
+
+    pub fn getProofManager(&self) -> Option<Rc<SatProofManager>> {
+        if self.isProofEnabled() {
+            self.d_pfManager.clone()
+        } else {
+            None
+        }
+    }
+
+    pub fn getProof(&self) -> Option<Pf> {
+        if self.isProofEnabled() {
+            Some(self.pfManager().getProof())
+        } else {
+            None
+        }
+    }
+
+    pub fn isProofEnabled(&self) -> bool {
+        self.d_pfManager.is_some()
+    }
+
+    pub fn needProof(&self) -> bool {
+        self.isProofEnabled()
+            && self
+                .d_env
+                .upgrade()
+                .is_some_and(|env| env.getOptions().borrow().smt().proofMode != ProofMode::PP_ONLY)
+    }
+
+    pub fn assertionLevelOnly(&self) -> bool {
+        self.produceUnsatCores() && !self.needProof() && self.incremental
+    }
+
+    /// cvc5's `options().smt.produceUnsatCores`: false for a solver made
+    /// without an environment.
+    fn produceUnsatCores(&self) -> bool {
+        self.d_env
+            .upgrade()
+            .is_some_and(|env| env.getOptions().borrow().smt().produceUnsatCores)
+    }
+
+    /// The proof manager, which the caller has checked is attached.
+    fn pfManager(&self) -> Rc<SatProofManager> {
+        self.d_pfManager
+            .clone()
+            .expect("needProof() requires the proof manager")
     }
 
     pub fn ok(&self) -> bool {
@@ -1826,7 +2044,7 @@ impl Solver {
         self.vardata[v as usize].d_reason
     }
 
-    fn resolveReason(&mut self, v: Var) -> CRef {
+    pub(in crate::prop::minisat) fn resolveReason(&mut self, v: Var) -> CRef {
         let reason = self.reason(v);
         if reason != CRef_Lazy {
             return reason;
@@ -1846,26 +2064,41 @@ impl Solver {
             .collect();
         sort(&mut lits, &|a, b| self.lemmaLt(a, b));
         Assert!(lits[0] == propagated);
-        let mut explLevel = self.vardata[x].d_intro_level;
-        let mut kept = 1;
-        for i in 1..lits.len() {
-            let prem = lits[i];
-            let data = &self.vardata[prem.var() as usize];
-            explLevel = explLevel.max(data.d_intro_level);
-            Assert!(self.value(prem) == l_False && data.d_trail_index < index);
-            // cvc5 also means to drop the literals fixed at level 0, but its
-            // test reads the user level of variable 0 or 1 and never holds
-            // (docs/cvc5-changes.md, "A theory explanation keeps the literals
-            // it means to drop"). eikon keeps them too, as suggested there:
-            // a SAT proof needs the reason to be the explanation's clause.
-            if prem != lits[kept - 1] {
-                lits[kept] = prem;
-                kept += 1;
+        // Compute the assertion level for this clause
+        let explLevel = if self.assertionLevelOnly() {
+            self.getAssertionLevel()
+        } else {
+            let mut explLevel = self.vardata[x].d_intro_level;
+            let mut kept = 1;
+            for i in 1..lits.len() {
+                let prem = lits[i];
+                let data = &self.vardata[prem.var() as usize];
+                explLevel = explLevel.max(data.d_intro_level);
+                Assert!(self.value(prem) == l_False && data.d_trail_index < index);
+                // cvc5 also means to drop the literals fixed at level 0, but
+                // its test reads the user level of variable 0 or 1 and never
+                // holds (docs/cvc5-changes.md, "A theory explanation keeps
+                // the literals it means to drop"). eikon keeps them too, as
+                // suggested there: a SAT proof needs the reason to be the
+                // explanation's clause.
+                if prem != lits[kept - 1] {
+                    lits[kept] = prem;
+                    kept += 1;
+                }
             }
-        }
-        lits.truncate(kept);
-        if kept == 1 {
-            lits.push(mkLit(self.trueVar(), true));
+            lits.truncate(kept);
+            // We need an explanation clause so we add a fake literal
+            if kept == 1 {
+                lits.push(mkLit(self.trueVar(), true));
+            }
+            explLevel
+        };
+        if self.needProof() && explLevel < self.getAssertionLevel() {
+            Assert!(self.d_env.upgrade().is_none_or(|env| {
+                env.getUserContext().getLevel() as i32 == self.getAssertionLevel() + 1
+            }));
+            self.pfManager()
+                .notifyCurrPropagationInsertedAtLevel(explLevel as u32);
         }
         let cr = self.ca.alloc(explLevel, &lits, true);
         self.vardata[x].d_reason = cr;

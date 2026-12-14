@@ -2279,7 +2279,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `LazyCDProofChain` use `Weak<dyn ProofGenerator>`, following the rewriter's
   callback convention: owners must retain their generators, and an expired
   link is a bug and panics. Inheritance of `CDProof` is composition with
-  `Deref`, as with other ported base classes. The persistent visited-node set
+  `Deref`, as with other ported base classes. A `CDProof*` that may point at
+  any derived proof (`OptimizedClausesManager::d_parentProof`, a
+  `LazyCDProofChain` or a `LazyCDProof`) is a `Weak<dyn Deref<Target =
+  CDProof>>`, and the owner holds the derived proof in an `Rc`. The
+  persistent visited-node set
   is a context-dependent map from identity pointers to weak proof references.
   A weak reference reserves the allocation's identity without retaining the
   proof's children or terms, preventing address reuse from confusing the
@@ -2366,6 +2370,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   counterpart in cvc5, returns to the root level after each search and
   honors a request to stop once its active clauses are satisfied, including
   clauses added directly through its SAT interface.
+  MiniSat's `SatProofManager` keeps no pointer (`d_solver`) to the solver
+  that owns it: the solver lends itself, as `&mut Solver`, to each method
+  that reads it, and such a method takes the `CRef` of a clause where cvc5
+  takes the clause, since explaining a literal can allocate clauses. The
+  solver holds the manager in an `Rc`, because `PropPfManager` points at it.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.

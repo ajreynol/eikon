@@ -3,6 +3,7 @@
 pub mod cnf_stream;
 pub mod learned_db;
 pub mod minisat;
+pub mod opt_clauses_manager;
 pub mod proof_cnf_stream;
 pub mod proof_post_processor;
 pub mod prop_proof_manager;

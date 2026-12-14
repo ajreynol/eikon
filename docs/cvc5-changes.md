@@ -3050,3 +3050,31 @@ the comment and the regression's second command line). Until then, a user
 who asks for an external SAT step is not told that the option is ignored.
 eikon keeps both options, so that the safe build's command line is
 accepted and refused as cvc5's is, and ignores them as cvc5 does.
+
+## Comments in the SAT proof manager describe something else
+
+- The comment on `SatProofManager::endResChain` says it builds a
+  `CHAIN_RESOLUTION` step, whose conclusion the proof checker computes and
+  `TheoryProofStepBuffer` then normalizes into the clause. The method builds
+  one `CHAIN_M_RESOLUTION` step, which takes the clause as its first
+  argument, and normalizes nothing.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L393-L439) · [Step](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L304-L314)
+- The comments on `explainLit` and `finalizeProof` also describe
+  `CHAIN_RESOLUTION` steps. Both build `CHAIN_M_RESOLUTION` steps.
+  [explainLit](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L485-L528) · [finalizeProof](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L530-L556) · [Steps](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L521-L531) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L673-L681)
+- In `endResChain`, "note that we must tell the proof generator to
+  overwrite if repeated" precedes `d_resChainPg.addStep(conclusion, ps)`,
+  which passes no policy and so gets the default, `NEVER`: a repeated step
+  would be kept, not overwritten. None is repeated there. The method has
+  already returned if `d_resChains` has a generator for the conclusion,
+  and it has one whenever `d_resChainPg` has a step for it, since each
+  step added to `d_resChainPg` is added as a lazy step of `d_resChains`
+  as well, and both depend on the user context.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L310-L314) · [Default](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/buffered_proof_generator.h#L52-L58) · [Return](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L196-L211) · [Contexts](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L33-L40)
+
+**Suggested change**
+
+Describe the `CHAIN_M_RESOLUTION` steps, and drop the note on
+overwriting, or say why the policy does not matter. eikon passes `NEVER`
+explicitly and says why (src/prop/minisat/sat_proof_manager.rs,
+`endResChain_node`).

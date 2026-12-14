@@ -8,10 +8,18 @@ use eikon::include::cvc5::cvc5_types::modes::LearnedLitType::{
     self, CONSTANT_PROP, INPUT, INTERNAL, PREPROCESS, SOLVABLE,
 };
 use eikon::options::decision_options::DecisionMode;
+use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::prop_options::PreRegisterMode;
+use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_node::Pf;
+use eikon::proof::proof_node_algorithm::getFreeAssumptions;
+use eikon::proof::proof_node_manager::ProofNodeManager;
+use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::minisat::MinisatSatSolver;
+use eikon::prop::proof_cnf_stream::ProofCnfStream;
+use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::Registrar;
 use eikon::prop::sat_solver::SatSolver;
 use eikon::prop::sat_solver_types::{
@@ -21,17 +29,20 @@ use eikon::prop::skolem_def_manager::SkolemDefManager;
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
 use eikon::theory::arith::arith_rewriter::ArithRewriter;
+use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
 use eikon::theory::theory_id::{THEORY_ARITH, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
 use eikon::theory::trust_substitutions::TrustSubstitutionMap;
+use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::util::hash::{HashMap, HashSet};
 use eikon::util::rational::Rational;
 use eikon::util::resource_manager::Resource;
-use eikon::{Kind, Node, NodeManager, TNode};
+use eikon::{Kind, Node, NodeManager, ProofRule, TNode};
 
 #[derive(Debug, PartialEq, Eq)]
 enum TheoryEvent {
@@ -139,16 +150,25 @@ struct Fixture {
     _skdm: Rc<SkolemDefManager>,
     recorder: Rc<TheoryRecorder>,
     env: Rc<Env>,
+    /// With proofs: the prop proof manager, the stream that clausifies with
+    /// proofs, and the proof node manager.
+    proofs: Option<(Rc<PropPfManager>, ProofCnfStream, Rc<ProofNodeManager>)>,
 }
 
 impl Fixture {
     fn new(nm: &NodeManager, mode: DecisionMode, preregister: PreRegisterMode) -> Self {
-        Self::newWith(nm, mode, preregister, false)
+        Self::newWith(nm, mode, preregister, false, false)
     }
 
     /// With `--produce-learned-literals`, which makes the zero-level learner.
     fn newLearning(nm: &NodeManager, mode: DecisionMode) -> Self {
-        Self::newWith(nm, mode, PreRegisterMode::EAGER, true)
+        Self::newWith(nm, mode, PreRegisterMode::EAGER, true, false)
+    }
+
+    /// With `--produce-proofs`, which makes MiniSat's proof manager, and
+    /// with eager proof checking.
+    fn newProving(nm: &NodeManager, mode: DecisionMode) -> Self {
+        Self::newWith(nm, mode, PreRegisterMode::EAGER, false, true)
     }
 
     fn newWith(
@@ -156,14 +176,17 @@ impl Fixture {
         mode: DecisionMode,
         preregister: PreRegisterMode,
         produceLearnedLiterals: bool,
+        produceProofs: bool,
     ) -> Self {
         let env = Env::new(nm, None);
         let options = env.getOptions();
         options.borrow_mut().write_decision().decisionMode = mode;
         options.borrow_mut().write_prop().preRegisterMode = preregister;
         options.borrow_mut().write_smt().produceLearnedLiterals = produceLearnedLiterals;
-        if produceLearnedLiterals {
-            // The learner rewrites the literals it learns.
+        options.borrow_mut().write_smt().produceProofs = produceProofs;
+        if produceLearnedLiterals || produceProofs {
+            // The learner rewrites the literals it learns, and clausification
+            // with proofs normalizes the clauses.
             let rew = env.getRewriter();
             rew.registerTheoryRewriter(
                 THEORY_BUILTIN,
@@ -173,6 +196,20 @@ impl Fixture {
             rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
             rew.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(nm))));
         }
+        let pnm = produceProofs.then(|| {
+            options.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
+            let rew = env.getRewriter();
+            let pc = Rc::new(ProofChecker::new(
+                &env.getStatisticsRegistry(),
+                ProofCheckMode::EAGER,
+            ));
+            Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
+            Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);
+            Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
+            let pnm = Rc::new(ProofNodeManager::new(nm, &options, &rew, &pc));
+            env.finishInit(Some(&pnm));
+            pnm
+        });
         let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
         let backend: Rc<dyn SatSolver> = sat.clone();
         let recorder = Rc::new(TheoryRecorder::default());
@@ -193,6 +230,13 @@ impl Fixture {
         ));
         proxy.finishInit(&backend, &cnf);
         sat.setTheoryProxy(&proxy);
+        // As PropEngine's constructor does when producing SAT proofs.
+        let proofs = pnm.map(|pnm| {
+            let ppm = PropPfManager::new(&env);
+            sat.attachProofManager(&ppm);
+            let stream = ProofCnfStream::new(&env, &cnf, &ppm);
+            (ppm, stream, pnm)
+        });
         Self {
             proxy,
             cnf,
@@ -200,6 +244,7 @@ impl Fixture {
             _skdm: skdm,
             recorder,
             env,
+            proofs,
         }
     }
 
@@ -941,6 +986,118 @@ fn mini_sat_learns_literals_propagated_at_level_zero_after_a_user_push() {
     user.pop();
     assert!(fixture.learned(PREPROCESS).is_empty());
     assert!(fixture.learned(INPUT).is_empty());
+    ctx.pop();
+    user.pop();
+}
+
+/// Clauses saying that three pigeons sit in two holes, one to a hole.
+fn pigeonhole(nm: &NodeManager) -> Vec<Node> {
+    let p: Vec<Vec<Node>> = (0..3)
+        .map(|i| {
+            (0..2)
+                .map(|j| NodeManager::mkDummySkolem(&format!("p{i}{j}"), &nm.booleanType(), None))
+                .collect()
+        })
+        .collect();
+    let mut clauses: Vec<Node> = p
+        .iter()
+        .map(|holes| nm.mkNode(Kind::OR, (&holes[0], &holes[1])))
+        .collect();
+    for j in 0..2 {
+        for i in 0..3 {
+            for k in i + 1..3 {
+                clauses.push(nm.mkNode(Kind::OR, (&p[i][j].notNode(), &p[k][j].notNode())));
+            }
+        }
+    }
+    clauses
+}
+
+/// Check every step of `pf` again, and that what it assumes is among
+/// `clauses`.
+fn checkClosedBy(fixture: &Fixture, pf: &Pf, clauses: &[Node]) {
+    let (_, _, pnm) = fixture.proofs.as_ref().unwrap();
+    let pc = pnm.getChecker();
+    let mut visit: Vec<Pf> = vec![pf.clone()];
+    let mut seen = HashSet::default();
+    while let Some(cur) = visit.pop() {
+        if !seen.insert(Rc::as_ptr(&cur)) {
+            continue;
+        }
+        let result = cur.getResult();
+        assert_eq!(pc.check(&cur, &result), result, "{:?}", cur.getRule());
+        visit.extend(cur.getChildren());
+    }
+    let mut free = Vec::new();
+    getFreeAssumptions(pf, &mut free);
+    assert!(!free.is_empty());
+    for assumption in free {
+        assert!(clauses.contains(&assumption), "{assumption:?}");
+    }
+}
+
+#[test]
+fn mini_sat_proves_false_from_its_input_clauses() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::newProving(&nm, DecisionMode::INTERNAL);
+    let (ppm, stream, _) = fixture.proofs.as_ref().unwrap();
+    let clauses = pigeonhole(&nm);
+    for clause in &clauses {
+        stream.convertAndAssert(clause, false, false, true, None);
+    }
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
+    let pf = fixture.sat.getProof().unwrap();
+    assert_eq!(pf.getResult(), nm.mkConst(&false));
+    assert_eq!(pf.getRule(), ProofRule::CHAIN_M_RESOLUTION);
+    // Some clauses were learned and resolved.
+    assert!(
+        pf.getChildren()
+            .iter()
+            .any(|child| child.getRule() == ProofRule::CHAIN_M_RESOLUTION)
+    );
+    checkClosedBy(&fixture, &pf, &ppm.getInputClauses());
+}
+
+#[test]
+fn mini_sat_proves_false_again_after_a_user_pop() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::newProving(&nm, DecisionMode::JUSTIFICATION);
+    let (ppm, stream, _) = fixture.proofs.as_ref().unwrap();
+    let user = fixture.env.getUserContext();
+    let ctx = fixture.env.getContext();
+    // The global push of `ContextManager::setup`.
+    user.push();
+    ctx.push();
+    let clauses = pigeonhole(&nm);
+    // Each pigeon sits somewhere, at the outer level. As
+    // PropEngine::assertInputFormulas, tell the decision engine too.
+    fixture
+        .proxy
+        .notifyInputFormulas(&clauses[..3], &HashMap::default());
+    for clause in &clauses[..3] {
+        stream.convertAndAssert(clause, false, false, true, None);
+    }
+    for _ in 0..2 {
+        user.push();
+        fixture.sat.push();
+        fixture
+            .proxy
+            .notifyInputFormulas(&clauses[3..], &HashMap::default());
+        for clause in &clauses[3..] {
+            stream.convertAndAssert(clause, false, false, true, None);
+        }
+        assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
+        let pf = fixture.sat.getProof().unwrap();
+        assert_eq!(pf.getResult(), nm.mkConst(&false));
+        let inputs = ppm.getInputClauses();
+        assert_eq!(inputs.len(), clauses.len());
+        checkClosedBy(&fixture, &pf, &inputs);
+        fixture.sat.resetTrail();
+        fixture.sat.pop();
+        user.pop();
+        assert_eq!(ppm.getInputClauses().len(), 3);
+    }
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
     ctx.pop();
     user.pop();
 }

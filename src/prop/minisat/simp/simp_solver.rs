@@ -16,8 +16,6 @@
 //! - `substitute`, the `addClause` overloads for up to three literals,
 //!   `addEmptyClause` and the `solve` overloads for up to three assumptions
 //!   have no callers.
-//! - `attachProofManager` waits for SAT proofs in the core solver. cvc5's
-//!   checks that simplification is off, as it is with proofs.
 //! - The statistics `merges`, `asymm_lits` and `eliminated_vars`, the unused
 //!   `elimorder`, and the progress lines printed under `-v` are not ported
 //!   (cvc5-changes.md, "MiniSat writes its progress table to standard
@@ -34,9 +32,9 @@
 // MIT license, see licenses/minisat-LICENSE.
 
 use std::ops::{Deref, DerefMut};
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
-use crate::Assert;
 use crate::options::prop_options::MinisatSimpMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
 use crate::prop::minisat::core::solver::{SearchState, SearchStep, Solver};
@@ -47,6 +45,8 @@ use crate::prop::minisat::core::solver_types::{
 use crate::prop::minisat::mtl::alg::{find, remove};
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::queue::Queue;
+use crate::prop::prop_proof_manager::PropPfManager;
+use crate::{AlwaysAssert, Assert};
 
 pub struct SimpSolver {
     base: Solver,
@@ -238,6 +238,12 @@ impl SimpSolver {
         self.cancelUntil(0);
         self.endSearch();
         result
+    }
+
+    /// `use_rcheck` is always false (above).
+    pub fn attachProofManager(&mut self, ppm: &Rc<PropPfManager>) {
+        AlwaysAssert!(!self.use_simplification);
+        self.base.attachProofManager(ppm);
     }
 
     /// cvc5's defaults: positive polarity, a decision variable, no theory

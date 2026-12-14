@@ -9,13 +9,18 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::Assert;
 use crate::decision::decision_engine::DecisionEngine;
 use crate::options::decision_options::DecisionMode;
 use crate::options::prop_options::MinisatSimpMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
+use crate::proof::proof_node::Pf;
 use crate::prop::minisat::core::solver::{SearchStep, Solver};
-use crate::prop::minisat::core::solver_types::{Lit, Var, l_False, l_True, l_Undef, lbool, mkLit};
+use crate::prop::minisat::core::solver_types::{
+    Clause, Lit, Var, l_False, l_True, l_Undef, lbool, mkLit,
+};
 use crate::prop::minisat::simp::simp_solver::SimpSolver;
+use crate::prop::prop_proof_manager::PropPfManager;
 use crate::prop::sat_solver::SatSolver;
 use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
@@ -57,14 +62,14 @@ impl MinisatSatSolver {
         ))
     }
 
-    pub fn newWithEnv(env: &Env) -> Self {
+    pub fn newWithEnv(env: &Rc<Env>) -> Self {
         let options = env.getOptions();
         let options = options.borrow();
         // The decision engine needs its literals to survive SAT simplification.
         let incremental = options.base().incrementalSolving
             || options.decision().decisionMode != DecisionMode::INTERNAL;
         let solver = SimpSolver::new(
-            Solver::withContext(incremental, &env.getContext()),
+            Solver::withEnv(incremental, env),
             options.prop().minisatSimpMode,
             options.smt().produceUnsatCores,
             options.smt().produceProofs,
@@ -95,6 +100,10 @@ impl MinisatSatSolver {
         self.d_minisat.borrow_mut().setTheoryProxy(proxy);
     }
 
+    pub fn attachProofManager(&self, ppm: &Rc<PropPfManager>) {
+        self.d_minisat.borrow_mut().attachProofManager(ppm);
+    }
+
     pub fn getAssertionLevel(&self) -> u32 {
         self.d_minisat.borrow().getAssertionLevel() as u32
     }
@@ -110,12 +119,23 @@ impl MinisatSatSolver {
         self.d_minisat.borrow_mut().pop();
     }
 
+    pub fn getProof(&self) -> Option<Pf> {
+        self.d_minisat.borrow().getProof()
+    }
+
     pub(in crate::prop::minisat) fn toMinisatLit(lit: SatLiteral) -> Lit {
         mkLit(Self::toMinisatVar(lit.getSatVariable()), lit.isNegated())
     }
 
     pub(in crate::prop::minisat) fn toSatLiteral(lit: Lit) -> SatLiteral {
         SatLiteral::new(lit.var() as SatVariable, lit.sign())
+    }
+
+    pub(in crate::prop::minisat) fn toSatClause(clause: &Clause, sat_clause: &mut SatClause) {
+        for i in 0..clause.size() {
+            sat_clause.push(Self::toSatLiteral(clause[i]));
+        }
+        Assert!(clause.size() == sat_clause.len());
     }
 
     fn toMinisatVar(var: SatVariable) -> Var {
