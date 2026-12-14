@@ -593,6 +593,48 @@ fn mini_sat_resolves_a_lazy_theory_reason_during_conflict_learning() {
 }
 
 #[test]
+fn mini_sat_explains_a_theory_propagation_that_is_the_unique_implication_point() {
+    // cvc5 resolves the reason of the first unique implication point before
+    // it stops resolving, so the theory explains `b` while the first
+    // conflict is analyzed. The explanation `(or b (not a))` then refutes `a`
+    // at level 0, and `a` is not decided again.
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [a, b, c] =
+        ["a", "b", "c"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let (aLit, bLit) = fixture.propagateFrom(&a, &b);
+    fixture.cnf.ensureLiteral(&c);
+    let cLit = fixture.cnf.getLiteral(&c);
+    fixture.sat.preferPhase(aLit);
+    fixture.sat.addClause(&SatClause(vec![!bLit, cLit]), false);
+    fixture.sat.addClause(&SatClause(vec![!bLit, !cLit]), false);
+
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.value(aLit), SAT_VALUE_FALSE);
+    assert_eq!(fixture.sat.value(bLit), SAT_VALUE_FALSE);
+    let events = fixture.recorder.events.take();
+    let decided = events
+        .iter()
+        .position(|event| *event == TheoryEvent::Assert(a.clone()));
+    assert_eq!(
+        events[decided.unwrap() + 1..decided.unwrap() + 5],
+        [
+            TheoryEvent::Check(EFFORT_STANDARD),
+            TheoryEvent::Explain(b.clone()),
+            TheoryEvent::Assert(b.notNode()),
+            TheoryEvent::Assert(a.notNode()),
+        ]
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| **event == TheoryEvent::Assert(a.clone()))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn mini_sat_rechecks_after_a_full_theory_check_adds_a_literal_and_lemma() {
     let nm = NodeManager::new();
     let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);

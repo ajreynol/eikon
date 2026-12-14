@@ -264,7 +264,14 @@ proofs. Safe mode bit-blasts into that same solver, as it sets `--bv-solver` to
 `bitblast-internal`
 ([set_defaults.cpp:193-196](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L193-L196)).
 So under that option nothing needs CaDiCaL, and until it is there whole runs
-can be compared with MiniSat on both sides.
+can be compared with MiniSat on both sides. cvc5 always makes MiniSat's
+`SimpSolver` (src/prop/minisat/simp), which eikon has not ported yet. Its
+variable elimination runs when the check is not incremental, the decision
+mode is `internal` and there are no proofs or unsat cores. With `(or a b)`
+and `(or a (not b))`, `--sat-solver=minisat --produce-models` gives `b`
+false, and with `--incremental` it gives `b` true. Until it is ported, whole
+runs compare MiniSat under `--incremental`, `--produce-proofs` or
+`--produce-unsat-cores`, or with another decision mode.
 
 **Terms are created in cvc5's order.** A term's id is the number of terms
 created before it, cvc5 orders terms by id, and that order decides, for
@@ -564,7 +571,14 @@ destroys `CDHashSet` and `CDInsertHashMap`, which destroy and iterate in
 the table's order, only at level 0, where nothing is restored. On cvc5's
 regressions, such a place could change a model, or the search and so
 whether it ends in time, though not which of `sat` and `unsat` holds; each
-one found that does is recorded here.
+one found that does is recorded here:
+
+- `SkolemDefManager::notifyAsserted` and `TheoryProxy::getSkolems` collect
+  skolems in a hash set and activate their definitions in its order. With
+  the justification heuristic (the default in quantified logics, strings
+  and others), that is the order of `addLocalAssertions`, and so of the
+  next decisions: an asserted `(= (ite c1 x y) (ite c2 u v))` activates two
+  definitions at once. Found by reading, not yet shown on an input.
 
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 …) must match word for word.
@@ -2299,8 +2313,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   directed explanation cache records completed subproofs for reuse.
 - **MiniSat clause storage.** `CRef` keeps the reference allocator's logical
   word offset. `ClauseAllocator` uses those offsets as keys to owned clauses
-  with typed fields. It counts words as cvc5 does so garbage collection can
-  use the same threshold. Deleted clauses stay available to occurrence-list
+  with typed fields. It counts words as cvc5's `Solver` does. cvc5's
+  `SimpSolver`, which eikon has not ported, adds a field to every clause and
+  a clause of its own. So garbage is collected at other times, which does not
+  change the order of clauses or watches. Deleted clauses stay available to occurrence-list
   cleanup until relocation. Heap comparisons and occurrence deletion tests
   are passed to the operations that need them so they can borrow the
   solver's current state. After a user pop, the activity vector retains

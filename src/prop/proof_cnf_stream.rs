@@ -1,5 +1,6 @@
-//! Port of src/prop/proof_cnf_stream.{h,cpp}. Tracing and the unused DIMACS
-//! forwarding methods are omitted (docs/cvc5-changes.md).
+//! Port of src/prop/proof_cnf_stream.{h,cpp}. Tracing, the unused DIMACS
+//! forwarding methods and the unreachable double negation branch of
+//! `convertAndAssert` are omitted (docs/cvc5-changes.md).
 
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
@@ -108,7 +109,7 @@ impl ProofCnfStream {
             self.addClause(
                 &disjuncts,
                 ProofRule::NOT_AND,
-                &[node.notNode()],
+                Some((node, true)),
                 &[],
                 &lits,
             );
@@ -135,19 +136,18 @@ impl ProofCnfStream {
     fn convertAndAssertXor(&self, node: &TNode, negated: bool) {
         let p = self.toCNF(&node[0], false);
         let q = self.toCNF(&node[1], false);
-        let prem = [Self::signedNode(node, negated)];
         if negated {
             self.addClause(
                 (&node[0].notNode(), &node[1]),
                 ProofRule::NOT_XOR_ELIM2,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[!p, q],
             );
             self.addClause(
                 (&node[0], &node[1].notNode()),
                 ProofRule::NOT_XOR_ELIM1,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[p, !q],
             );
@@ -155,14 +155,14 @@ impl ProofCnfStream {
             self.addClause(
                 (&node[0].notNode(), &node[1].notNode()),
                 ProofRule::XOR_ELIM2,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[!p, !q],
             );
             self.addClause(
                 (&node[0], &node[1]),
                 ProofRule::XOR_ELIM1,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[p, q],
             );
@@ -172,19 +172,18 @@ impl ProofCnfStream {
     fn convertAndAssertIff(&self, node: &TNode, negated: bool) {
         let p = self.toCNF(&node[0], false);
         let q = self.toCNF(&node[1], false);
-        let prem = [Self::signedNode(node, negated)];
         if negated {
             self.addClause(
                 (&node[0].notNode(), &node[1].notNode()),
                 ProofRule::NOT_EQUIV_ELIM2,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[!p, !q],
             );
             self.addClause(
                 (&node[0], &node[1]),
                 ProofRule::NOT_EQUIV_ELIM1,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[p, q],
             );
@@ -192,14 +191,14 @@ impl ProofCnfStream {
             self.addClause(
                 (&node[0].notNode(), &node[1]),
                 ProofRule::EQUIV_ELIM1,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[!p, q],
             );
             self.addClause(
                 (&node[0], &node[1].notNode()),
                 ProofRule::EQUIV_ELIM2,
-                &prem,
+                Some((node, negated)),
                 &[],
                 &[p, !q],
             );
@@ -213,7 +212,7 @@ impl ProofCnfStream {
             self.addClause(
                 (&node[0].notNode(), &node[1]),
                 ProofRule::IMPLIES_ELIM,
-                &[Node::from(node)],
+                Some((node, false)),
                 &[],
                 &[!p, q],
             );
@@ -240,7 +239,6 @@ impl ProofCnfStream {
         let p = self.toCNF(&node[0], false);
         let q = self.toCNF(&node[1], negated);
         let r = self.toCNF(&node[2], negated);
-        let prem = [Self::signedNode(node, negated)];
         let rules = if negated {
             [ProofRule::NOT_ITE_ELIM1, ProofRule::NOT_ITE_ELIM2]
         } else {
@@ -249,14 +247,14 @@ impl ProofCnfStream {
         self.addClause(
             (&node[0].notNode(), &Self::signedNode(&node[1], negated)),
             rules[0],
-            &prem,
+            Some((node, negated)),
             &[],
             &[!p, q],
         );
         self.addClause(
             (&node[0], &Self::signedNode(&node[2], negated)),
             rules[1],
-            &prem,
+            Some((node, negated)),
             &[],
             &[p, r],
         );
@@ -324,14 +322,14 @@ impl ProofCnfStream {
         Assert!(!cnf.d_removable.get());
         let mut clause: Vec<_> = node.begin().map(|n| self.toCNF(n, true)).collect();
         let lit = cnf.newLiteral(node, false, false, true);
+        let nm = self.base.nodeManager();
         let arg = Node::from(node);
         for (i, child) in node.begin().enumerate() {
-            let index = self
-                .base
-                .nodeManager()
-                .mkConstInt(&Rational::from(i as u32));
-            self.addClause(
-                (&node.notNode(), child),
+            // The clause is built before its index, as in cvc5.
+            let clauseNode = nm.mkNode(Kind::OR, (&node.notNode(), child));
+            let index = nm.mkConstInt(&Rational::from(i as u32));
+            self.addClauseNode(
+                &clauseNode,
                 ProofRule::CNF_AND_POS,
                 &[],
                 &[arg.clone(), index],
@@ -341,7 +339,7 @@ impl ProofCnfStream {
         clause.push(lit);
         let mut disjuncts = vec![arg.clone()];
         disjuncts.extend(node.begin().map(TNode::notNode));
-        self.addClause(&disjuncts, ProofRule::CNF_AND_NEG, &[], &[arg], &clause);
+        self.addClause(&disjuncts, ProofRule::CNF_AND_NEG, None, &[arg], &clause);
         lit
     }
 
@@ -350,14 +348,14 @@ impl ProofCnfStream {
         Assert!(!cnf.d_removable.get());
         let mut clause: Vec<_> = node.begin().map(|n| self.toCNF(n, false)).collect();
         let lit = cnf.newLiteral(node, false, false, true);
+        let nm = self.base.nodeManager();
         let arg = Node::from(node);
         for (i, child) in node.begin().enumerate() {
-            let index = self
-                .base
-                .nodeManager()
-                .mkConstInt(&Rational::from(i as u32));
-            self.addClause(
-                (node, &child.notNode()),
+            // The clause is built before its index, as in cvc5.
+            let clauseNode = nm.mkNode(Kind::OR, (node, &child.notNode()));
+            let index = nm.mkConstInt(&Rational::from(i as u32));
+            self.addClauseNode(
+                &clauseNode,
                 ProofRule::CNF_OR_NEG,
                 &[],
                 &[arg.clone(), index],
@@ -367,7 +365,7 @@ impl ProofCnfStream {
         clause.push(!lit);
         let mut disjuncts = vec![node.notNode()];
         disjuncts.extend(node.begin().map(Node::from));
-        self.addClause(&disjuncts, ProofRule::CNF_OR_POS, &[], &[arg], &clause);
+        self.addClause(&disjuncts, ProofRule::CNF_OR_POS, None, &[arg], &clause);
         lit
     }
 
@@ -381,28 +379,28 @@ impl ProofCnfStream {
         self.addClause(
             (&node.notNode(), &node[0], &node[1]),
             ProofRule::CNF_XOR_POS1,
-            &[],
+            None,
             &args,
             &[a, b, !lit],
         );
         self.addClause(
             (&node.notNode(), &node[0].notNode(), &node[1].notNode()),
             ProofRule::CNF_XOR_POS2,
-            &[],
+            None,
             &args,
             &[!a, !b, !lit],
         );
         self.addClause(
             (node, &node[0], &node[1].notNode()),
             ProofRule::CNF_XOR_NEG2,
-            &[],
+            None,
             &args,
             &[a, !b, lit],
         );
         self.addClause(
             (node, &node[0].notNode(), &node[1]),
             ProofRule::CNF_XOR_NEG1,
-            &[],
+            None,
             &args,
             &[!a, b, lit],
         );
@@ -417,28 +415,28 @@ impl ProofCnfStream {
         self.addClause(
             (&node.notNode(), &node[0].notNode(), &node[1]),
             ProofRule::CNF_EQUIV_POS1,
-            &[],
+            None,
             &args,
             &[!a, b, !lit],
         );
         self.addClause(
             (&node.notNode(), &node[0], &node[1].notNode()),
             ProofRule::CNF_EQUIV_POS2,
-            &[],
+            None,
             &args,
             &[a, !b, !lit],
         );
         self.addClause(
             (node, &node[0].notNode(), &node[1].notNode()),
             ProofRule::CNF_EQUIV_NEG2,
-            &[],
+            None,
             &args,
             &[!a, !b, lit],
         );
         self.addClause(
             (node, &node[0], &node[1]),
             ProofRule::CNF_EQUIV_NEG1,
-            &[],
+            None,
             &args,
             &[a, b, lit],
         );
@@ -455,21 +453,21 @@ impl ProofCnfStream {
         self.addClause(
             (&node.notNode(), &node[0].notNode(), &node[1]),
             ProofRule::CNF_IMPLIES_POS,
-            &[],
+            None,
             &args,
             &[!lit, !a, b],
         );
         self.addClause(
             (node, &node[0]),
             ProofRule::CNF_IMPLIES_NEG1,
-            &[],
+            None,
             &args,
             &[a, lit],
         );
         self.addClause(
             (node, &node[1].notNode()),
             ProofRule::CNF_IMPLIES_NEG2,
-            &[],
+            None,
             &args,
             &[!b, lit],
         );
@@ -487,59 +485,77 @@ impl ProofCnfStream {
         self.addClause(
             (&node.notNode(), &node[1], &node[2]),
             ProofRule::CNF_ITE_POS3,
-            &[],
+            None,
             &args,
             &[!lit, then, other],
         );
         self.addClause(
             (&node.notNode(), &node[0].notNode(), &node[1]),
             ProofRule::CNF_ITE_POS1,
-            &[],
+            None,
             &args,
             &[!lit, !cond, then],
         );
         self.addClause(
             (&node.notNode(), &node[0], &node[2]),
             ProofRule::CNF_ITE_POS2,
-            &[],
+            None,
             &args,
             &[!lit, cond, other],
         );
         self.addClause(
             (node, &node[1].notNode(), &node[2].notNode()),
             ProofRule::CNF_ITE_NEG3,
-            &[],
+            None,
             &args,
             &[lit, !then, !other],
         );
         self.addClause(
             (node, &node[0].notNode(), &node[1].notNode()),
             ProofRule::CNF_ITE_NEG1,
-            &[],
+            None,
             &args,
             &[lit, !cond, !then],
         );
         self.addClause(
             (node, &node[0], &node[2].notNode()),
             ProofRule::CNF_ITE_NEG2,
-            &[],
+            None,
             &args,
             &[lit, cond, !other],
         );
         lit
     }
 
+    /// Add the clause of `disjuncts`, justified by `rule` from `premise`, a
+    /// node and whether it is negated. As in cvc5, the clause is built before
+    /// the negated premise.
     fn addClause(
         &self,
         disjuncts: impl NodeBuilderArgs,
+        rule: ProofRule,
+        premise: Option<(&TNode, bool)>,
+        args: &[Node],
+        lits: &[SatLiteral],
+    ) {
+        let clause = self.base.nodeManager().mkNode(Kind::OR, disjuncts);
+        let children: Vec<Node> = premise
+            .map(|(node, negated)| Self::signedNode(node, negated))
+            .into_iter()
+            .collect();
+        self.addClauseNode(&clause, rule, &children, args, lits);
+    }
+
+    fn addClauseNode(
+        &self,
+        clause: &Node,
         rule: ProofRule,
         children: &[Node],
         args: &[Node],
         lits: &[SatLiteral],
     ) {
-        let clause = self.base.nodeManager().mkNode(Kind::OR, disjuncts);
-        self.addStep(&clause, rule, children, args);
-        self.assertClause(&clause, lits, true);
+        self.addStep(clause, rule, children, args);
+        self.assertClause(clause, lits, true);
     }
 
     fn addStep(&self, fact: &Node, rule: ProofRule, children: &[Node], args: &[Node]) {

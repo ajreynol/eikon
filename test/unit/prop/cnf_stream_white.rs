@@ -28,7 +28,7 @@ use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
 use eikon::util::resource_manager::Resource;
-use eikon::{Kind, Node, NodeManager};
+use eikon::{Kind, Node, NodeManager, Rational};
 
 #[derive(Default)]
 struct FakeSatSolver {
@@ -165,27 +165,34 @@ fn boolean_definitions_and_assertions_emit_reference_clauses_in_order() {
     );
 }
 
-#[test]
-fn proof_clausification_justifies_the_emitted_sat_clauses() {
-    let nm = NodeManager::new();
-    let env = Env::new(&nm, None);
+struct ProofStream {
+    env: Rc<Env>,
+    sat: Rc<FakeSatSolver>,
+    ppm: Rc<PropPfManager>,
+    stream: ProofCnfStream,
+    _cnf: Rc<CnfStream>,
+    _pnm: Rc<ProofNodeManager>,
+}
+
+fn proof_stream(nm: &NodeManager) -> ProofStream {
+    let env = Env::new(nm, None);
     let opts = env.getOptions();
     opts.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
     let rew = env.getRewriter();
-    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+    rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
     rew.registerTheoryRewriter(
         THEORY_BUILTIN,
-        Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+        Some(Rc::new(TheoryBuiltinRewriter::new(nm))),
     );
-    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+    rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
     ));
-    Rc::new(BuiltinProofRuleChecker::new(&nm, &rew, &env)).registerTo(&pc);
-    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
-    Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
-    let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &rew, &pc));
+    Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
+    Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);
+    Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
+    let pnm = Rc::new(ProofNodeManager::new(nm, &opts, &rew, &pc));
     env.finishInit(Some(&pnm));
 
     let user = env.getUserContext();
@@ -197,6 +204,28 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
     ));
     let ppm = PropPfManager::new(&env);
     let stream = ProofCnfStream::new(&env, &cnf, &ppm);
+    ProofStream {
+        env,
+        sat,
+        ppm,
+        stream,
+        _cnf: cnf,
+        _pnm: pnm,
+    }
+}
+
+#[test]
+fn proof_clausification_justifies_the_emitted_sat_clauses() {
+    let nm = NodeManager::new();
+    let ProofStream {
+        env,
+        sat,
+        ppm,
+        stream,
+        _cnf,
+        _pnm,
+    } = proof_stream(&nm);
+    let user = env.getUserContext();
     let [p, q, r] =
         ["p", "q", "r"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
     let forms = [
@@ -259,6 +288,29 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
             assert!(ppm.getInputClauses().is_empty() && ppm.getLemmaClauses().is_empty());
         }
     }
+}
+
+#[test]
+fn proof_clausification_builds_each_clause_before_its_index_and_premise() {
+    let nm = NodeManager::new();
+    let proof = proof_stream(&nm);
+    let stream = &proof.stream;
+    let children: Vec<Node> = (0..12)
+        .map(|i| NodeManager::mkDummySkolem(&format!("c{i}"), &nm.booleanType(), None))
+        .collect();
+    let and = nm.mkNode(Kind::AND, children.as_slice());
+    let or = nm.mkNode(Kind::OR, children.as_slice());
+    let xor = nm.mkNode(Kind::XOR, (&children[0], &children[1]));
+    stream.ensureLiteral(&and, false);
+    stream.ensureLiteral(&or, false);
+    stream.convertAndAssert(&xor, true, false, true, None);
+    let last = nm.mkConstInt(&Rational::from(11));
+    let andClause = nm.mkNode(Kind::OR, (&and.notNode(), &children[11]));
+    let orClause = nm.mkNode(Kind::OR, (&or, &children[11].notNode()));
+    assert!(andClause.getId() < last.getId());
+    assert!(last.getId() < orClause.getId());
+    let xorClause = nm.mkNode(Kind::OR, (&children[0].notNode(), &children[1]));
+    assert!(xorClause.getId() < xor.notNode().getId());
 }
 
 #[test]

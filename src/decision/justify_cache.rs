@@ -1,4 +1,5 @@
-//! Port of src/decision/justify_cache.{h,cpp}.
+//! Port of src/decision/justify_cache.{h,cpp}. `hasValue`, which nothing
+//! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::rc::{Rc, Weak};
 
@@ -47,10 +48,6 @@ impl JustifyCache {
             }
         }
         SAT_VALUE_UNKNOWN
-    }
-
-    pub fn hasValue(&self, n: &TNode) -> bool {
-        self.d_justified.contains(&Node::from(n))
     }
 
     pub fn setValue(&self, n: &Node, value: SatValue) {

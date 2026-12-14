@@ -1,9 +1,11 @@
-//! Port of src/decision/justify_info.{h,cpp}.
+//! Port of src/decision/justify_info.{h,cpp}. `revertChildIndex`, which
+//! nothing calls, is left out (docs/cvc5-changes.md, "Code that nothing
+//! reaches").
 
+use crate::TNode;
 use crate::context::cdo::CDO;
 use crate::context::context::Context;
 use crate::prop::sat_solver_types::SatValue;
-use crate::{Assert, TNode};
 
 pub type JustifyNode = (TNode, SatValue);
 
@@ -31,12 +33,6 @@ impl JustifyInfo {
         let i = *self.d_childIndex.get();
         self.d_childIndex.set(&(i + 1));
         i
-    }
-
-    pub fn revertChildIndex(&self) {
-        let i = *self.d_childIndex.get();
-        Assert!(i > 0);
-        self.d_childIndex.set(&(i - 1));
     }
 
     pub fn set(&self, n: &TNode, desiredVal: SatValue) {

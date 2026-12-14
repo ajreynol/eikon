@@ -3,7 +3,18 @@
 //! propagations and lemmas, and user scopes. Not yet ported: SAT proofs,
 //! clause levels for unsat cores without proofs (assertionLevelOnly), the
 //! notification of learned clauses to plugins, and the zero-level learner's
-//! request to stop.
+//! request to stop. A unit clause added outside search propagates only on
+//! the clauses: cvc5 calls `propagate(CHECK_WITHOUT_THEORY)`, which first adds
+//! the lemmas a stopped search left queued. eikon adds those at the next
+//! search, so the two differ only after an interrupted check.
+//! src/prop/minisat/simp/SimpSolver.{h,cc} is not ported: cvc5 always makes a
+//! SimpSolver, whose variable elimination runs on a check that is not
+//! incremental, uses `--decision=internal`, and produces neither proofs nor
+//! unsat cores. In other configurations it adds no search of its own, but
+//! its constructor turns on the clause allocator's extra field and allocates
+//! a one-literal clause. cvc5's arena is therefore larger, and its garbage
+//! is collected at other times. Relocation keeps the order of clauses and
+//! watches, so the search does not depend on when that happens.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -640,13 +651,15 @@ impl Solver {
                     break p;
                 }
             };
+            // As in cvc5, the reason is resolved before the test, so a theory
+            // explains the first unique implication point too.
+            confl = self.resolveReason(p.var());
             self.seen[p.var() as usize] = false;
             pathC -= 1;
             if pathC == 0 {
                 out_learnt[0] = !p;
                 break;
             }
-            confl = self.resolveReason(p.var());
             // A reason has its propagated literal at index zero.
             skip = 1;
         }
@@ -659,7 +672,7 @@ impl Solver {
         let mut kept = 1;
         for i in 1..out_learnt.len() {
             let p = out_learnt[i];
-            if self.reason(p.var()) == CRef_Undef || !self.litRedundant(p, abstract_levels) {
+            if self.resolveReason(p.var()) == CRef_Undef || !self.litRedundant(p, abstract_levels) {
                 out_learnt[kept] = p;
                 kept += 1;
             } else {
@@ -695,11 +708,16 @@ impl Solver {
         let top = self.analyze_toclear.len();
         while let Some(p) = self.analyze_stack.pop() {
             let c_reason = self.resolveReason(p.var());
-            for &p2 in &self.ca[c_reason][1..] {
+            // As in cvc5, each literal's reason is resolved when it is
+            // scanned, before the level test, so the theory explains the
+            // literals of a reason clause in order.
+            for i in 1..self.ca[c_reason].size() {
+                let p2 = self.ca[c_reason][i];
                 let v = p2.var();
                 if !self.seen[v as usize] && self.level(v).expect("reason literal is assigned") > 0
                 {
-                    if self.reason(v) != CRef_Undef && self.abstractLevel(v) & abstract_levels != 0
+                    if self.resolveReason(v) != CRef_Undef
+                        && self.abstractLevel(v) & abstract_levels != 0
                     {
                         self.seen[v as usize] = true;
                         self.analyze_stack.push(p2);
@@ -1094,11 +1112,10 @@ impl Solver {
         let mut removable = std::mem::take(&mut self.clauses_removable);
         self.removeSatisfied(&mut removable);
         self.clauses_removable = removable;
-        if !self.incremental {
-            let mut persistent = std::mem::take(&mut self.clauses_persistent);
-            self.removeSatisfied(&mut persistent);
-            self.clauses_persistent = persistent;
-        }
+        // cvc5 removes satisfied original clauses only if `remove_satisfied`
+        // is set. SimpSolver, the only solver cvc5 makes, clears it, and only
+        // `eliminate(true)` sets it again, which nothing calls
+        // (docs/cvc5-changes.md, "Code that nothing reaches").
         self.checkGarbage();
 
         let assigns = self.assigns.borrow();
@@ -1509,7 +1526,8 @@ impl Solver {
         {
             self.undoAssignment();
         }
-        self.qhead = self.qhead.min(self.trail.len());
+        // The head should be at the trail top, as in cvc5.
+        self.qhead = self.trail.len();
 
         let mut persistent = std::mem::take(&mut self.clauses_persistent);
         self.removeClausesAboveLevel(&mut persistent, level);
@@ -1601,7 +1619,16 @@ impl Solver {
             let cr = if tail.is_empty() {
                 CRef_Undef
             } else {
-                let cr = self.ca.alloc(lemma.level, &lemma.lits, lemma.removable);
+                // As in cvc5, a lemma that is not removable takes the
+                // assertion level at which it is added, not the one at which
+                // it was queued. A removable lemma's level depends only on
+                // its variables.
+                let level = if lemma.removable {
+                    lemma.level
+                } else {
+                    self.getAssertionLevel()
+                };
+                let cr = self.ca.alloc(level, &lemma.lits, lemma.removable);
                 if lemma.removable {
                     self.clauses_removable.push(cr);
                 } else {

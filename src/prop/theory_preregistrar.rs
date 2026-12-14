@@ -1,5 +1,7 @@
 //! Port of src/prop/theory_preregistrar.{h,cpp}. The theory engine's
-//! preregistration entry point uses the existing `Registrar` trait.
+//! preregistration entry point uses the existing `Registrar` trait. The hooks
+//! that nothing overrides or calls are left out (docs/cvc5-changes.md, "Code
+//! that nothing reaches").
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};

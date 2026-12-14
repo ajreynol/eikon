@@ -1,6 +1,7 @@
 //! Partial port of src/prop/theory_proxy.{h,cpp}. Connects the CNF stream,
 //! decision engine and theory callbacks. Proof registration for propagation
-//! explanations, zero-level learning and preprocessing await their ports.
+//! explanations, the `-o lemmas` output of an explained propagation,
+//! zero-level learning and preprocessing await their ports.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};

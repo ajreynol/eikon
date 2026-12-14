@@ -1389,6 +1389,52 @@ equalities above and what they are rewritten to under the same values.
   test `depthLimit > 0` always holds: `--proof-pre-simp-lookahead` is
   expert and stays at 2. eikon omits the map and the test.
   [Lookahead](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L314-L355)
+- MiniSat's budgets and the rest of its API that cvc5 does not use. No
+  caller passes `true` to `SimpSolver::eliminate`, so `remove_satisfied`,
+  which SimpSolver's constructor clears, is never set again. The removal of
+  satisfied original clauses in `Solver::simplify` never runs, and neither
+  does the cleanup branch of `eliminate`.
+  `MinisatSatSolver::solve(unsigned long&)` has no caller, and with it go the
+  only calls of `setConfBudget` and `solveLimited`. Nothing calls
+  `setPropBudget`, and nothing increments `resources_consumed`. `flipped` and
+  `progress_estimate` are written and never read. `withinBudget(uint64_t)`
+  is declared and never defined. Nothing calls `isPropagated`, `nFreeVars`,
+  `Solver::properExplanation` or `setPolarity`. The `ccmin_mode == 1` branch
+  of `analyze` begins with `Unreachable()`. eikon follows cvc5 and never
+  removes satisfied original clauses. It still has the budget API, for
+  white-box tests.
+  [`remove_satisfied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L80) · [`turn_off_elim`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L712-L724) · [Removal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1459) · [`solve(unsigned long&)`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L194-L217)
+- In the justification heuristic, nothing calls `JustifyInfo::revertChildIndex`
+  or `JustifyCache::hasValue`, and nothing sets `DecisionStatus::INACTIVE`.
+  eikon omits the two methods. It never had `INACTIVE`.
+  [`revertChildIndex`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/justify_info.cpp#L36-L40) · [`hasValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/justify_cache.cpp#L65-L68) · [`INACTIVE`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/assertion_list.h#L35)
+- `TheoryPreregistrar`'s hooks for a preregistration that follows
+  relevance. `check`, `addAssertion` and `notifyActiveSkolemDefs` are empty,
+  `needsActiveSkolemDefs` returns false, `notifyAsserted` always returns
+  true, the private `preRegisterToTheory` is never called, and the
+  constructor's `ss` and `cs` are unused. Nothing derives from the class. In
+  `TheoryProxy`, `d_trackActiveSkDefs` therefore equals
+  `d_dmTrackActiveSkDefs`, the inner test of it is always true, and the
+  `isLemma` of `notifyAssertion` reaches only the empty `addAssertion`. The
+  comments still describe the removed mode. `notifyAsserted`'s comment says
+  that it returns false for Boolean variables. `d_notify` is said to notify
+  on SAT context pops, but it is attached to the user context. The header
+  guard is `PREREGISTER_RLV_H`, and theory_proxy.cpp mentions a
+  "preregistration mode relevant", which does not exist. eikon omits the
+  hooks.
+  [Hooks](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L60-L75) · [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.h#L48-L90) · [TheoryProxy](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L230-L256)
+- In `ProofCnfStream::convertAndAssert`, the default case never sees a `NOT`
+  (it has its own case), so `node.negate()` is `node.notNode()` and the
+  `NOT_NOT_ELIM` step under `negated && nnode != node.notNode()` is never
+  added. eikon omits the branch.
+  [Branch](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L95-L111)
+- `CnfStream::assertClause` reads its `node` only for tracing, and no caller
+  reads the Boolean it returns, which the header documents as "whether the
+  clause was asserted". Its callers still build `node.negate()` only to pass
+  it, which creates terms in every build: for example, asserting
+  `(not (or p (and q r)))` to the CNF stream creates `(not (and q r))`.
+  eikon matches cvc5, so that term ids agree.
+  [`assertClause`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L51-L72) · [A caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L590-L598)
 - MiniSat's `Solver::theoryConflict` is set by `propagate` and
   `updateLemmas` and never read. The static `Solver::TCRef_Lazy` is defined
   and never used. eikon omits both.
@@ -1415,7 +1461,10 @@ and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
 the default context of `TConvSeqProofGenerator`, which it requires,
 the two unused `RemoveTermFormulas` members, MiniSat's
 `theoryConflict` and `TCRef_Lazy`, `ProofNodeUpdater`'s free-assumption
-debugging and lookahead map, and `getWitnessFormEqs`.
+debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
+`hasValue`, `TheoryPreregistrar`'s hooks, the double negation branch of
+`ProofCnfStream::convertAndAssert`, and MiniSat's removal of satisfied
+original clauses.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -2360,6 +2409,15 @@ clause. Record the root conflict before applying the budget to the result.
 eikon records it as soon as it is found, returns unknown for the limited
 call, and keeps the conflict for the next call.
 
+In a run, nothing sets a conflict or propagation budget:
+`MinisatSatSolver::solve(unsigned long&)`, the only caller of
+`setConfBudget`, has no caller itself ("Code that nothing reaches"). So the
+budget check fails only when a resource limit or an interrupt sets
+`asynch_interrupt`, through `spendResource` in `withinBudget`. With
+`--rlimit-per` from 1 to 80 on a small unsatisfiable input, we did not get a
+wrong answer.
+[`withinBudget`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L2164-L2174)
+
 ## MiniSat reports a decision after backtracking over it
 
 In the pinned safe build, use `Minisat::Solver` with an internal decision
@@ -2757,3 +2815,123 @@ two children.
 Take `cc[i]` only if it proves `cur`'s conclusion, and fall through to the
 lookahead otherwise. Stop the loop if `updateNode` returns false. eikon
 checks the conclusion and treats a failed update as unreachable.
+
+## The zero-level learner learns nothing after a user push
+
+Run the pinned safe build with `--incremental` on
+
+```
+(set-logic QF_UF)
+(set-option :produce-learned-literals true)
+(declare-sort U 0)
+(declare-const x U)
+(declare-const y U)
+(declare-const z U)
+(declare-const p Bool)
+(assert (or (= x y) p))
+(assert (or (= x y) (not p)))
+(assert (or (= y z) (= x z)))
+(check-sat)
+(get-learned-literals)
+```
+
+It prints `sat` and `( (= x z) (= y z) (= x y) )`. With `(push 1)` before
+`(check-sat)`, which changes nothing else, it prints `sat` and `( )`.
+
+`TheoryProxy::enqueueTheoryLiteral` passes `context()->getLevel() - 1` as
+the decision level, with the comment "Decision level = SAT context level - 1
+due to global push()". A user push also pushes the SAT context, in
+`ContextManager::push` and in MiniSat's `Solver::push`. After any push, a
+literal asserted at decision level 0 arrives with a nonzero level.
+`ZeroLevelLearner::notifyAsserted` then sets `d_nonZeroAssert` and learns
+nothing more.
+[Level](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L385-L394) · [Learner](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L186-L198) · [User push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L122-L126) · [MiniSat push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1930-L1940)
+
+**Suggested change**
+
+Pass the SAT solver's decision level, or subtract the number of user pushes.
+eikon has not ported the zero-level learner yet. Its `enqueueTheoryLiteral`
+computes the level as cvc5 does, and it will follow the corrected level
+when the learner is ported.
+
+## Proof-producing clausification spends no resources
+
+Run the pinned safe build with `--sat-solver=minisat --stats-internal` on
+
+```
+(set-logic QF_UF)
+(declare-const p Bool)
+(declare-const q Bool)
+(declare-const r Bool)
+(assert (and (or p q) (or (not p) r) (or (not q) (not r))))
+(check-sat)
+```
+
+The resources spent include `CnfStep: 4`. With `--produce-proofs` there is
+no `CnfStep` at all. `CnfStream::convertAndAssert` spends a `CnfStep` per
+call, and `ProofCnfStream::convertAndAssert`, which replaces it when proofs
+are on, spends none. So `--rlimit` and `--rlimit-per` allow more work with
+proofs than without.
+[CnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L770-L776) · [ProofCnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L62-L120)
+
+**Suggested change**
+
+Spend `Resource::CnfStep` in `ProofCnfStream::convertAndAssert` too. eikon
+matches cvc5 for now, because the resources spent decide when a limited
+check stops. This is for the maintainer to decide.
+
+## A user pop leaves retired variables in MiniSat's decision heap
+
+`Solver::pop` calls `insertVarOrder` on every variable it unassigns,
+including those that `resizeVars` then retires. `resizeVars` shrinks
+`activity` and the other per-variable vectors, but not `order_heap`. The
+heap's comparator then reads `activity[x]` beyond the vector's size.
+`vec::operator[]` does not check bounds, so it reads the old values. When
+`newVar` creates a variable with the same index, it pushes activity 0, and
+`insertVarOrder` finds the index already in the heap and leaves it where
+its old activity put it. The heap order is then wrong.
+`pickBranchLit` skips indices at or above `nVars()`, so a retired variable
+is never decided.
+[pop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1957-L1990) · [resizeVars](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L255-L281) · [insertVarOrder](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L672-L676) · [Unchecked index](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/mtl/Vec.h#L124-L125)
+
+A driver that runs this sequence on cvc5's own `Heap.h` and `Vec.h` uses
+activities 3 and 5 for variables 2 and 3, and 7 and 100 for variables 4 and
+5. It retires 4 and 5, then creates them again with activity 0.
+`removeMin` returns 5, 3, 2, 4, so a variable with activity 0 comes out
+before variables with activities 5 and 3. The heap is rebuilt only when
+`simplify` runs `rebuildOrderHeap`, so a short incremental check after a pop
+decides in this order. We have not shown a whole run whose answer or model
+depends on it.
+
+**Suggested change**
+
+Remove retired variables from `order_heap` in `resizeVars`, or rebuild the
+heap after a pop. eikon reproduces cvc5's order, and it keeps the old
+activities so that its comparisons stay within bounds (docs/porting.md,
+"MiniSat clause storage").
+
+## Messages and comments in the CNF stream and theory proxy say something else
+
+- `CnfStream::ensureLiteral` fails with "ProofCnfStream::ensureLiteral()
+  requires a node of Boolean type", and `ProofCnfStream::ensureLiteral` has
+  no such check.
+  [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L118-L127)
+- `CnfStream::newLiteral` traces "node already registered" in the branch
+  for a node that has no literal yet.
+  [Trace](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L178-L180)
+- The comment before `CnfStream::convertAndAssert` says that at the top
+  level no clause except a direct assertion is unit. A lemma that is an
+  atom, or a conjunction of atoms, is asserted as unit clauses.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L758-L760)
+- `TheoryProxy::notifyAssertion` is documented as called after the lemma
+  is pushed to the SAT solver. For input formulas, `PropEngine` calls it,
+  through `notifyInputFormulas`, before.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.h#L94-L98) · [Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L176-L188)
+- theory_proxy.cpp still has the placeholder file comment "[[ Add one-line
+  brief description here ]]".
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L9-L14)
+
+**Suggested change**
+
+Correct the message, the trace and the comments. eikon's messages name its
+own functions.

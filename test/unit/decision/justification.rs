@@ -49,8 +49,6 @@ fn justify_stack_restores_reused_frames_and_child_cursors() {
     sat.push();
     let root = stack.getCurrent().unwrap();
     assert_eq!(root.getNextChildIndex(), 1);
-    root.revertChildIndex();
-    assert_eq!(root.getNextChildIndex(), 1);
     stack.pushToStack(&q, SAT_VALUE_FALSE);
     assert_eq!(stack.size(), 2);
     assert_eq!(

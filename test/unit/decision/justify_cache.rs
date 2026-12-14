@@ -48,12 +48,10 @@ fn justification_cache_reads_atoms_and_backtracks_justified_values() {
     sat.push();
     sat.addClause(&SatClause(vec![p_lit]), false);
     assert_eq!(cache.lookupValue(&p.notNode()), SAT_VALUE_FALSE);
-    assert!(cache.hasValue(&p));
     cache.setValue(&either, SAT_VALUE_TRUE);
     assert_eq!(cache.lookupValue(&either.notNode()), SAT_VALUE_FALSE);
 
     sat.pop();
-    assert!(!cache.hasValue(&p));
     assert_eq!(cache.lookupValue(&p), SAT_VALUE_UNKNOWN);
     assert_eq!(cache.lookupValue(&either), SAT_VALUE_UNKNOWN);
 }
