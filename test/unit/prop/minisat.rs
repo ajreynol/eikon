@@ -4,15 +4,17 @@ use std::rc::Rc;
 
 use eikon::context::cdo::CDO;
 use eikon::context::context::{Context, ScopedPush};
+use eikon::options::prop_options::MinisatSimpMode::{ALL, CLAUSE_ELIM};
 use eikon::proof::clause_id::{ClauseIdError, ClauseIdUndef};
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::core::solver::Solver;
 use eikon::prop::minisat::core::solver_types::{
-    CRef_Lazy, CRef_Undef, ClauseAllocator, OccLists, l_False, l_True, l_Undef, lit_Error,
+    CRef_Lazy, CRef_Undef, ClauseAllocator, Lit, OccLists, l_False, l_True, l_Undef, lit_Error,
     lit_Undef, mkLit, var_Undef,
 };
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::minisat::mtl::heap::Heap;
+use eikon::prop::minisat::simp::simp_solver::SimpSolver;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
 use eikon::prop::sat_solver::SatSolver;
 use eikon::prop::sat_solver_types::{
@@ -127,7 +129,7 @@ fn mini_sat_root_clauses_filter_literals_and_propagate_units() {
     let mut solver = Solver::new();
     let t = mkLit(solver.trueVar(), false);
     let f = mkLit(solver.falseVar(), false);
-    let [p, q, r] = [(); 3].map(|()| mkLit(solver.newVar(), false));
+    let [p, q, r] = [(); 3].map(|()| mkLit(solver.newVar(None, None, None), false));
     let mut id = ClauseIdError;
 
     assert!(solver.addClause(&[p, !p], &mut id));
@@ -151,7 +153,7 @@ fn mini_sat_root_clauses_filter_literals_and_propagate_units() {
     assert_eq!(solver.value(r), l_Undef);
 
     let mut solver = Solver::new();
-    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(), false));
+    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(None, None, None), false));
     assert!(solver.addClause(&[!p, q], &mut id));
     assert!(solver.addClause(&[!p, !q], &mut id));
     assert!(!solver.addClause(&[p], &mut id));
@@ -165,7 +167,7 @@ fn mini_sat_root_clauses_filter_literals_and_propagate_units() {
 #[test]
 fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
     let mut solver = Solver::new();
-    let [a, b, c, d, e, f] = [(); 6].map(|()| mkLit(solver.newVar(), false));
+    let [a, b, c, d, e, f] = [(); 6].map(|()| mkLit(solver.newVar(None, None, None), false));
     let mut id = ClauseIdError;
     for clause in [&[a, b, c][..], &[!a, d], &[!a, !d, f], &[!a, e], &[!b]] {
         assert!(solver.addClause(clause, &mut id));
@@ -211,7 +213,7 @@ fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
 #[test]
 fn mini_sat_minimizes_the_learned_clause_and_backjumps() {
     let mut solver = Solver::new();
-    let [a, b, c, skipped, z, x] = [(); 6].map(|()| mkLit(solver.newVar(), false));
+    let [a, b, c, skipped, z, x] = [(); 6].map(|()| mkLit(solver.newVar(None, None, None), false));
     let mut id = ClauseIdError;
     for clause in [&[!a, b][..], &[!b, c], &[!z, x], &[!z, !x, !a, !c]] {
         assert!(solver.addClause(clause, &mut id));
@@ -253,7 +255,7 @@ fn mini_sat_minimizes_the_learned_clause_and_backjumps() {
 #[test]
 fn mini_sat_asserts_learned_units_and_records_root_conflicts() {
     let mut solver = Solver::new();
-    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(), false));
+    let [p, q] = [(); 2].map(|()| mkLit(solver.newVar(None, None, None), false));
     let mut id = ClauseIdError;
     for clause in [[!p, q], [!p, !q], [p, q], [p, !q]] {
         assert!(solver.addClause(&clause, &mut id));
@@ -312,7 +314,9 @@ fn mini_sat_propagates_clauses_from_the_cnf_stream() {
 fn mini_sat_searches_clausified_formulas_and_reuses_the_root_after_assumptions() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    let sat = Rc::new(MinisatSatSolver::new());
+    // Incremental, so that SimpSolver eliminates no variable: without it,
+    // cvc5 checks once.
+    let sat = Rc::new(MinisatSatSolver::newIncremental());
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let user = env.getUserContext();
@@ -347,7 +351,8 @@ fn mini_sat_searches_clausified_formulas_and_reuses_the_root_after_assumptions()
 #[test]
 fn mini_sat_search_closes_a_pigeonhole_conflict() {
     let mut solver = Solver::new();
-    let pigeons = [[(); 5]; 6].map(|row| row.map(|()| mkLit(solver.newVar(), false)));
+    let pigeons =
+        [[(); 5]; 6].map(|row| row.map(|()| mkLit(solver.newVar(None, None, None), false)));
     let mut id = ClauseIdError;
     for pigeon in &pigeons {
         assert!(solver.addClause(pigeon, &mut id));
@@ -365,6 +370,130 @@ fn mini_sat_search_closes_a_pigeonhole_conflict() {
     assert!(solver.assumptionConflict().is_empty());
     assert_eq!(solver.modelValue(pigeons[0][0]), l_Undef);
     assert!(!solver.ok());
+}
+
+/// Six pigeons in five holes; the variables can be eliminated unless frozen.
+fn add_pigeonhole(solver: &mut SimpSolver, canErase: bool) -> [[Lit; 5]; 6] {
+    let pigeons = [[(); 5]; 6]
+        .map(|row| row.map(|()| mkLit(solver.newVar(None, None, None, Some(canErase)), false)));
+    let mut id = ClauseIdError;
+    for pigeon in &pigeons {
+        assert!(solver.addClause(pigeon, false, &mut id));
+    }
+    for (i, left) in pigeons.iter().enumerate() {
+        for right in &pigeons[i + 1..] {
+            for (&p, &q) in left.iter().zip(right) {
+                assert!(solver.addClause(&[!p, !q], false, &mut id));
+            }
+        }
+    }
+    pigeons
+}
+
+#[test]
+fn simp_solver_eliminates_a_variable_and_extends_the_model() {
+    // (or a b) alone: elimination keeps a true and b false, where search
+    // decides a false first.
+    // cvc5 --sat-solver=minisat --produce-models gives the search's model in
+    // QF_UF, as models set clause-elim.
+    for (incremental, canErase, mode, expected) in [
+        (false, true, ALL, [l_True, l_False]),
+        (false, true, CLAUSE_ELIM, [l_False, l_True]),
+        (true, true, ALL, [l_False, l_True]),
+        (false, false, ALL, [l_False, l_True]),
+    ] {
+        let mut solver = SimpSolver::new(Solver::withIncremental(incremental), mode, false, false);
+        let [a, b] =
+            [(); 2].map(|()| mkLit(solver.newVar(None, None, None, Some(canErase)), false));
+        let mut id = ClauseIdError;
+        assert!(solver.addClause(&[a, b], false, &mut id));
+        assert_eq!(solver.solve(&[]), l_True);
+        assert_eq!([a, b].map(|p| solver.modelValue(p)), expected);
+        if !incremental {
+            let eliminated = canErase && mode == ALL;
+            assert_eq!(solver.isEliminated(a.var()), eliminated);
+            assert_eq!(solver.isEliminated(b.var()), eliminated);
+        }
+    }
+
+    // Unsat cores and proofs turn elimination off.
+    for (cores, proofs) in [(true, false), (false, true)] {
+        let mut solver = SimpSolver::new(Solver::new(), ALL, cores, proofs);
+        let [a, b] = [(); 2].map(|()| mkLit(solver.newVar(None, None, None, None), false));
+        let mut id = ClauseIdError;
+        assert!(solver.addClause(&[a, b], false, &mut id));
+        assert_eq!(solver.solve(&[]), l_True);
+        assert_eq!([a, b].map(|p| solver.modelValue(p)), [l_False, l_True]);
+    }
+}
+
+#[test]
+fn simp_solver_strengthens_by_subsumption_resolution() {
+    // (or a b) and (or a (not b)) in QF_UF: cvc5 --sat-solver=minisat
+    // --produce-models, which sets clause-elim, gives b false, and with
+    // --incremental b true. Subsumption resolution fixes a, and the search
+    // decides b false; with `all`, b is eliminated and its model is false.
+    for (mode, eliminated) in [(CLAUSE_ELIM, false), (ALL, true)] {
+        let mut solver = SimpSolver::new(Solver::new(), mode, false, false);
+        let [a, b] = [(); 2].map(|()| mkLit(solver.newVar(None, None, None, None), false));
+        let mut id = ClauseIdError;
+        assert!(solver.addClause(&[a, b], false, &mut id));
+        assert!(solver.addClause(&[a, !b], false, &mut id));
+        assert_eq!(solver.solve(&[]), l_True);
+        assert_eq!(solver.value(a), l_True);
+        assert_eq!(solver.level(a.var()), Some(0));
+        assert!(!solver.isEliminated(a.var()));
+        assert_eq!(solver.isEliminated(b.var()), eliminated);
+        assert_eq!(solver.modelValue(b), l_False);
+        assert_eq!(solver.nClauses(), 0);
+    }
+}
+
+#[test]
+fn simp_solver_resolves_away_a_variable_and_restores_it_from_its_clauses() {
+    // x occurs once positively and twice negatively, so cvc5 stores the
+    // positive clause, then the unit (not x). The model of y decides x:
+    // extendModel sets x false from the unit, then true from (or x y). With
+    // equal activities, removeMin puts the last variable at the root, so the
+    // search decides y false first.
+    let mut solver = SimpSolver::new(Solver::new(), ALL, false, false);
+    let x = mkLit(solver.newVar(None, None, None, None), false);
+    let [z, w, y] = [(); 3].map(|()| mkLit(solver.newVar(None, None, None, Some(false)), false));
+    let mut id = ClauseIdError;
+    for clause in [[x, y], [!x, z], [!x, w]] {
+        assert!(solver.addClause(&clause, false, &mut id));
+    }
+    assert_eq!(solver.solve(&[]), l_True);
+    assert!(solver.isEliminated(x.var()));
+    // The resolvents (or y z) and (or y w) replace the three clauses.
+    assert_eq!(solver.nClauses(), 2);
+    assert_eq!(
+        [x, y, z, w].map(|p| solver.modelValue(p)),
+        [l_True, l_False, l_True, l_True]
+    );
+}
+
+#[test]
+fn simp_solver_refutes_a_pigeonhole_with_and_without_elimination() {
+    for canErase in [true, false] {
+        let mut solver = SimpSolver::new(Solver::new(), ALL, false, false);
+        let pigeons = add_pigeonhole(&mut solver, canErase);
+        assert_eq!(solver.solve(&[]), l_False);
+        assert!(!solver.ok());
+        assert_eq!(solver.isEliminated(pigeons[0][0].var()), canErase);
+    }
+}
+
+#[test]
+fn simp_solver_freezes_assumptions_while_it_eliminates() {
+    let mut solver = SimpSolver::new(Solver::new(), ALL, false, false);
+    let [a, b] = [(); 2].map(|()| mkLit(solver.newVar(None, None, None, None), false));
+    let mut id = ClauseIdError;
+    assert!(solver.addClause(&[a, b], false, &mut id));
+    assert_eq!(solver.solve(&[!a]), l_True);
+    assert!(!solver.isEliminated(a.var()));
+    assert!(solver.isEliminated(b.var()));
+    assert_eq!([a, b].map(|p| solver.modelValue(p)), [l_False, l_True]);
 }
 
 #[test]
@@ -508,7 +637,7 @@ fn mini_sat_user_pop_restores_cnf_mappings_and_consistency() {
 #[test]
 fn mini_sat_discards_learning_that_depends_on_a_scoped_unit() {
     let mut solver = Solver::withIncremental(true);
-    let [a, z, x, f] = [(); 4].map(|()| mkLit(solver.newVar(), false));
+    let [a, z, x, f] = [(); 4].map(|()| mkLit(solver.newVar(None, None, None), false));
     let mut id = ClauseIdError;
     assert!(solver.addClause(&[!z, x], &mut id));
     assert!(solver.addClause(&[!z, !x, !a, f], &mut id));
@@ -550,7 +679,9 @@ fn mini_sat_keeps_removable_clauses_at_their_variables_birth_level() {
 
 #[test]
 fn mini_sat_reports_budget_exhaustion_and_keeps_a_root_conflict() {
-    let sat = MinisatSatSolver::new();
+    // Incremental, so that SimpSolver eliminates no variable: without it,
+    // cvc5 checks once.
+    let sat = MinisatSatSolver::newIncremental();
     let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
     for lits in [[p, q], [p, !q], [!p, q], [!p, !q]] {
         sat.addClause(&SatClause(lits.to_vec()), false);
@@ -565,7 +696,9 @@ fn mini_sat_reports_budget_exhaustion_and_keeps_a_root_conflict() {
 
 #[test]
 fn mini_sat_reuses_propagations_after_a_limited_search() {
-    let sat = MinisatSatSolver::new();
+    // Incremental, so that SimpSolver eliminates no variable: without it,
+    // cvc5 checks once.
+    let sat = MinisatSatSolver::newIncremental();
     let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
     sat.addClause(&SatClause(vec![p, q]), false);
     sat.addClause(&SatClause(vec![p, !q]), false);
@@ -590,7 +723,9 @@ fn mini_sat_resource_limits_and_interrupts_leave_the_backend_reusable() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
     let manager = env.getResourceManager();
-    let sat = Rc::new(MinisatSatSolver::new().withResourceManager(&manager));
+    // Incremental, so that SimpSolver eliminates no variable: without it,
+    // cvc5 checks once.
+    let sat = Rc::new(MinisatSatSolver::newIncremental().withResourceManager(&manager));
     let p = SatLiteral::new(sat.newVar(false, true), false);
     env.getOptions()
         .borrow_mut()

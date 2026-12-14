@@ -4,3 +4,4 @@
 pub mod core;
 pub mod minisat;
 pub mod mtl;
+pub mod simp;

@@ -1404,6 +1404,16 @@ equalities above and what they are rewritten to under the same values.
   removes satisfied original clauses. It still has the budget API, for
   white-box tests.
   [`remove_satisfied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L80) · [`turn_off_elim`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L712-L724) · [Removal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1459) · [`solve(unsigned long&)`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L194-L217)
+- MiniSat's own options are static objects that only
+  `Minisat::parseOptions` sets, and nothing in cvc5 calls it. So
+  SimpSolver's `use_asymm` and `use_rcheck` are false, and `asymm`,
+  `asymmVar` and `implied` never run. The clause and subsumption limits are
+  never -1, so their branches for -1 are never taken. Nothing calls
+  `SimpSolver::substitute`, its `addEmptyClause`, its `addClause` overloads
+  for up to three literals or its `solve` overloads for up to three
+  assumptions. `merges`, `asymm_lits` and `eliminated_vars` are counted and
+  never read, and `elimorder` is never read. eikon omits all of them.
+  [Options](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L37-L44) · [`parseOptions`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/utils/Options.cc#L26-L55) · [`asymm`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L685-L691) · [`implied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L179)
 - In the justification heuristic, nothing calls `JustifyInfo::revertChildIndex`
   or `JustifyCache::hasValue`, and nothing sets `DecisionStatus::INACTIVE`.
   eikon omits the two methods. It never had `INACTIVE`.
@@ -1463,8 +1473,9 @@ the two unused `RemoveTermFormulas` members, MiniSat's
 `theoryConflict` and `TCRef_Lazy`, `ProofNodeUpdater`'s free-assumption
 debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
 `hasValue`, `TheoryPreregistrar`'s hooks, the double negation branch of
-`ProofCnfStream::convertAndAssert`, and MiniSat's removal of satisfied
-original clauses.
+`ProofCnfStream::convertAndAssert`, MiniSat's removal of satisfied
+original clauses, and SimpSolver's asymmetric branching, implication check,
+substitution, overloads and counters.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -2955,3 +2966,25 @@ own functions.
 
 Bring the comments up to date. eikon's comments describe what its port
 does.
+
+## SimpSolver indexes the positive occurrences with a clause reference
+
+`SimpSolver::eliminateVar` decides whether a resolvent is removable with
+`ca[pos[i]].removable() && ca[pos[neg[j]]].removable()`. `neg[j]` is a
+clause reference, a word offset into the clause arena, so `pos[neg[j]]`
+reads `pos` far beyond its size, and `ca[...]` then reads the arena at
+whatever it found. The second operand was meant to be `ca[neg[j]]`.
+[Resolvents](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L569-L579)
+
+The pinned build does not reach the read. A clause enters an occurrence
+list only when `SimpSolver::addClause_` sees `clauses_persistent` grow, and
+`Solver::addClause_` gives that vector only clauses that it allocates as not
+removable. So `ca[pos[i]].removable()` is false, `&&` skips the second
+operand, and no resolvent is removable.
+[Occurrences](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L185-L204) · [Allocation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L491-L499)
+
+**Suggested change**
+
+Read `ca[neg[j]]`, or pass `false`, since no clause in an occurrence list is
+removable. eikon reads `ca[neg[j]]` (src/prop/minisat/simp/simp_solver.rs,
+`eliminateVar`), which gives the same resolvents.

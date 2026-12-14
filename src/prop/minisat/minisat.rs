@@ -11,9 +11,11 @@ use std::sync::{
 
 use crate::decision::decision_engine::DecisionEngine;
 use crate::options::decision_options::DecisionMode;
+use crate::options::prop_options::MinisatSimpMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
 use crate::prop::minisat::core::solver::{SearchStep, Solver};
 use crate::prop::minisat::core::solver_types::{Lit, Var, l_False, l_True, l_Undef, lbool, mkLit};
+use crate::prop::minisat::simp::simp_solver::SimpSolver;
 use crate::prop::sat_solver::SatSolver;
 use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
@@ -24,7 +26,7 @@ use crate::smt::env::Env;
 use crate::util::resource_manager::ResourceManager;
 
 pub struct MinisatSatSolver {
-    d_minisat: RefCell<Solver>,
+    d_minisat: RefCell<SimpSolver>,
     // The decision engine reads live assignments while search borrows d_minisat.
     assigns: Weak<RefCell<Vec<lbool>>>,
     asynch_interrupt: Arc<AtomicBool>,
@@ -38,11 +40,21 @@ impl Default for MinisatSatSolver {
 
 impl MinisatSatSolver {
     pub fn new() -> Self {
-        Self::fromSolver(Solver::new())
+        Self::fromSolver(SimpSolver::new(
+            Solver::new(),
+            MinisatSimpMode::ALL,
+            false,
+            false,
+        ))
     }
 
     pub fn newIncremental() -> Self {
-        Self::fromSolver(Solver::withIncremental(true))
+        Self::fromSolver(SimpSolver::new(
+            Solver::withIncremental(true),
+            MinisatSimpMode::ALL,
+            false,
+            false,
+        ))
     }
 
     pub fn newWithEnv(env: &Env) -> Self {
@@ -51,11 +63,16 @@ impl MinisatSatSolver {
         // The decision engine needs its literals to survive SAT simplification.
         let incremental = options.base().incrementalSolving
             || options.decision().decisionMode != DecisionMode::INTERNAL;
-        Self::fromSolver(Solver::withContext(incremental, &env.getContext()))
-            .withResourceManager(&env.getResourceManager())
+        let solver = SimpSolver::new(
+            Solver::withContext(incremental, &env.getContext()),
+            options.prop().minisatSimpMode,
+            options.smt().produceUnsatCores,
+            options.smt().produceProofs,
+        );
+        Self::fromSolver(solver).withResourceManager(&env.getResourceManager())
     }
 
-    fn fromSolver(solver: Solver) -> Self {
+    fn fromSolver(solver: SimpSolver) -> Self {
         Self {
             assigns: solver.assignments(),
             asynch_interrupt: solver.interruptFlag(),
@@ -160,7 +177,7 @@ impl MinisatSatSolver {
         let Some(proxy) = proxy else {
             return self.d_minisat.borrow_mut().solveLimited(assumptions);
         };
-        let Some(mut state) = self.d_minisat.borrow_mut().startSearch() else {
+        let Some(mut state) = self.d_minisat.borrow_mut().startSearch(assumptions) else {
             return l_False;
         };
         // The theory callbacks run outside the borrow of the solver, since
@@ -179,6 +196,7 @@ impl MinisatSatSolver {
                 SearchStep::TheoryCheck(effort) => proxy.theoryCheck(effort),
                 SearchStep::Backtrack => proxy.notifyBacktrack(),
                 SearchStep::Restart => proxy.notifyRestart(),
+                SearchStep::GarbageCollect => unreachable!("SimpSolver collects its garbage"),
             }
         };
         let mut solver = self.d_minisat.borrow_mut();
@@ -269,8 +287,13 @@ impl SatSolver for MinisatSatSolver {
         id
     }
 
-    fn newVar(&self, isTheoryAtom: bool, _canErase: bool) -> SatVariable {
-        self.d_minisat.borrow_mut().newVarWithTheory(isTheoryAtom) as SatVariable
+    fn newVar(&self, isTheoryAtom: bool, canErase: bool) -> SatVariable {
+        self.d_minisat.borrow_mut().newVar(
+            Some(true),
+            Some(true),
+            Some(isTheoryAtom),
+            Some(canErase),
+        ) as SatVariable
     }
 
     fn trueVar(&self) -> SatVariable {

@@ -265,13 +265,21 @@ proofs. Safe mode bit-blasts into that same solver, as it sets `--bv-solver` to
 ([set_defaults.cpp:193-196](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L193-L196)).
 So under that option nothing needs CaDiCaL, and until it is there whole runs
 can be compared with MiniSat on both sides. cvc5 always makes MiniSat's
-`SimpSolver` (src/prop/minisat/simp), which eikon has not ported yet. Its
-variable elimination runs when the check is not incremental, the decision
-mode is `internal` and there are no proofs or unsat cores. With `(or a b)`
-and `(or a (not b))`, `--sat-solver=minisat --produce-models` gives `b`
-false, and with `--incremental` it gives `b` true. Until it is ported, whole
-runs compare MiniSat under `--incremental`, `--produce-proofs` or
-`--produce-unsat-cores`, or with another decision mode.
+`SimpSolver` ([src/prop/minisat/simp/simp_solver.rs](../src/prop/minisat/simp/simp_solver.rs)).
+It simplifies the clauses before a check that is not incremental, has the
+decision mode `internal` and produces neither proofs nor unsat cores. It
+removes subsumed clauses and strengthens clauses by subsumption resolution,
+and under `--minisat-simplification=all`, the default, it also eliminates
+variables. SetDefaults lowers that mode to `clause-elim` when models,
+assignments or model checks are produced, and in logics with arrays,
+datatypes, strings, sets, bags, quantifiers or nonlinear arithmetic
+([set_defaults.cpp:926-946](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L926-L946)),
+so no model comes from eliminated variables. With `(or a b)` and
+`(or a (not b))` in QF_UF, `--sat-solver=minisat --produce-models` gives `b`
+false, and with `--incremental` it gives `b` true. The unit tests in
+[test/unit/prop/minisat.rs](../test/unit/prop/minisat.rs) reproduce both.
+eikon has no SetDefaults yet, so the MiniSat adapter takes the mode from the
+options as they are; the caller must set `clause-elim` where cvc5 would.
 
 **Terms are created in cvc5's order.** A term's id is the number of terms
 created before it, cvc5 orders terms by id, and that order decides, for
@@ -2313,11 +2321,22 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   directed explanation cache records completed subproofs for reuse.
 - **MiniSat clause storage.** `CRef` keeps the reference allocator's logical
   word offset. `ClauseAllocator` uses those offsets as keys to owned clauses
-  with typed fields. It counts words as cvc5's `Solver` does. cvc5's
-  `SimpSolver`, which eikon has not ported, adds a field to every clause and
-  a clause of its own. So garbage is collected at other times, which does not
-  change the order of clauses or watches. Deleted clauses stay available to occurrence-list
-  cleanup until relocation. Heap comparisons and occurrence deletion tests
+  with typed fields. It counts words as cvc5's `Solver` and `SimpSolver` do,
+  so the extra field and one-literal clause of the SimpSolver count too.
+  Deleted clauses stay available to occurrence-list cleanup until
+  relocation.
+  `SimpSolver` holds its `Solver` as `base` and dereferences to it, as for
+  other base classes. cvc5's `garbageCollect` is virtual and SimpSolver's
+  override also relocates its occurrence lists, subsumption queue and
+  one-literal clause. The solver cannot reach the SimpSolver that holds it,
+  so a method of the derived class that the base's code would call
+  virtually is called on the derived object (the rule of `CDQueue::push`,
+  under "Conventions"): where `simplify` and `reduceDB` would collect,
+  search returns `SearchStep::GarbageCollect`, as it returns at a theory
+  callback, and continues after the collection on the next call. Outside
+  search, `simplify` tells its caller to collect; it collects before it
+  rebuilds the order heap in cvc5 and after it here, which changes nothing,
+  since neither reads what the other changes. Heap comparisons and occurrence deletion tests
   are passed to the operations that need them so they can borrow the
   solver's current state. After a user pop, the activity vector retains
   scores for retired variables that still have heap entries. Selection

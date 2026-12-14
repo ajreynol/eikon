@@ -7,14 +7,13 @@
 //! the clauses: cvc5 calls `propagate(CHECK_WITHOUT_THEORY)`, which first adds
 //! the lemmas a stopped search left queued. eikon adds those at the next
 //! search, so the two differ only after an interrupted check.
-//! src/prop/minisat/simp/SimpSolver.{h,cc} is not ported: cvc5 always makes a
-//! SimpSolver, whose variable elimination runs on a check that is not
-//! incremental, uses `--decision=internal`, and produces neither proofs nor
-//! unsat cores. In other configurations it adds no search of its own, but
-//! its constructor turns on the clause allocator's extra field and allocates
-//! a one-literal clause. cvc5's arena is therefore larger, and its garbage
-//! is collected at other times. Relocation keeps the order of clauses and
-//! watches, so the search does not depend on when that happens.
+//! `garbageCollect` is virtual in cvc5, and the SimpSolver
+//! (src/prop/minisat/simp/simp_solver.rs) that cvc5 makes overrides it. A
+//! solver cannot reach the SimpSolver that holds it, so where cvc5's search
+//! calls it, search() returns `SearchStep::GarbageCollect` and its caller
+//! collects the garbage, as for the other callbacks (docs/porting.md,
+//! "MiniSat clause storage"). The decision counter `dec_vars`, which only the
+//! progress table reads, is not ported.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -36,6 +35,7 @@ use crate::prop::minisat::core::solver_types::{
     l_Undef, lbool, lit_Undef, mkLit,
 };
 use crate::prop::minisat::minisat::MinisatSatSolver;
+use crate::prop::minisat::mtl::alg::remove;
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
 use crate::prop::sat_solver_types::{SatClause, SatLiteral, undefSatLiteral};
@@ -80,9 +80,15 @@ struct Lemma {
 }
 
 #[derive(Clone, Copy)]
-struct Watcher {
+pub(in crate::prop::minisat) struct Watcher {
     cref: CRef,
     blocker: Lit,
+}
+
+impl PartialEq for Watcher {
+    fn eq(&self, w: &Self) -> bool {
+        self.cref == w.cref
+    }
 }
 
 struct LearntSizeLimit {
@@ -150,6 +156,10 @@ enum Resume {
     Restart,
     /// search() has notified the theories of the restart.
     Restarted,
+    /// simplify() has had its garbage collected.
+    Simplified,
+    /// reduceDB() has had its garbage collected.
+    Reduced,
     /// search() waits for the branch literal of pickBranchLit().
     Decide,
 }
@@ -185,13 +195,17 @@ pub(in crate::prop::minisat) enum SearchStep {
     Backtrack,
     /// notifyRestart().
     Restart,
+    /// garbageCollect(), which is virtual in cvc5: the caller that holds
+    /// the solver collects the garbage, as SimpSolver::garbageCollect or as
+    /// the solver's own.
+    GarbageCollect,
     Done(lbool),
 }
 
 /// The Boolean part of MiniSat. A conflict is local to the current decision
 /// trail unless it occurs while adding clauses at the root.
 pub struct Solver {
-    ok: bool,
+    pub(in crate::prop::minisat) ok: bool,
     incremental: bool,
     d_context: Weak<Context>,
     d_decisionEngine: Option<Weak<dyn DecisionEngine>>,
@@ -201,15 +215,16 @@ pub struct Solver {
     lemmas: Vec<Lemma>,
     lemma_update: Option<LemmaUpdate>,
     user_scopes: Vec<UserScope>,
-    clauses_persistent: Vec<CRef>,
+    pub(in crate::prop::minisat) clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
     cla_inc: f64,
     activity: Vec<f64>,
     var_inc: f64,
-    watches: OccLists<Watcher>,
+    pub(in crate::prop::minisat) watches: OccLists<Watcher>,
     assigns: Rc<RefCell<Vec<lbool>>>,
     polarity: Vec<Polarity>,
-    trail: Vec<Lit>,
+    decision: Vec<bool>,
+    pub(in crate::prop::minisat) trail: Vec<Lit>,
     trail_lim: Vec<usize>,
     vardata: Vec<VarData>,
     theory: Vec<bool>,
@@ -217,17 +232,17 @@ pub struct Solver {
     simpDB_assigns: Option<usize>,
     simpDB_props: usize,
     order_heap: Heap,
-    ca: ClauseAllocator,
+    pub(in crate::prop::minisat) ca: ClauseAllocator,
     seen: Vec<bool>,
     analyze_stack: Vec<Lit>,
     analyze_toclear: Vec<Lit>,
-    model: Vec<lbool>,
+    pub(in crate::prop::minisat) model: Vec<lbool>,
     d_conflict: Vec<Lit>,
     conflicts: u64,
     propagations: u64,
     conflict_budget: Option<u64>,
     propagation_budget: Option<u64>,
-    asynch_interrupt: Arc<AtomicBool>,
+    pub(in crate::prop::minisat) asynch_interrupt: Arc<AtomicBool>,
     resources: Weak<ResourceManager>,
 }
 
@@ -270,6 +285,7 @@ impl Solver {
             watches: OccLists::default(),
             assigns: Rc::default(),
             polarity: Vec::new(),
+            decision: Vec::new(),
             trail: Vec::new(),
             trail_lim: Vec::new(),
             vardata: Vec::new(),
@@ -291,8 +307,8 @@ impl Solver {
             asynch_interrupt: Arc::default(),
             resources: Weak::new(),
         };
-        let varTrue = solver.newVar();
-        let varFalse = solver.newVar();
+        let varTrue = solver.newVar(Some(true), Some(false), Some(false));
+        let varFalse = solver.newVar(Some(false), Some(false), Some(false));
         solver.uncheckedEnqueue(mkLit(varTrue, false), CRef_Undef);
         solver.uncheckedEnqueue(mkLit(varFalse, true), CRef_Undef);
         solver
@@ -342,11 +358,17 @@ impl Solver {
         Arc::clone(&self.asynch_interrupt)
     }
 
-    pub fn newVar(&mut self) -> Var {
-        self.newVarWithTheory(false)
-    }
-
-    pub(in crate::prop::minisat) fn newVarWithTheory(&mut self, isTheoryAtom: bool) -> Var {
+    /// cvc5's defaults: positive polarity, a decision variable, and no
+    /// theory atom.
+    pub fn newVar(
+        &mut self,
+        sign: Option<bool>,
+        dvar: Option<bool>,
+        isTheoryAtom: Option<bool>,
+    ) -> Var {
+        let sign = sign.unwrap_or(true);
+        let dvar = dvar.unwrap_or(true);
+        let isTheoryAtom = isTheoryAtom.unwrap_or(false);
         assert!(
             !isTheoryAtom || self.theoryProxy().is_some(),
             "theory atoms require the MiniSat theory proxy"
@@ -373,10 +395,11 @@ impl Solver {
         }
         self.seen.push(false);
         self.polarity.push(Polarity {
-            sign: v != self.falseVar(),
+            sign,
             frozen: false,
         });
-        self.insertVarOrder(v as usize);
+        self.decision.push(false);
+        self.setDecisionVar(v, dvar);
         v
     }
 
@@ -386,6 +409,13 @@ impl Solver {
 
     pub fn falseVar(&self) -> Var {
         1
+    }
+
+    /// Declare if a variable should be eligible for selection in the
+    /// decision heuristic.
+    pub(in crate::prop::minisat) fn setDecisionVar(&mut self, v: Var, b: bool) {
+        self.decision[v as usize] = b;
+        self.insertVarOrder(v as usize);
     }
 
     pub fn freezePolarity(&mut self, v: Var, sign: bool) {
@@ -486,7 +516,7 @@ impl Solver {
         x_value == l_True
     }
 
-    fn attachClause(&mut self, cr: CRef) {
+    pub(in crate::prop::minisat) fn attachClause(&mut self, cr: CRef) {
         let c = &self.ca[cr];
         self.watches[Self::watchIndex(!c[0])].push(Watcher {
             cref: cr,
@@ -498,11 +528,34 @@ impl Solver {
         });
     }
 
-    fn removeClause(&mut self, cr: CRef) {
+    pub(in crate::prop::minisat) fn detachClause(&mut self, cr: CRef, strict: Option<bool>) {
         let c = &self.ca[cr];
-        let first = c[0];
-        self.watches.smudge(Self::watchIndex(!first));
-        self.watches.smudge(Self::watchIndex(!c[1]));
+        Assert!(c.size() > 1);
+        let (first, second) = (Self::watchIndex(!c[0]), Self::watchIndex(!c[1]));
+        if strict.unwrap_or(false) {
+            let (w0, w1) = (
+                Watcher {
+                    cref: cr,
+                    blocker: c[1],
+                },
+                Watcher {
+                    cref: cr,
+                    blocker: c[0],
+                },
+            );
+            remove(&mut self.watches[first], &w0);
+            remove(&mut self.watches[second], &w1);
+        } else {
+            // Lazy detaching: (NOTE! Must clean all watcher lists before
+            // garbage collecting this clause)
+            self.watches.smudge(first);
+            self.watches.smudge(second);
+        }
+    }
+
+    pub(in crate::prop::minisat) fn removeClause(&mut self, cr: CRef) {
+        self.detachClause(cr, None);
+        let first = self.ca[cr][0];
         if self.locked(cr) {
             self.vardata[first.var() as usize].d_reason = CRef_Undef;
         }
@@ -601,7 +654,7 @@ impl Solver {
             let next = self
                 .order_heap
                 .removeMin(|a, b| self.activity[a] > self.activity[b]);
-            if assigns.get(next) == Some(&l_Undef) {
+            if assigns.get(next) == Some(&l_Undef) && self.decision[next] {
                 return mkLit(next as Var, self.polarity[next].sign);
             }
         }
@@ -868,7 +921,12 @@ impl Solver {
                         confl
                     }
                 }
-                Resume::Learn { .. } | Resume::Restart | Resume::Restarted | Resume::Decide => {
+                Resume::Learn { .. }
+                | Resume::Restart
+                | Resume::Restarted
+                | Resume::Simplified
+                | Resume::Reduced
+                | Resume::Decide => {
                     unreachable!("search() continues outside propagate()")
                 }
             };
@@ -1040,7 +1098,9 @@ impl Solver {
         self.cla_inc *= 1.0 / 0.999;
     }
 
-    fn reduceDB(&mut self) {
+    /// Whether to collect garbage, as checkGarbage().
+    #[must_use]
+    fn reduceDB(&mut self) -> bool {
         let mut clauses = std::mem::take(&mut self.clauses_removable);
         let extra_lim = self.cla_inc / clauses.len() as f64;
         sort(&mut clauses, &|x, y| {
@@ -1063,7 +1123,7 @@ impl Solver {
             !remove
         });
         self.clauses_removable = clauses;
-        self.checkGarbage();
+        self.checkGarbage(None)
     }
 
     fn removeSatisfied(&mut self, clauses: &mut Vec<CRef>) {
@@ -1103,10 +1163,18 @@ impl Solver {
         });
     }
 
-    fn simplify(&mut self) {
+    /// Whether to collect garbage, as checkGarbage(). cvc5 collects it
+    /// before it rebuilds the order heap, which does not read the clauses.
+    /// cvc5 first fails unless the solver is `ok` and
+    /// propagate(CHECK_WITHOUT_THEORY) finds no conflict. In search both
+    /// hold here. Outside search, SimpSolver::eliminate checks `ok`, and a
+    /// unit clause has propagated when it was added (above, for the lemmas
+    /// that an interrupted search leaves).
+    #[must_use]
+    pub(in crate::prop::minisat) fn simplify(&mut self) -> bool {
         Assert!(self.decisionLevel() == 0 && self.qhead == self.trail.len());
         if self.simpDB_assigns == Some(self.trail.len()) || self.simpDB_props > 0 {
-            return;
+            return false;
         }
 
         let mut removable = std::mem::take(&mut self.clauses_removable);
@@ -1116,11 +1184,12 @@ impl Solver {
         // is set. SimpSolver, the only solver cvc5 makes, clears it, and only
         // `eliminate(true)` sets it again, which nothing calls
         // (docs/cvc5-changes.md, "Code that nothing reaches").
-        self.checkGarbage();
+        let collect = self.checkGarbage(None);
 
+        // rebuildOrderHeap()
         let assigns = self.assigns.borrow();
-        let vars: Vec<_> = (self.falseVar() as usize + 1..assigns.len())
-            .filter(|&v| assigns[v] == l_Undef)
+        let vars: Vec<_> = (0..assigns.len())
+            .filter(|&v| self.decision[v] && assigns[v] == l_Undef)
             .collect();
         self.order_heap
             .build(&vars, |a, b| self.activity[a] > self.activity[b]);
@@ -1131,6 +1200,7 @@ impl Solver {
             .chain(&self.clauses_removable)
             .map(|&cr| self.ca[cr].size())
             .sum();
+        collect
     }
 
     /// cvc5's search(nof_conflicts), up to its next theory callback or
@@ -1165,6 +1235,20 @@ impl Solver {
                 Resume::Restarted => {
                     state.resume = Resume::Propagate;
                     return SearchStep::Done(l_Undef);
+                }
+                Resume::Simplified => {
+                    state.resume = Resume::Propagate;
+                    if let Some(step) = self.searchReduce(assumptions, state) {
+                        return step;
+                    }
+                    continue;
+                }
+                Resume::Reduced => {
+                    state.resume = Resume::Propagate;
+                    if let Some(step) = self.searchAssume(assumptions, state) {
+                        return step;
+                    }
+                    continue;
                 }
                 Resume::Decide => unreachable!("the adapter must give the branch literal"),
                 _ => {}
@@ -1225,41 +1309,58 @@ impl Solver {
                 continue;
             }
             // Simplify the set of problem clauses:
-            if self.decisionLevel() == 0 {
-                self.simplify();
+            if self.decisionLevel() == 0 && self.simplify() {
+                state.resume = Resume::Simplified;
+                return SearchStep::GarbageCollect;
             }
-            if self.clauses_removable.len() as f64 - self.trail.len() as f64
-                >= state.limit.max_learnts
-            {
-                // Reduce the set of learnt clauses:
-                self.reduceDB();
+            if let Some(step) = self.searchReduce(assumptions, state) {
+                return step;
             }
-
-            let mut next = lit_Undef;
-            while let Some(&p) = assumptions.get(self.decisionLevel()) {
-                // Perform user provided assumption:
-                let value = self.value(p);
-                if value == l_False {
-                    self.analyzeFinal(!p);
-                    return SearchStep::Done(l_False);
-                }
-                if value == l_Undef {
-                    next = p;
-                    break;
-                }
-                // Dummy decision level:
-                self.newDecisionLevel();
-            }
-
-            if next == lit_Undef {
-                // New variable decision:
-                state.resume = Resume::Decide;
-                return SearchStep::Decision;
-            }
-            // Increase decision level and enqueue 'next'
-            self.newDecisionLevel();
-            self.uncheckedEnqueue(next, CRef_Undef);
         }
+    }
+
+    /// search() from its reduction of the learnt clauses to its next
+    /// decision, or None where it propagates again.
+    fn searchReduce(&mut self, assumptions: &[Lit], state: &mut SearchState) -> Option<SearchStep> {
+        if self.clauses_removable.len() as f64 - self.trail.len() as f64 >= state.limit.max_learnts
+        {
+            // Reduce the set of learnt clauses:
+            if self.reduceDB() {
+                state.resume = Resume::Reduced;
+                return Some(SearchStep::GarbageCollect);
+            }
+        }
+        self.searchAssume(assumptions, state)
+    }
+
+    /// search() from its assumptions to its next decision, or None where it
+    /// propagates again.
+    fn searchAssume(&mut self, assumptions: &[Lit], state: &mut SearchState) -> Option<SearchStep> {
+        let mut next = lit_Undef;
+        while let Some(&p) = assumptions.get(self.decisionLevel()) {
+            // Perform user provided assumption:
+            let value = self.value(p);
+            if value == l_False {
+                self.analyzeFinal(!p);
+                return Some(SearchStep::Done(l_False));
+            }
+            if value == l_Undef {
+                next = p;
+                break;
+            }
+            // Dummy decision level:
+            self.newDecisionLevel();
+        }
+
+        if next == lit_Undef {
+            // New variable decision:
+            state.resume = Resume::Decide;
+            return Some(SearchStep::Decision);
+        }
+        // Increase decision level and enqueue 'next'
+        self.newDecisionLevel();
+        self.uncheckedEnqueue(next, CRef_Undef);
+        None
     }
 
     fn luby(mut index: usize) -> u32 {
@@ -1305,6 +1406,7 @@ impl Solver {
                     }
                     self.branch(&mut state, next);
                 }
+                SearchStep::GarbageCollect => self.garbageCollect(),
                 SearchStep::TheoryCheck(_) | SearchStep::Backtrack | SearchStep::Restart => {
                     unreachable!("standalone Boolean search")
                 }
@@ -1455,33 +1557,43 @@ impl Solver {
                 .is_none_or(|limit| self.propagations < limit)
     }
 
-    fn checkGarbage(&mut self) {
-        if f64::from(self.ca.wasted()) > f64::from(self.ca.size()) * 0.2 {
-            self.garbageCollect();
-        }
+    /// cvc5's checkGarbage(gf), whose fraction is `garbage_frac`, 0.2, by
+    /// default. When the arena wastes more, cvc5 calls the virtual
+    /// garbageCollect(). Here the caller calls it, the SimpSolver's when a
+    /// SimpSolver holds this solver (`SearchStep::GarbageCollect`).
+    #[must_use]
+    pub(in crate::prop::minisat) fn checkGarbage(&self, gf: Option<f64>) -> bool {
+        f64::from(self.ca.wasted()) > f64::from(self.ca.size()) * gf.unwrap_or(0.2)
     }
 
-    fn garbageCollect(&mut self) {
-        let mut to = ClauseAllocator::default();
+    pub(in crate::prop::minisat) fn relocAll(&mut self, to: &mut ClauseAllocator) {
+        // All watchers:
         self.watches.cleanAll(|w| self.ca[w.cref].mark() == 1);
         for i in 0..2 * self.assigns.borrow().len() {
             for w in &mut self.watches[i] {
-                self.ca.reloc(&mut w.cref, &mut to);
+                self.ca.reloc(&mut w.cref, to);
             }
         }
+        // All reasons:
         for p in &self.trail {
             let reason = &mut self.vardata[p.var() as usize].d_reason;
             if *reason != CRef_Undef {
-                self.ca.reloc(reason, &mut to);
+                self.ca.reloc(reason, to);
             }
         }
-        for cr in self
-            .clauses_removable
-            .iter_mut()
-            .chain(&mut self.clauses_persistent)
-        {
-            self.ca.reloc(cr, &mut to);
+        // All learnt:
+        for cr in &mut self.clauses_removable {
+            self.ca.reloc(cr, to);
         }
+        // All original:
+        for cr in &mut self.clauses_persistent {
+            self.ca.reloc(cr, to);
+        }
+    }
+
+    pub(in crate::prop::minisat) fn garbageCollect(&mut self) {
+        let mut to = ClauseAllocator::default();
+        self.relocAll(&mut to);
         to.moveTo(&mut self.ca);
     }
 
@@ -1544,6 +1656,7 @@ impl Solver {
         self.vardata.truncate(scope.nvars);
         self.theory.truncate(scope.nvars);
         self.polarity.truncate(scope.nvars);
+        self.decision.truncate(scope.nvars);
         self.seen.truncate(scope.nvars);
         // cvc5 keeps the whole queue, so a lemma can refer to variables the
         // pop removes (docs/cvc5-changes.md, "MiniSat keeps queued lemmas
@@ -1765,6 +1878,15 @@ impl Solver {
         &self.ca[cr]
     }
 
+    /// The current number of variables.
+    pub fn nVars(&self) -> usize {
+        self.vardata.len()
+    }
+
+    pub(in crate::prop::minisat) fn incremental(&self) -> bool {
+        self.incremental
+    }
+
     pub fn nClauses(&self) -> usize {
         self.clauses_persistent.len()
     }
@@ -1790,7 +1912,7 @@ impl Solver {
     }
 
     fn insertVarOrder(&mut self, x: usize) {
-        if x > self.falseVar() as usize && !self.order_heap.inHeap(x) {
+        if !self.order_heap.inHeap(x) && self.decision[x] {
             self.order_heap
                 .insert(x, |a, b| self.activity[a] > self.activity[b]);
         }
@@ -1826,7 +1948,7 @@ impl Solver {
         assigns[p.var() as usize] ^ p.sign()
     }
 
-    fn watchIndex(p: Lit) -> usize {
+    pub(in crate::prop::minisat) fn watchIndex(p: Lit) -> usize {
         usize::try_from(p.toInt()).expect("watch requires a regular literal")
     }
 }
