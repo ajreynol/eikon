@@ -15,8 +15,10 @@
 //! hasBoundVar(n, fvs) (hasBoundVar_fvs), used by quantifier rewriting;
 //! isBooleanConnective, used by the zero-level learner.
 //! hasFreeOrShadowedVar, used by the API's `Solver::getValue`.
+//! getKindSubterms and match (`r#match`), used by the RARE rules
+//! (rewriter/rewrite_proof_rule, rewriter/rewrite_db).
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `match`,
+//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getOperatorsMap`,
 //! `getConversionConditions`, `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
@@ -27,7 +29,7 @@ use crate::expr::cardinality_constraint::CardinalityConstraint;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
-use crate::util::hash::HashSet;
+use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, attribute};
 
 struct HasBoundVarTag;
@@ -478,6 +480,32 @@ pub fn getSymbols_visited(n: &TNode, syms: &mut HashSet<Node>, visited: &mut Has
     }
 }
 
+/// For term n, this function collects the subterms of n whose kind is k.
+/// @param n The node under investigation
+/// @param k The kind we are considering
+/// @param topLevel If true, we collect only the top-level subterms with kind k.
+/// @param ts The set which the symbols of n are added to
+pub fn getKindSubterms(n: &TNode, k: Kind, topLevel: bool, ts: &mut HashSet<Node>) {
+    let mut visited: HashSet<TNode> = HashSet::default();
+    let mut visit: Vec<TNode> = vec![n.clone()];
+    while let Some(cur) = visit.pop() {
+        if !visited.contains(&cur) {
+            visited.insert(cur.clone());
+            if cur.getKind() == k {
+                ts.insert(Node::from(&cur));
+                if topLevel {
+                    // only considering top-level applications
+                    continue;
+                }
+            }
+            if cur.hasOperator() {
+                visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
+}
+
 /// Get types in node n.
 /// @param n The node under investigation
 /// @param types The set which component types are added to.
@@ -529,6 +557,85 @@ pub fn getComponentTypes(t: &TypeNode, types: &mut HashSet<TypeNode>) {
             }
         }
     }
+}
+
+/// match
+///
+/// Given two terms `n1` and `n2` containing free variables, match returns true
+/// if `n2` is an instance of `n1`. In which case, `subs` is a mapping from the
+/// free variables in `n1` to corresponding terms in `n2` such that:
+///
+/// n1 * subs = n2 (where * denotes application of substitution).
+///
+/// For example, given:
+/// n1 = (+ a (* x 2)) (x denotes a free variable)
+/// n2 = (+ a (* b 2))
+/// a call to match should return `true` with subs = {(x, b)}
+///
+/// @param n1 the term (containing free vars) to compare an instance term
+/// against
+/// @param n2 the instance term in question
+/// @param subs the mapping from free vars in `n1` to terms in `n2`
+/// @return whether or not `n2` is an instance of `n1`
+pub fn r#match(x: &Node, y: &Node, subs: &mut HashMap<Node, Node>) -> bool {
+    let mut visited: HashSet<(TNode, TNode)> = HashSet::default();
+    let mut stack: Vec<(TNode, TNode)> = vec![(TNode::from(x), TNode::from(y))];
+    while let Some(curr) = stack.pop() {
+        if curr.0 == curr.1 {
+            // holds trivially
+            continue;
+        }
+        if visited.contains(&curr) {
+            // already processed
+            continue;
+        }
+        visited.insert(curr.clone());
+        if curr.0.getNumChildren() == 0 {
+            if !curr.0.getType(None).isComparableTo(&curr.1.getType(None)) {
+                // the two subterms have different types
+                return false;
+            }
+            // if the two subterms are not equal and the first one is a bound
+            // variable...
+            if curr.0.getKind() == Kind::BOUND_VARIABLE {
+                // and we have not seen this variable before...
+                match subs.get(&Node::from(&curr.0)) {
+                    None => {
+                        // add the two subterms to `sub`
+                        subs.insert(Node::from(&curr.0), Node::from(&curr.1));
+                    }
+                    Some(s) => {
+                        // if we saw this variable before, make sure that (now and before) it
+                        // maps to the same subterm
+                        if curr.1 != *s {
+                            return false;
+                        }
+                    }
+                }
+            } else {
+                // the two subterms are not equal
+                return false;
+            }
+        } else {
+            // if the two subterms are not equal, make sure that their operators are
+            // equal
+            // we compare operators instead of kinds because different terms may have
+            // the same kind (both `(id x)` and `(square x)` have kind APPLY_UF)
+            // since many builtin operators like `ADD` allow arbitrary number of
+            // arguments, we also need to check if the two subterms have the same
+            // number of children
+            if curr.0.getNumChildren() != curr.1.getNumChildren()
+                || curr.0.getOperator() != curr.1.getOperator()
+            {
+                return false;
+            }
+            // recurse on children
+            for i in 0..curr.0.getNumChildren() {
+                stack.push((curr.0[i].clone(), curr.1[i].clone()));
+            }
+        }
+    }
+    true
 }
 
 /// Is the top symbol of cur a Boolean connective?

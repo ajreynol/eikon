@@ -144,12 +144,24 @@ def ported(text):
     return files
 
 
+# A RARE file (src/theory/<theory>/rewrites[-<name>]), which eikon has as
+# cvc5 has it, without a comment naming it.
+RARE_FILE = re.compile(r"^src/theory/\w+/rewrites(-[\w-]+)?$")
+
+
+def is_port(path):
+    """Whether path is an eikon file that may port a cvc5 file."""
+    if path.startswith("scripts/"):
+        return False
+    return path.endswith((".rs", ".py", ".toml", ".cpp")) or bool(RARE_FILE.match(path))
+
+
 def counterparts(path, text):
     """The cvc5 files an eikon file ports: those its first comment names, and
     for a kinds file, cvc5's at the same path, which it is with what safe mode
-    excludes left out."""
-    files = ported(text)
-    if not files and path.endswith("/kinds.toml"):
+    excludes left out, and for a RARE file, cvc5's at the same path."""
+    files = [] if RARE_FILE.match(path) else ported(text)
+    if not files and (path.endswith("/kinds.toml") or RARE_FILE.match(path)):
         files = [path]
     return files
 
@@ -157,7 +169,7 @@ def counterparts(path, text):
 def check_headers():
     problems = []
     for path in tracked():
-        if not path.endswith((".rs", ".py", ".toml", ".cpp")) or path.startswith("scripts/"):
+        if not is_port(path):
             continue
         text = read(path)
         if text is None:
@@ -166,6 +178,8 @@ def check_headers():
             if not os.path.exists(os.path.join(CVC5, f.rstrip("/"))):
                 problems.append(f"{path}: names {f} as ported, which is not in cvc5 "
                                 "at the pin")
+        if RARE_FILE.match(path) and text != read(os.path.join(CVC5, path)):
+            problems.append(f"{path}: a RARE file, which is not cvc5's at the pin")
     return problems
 
 

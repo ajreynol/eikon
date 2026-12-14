@@ -794,7 +794,8 @@ Below whole runs, the components are compared one by one:
   The nine custom `ProofRewriteRule` identifiers used by UF, two independent
   Boolean rules, two core integer rules, thirteen BV rules and `NONE`,
   are ported incrementally in the header's order, with their printed names
-  checked by `compare-generated`. Other custom/RARE identifiers and proof
+  checked by `compare-generated`. The RARE identifiers are generated
+  ("Generated code"). Other custom identifiers and proof
   generation wait for their users. No rule numbers are emitted into proof
   terms yet. Boolean NNF normalization (`computeNnfNorm`, without its
   optional conversion proof generator) and the NNF/equality-to-constant
@@ -1765,8 +1766,25 @@ inputs. The kinds files carry C++
 expressions, which [src/expr/rust_expr.py](../src/expr/rust_expr.py)
 translates by the conventions below.
 
+**The RARE rules.** [src/rewriter/mkrewrites.py](../src/rewriter/mkrewrites.py)
+reads cvc5's RARE files, copied unchanged to the same paths
+(`src/theory/<theory>/rewrites*`; check-pin checks that they are cvc5's),
+with cvc5's parser and term classes (`rw_parser.py`, `node.py`, `rule.py`,
+`util.py`, beside it). It writes one module for each RARE file, the function
+`addRules` that the `RewriteDb` constructor calls, and the RARE rules of
+`ProofRewriteRule`: their identifiers between the `rules` markers of
+[include/cvc5/cvc5_proof_rule.rs](../include/cvc5/cvc5_proof_rule.rs) (a
+template, as cvc5's header is), and their names in the printer of
+[src/api/cpp/cvc5_proof_rule_template.rs](../src/api/cpp/cvc5_proof_rule_template.rs).
+Of cvc5's expert RARE files, eikon has sets/rewrites-card, as bounded
+integers build `set.card`, and leaves out arith/rewrites-transcendentals and
+bags/rewrites, so the safe build's 485 RARE rules are 469 in eikon, in cvc5's
+order (compare-generated). `node.py` and `rw_parser.py` leave out the
+operators and sorts that only those two files use.
+
 The build runs Python 3.11 or later, or an older Python with the `tomli`
-package, as cvc5's does; set `PYTHON` to choose it.
+package, and the `pyparsing` package, as cvc5's does; set `PYTHON` to
+choose it.
 
 ## Where Rust forces a difference
 

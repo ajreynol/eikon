@@ -1,7 +1,11 @@
-//! Port of src/api/cpp/cvc5_proof_rule_template.cpp: the printing of the
-//! ProofRule, ProofRewriteRule and AnnotationId identifiers ported in
-//! include/cvc5/cvc5_proof_rule.rs.
-//! The other identifiers and generated RARE cases wait for their ports.
+// Port of src/api/cpp/cvc5_proof_rule_template.cpp: the template that
+// mkrewrites.py fills with the names of the RARE rules (the placeholder
+// `printer`), to make cvc5_proof_rule.rs. It is not compiled as it stands; build.rs writes
+// the filled template to $OUT_DIR/src/api/cpp/cvc5_proof_rule.rs, which
+// src/api/cpp/mod.rs includes.
+//
+// The printing of the ProofRule, ProofRewriteRule and AnnotationId
+// identifiers ported in include/cvc5/cvc5_proof_rule.rs.
 
 use std::fmt;
 
@@ -22,6 +26,7 @@ impl ProofRule {
             Self::MACRO_SR_PRED_INTRO => "MACRO_SR_PRED_INTRO",
             Self::MACRO_SR_PRED_ELIM => "MACRO_SR_PRED_ELIM",
             Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
+            Self::ENCODE_EQ_INTRO => "ENCODE_EQ_INTRO",
             Self::DSL_REWRITE => "DSL_REWRITE",
             Self::THEORY_REWRITE => "THEORY_REWRITE",
             Self::ITE_EQ => "ITE_EQ",
@@ -209,6 +214,8 @@ impl ProofRewriteRule {
             Self::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX => "macro-str-indexof-strip-const-prefix",
             Self::MACRO_STR_CTN_CONST_SPLIT => "macro-str-ctn-const-split",
             Self::SETS_EVAL_OP => "sets-eval-op",
+            //================================================= RARE rules
+            ${printer}$
         }
     }
 }

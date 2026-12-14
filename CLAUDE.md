@@ -39,8 +39,9 @@ reviewed informally; it is not a required check before each commit or merge.
 
 ## Commands
 
-- Set `PYTHON` to Python 3.11+ or an interpreter with `tomli`. The local
-  reference build has `deps/cvc5/build/venv-*/bin/python3`.
+- Set `PYTHON` to Python 3.11+ or an interpreter with `tomli`, with
+  `pyparsing`. The local reference build has
+  `deps/cvc5/build/venv-*/bin/python3`.
 - `cargo fmt --check`, `cargo check --locked --workspace`: routine code
   checks (`--workspace` takes in the parser package, `eikon-parser`, in
   `src/parser/`).

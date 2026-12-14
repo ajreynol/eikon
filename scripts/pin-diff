@@ -47,7 +47,7 @@ def ports(cp):
     """cvc5 file -> the eikon files that port it."""
     out = {}
     for path in cp.tracked():
-        if not path.endswith((".rs", ".py", ".toml", ".cpp")) or path.startswith("scripts/"):
+        if not cp.is_port(path):
             continue
         text = cp.read(path)
         if text is None:
@@ -106,8 +106,10 @@ def main():
 
     generated = sorted(f for f in changed
                        if f.endswith(("kinds.toml", "_template.h", "_template.cpp"))
-                       or re.search(r"/mk\w+\.py$", f) or f.endswith("theory_validator.py"))
-    print(f"\nGenerators, templates and kinds files ({len(generated)}): "
+                       or re.search(r"/mk\w+\.py$", f) or f.endswith("theory_validator.py")
+                       or f.startswith("src/rewriter/") and f.endswith(".py")
+                       or f == "include/cvc5/cvc5_proof_rule.h" or cp.RARE_FILE.match(f))
+    print(f"\nGenerators, templates, kinds and RARE files ({len(generated)}): "
           "run scripts/compare-generated after porting them")
     for f in generated:
         print(f"  {changed[f]:5} {f}")

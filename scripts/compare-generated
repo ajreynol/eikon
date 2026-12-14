@@ -12,7 +12,10 @@ cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
 before they are compared, so that the rest must agree, in cvc5's order.
 Likewise eikon has no options modules for the theories safe mode disables
 (OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
-must the public tables of the options it has (options_public).
+must the public tables of the options it has (options_public). eikon's
+RARE rules are cvc5's without those of two expert RARE files
+(RARE_FILES_LEFT_OUT), which mkrewrites.py writes into the
+ProofRewriteRule enum and its printer.
 
   scripts/compare-generated [OUT_DIR]
 
@@ -28,7 +31,8 @@ import sys
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CVC5_GEN = os.path.join(ROOT, "deps", "cvc5", "build", "src")
+CVC5_BUILD = os.path.join(ROOT, "deps", "cvc5", "build")
+CVC5_GEN = os.path.join(CVC5_BUILD, "src")
 
 
 def newest_out_dir():
@@ -92,6 +96,21 @@ def left_out():
 
 # What eikon leaves out: set by main.
 LEFT_OUT = set()
+
+# The RARE files eikon leaves out: those of REWRITES_FILES_EXPERT in cvc5's
+# src/CMakeLists.txt whose rules are about what safe mode excludes
+# (build.rs, REWRITES_FILES_EXPERT).
+RARE_FILES_LEFT_OUT = ("arith/rewrites-transcendentals", "bags/rewrites")
+
+
+def rare_left_out():
+    """The ProofRewriteRule identifiers of the rules of RARE_FILES_LEFT_OUT."""
+    ids = set()
+    for f in RARE_FILES_LEFT_OUT:
+        text = read(os.path.join(ROOT, "deps", "cvc5", "src", "theory", f))
+        for name in re.findall(r"\(define-(?:cond-)?rule\*?\s+([\w.-]+)", text):
+            ids.add(name.upper().replace("-", "_").replace(".", "_"))
+    return ids
 
 # The options modules eikon leaves out: those of the theories safe mode
 # disables (build.rs, OPTIONS_TOML_FILES).
@@ -653,22 +672,34 @@ def main():
                   re.findall(r"case (THEORY_\w+): return RewriteAttibute<(THEORY_\w+)>::(\w+)\(node(?:, cache)?\)", cpp),
                   also={"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT})
 
-    # The incremental custom rewrite-rule enum keeps the header's order and
-    # printed names. Other custom and RARE identifiers are not ported yet.
-    rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
-    cpp = read(os.path.join(ROOT, "deps", "cvc5", "include", "cvc5", "cvc5_proof_rule.h"))
+    # ProofRewriteRule, as mkrewrites.py fills the header and the printer:
+    # the custom identifiers are ported incrementally, in the header's order;
+    # the RARE rules are cvc5's, in its order, without those of two expert
+    # RARE files (RARE_FILES_LEFT_OUT).
+    rs = read(os.path.join(out, "include", "cvc5", "cvc5_proof_rule.rs"))
+    hdr = read(os.path.join(CVC5_BUILD, "include", "cvc5", "cvc5_proof_rule.h"))
+    ours = block(rs, "pub enum ProofRewriteRule", "\n}")
+    theirs = block(hdr, "enum ENUM(ProofRewriteRule)", "};")
+    marker = "// ${rules}$"
     rules = rust_enum(rs, "pub enum ProofRewriteRule")
-    theirs = re.findall(r"EVALUE\((\w+)\)", block(cpp, "enum ENUM(ProofRewriteRule)", "};"))
-    ok &= compare("ProofRewriteRule: ported identifiers, in order", rules,
-                  [r for r in theirs if r in rules], kinds=False)
-    rs = read(os.path.join(ROOT, "src", "api", "cpp", "cvc5_proof_rule.rs"))
-    cpp = read(os.path.join(ROOT, "deps", "cvc5", "src", "api", "cpp", "cvc5_proof_rule_template.cpp"))
-    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(rs, "impl ProofRewriteRule ", "\n}")))
+    def between_markers(text):
+        i = text.index(marker) + len(marker)
+        return text[i:text.index(marker, i)]
+    rare = re.findall(r"^\s*(\w+),", between_markers(ours), re.M)
+    custom = [r for r in rules if r not in rare]
+    theirs_rare = re.findall(r"EVALUE\((\w+)\)", between_markers(theirs))
+    theirs_custom = [r for r in re.findall(r"EVALUE\((\w+)\)", theirs) if r not in theirs_rare]
+    ok &= compare("ProofRewriteRule: ported custom identifiers, in order", custom,
+                  [r for r in theirs_custom if r in custom], kinds=False)
+    ok &= compare("ProofRewriteRule: RARE identifiers, in order", rare,
+                  [r for r in theirs_rare if r not in rare_left_out()], kinds=False)
+    printer = read(os.path.join(out, "src", "api", "cpp", "cvc5_proof_rule.rs"))
+    cpp = read(os.path.join(CVC5_BUILD, "src", "api", "cpp", "cvc5_proof_rule.cpp"))
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(printer, "impl ProofRewriteRule ", "\n}")))
     theirs = dict(re.findall(r'case ProofRewriteRule::(\w+):\s*return "([^"]+)";', cpp))
-    ok &= compare("ProofRewriteRule: ported printed names", ours,
+    ok &= compare("ProofRewriteRule: printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)
-    all_rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
-    values = re.findall(r"Self::(\w+)", block(all_rs, "pub const ALL:", "];"))
+    values = re.findall(r"Self::(\w+)", block(rs, "pub const ALL:", "];"))
     ok &= compare("ProofRewriteRule: ALL", values, rules, kinds=False)
 
     rs = read(os.path.join(ROOT, "src", "proof", "trust_id.rs"))
@@ -683,14 +714,13 @@ def main():
     theirs = dict(re.findall(r'case TrustId::(\w+):\s*return "([^"]+)";', trust_cpp))
     ok &= compare("TrustId: ported printed names", ours, {r: theirs[r] for r in trusts}, kinds=False)
 
-    rs = read(os.path.join(ROOT, "include", "cvc5", "cvc5_proof_rule.rs"))
-    hdr = read(os.path.join(ROOT, "deps", "cvc5", "include", "cvc5", "cvc5_proof_rule.h"))
+    rs = read(os.path.join(out, "include", "cvc5", "cvc5_proof_rule.rs"))
+    hdr = read(os.path.join(CVC5_BUILD, "include", "cvc5", "cvc5_proof_rule.h"))
     rules = rust_enum(rs, "pub enum ProofRule ")
     theirs = re.findall(r"EVALUE\((\w+)\)", block(hdr, "enum ENUM(ProofRule)", "};"))
     ok &= compare("ProofRule: ported identifiers, in order", rules,
                   [r for r in theirs if r in rules], kinds=False)
-    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(
-        read(os.path.join(ROOT, "src", "api", "cpp", "cvc5_proof_rule.rs")), "impl ProofRule ", "\n}")))
+    ours = dict(re.findall(r'Self::(\w+) => "([^"]+)"', block(printer, "impl ProofRule ", "\n}")))
     theirs = dict(re.findall(r'case ProofRule::(\w+):\s*return "([^"]+)";', cpp))
     ok &= compare("ProofRule: ported printed names", ours,
                   {r: theirs[r] for r in rules if r in theirs}, kinds=False)

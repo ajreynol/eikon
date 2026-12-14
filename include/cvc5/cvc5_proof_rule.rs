@@ -1,13 +1,21 @@
-//! Port of include/cvc5/cvc5_proof_rule.h: the ProofRule identifiers that the
-//! proof DAG framework, built-in, Boolean, UF and quantifier checkers,
-//! TrustSubstitutionMap and ported string-rule conclusions ask for, and the
-//! ProofRewriteRule identifiers used by ported UF, Boolean, arithmetic, BV,
-//! array, string, set, datatype and quantifier named rules, in header order.
-//!
-//! This is an incremental port: the other proof rules and the other custom and
-//! RARE rewrite identifiers wait for their users and the rewrite generator.
-//! Rewrite identifiers are encoded by rewriter::rewrites. The C API and LAST are
-//! omitted with the other C bindings. Printing is in api/cpp/cvc5_proof_rule.
+// Port of include/cvc5/cvc5_proof_rule.h: the template that mkrewrites.py
+// fills with the RARE rules, between the markers of the placeholders `rules`
+// and `rules_all`, as cvc5's header is filled. It is not compiled as it stands; build.rs writes the
+// filled template to $OUT_DIR/include/cvc5/cvc5_proof_rule.rs, which
+// include/cvc5/mod.rs includes.
+//
+// The ProofRule identifiers are those that the proof DAG framework,
+// built-in, Boolean, UF and quantifier checkers, TrustSubstitutionMap and
+// ported string-rule conclusions ask for, and the RARE term processor
+// (ENCODE_EQ_INTRO); the ProofRewriteRule identifiers are those used by
+// ported UF, Boolean, arithmetic, BV, array, string, set, datatype and
+// quantifier named rules, in header order, and the RARE rules of the RARE
+// files that safe mode reaches (src/rewriter/mkrewrites.py).
+//
+// This is an incremental port: the other proof rules and the other custom
+// rewrite identifiers wait for their users. Rewrite identifiers are encoded
+// by rewriter::rewrites. The C API and LAST are omitted with the other C
+// bindings. Printing is in api/cpp/cvc5_proof_rule.
 
 /// An enumeration for proof rules.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -24,6 +32,7 @@ pub enum ProofRule {
     MACRO_SR_PRED_INTRO,
     MACRO_SR_PRED_ELIM,
     MACRO_SR_PRED_TRANSFORM,
+    ENCODE_EQ_INTRO,
     DSL_REWRITE,
     THEORY_REWRITE,
     ITE_EQ,
@@ -202,6 +211,9 @@ pub enum ProofRewriteRule {
     MACRO_STR_INDEXOF_STRIP_CONST_PREFIX,
     MACRO_STR_CTN_CONST_SPLIT,
     SETS_EVAL_OP,
+    // RARE rules
+    // ${rules}$
+// ${rules}$
 }
 
 impl ProofRewriteRule {
@@ -300,6 +312,9 @@ impl ProofRewriteRule {
         Self::MACRO_STR_INDEXOF_STRIP_CONST_PREFIX,
         Self::MACRO_STR_CTN_CONST_SPLIT,
         Self::SETS_EVAL_OP,
+        // RARE rules
+        // ${rules_all}$
+// ${rules_all}$
     ];
 }
 

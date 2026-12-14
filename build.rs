@@ -6,7 +6,8 @@
 //!
 //! The generators are Python, as in cvc5: set PYTHON to choose the
 //! interpreter (default `python3`). It needs Python 3.11 or later, or the
-//! `tomli` package.
+//! `tomli` package, and the `pyparsing` package (for the RARE rules, as
+//! cvc5's build).
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -55,6 +56,30 @@ const OPTIONS_TOML_FILES: &[&str] = &[
     "src/options/uf_options.toml",
 ];
 
+/// `REWRITES_FILES` in src/CMakeLists.txt, in its order, which is the order
+/// of the RARE rules in `ProofRewriteRule`, before those of
+/// `REWRITES_FILES_EXPERT`.
+const REWRITES_FILES: &[&str] = &[
+    "src/theory/arith/rewrites",
+    "src/theory/arrays/rewrites",
+    "src/theory/booleans/rewrites",
+    "src/theory/builtin/rewrites",
+    "src/theory/bv/rewrites",
+    "src/theory/bv/rewrites-elimination",
+    "src/theory/bv/rewrites-simplification",
+    "src/theory/sets/rewrites",
+    "src/theory/strings/rewrites",
+    "src/theory/strings/rewrites-regexp-membership",
+    "src/theory/uf/rewrites",
+];
+
+/// `REWRITES_FILES_EXPERT` in src/CMakeLists.txt, whose rules have the
+/// expert level; without arith/rewrites-transcendentals and bags/rewrites,
+/// whose rules are about what safe mode excludes (transcendental functions
+/// and bags). Bounded integers build `set.card`, which sets/rewrites-card is
+/// about.
+const REWRITES_FILES_EXPERT: &[&str] = &["src/theory/sets/rewrites-card"];
+
 pub(crate) fn python() -> String {
     println!("cargo:rerun-if-env-changed=PYTHON");
     env::var("PYTHON").unwrap_or_else(|_| "python3".to_string())
@@ -64,7 +89,8 @@ pub(crate) fn check_python(python: &str) {
     let ok = Command::new(python)
         .args([
             "-c",
-            "import sys\ntry:\n    import tomllib\nexcept ImportError:\n    import tomli",
+            "import sys\ntry:\n    import tomllib\nexcept ImportError:\n    import tomli\n\
+             import pyparsing",
         ])
         .status()
         .map(|s| s.success())
@@ -72,8 +98,8 @@ pub(crate) fn check_python(python: &str) {
     if !ok {
         panic!(
             "eikon's build runs cvc5's generators, ported, with `{python}`, which \
-             needs Python 3.11 or later or the `tomli` package. Set PYTHON to such \
-             an interpreter."
+             needs Python 3.11 or later or the `tomli` package, and the `pyparsing` \
+             package. Set PYTHON to such an interpreter."
         );
     }
 }
@@ -133,6 +159,50 @@ pub(crate) fn generate_options(python: &str, root: &Path, out: &Path) {
     ]
     .iter()
     .chain(OPTIONS_TOML_FILES)
+    {
+        println!("cargo:rerun-if-changed={}", root.join(input).display());
+    }
+}
+
+/// The `add_custom_command` of src/rewriter/CMakeLists.txt that runs
+/// mkrewrites.py: `mkrewrites.py rewrite-db --src_dir <src> --bin_dir <build>
+/// --rewrites_files <file>+ --rewrites_files_expert <file>+`, with OUT_DIR as
+/// the build directory. It writes
+/// src/rewriter/rewrites.rs and one rewrites-<theory>-<file>.rs for each
+/// RARE file, which src/rewriter/mod.rs includes, and the RARE rules of
+/// `ProofRewriteRule` into include/cvc5/cvc5_proof_rule.rs and
+/// src/api/cpp/cvc5_proof_rule.rs.
+fn generate_rewrites(python: &str, root: &Path, out: &Path) {
+    let script = "src/rewriter/mkrewrites.py";
+    let status = Command::new(python)
+        .current_dir(root)
+        .arg(script)
+        .arg("rewrite-db")
+        .arg("--src_dir")
+        .arg(root)
+        .arg("--bin_dir")
+        .arg(out)
+        .arg("--rewrites_files")
+        .args(REWRITES_FILES)
+        .arg("--rewrites_files_expert")
+        .args(REWRITES_FILES_EXPERT)
+        .status()
+        .expect("could not run the generator");
+    assert!(status.success(), "{script} failed");
+    for input in [
+        script,
+        "src/rewriter/node.py",
+        "src/rewriter/rule.py",
+        "src/rewriter/rw_parser.py",
+        "src/rewriter/util.py",
+        "src/rewriter/theory_rewrites_template.rs",
+        "src/rewriter/rewrites_template.rs",
+        "src/api/cpp/cvc5_proof_rule_template.rs",
+        "include/cvc5/cvc5_proof_rule.rs",
+    ]
+    .iter()
+    .chain(REWRITES_FILES)
+    .chain(REWRITES_FILES_EXPERT)
     {
         println!("cargo:rerun-if-changed={}", root.join(input).display());
     }
@@ -287,6 +357,9 @@ fn main() {
     // src/CMakeLists.txt
     generate_options(&python, &root, &out);
     configuration(&root);
+
+    // src/rewriter/CMakeLists.txt
+    generate_rewrites(&python, &root, &out);
 
     // src/theory/CMakeLists.txt
     generate(

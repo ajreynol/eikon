@@ -19,7 +19,6 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 180
     env:
-      PYTHON: python3
       JOBS: '2'
     steps:
       - uses: actions/checkout@v7
@@ -32,7 +31,12 @@ jobs:
           rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --component rustfmt --component clippy
           rustc --version
           command -v cmake || brew install cmake
-          python3 -c 'import tomllib'
+          # eikon's generators: Python 3.11 or later, and pyparsing for the
+          # RARE rules (src/rewriter/mkrewrites.py)
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pyparsing
+          "$RUNNER_TEMP/python/bin/python3" -c 'import tomllib, pyparsing'
+          echo "PYTHON=$RUNNER_TEMP/python/bin/python3" >> "$GITHUB_ENV"
           echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
       - name: Cache the pinned reference and build outputs
         uses: actions/cache@v6

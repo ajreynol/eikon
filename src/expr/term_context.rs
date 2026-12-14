@@ -1,6 +1,8 @@
 //! Port of src/expr/term_context.{h,cpp}: TermContext's interface, default
-//! operator propagation, and RtfTermContext, which the term conversion proof
-//! generator is made with by its users. The other term-context
+//! operator propagation, RtfTermContext, which the term conversion proof
+//! generator is made with by its users, and WithinKindTermContext, which the
+//! RARE term processor uses (rewriter/rewrite_db_term_process). The other
+//! term-context
 //! implementations wait for their users; ArithSubsTermContext is in
 //! theory/arith/arith_subs. InQuantTermContext is left out: nothing in cvc5
 //! uses it (see "Code that nothing reaches" in docs/cvc5-changes.md).
@@ -62,5 +64,35 @@ impl TermContext for RtfTermContext {
             return tval + 2;
         }
         tval
+    }
+}
+
+/// Returns 1 if we are in a term of Kind k, 0 otherwise.
+pub struct WithinKindTermContext {
+    /// The kind
+    d_kind: Kind,
+}
+
+impl WithinKindTermContext {
+    pub fn new(k: Kind) -> Self {
+        Self { d_kind: k }
+    }
+}
+
+impl TermContext for WithinKindTermContext {
+    /// The initial value: not within kind.
+    fn initialValue(&self) -> u32 {
+        0
+    }
+
+    /// Compute the value of the index^th child of t whose hash is tval
+    fn computeValue(&self, t: &TNode, tval: u32, _index: usize) -> u32 {
+        if tval == 0 {
+            if t.getKind() == self.d_kind {
+                return 1;
+            }
+            return 0;
+        }
+        1
     }
 }

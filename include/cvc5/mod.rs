@@ -3,6 +3,10 @@
 
 pub mod cvc5;
 pub mod cvc5_kind;
-pub mod cvc5_proof_rule;
+/// include/cvc5/cvc5_proof_rule.h, filled by mkrewrites.py from the template
+/// cvc5_proof_rule.rs.
+pub mod cvc5_proof_rule {
+    include!(concat!(env!("OUT_DIR"), "/include/cvc5/cvc5_proof_rule.rs"));
+}
 pub mod cvc5_skolem_id;
 pub mod cvc5_types;

@@ -1,5 +1,6 @@
 //! Proof assembly, generator and speculative-buffer regressions.
 use eikon::context::context::Context;
+use eikon::expr::match_trie::NotifyMatch;
 use eikon::options::options::Options;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::assumption_proof_generator::AssumptionProofGenerator;
@@ -11,9 +12,10 @@ use eikon::proof::proof_node::ProofNode;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
 use eikon::proof::proof_step_buffer::{ProofStep, ProofStepBuffer};
+use eikon::rewriter::rewrite_db::RewriteDb;
 use eikon::theory::rewriter::Rewriter;
 use eikon::util::statistics_registry::StatisticsRegistry;
-use eikon::{Kind, Node, NodeManager, ProofRule};
+use eikon::{Kind, Node, NodeManager, ProofRewriteRule, ProofRule};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -384,4 +386,37 @@ fn assumption_generator_imports_through_trait_interface() {
     assert!(g.addProofTo(&p, &d, O::ASSUME_ONLY, false));
     assert!(d.hasFact(&p));
     assert!(!d.hasStep(&p));
+}
+
+struct RareMatches(Vec<Node>);
+impl NotifyMatch for RareMatches {
+    fn notify(&mut self, _s: Node, n: Node, _vars: &mut Vec<Node>, _subs: &mut Vec<Node>) -> bool {
+        self.0.push(n);
+        true
+    }
+}
+
+/// The RARE rules of the safe build: cvc5's without those of its expert RARE
+/// files, each canonized and indexed, so that matching a term finds the rules
+/// whose left-hand side it is an instance of.
+#[test]
+fn rewrite_db_holds_the_rare_rules_and_matches_them() {
+    let nm = NodeManager::new();
+    let db = RewriteDb::new(&nm);
+    assert_eq!(db.getAllRules().len(), 469);
+    let int = nm.integerType();
+    let a = NodeManager::mkDummySkolem("a", &NodeManager::mkArrayType(&int, &int), None);
+    let i = NodeManager::mkDummySkolem("i", &int, None);
+    let e = NodeManager::mkDummySkolem("e", &int, None);
+    let store = nm.mkNode(Kind::STORE, &[a, i.clone(), e]);
+    let t = nm.mkNode(Kind::SELECT, &[store, i]);
+    let mut m = RareMatches(Vec::new());
+    db.getMatches(&t, &mut m);
+    let ids: Vec<ProofRewriteRule> =
+        m.0.iter()
+            .flat_map(|s| db.getRuleIdsForHead(s).clone())
+            .collect();
+    assert!(ids.contains(&ProofRewriteRule::ARRAY_READ_OVER_WRITE));
+    assert!(ids.contains(&ProofRewriteRule::ARRAY_READ_OVER_WRITE2));
+    assert!(!ids.contains(&ProofRewriteRule::ARRAY_STORE_SELF));
 }
