@@ -1,6 +1,7 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: Boolean clause insertion,
-//! watched propagation, conflict learning, Boolean search and user scopes.
-//! SAT proofs and theory callbacks await their ports.
+//! watched propagation, conflict learning, search and user scopes. Theory
+//! decision requests and pending lemmas use the same search state as SAT.
+//! SAT proofs and theory propagation await their ports.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -18,8 +19,8 @@ use crate::context::context::Context;
 use crate::decision::decision_engine::DecisionEngine;
 use crate::proof::clause_id::{ClauseId, ClauseIdUndef};
 use crate::prop::minisat::core::solver_types::{
-    CRef, CRef_Undef, Clause, ClauseAllocator, Lit, OccLists, Var, l_False, l_True, l_Undef, lbool,
-    lit_Undef, mkLit,
+    CRef, CRef_Lazy, CRef_Undef, Clause, ClauseAllocator, Lit, OccLists, Var, l_False, l_True,
+    l_Undef, lbool, lit_Undef, mkLit,
 };
 use crate::prop::minisat::minisat::MinisatSatSolver;
 use crate::prop::minisat::mtl::heap::Heap;
@@ -55,6 +56,12 @@ struct UserScope {
 struct Polarity {
     sign: bool,
     frozen: bool,
+}
+
+struct Lemma {
+    lits: Vec<Lit>,
+    removable: bool,
+    level: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +114,8 @@ pub struct Solver {
     incremental: bool,
     d_context: Weak<Context>,
     d_decisionEngine: Option<Weak<dyn DecisionEngine>>,
+    minisat_busy: bool,
+    lemmas: Vec<Lemma>,
     user_scopes: Vec<UserScope>,
     clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
@@ -162,6 +171,8 @@ impl Solver {
             incremental,
             d_context,
             d_decisionEngine: None,
+            minisat_busy: false,
+            lemmas: Vec::new(),
             user_scopes: Vec::new(),
             clauses_persistent: Vec::new(),
             clauses_removable: Vec::new(),
@@ -276,7 +287,10 @@ impl Solver {
         if !self.ok {
             return false;
         }
-        assert_eq!(self.decisionLevel(), 0, "clauses are added at the root");
+        assert!(
+            self.minisat_busy || self.decisionLevel() == 0,
+            "clauses are added at the root outside search"
+        );
         ps.sort_unstable();
         let mut previous = lit_Undef;
         let mut kept = 0;
@@ -310,6 +324,14 @@ impl Solver {
         self.model.clear();
         self.d_conflict.clear();
 
+        if self.minisat_busy {
+            self.lemmas.push(Lemma {
+                lits: ps.clone(),
+                removable,
+                level: clause_level,
+            });
+            return true;
+        }
         if ps.len() == false_literals {
             self.ok = false;
             return false;
@@ -715,7 +737,11 @@ impl Solver {
 
     fn learn(&mut self, confl: CRef, learnt_clause: &mut Vec<Lit>) -> bool {
         assert_ne!(confl, CRef_Undef, "propagation must return a conflict");
-        Assert!(self.ca[confl].iter().all(|&p| self.value(p) == l_False));
+        Assert!(if confl == CRef_Lazy {
+            self.decisionLevel() == 0
+        } else {
+            self.ca[confl].iter().all(|&p| self.value(p) == l_False)
+        });
         if self.decisionLevel() == 0 {
             self.ok = false;
             return false;
@@ -832,7 +858,13 @@ impl Solver {
         state: &mut SearchState,
     ) -> SearchStep {
         loop {
-            let confl = self.propagateBool();
+            let mut confl = CRef_Undef;
+            if self.hasPendingLemmas() {
+                confl = self.updateLemmas();
+            }
+            if confl == CRef_Undef {
+                confl = self.propagateBool();
+            }
             if confl != CRef_Undef {
                 self.conflicts = self.conflicts.saturating_add(1);
                 // Remember a root conflict even if the final budget check
@@ -923,12 +955,14 @@ impl Solver {
     }
 
     pub(in crate::prop::minisat) fn startSearch(&mut self) -> Option<SearchState> {
+        assert!(!self.minisat_busy, "MiniSat is already searching");
         self.cancelUntil(0);
         if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
             engine.presolve();
         }
         self.model.clear();
         self.d_conflict.clear();
+        self.minisat_busy = self.ok;
         self.ok.then(|| SearchState {
             limit: LearntSizeLimit::new(self.nClauses()),
             restart: 0,
@@ -975,7 +1009,12 @@ impl Solver {
             self.model.clone_from(&self.assigns.borrow());
         }
         self.cancelUntil(0);
+        self.minisat_busy = false;
         status
+    }
+
+    pub(in crate::prop::minisat) fn hasPendingLemmas(&self) -> bool {
+        !self.lemmas.is_empty()
     }
 
     pub fn setConfBudget(&mut self, limit: u64) {
@@ -1115,6 +1154,68 @@ impl Solver {
         self.model.clear();
         self.d_conflict.clear();
         self.ok = scope.ok;
+    }
+
+    fn updateLemmas(&mut self) -> CRef {
+        self.spendResource(Resource::LemmaStep);
+        let mut lemmas = std::mem::take(&mut self.lemmas);
+        let mut backtrackLevel = self.decisionLevel();
+        let mut conflict = CRef_Undef;
+        for lemma in &mut lemmas {
+            sort(&mut lemma.lits, &|x, y| self.lemmaLt(x, y));
+            let propagationLevel = match lemma.lits.as_slice() {
+                [] => {
+                    backtrackLevel = 0;
+                    conflict = CRef_Lazy;
+                    continue;
+                }
+                [_] => Some(0),
+                [_, second, ..] if self.value(*second) == l_False => self.level(second.var()),
+                _ => None,
+            };
+            let first = lemma.lits[0];
+            if let Some(level) = propagationLevel
+                && (self.value(first) != l_True || self.level(first.var()) > Some(level))
+            {
+                backtrackLevel = backtrackLevel.min(level);
+            }
+        }
+        self.cancelUntil(backtrackLevel);
+
+        // A watch made false by another lemma will be processed by propagation.
+        let backtrack_index = self.trail.len();
+        for lemma in &lemmas {
+            let [first, tail @ ..] = lemma.lits.as_slice() else {
+                continue;
+            };
+            let cr = if tail.is_empty() {
+                CRef_Undef
+            } else {
+                let cr = self.ca.alloc(lemma.level, &lemma.lits, lemma.removable);
+                if lemma.removable {
+                    self.clauses_removable.push(cr);
+                } else {
+                    self.clauses_persistent.push(cr);
+                }
+                self.attachClause(cr);
+                cr
+            };
+            if conflict != CRef_Undef || self.value(*first) == l_True {
+                continue;
+            }
+            let is_unit = tail.first().is_none_or(|&second| {
+                self.value(second) == l_False
+                    && self.vardata[second.var() as usize].d_trail_index < backtrack_index
+            });
+            if is_unit {
+                if self.value(*first) == l_False {
+                    conflict = if cr == CRef_Undef { CRef_Lazy } else { cr };
+                } else {
+                    self.uncheckedEnqueue(*first, cr);
+                }
+            }
+        }
+        conflict
     }
 
     pub fn ok(&self) -> bool {

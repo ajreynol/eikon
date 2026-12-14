@@ -9,7 +9,9 @@ use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::Registrar;
 use eikon::prop::sat_solver::SatSolver;
-use eikon::prop::sat_solver_types::{SAT_VALUE_TRUE, SatLiteral, undefSatLiteral};
+use eikon::prop::sat_solver_types::{
+    SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, undefSatLiteral,
+};
 use eikon::prop::skolem_def_manager::SkolemDefManager;
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
@@ -322,4 +324,70 @@ fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_liter
         SAT_VALUE_TRUE
     );
     assert_eq!(fixture.env.getContext().getLevel(), 0);
+}
+
+#[test]
+fn mini_sat_backtracks_a_lemma_to_its_propagation_level() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    for n in [&p, &q] {
+        fixture.cnf.ensureLiteral(n);
+    }
+    let [p, q] = [&p, &q].map(|n| fixture.cnf.getLiteral(n));
+    let sat = fixture.sat.clone();
+    let context = fixture.env.getContext();
+    let mut lemma = Some(SatClause(vec![!p, !q]));
+    fixture.recorder.request.replace(Some(Box::new(move || {
+        if let Some(lemma) = lemma.take() {
+            assert_eq!(context.getLevel(), 2);
+            assert_eq!(sat.value(p), SAT_VALUE_TRUE);
+            assert_eq!(sat.value(q), SAT_VALUE_TRUE);
+            sat.addClause(&lemma, false);
+        }
+        TNode::null()
+    })));
+
+    assert_eq!(fixture.sat.solveWithAssumptions(&[p, q]), SAT_VALUE_FALSE);
+    assert!(fixture.sat.ok());
+    let assumptions = fixture.sat.getUnsatAssumptions();
+    assert_eq!(assumptions.len(), 2);
+    assert!(assumptions.contains(&p) && assumptions.contains(&q));
+    assert_eq!(fixture.sat.solveWithAssumptions(&[p]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.modelValue(q), SAT_VALUE_FALSE);
+    assert_eq!(fixture.env.getContext().getLevel(), 0);
+}
+
+#[test]
+fn mini_sat_processes_pending_units_before_stopping_and_recovers_on_user_pop() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    fixture.cnf.ensureLiteral(&p);
+    let p = fixture.cnf.getLiteral(&p);
+    let user = fixture.env.getUserContext();
+    user.push();
+    fixture.sat.push();
+
+    let sat = fixture.sat.clone();
+    let mut units = Some([p, !p]);
+    fixture.recorder.request.replace(Some(Box::new(move || {
+        if let Some(units) = units.take() {
+            for p in units {
+                sat.addClause(&SatClause(vec![p]), false);
+            }
+        }
+        TNode::null()
+    })));
+    let mut budget = 1;
+    assert_eq!(fixture.sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(budget, 1);
+    assert!(!fixture.sat.ok());
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
+
+    fixture.sat.pop();
+    user.pop();
+    assert!(fixture.sat.ok());
+    assert_eq!(fixture.sat.solveWithAssumptions(&[!p]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.modelValue(p), SAT_VALUE_FALSE);
 }

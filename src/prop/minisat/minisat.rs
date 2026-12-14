@@ -187,6 +187,9 @@ impl MinisatSatSolver {
                 }
                 if let Some(next) = solver.resolveDecisionRequest(lit, requirePhase, stopSearch) {
                     if next == lit_Undef {
+                        if solver.hasPendingLemmas() {
+                            break;
+                        }
                         break 'search l_True;
                     }
                     solver.makeDecision(next);
