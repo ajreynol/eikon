@@ -670,24 +670,7 @@ pub trait Theory {
     /// @return true iff the literal can be removed from the input, e.g. when
     /// the substitution it entails is added to outSubstitutions.
     fn ppAssert(&self, tin: &TrustNode, outSubstitutions: &TrustSubstitutionMap) -> bool {
-        Assert!(tin.getKind() == TrustNodeKind::LEMMA);
-        let inNode = tin.getNode();
-        let d = self.Theory_data();
-        if inNode.getKind() == Kind::EQUAL {
-            // (and (= x t) phi) can be replaced by phi[x/t] if
-            // 1) x is a variable
-            // 2) x is not in the term t
-            // 3) x : T and t : S, then S <: T
-            if inNode[0].isVar() && d.d_valuation.isLegalElimination(&inNode[0], &inNode[1]) {
-                outSubstitutions.addSubstitutionSolved(&inNode[0], &inNode[1], tin);
-                return true;
-            }
-            if inNode[1].isVar() && d.d_valuation.isLegalElimination(&inNode[1], &inNode[0]) {
-                outSubstitutions.addSubstitutionSolved(&inNode[1], &inNode[0], tin);
-                return true;
-            }
-        }
-        false
+        Theory_ppAssert(self, tin, outSubstitutions)
     }
 
     /// Given a term of the theory coming from the input formula or
@@ -841,6 +824,32 @@ pub trait Theory {
         d.d_factsHead.set(&(head + 1));
         fact
     }
+}
+
+/// `Theory::ppAssert`, which overrides call (TheoryBool's).
+pub fn Theory_ppAssert<T: Theory + ?Sized>(
+    this: &T,
+    tin: &TrustNode,
+    outSubstitutions: &TrustSubstitutionMap,
+) -> bool {
+    Assert!(tin.getKind() == TrustNodeKind::LEMMA);
+    let inNode = tin.getNode();
+    let d = this.Theory_data();
+    if inNode.getKind() == Kind::EQUAL {
+        // (and (= x t) phi) can be replaced by phi[x/t] if
+        // 1) x is a variable
+        // 2) x is not in the term t
+        // 3) x : T and t : S, then S <: T
+        if inNode[0].isVar() && d.d_valuation.isLegalElimination(&inNode[0], &inNode[1]) {
+            outSubstitutions.addSubstitutionSolved(&inNode[0], &inNode[1], tin);
+            return true;
+        }
+        if inNode[1].isVar() && d.d_valuation.isLegalElimination(&inNode[1], &inNode[0]) {
+            outSubstitutions.addSubstitutionSolved(&inNode[1], &inNode[0], tin);
+            return true;
+        }
+    }
+    false
 }
 
 impl dyn Theory {

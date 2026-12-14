@@ -2,6 +2,7 @@
 //! `cvc5::internal::theory::boolean` (which `crate::theory::boolean` names).
 
 pub mod proof_checker;
+pub mod theory_bool;
 pub mod theory_bool_rewriter;
 pub mod theory_bool_type_rules;
 pub mod type_enumerator;
