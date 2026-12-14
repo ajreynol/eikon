@@ -107,7 +107,10 @@ developer finds everything else where cvc5 has it. In detail:
   option ([src/options/options_public_template.rs](../src/options/options_public_template.rs)).
   A branch for an option value that safe mode never has when the handler
   runs goes too (`checkBvSatSolver`'s check of a bit-vector solver other
-  than `bitblast`, as `--bv-solver` does not support proofs).
+  than `bitblast`, as `--bv-solver` does not support proofs). In the parser,
+  the lenient parsing mode (`--parsing-mode=lenient`) and the skolem
+  symbols (`--parse-skolem-definitions`) go, as both options are expert;
+  `--strict-parsing`, a common option, keeps the strict mode.
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
   `varEntEqElimQuant` off
   ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
@@ -525,6 +528,12 @@ how the comparisons treat them:
   null or foreign constructor declaration, where cvc5 names it `ctorsr`
   ("A misspelt argument name in an error message"). Only a program that
   calls the API reaches it; the parser never passes such a declaration.
+- The smt2 lexer's error for a rational literal without digits after its
+  `/` says "following /", where cvc5 says "following ." ("A parse error
+  that names the wrong character"), and the token
+  `GET_MODEL_DOMAIN_ELEMENTS_TOK` prints its name, where cvc5 prints
+  `Unknown Token (57)` ("A token without a name"; no error shows that
+  token). Only messages differ.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -546,6 +555,21 @@ matched once upstream fixes them (the pinned commit is one such fix).
 input in scope, eikon reports one, but its message, and for an input out of
 scope its point, may differ. The same holds for other minor details of
 output, which are decided as they come up and recorded here.
+
+The parser keeps cvc5's messages but for what safe mode excludes. It does
+not declare the symbols and sorts of the deleted theories and extensions
+(`Float32`, `fp.add`, `(_ FiniteField 3)`, `bag.union_max`, `set.universe`,
+`rel.join`, `real.pi`, `iand`, `nullable.some`, `match`, `lambda`, `->`, the
+skolem symbols, ...), nor the commands `declare-codatatype(s)` and
+`declare-heap`, so an input with one is a parse error ("Symbol ... not
+declared", "Expected SMT-LIBv2 command") where cvc5 rejects it later, or, for
+the leaks of cvc5-changes.md (a sort declared but not asserted, `declare-heap`,
+codatatypes), answers. Its errors that suggest the logic prefix `HO_`, which
+safe mode refuses, keep their reason without the hint ("Safe-mode errors
+suggest options that safe mode refuses"). A higher-order or cardinality
+constraint logic name is refused when `set-logic` reads it, by eikon's
+`LogicInfo`, with a message of its own, where cvc5 refuses it when the
+solver starts.
 
 `LogicInfo::setLogicString` installs the new logic after successful parsing.
 `disableEverything` resets to an unlocked propositional logic. The native
@@ -1597,12 +1621,17 @@ uses a raw identifier: `src/theory/bv/abstract/` is `mod r#abstract;`.
 | cvc5 target | built from | eikon package |
 | --- | --- | --- |
 | `cvc5` (library) | `src/` but `parser/` and `main/` | `eikon`, crate root `src/lib.rs` |
-| `cvc5parser` (library) | `src/parser/` | its own package in `src/parser/`, once ported |
+| `cvc5parser` (library) | `src/parser/` | `eikon-parser` (library `eikon_parser`), crate root `src/parser/lib.rs` |
 | `cvc5-bin` (executable) | `src/main/` | its own package in `src/main/`, once ported |
 
 As in cvc5, the parser reaches the solver only through its public API, and
-the separate package enforces it. `src/lib.rs` is the one file with no cvc5
-counterpart, because every Rust crate needs a root.
+the separate package enforces it. `src/lib.rs` and `src/parser/lib.rs` are
+the files with no cvc5 counterpart, because every Rust crate needs a root.
+The parser's API keeps its paths (`include/cvc5/cvc5_parser.rs`,
+`src/api/cpp/cvc5_parser.rs`), outside `src/parser/`, and the parser's crate
+root mounts them as its modules `include` and `api`, as `src/lib.rs` mounts
+the solver's; it re-exports what the header declares, so that
+`eikon_parser::InputParser` names `cvc5::parser::InputParser`.
 
 **Same identifiers.** Classes, functions, methods, members, enums and their
 values keep cvc5's spelling: `ArithRewriter::postRewrite`, `d_nm`,
@@ -1798,6 +1827,17 @@ does, in its order (both in
 [src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
 One case is still open (below).
 
+A `dynamic_cast` from a base class to a derived one (decided by Claude,
+2026-12-14; [src/parser/commands.rs](../src/parser/commands.rs),
+[src/parser/command_status.rs](../src/parser/command_status.rs)) asks the
+object: the base's trait has a required method `upcast(&self, TypeId) ->
+Option<&dyn Any>`, as `ExceptionClass` has (below), which a class answers
+with itself for its own type and otherwise passes to its `base`, and
+`impl dyn Trait { fn dynamic_cast<D: 'static>(&self) -> Option<&D> }` calls
+it (`cmd.dynamic_cast::<CheckSatCommand>()`). A class between the two that
+declares no virtual method of its own (`DeclarationDefinitionCommand`) is a
+struct that its derived classes hold as `base`, with an inherent `upcast`.
+
 **Streams** (decided by an agent with the maintainer's leave, 2026-12-09;
 [src/base/ostream.rs](../src/base/ostream.rs)). cvc5 keeps the printer's
 settings in the stream: `options::ioutils` stores the output language,
@@ -1818,6 +1858,12 @@ trait `ostream: fmt::Write` with `iword(index) -> &mut i64`, and
   which a `Display` implementation writes as to a fresh stream;
 - `null_os()`, the stream that discards what it is given
   ([src/base/output.rs](../src/base/output.rs)).
+
+Input streams are a trait `istream` in
+[src/base/istream.rs](../src/base/istream.rs), with `read` and `get` and a
+failure flag that stays set, as C++'s does; `ifstream`, the standard input
+`cin()` and `stringstream` implement it (decided by Claude, 2026-12-14). The
+parser reads its input through it.
 
 A pointer to a stream that may be changed (the warning channel's `d_os`)
 is an `Rc<RefCell<dyn ostream>>`, and two are the same stream when they
@@ -1897,8 +1943,8 @@ nodes, the order decides which of them are still zombies when more than
 free nodes, eikon destroys in libc++'s order: `Drop` is written out where
 the derived order differs (a list truncated from the back, a hash map's
 element dropping its data before its key). src/context does so, and
-compare-nodes checks it with trackers. The term layer has not been audited
-for it yet. A reference built with libstdc++, as `scripts/fetch-cvc5` builds
+compare-nodes checks it with trackers. The term layer and the parser have not
+been audited for it yet. A reference built with libstdc++, as `scripts/fetch-cvc5` builds
 it on Linux, destroys a vector's elements from the front, so there the
 comparisons that cross the 5000th zombie on purpose (`--substitutions` at
 100000 operations or more, for example) differ where the order shows; the
@@ -2484,6 +2530,24 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   taken when it is made, which are the values cvc5's subsolver reads; the
   parent's resource manager is a `Weak` (decided by Claude, 2026-12-14;
   [src/theory/smt_engine_subsolver.rs](../src/theory/smt_engine_subsolver.rs)).
+- **The parser's objects** (decided by Claude, 2026-12-14;
+  [include/cvc5/cvc5_parser.rs](../include/cvc5/cvc5_parser.rs),
+  [src/parser/parser.rs](../src/parser/parser.rs),
+  [src/parser/smt2/smt2_parser.rs](../src/parser/smt2/smt2_parser.rs)).
+  An `InputParser<'a>` borrows its solver for `'a`, as does the parser it
+  makes, an `Rc<dyn Parser<'a> + 'a>`, and every part of that parser. The
+  symbol manager is shared: the API's `SymbolManager` is a `Clone` handle
+  to an `Rc<SymManager>`, so cvc5's pair `d_allocSm`/`d_sm` (the manager an
+  `InputParser` makes when given none, and the one it uses) is one member.
+  The parser and its state hold `Weak`s to it. `Lexer`, `Parser` and
+  `ParserState` are traits with their data in `<Class>_data` (above). The
+  smt2 parser is made with `Rc::new_cyclic`: it owns its lexer, state and
+  term parser in `Rc`s, and the term and command parsers reach them, and
+  the state reaches the parser (its callback), through `Weak`s. A grammar
+  that cvc5 passes as a `Grammar*` the parser keeps alive in a list for is
+  passed by value (`Option<Grammar>`, `None` for null), as its copies share
+  it. A parse error is a panic (`parseError(..) -> !`), so the code after
+  it in cvc5, which never runs, is not ported.
 - **The API's objects** (decided by Claude, 2026-12-14;
   [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs),
   [src/api/cpp/cvc5.rs](../src/api/cpp/cvc5.rs),
@@ -2514,9 +2578,13 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
     Rust `Iterator`. `Statistics_iterator`'s position is an index in the
     map's order.
   - The members that friends read are `pub(crate)`. The parser's commands
-    and the driver's command executor, friends of `Solver`, `Term` and
-    `Sort` in cvc5, are in other packages (above, "Where a cvc5 file is in
-    eikon"), which `pub(crate)` does not reach; that waits for the parser.
+    and the driver's command executor, friends of `Solver`, `Term`, `Sort`
+    and `Grammar` in cvc5, are in other packages (above, "Where a cvc5 file
+    is in eikon"), which `pub(crate)` does not reach: what they read is
+    `pub`, hidden from the documentation (`#[doc(hidden)]`), with a comment
+    that names the friend (`Solver::slv`, `Term::getNode`,
+    `Sort::getTypeNode`, `Grammar::resolve` and the others the parser's
+    `Cmd` reads).
 
 **Mutual references** (decided by an agent with the maintainer's leave,
 2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's

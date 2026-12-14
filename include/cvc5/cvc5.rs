@@ -263,7 +263,9 @@ pub struct OpHashFunction;
 #[derive(Clone)]
 pub struct Term {
     /// The associated node manager.
-    pub(crate) d_nm: NodeManagerSharedPtr,
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package.
+    #[doc(hidden)]
+    pub d_nm: NodeManagerSharedPtr,
     /// The internal node wrapped by this term.
     /// @note This is a ``std::shared_ptr`` rather than a ``std::unique_ptr`` to
     ///       avoid overhead due to memory allocation (``internal::Node`` is
@@ -686,9 +688,15 @@ pub struct Solver {
     /// The associated term manager.
     pub(crate) d_tm: TermManager,
     /// Keep a copy of the original option settings (for resets).
-    pub(crate) d_originalOptions: RefCell<Box<internal::Options>>,
+    /// eikon: `pub` for its friend `main::CommandExecutor`, in another
+    /// package.
+    #[doc(hidden)]
+    pub d_originalOptions: RefCell<Box<internal::Options>>,
     /// The SMT engine of this solver.
-    pub(crate) d_slv: RefCell<Option<Rc<internal::smt::solver_engine::SolverEngine>>>,
+    /// eikon: `pub` for its friend `main::CommandExecutor`, in another
+    /// package.
+    #[doc(hidden)]
+    pub d_slv: RefCell<Option<Rc<internal::smt::solver_engine::SolverEngine>>>,
     /// The random number generator of this solver.
     pub(crate) d_rng: RefCell<Option<Rc<internal::util::random::Random>>>,
     /// The connected terminator, if any, which stays connected on reset.

@@ -41,7 +41,9 @@ reviewed informally; it is not a required check before each commit or merge.
 
 - Set `PYTHON` to Python 3.11+ or an interpreter with `tomli`. The local
   reference build has `deps/cvc5/build/venv-*/bin/python3`.
-- `cargo fmt --check`, `cargo check --locked`: routine code checks.
+- `cargo fmt --check`, `cargo check --locked --workspace`: routine code
+  checks (`--workspace` takes in the parser package, `eikon-parser`, in
+  `src/parser/`).
 - `scripts/check-daily [--dry-run]`: the daily validation plan, also usable
   locally after `scripts/fetch-cvc5`. `COUNT` and `SEED` override its daily
   randomized workload; defaults are 100000 operations and the local date.
@@ -57,9 +59,10 @@ reviewed informally; it is not a required check before each commit or merge.
   supported modes and their source files are described in docs/porting.md.
   Rewriting/proof/resource modes also support
   `--assertions --self-check`; the base and evaluator modes do not.
-- Full checks, normally daily: `cargo build --locked`, `cargo test --locked`,
-  `cargo clippy --locked --all-targets -- -D warnings`, and tests/Clippy with
-  `--features assertions`.
+- Full checks, normally daily: `cargo build --locked --workspace`,
+  `cargo test --locked --workspace`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+  tests/Clippy with `--features assertions`.
 
 ## Rules
 

@@ -238,6 +238,18 @@ On the inputs we tried, the parser rejects first (`->` is not a type,
 safe build does not print them from SMT-LIB. eikon's TheoryUF keeps the
 reasons and omits the hints.
 
+The parser's own errors give the same hint, and the safe build prints them:
+
+| Input | Safe build prints | Source |
+| --- | --- | --- |
+| `(declare-fun f (Int) Int)` in `QF_LIA` | `Functions (of non-zero arity) cannot be declared in logic QF_LIA. Try including UF or adding the prefix HO_.` | [smt2_state.cpp:1107-1117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1107-L1117) |
+| `(= f g)` of two functions in `QF_UF` | `Cannot apply equality to functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1549-1555](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1549-L1555) |
+| `(f true)` of a binary `f` in `QF_UF` | `Cannot partially apply functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1701-1705](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1701-L1705) |
+
+eikon's parser keeps the reasons and omits the hints ("Try including UF.",
+"Cannot apply equality to functions.", "Cannot partially apply
+functions.").
+
 ## Kinds that nothing builds
 
 Three kinds are declared and handled in places, but nothing constructs them:
@@ -842,8 +854,15 @@ error comes at `check-sat`, not at the command.
 `SolverEngine::declareSepHeap`, refuse the command when `options().sep.sep`
 is false, with the safe-mode message the `IllegalChecker` gives for
 separation-logic terms. eikon has no separation logic and rejects
-`declare-heap` (its parser is not yet ported; its printer has no
-`toStreamCmdDeclareHeap`).
+`declare-heap`: it is not a command of eikon's parser, so it is an
+unexpected symbol, and its printer has no `toStreamCmdDeclareHeap`.
+
+`DeclareHeapCommand::invoke` also never sets the command's status
+([commands.cpp:1349-1353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1349-L1353)), so with
+`(set-option :print-success true)` the safe build prints nothing for
+`declare-heap` where every other command prints `success`. Setting
+`CommandSuccess::instance()` after `declareSepHeap`, as the other commands
+do, would fix it, though refusing the command fixes both.
 
 ## The AST printer prints `cvc5::Command` in command names
 
@@ -1635,6 +1654,40 @@ and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,
 and passes it the file name.
+
+- In the parser's state
+  ([parser_state.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h)):
+  `getForcedLogic` and `logicIsForced` are declared
+  ([:112-113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L112-L113)) but defined nowhere
+  (the symbol manager's `isLogicForced` is what the parser uses);
+  `enableChecks`, `disableChecks`, `enableStrictMode`, `disableStrictMode`
+  ([:95-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L95-L106)) and
+  `unimplementedFeature`
+  ([:464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L464)) are never called, so
+  `d_checksEnabled` is always true and the parsing mode never changes after
+  construction; `d_commandQueue`
+  ([:611](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L611)) is never used; and
+  `d_logicOperators` ([:599](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L599)) is
+  written by `addOperator`
+  ([parser_state.cpp:664](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L664)) and never
+  read.
+- In the smt2 parser's state: `isIndexedOperatorEnabled`
+  ([smt2_state.cpp:353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L353)),
+  `hasGrammars`, whose comment says it enables the grammar token `Constant`
+  ([smt2_state.cpp:1048](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1048)),
+  `mkAnd` ([:1943](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1943)) and
+  `isConstInt` ([:1956](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1956)) are never
+  called.
+- Among the commands: `DeclareSygusVarCommand::getVar` is declared
+  ([commands.h:502](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.h#L502)) but defined nowhere;
+  `GetUnsatCoreLemmasCommand::d_solver` is set
+  ([commands.cpp:2249](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L2249)) and never read;
+  and nothing constructs a `DeclareOracleFunCommand`, as the parser makes an
+  `EmptyCommand` for `declare-oracle-fun`, while its `invoke` computes the
+  argument and return sorts and drops them
+  ([commands.cpp:1069-1085](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1069-L1085)).
+
+eikon leaves these out of its parser.
 
 ## A misspelt argument name in an error message
 
@@ -3327,3 +3380,48 @@ prints nothing wrong.
 
 **Suggested change:** make the second test `else if constexpr`. eikon prints
 `true` and `false`.
+
+## A token without a name
+
+`operator<<` for the parser's tokens has a case for every token but
+`GET_MODEL_DOMAIN_ELEMENTS_TOK`
+([tokens.h:86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/tokens.h#L86),
+[tokens.cpp:20-127](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/tokens.cpp#L20-L127)), which it prints
+as `Unknown Token (57)`. Nothing shows it today: the command parser returns
+the token only where it reads a command, and handles it there, so no error
+names it.
+
+**Suggested change:** add the case. eikon prints
+`GET_MODEL_DOMAIN_ELEMENTS_TOK`.
+
+## A parse error that names the wrong character
+
+The smt2 lexer reads a rational literal `n/d` and, when no digit follows
+the `/`, reports the error of a decimal literal
+([smt2_lexer.cpp:237-245](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_lexer.cpp#L237-L245)):
+
+```
+(set-logic QF_LRA)
+(declare-const x Real)
+(assert (= x 1/a))
+```
+
+gives `(error "Parse Error: r1.smt2:3.14: Error expected decimal string
+following .")`, though the input has no `.`.
+
+**Suggested change:** say "following /" in the second branch. eikon does.
+
+## Two commands' results are not kept as their neighbours' are
+
+`FindSynthCommand::invoke` sets no status when the call succeeds
+([commands.cpp:740-756](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L740-L756)), where every
+other command sets `CommandSuccess::instance()`. `CheckSynthCommand::invoke`
+calls `d_solution.clear()` to reset the solution it prints
+([commands.cpp:654](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L654)), which resets the
+stream's error flags and keeps its text. Neither shows: `ok()` holds for a
+command without a status and `FindSynthCommand` prints its own result, and
+the parser invokes each command once.
+
+**Suggested change:** set `CommandSuccess::instance()` in `FindSynthCommand`
+and reset the solution with `d_solution.str("")`. eikon matches cvc5 in both
+and says so where it does.

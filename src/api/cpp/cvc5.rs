@@ -1398,7 +1398,10 @@ impl Sort {
     }
 
     /// Helper to convert a vector of Sorts to internal TypeNodes.
-    pub(crate) fn sortVectorToTypeNodes(sorts: &[Sort]) -> Vec<internal::TypeNode> {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn sortVectorToTypeNodes(sorts: &[Sort]) -> Vec<internal::TypeNode> {
         let mut typeNodes = Vec::new();
         for sort in sorts {
             typeNodes.push(sort.getTypeNode().clone());
@@ -1686,7 +1689,10 @@ impl Sort {
         CVC5_API_TRY_CATCH!({ self.d_type.toString() })
     }
 
-    pub(crate) fn getTypeNode(&self) -> &internal::TypeNode {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn getTypeNode(&self) -> &internal::TypeNode {
         &self.d_type
     }
 
@@ -2334,7 +2340,10 @@ impl fmt::Debug for Op {
 
 impl Term {
     /// Constructor.
-    pub(crate) fn new(nm: NodeManagerSharedPtr, n: &internal::Node) -> Term {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn new(nm: NodeManagerSharedPtr, n: &internal::Node) -> Term {
         Term {
             d_nm: nm,
             d_node: Rc::new(n.clone()),
@@ -2610,7 +2619,10 @@ impl Term {
         Term_const_iterator::new(self.d_nm.clone(), &self.d_node, endpos)
     }
 
-    pub(crate) fn getNode(&self) -> &internal::Node {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn getNode(&self) -> &internal::Node {
         &self.d_node
     }
 }
@@ -2932,7 +2944,10 @@ impl Term {
     }
 
     /// Helper method to collect all elements of a set.
-    pub(crate) fn termVectorToNodes(terms: &[Term]) -> Vec<internal::Node> {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn termVectorToNodes(terms: &[Term]) -> Vec<internal::Node> {
         let mut res = Vec::new();
         for t in terms {
             res.push(t.getNode().clone());
@@ -4491,7 +4506,10 @@ impl Grammar {
     }
 
     /// Resolve the grammar, returning the sygus datatype it corresponds to.
-    pub(crate) fn resolve(&self) -> Sort {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn resolve(&self) -> Sort {
         CVC5_API_TRY_CATCH!({
             let tn = self.grammar().borrow_mut().resolve(None);
             Sort::new(self.d_nm.clone(), &tn)
@@ -6081,7 +6099,10 @@ impl Solver {
     }
 
     /// Reset the API statistics and the internal solver engine.
-    pub(crate) fn resetInternal(&self) {
+    /// eikon: `pub` for its friend `parser::Cmd`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn resetInternal(&self) {
         // Release the previous engine, if any, before constructing the new one so
         // that two engines are never alive at the same time.
         *self.d_slv.borrow_mut() = None;
@@ -6105,7 +6126,10 @@ impl Solver {
     }
 
     /// eikon: `d_slv`, the engine, which the solver always has.
-    pub(crate) fn slv(&self) -> Rc<internal::smt::solver_engine::SolverEngine> {
+    /// eikon: `pub` for its friend `main::CommandExecutor`, in another package
+    /// (docs/porting.md, "The API's objects").
+    #[doc(hidden)]
+    pub fn slv(&self) -> Rc<internal::smt::solver_engine::SolverEngine> {
         self.d_slv.borrow().clone().unwrap()
     }
 

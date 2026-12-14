@@ -1,0 +1,34 @@
+# cvc5's `cvc5parser` library (src/parser/CMakeLists.txt): the files of
+# src/parser/, and the parser's API, src/api/cpp/cvc5_parser.cpp and
+# include/cvc5/cvc5_parser.h, which keep their paths and are mounted from
+# lib.rs. cvc5's C API to the parser (src/api/c/cvc5_parser.cpp) is not
+# ported.
+[package]
+name = "eikon-parser"
+description = "The port of cvc5's parser library"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+name = "eikon_parser"
+path = "lib.rs"
+
+[features]
+default = []
+# eikon's features of the same names.
+assertions = ["eikon/assertions"]
+debug = ["eikon/debug"]
+
+[lints]
+workspace = true
+
+[dependencies]
+eikon = { path = "../.." }

@@ -41,14 +41,14 @@ run() {
 }
 
 run cargo fmt --check
-if ! run cargo build --locked; then
+if ! run cargo build --locked --workspace; then
   echo 'daily: build failed; dependent checks could not run' >&2
   exit 1
 fi
-run cargo test --locked
-run cargo test --locked --features assertions
-run cargo clippy --locked --all-targets -- -D warnings
-run cargo clippy --locked --all-targets --features assertions -- -D warnings
+run cargo test --locked --workspace
+run cargo test --locked --workspace --features assertions
+run cargo clippy --locked --workspace --all-targets -- -D warnings
+run cargo clippy --locked --workspace --all-targets --features assertions -- -D warnings
 run scripts/check-pin
 run scripts/compare-generated
 run scripts/compare-arith --count "$COUNT" --seed "$SEED"

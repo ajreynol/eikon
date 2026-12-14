@@ -3,6 +3,7 @@
 pub mod check;
 pub mod configuration;
 pub mod exception;
+pub mod istream;
 pub mod listener;
 pub mod modal_exception;
 pub mod ostream;

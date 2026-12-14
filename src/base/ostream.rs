@@ -52,12 +52,17 @@ impl ios_words {
     }
 }
 
-/// `std::stringstream`, written to and then read with `str()`.
+/// `std::stringstream`, written to and then read with `str()`, or read as
+/// an input stream (src/base/istream.rs).
 #[allow(non_camel_case_types)]
 #[derive(Clone, Debug, Default)]
 pub struct stringstream {
     d_str: String,
     d_words: ios_words,
+    /// Where the next read starts.
+    pub(crate) d_gpos: usize,
+    /// Whether a read reached the end (`eofbit` and `failbit`).
+    pub(crate) d_fail: bool,
 }
 
 impl stringstream {
@@ -76,9 +81,16 @@ impl stringstream {
     }
 
     /// `str(s)`: replaces what was written with `s`, and keeps the stream's
-    /// settings (its iwords), as C++'s does.
+    /// settings (its iwords), as C++'s does. Reading starts again at the
+    /// beginning.
     pub fn str_string(&mut self, s: &str) {
         self.d_str = s.to_string();
+        self.d_gpos = 0;
+    }
+
+    /// `clear()`: reads no longer fail because one reached the end.
+    pub fn clear(&mut self) {
+        self.d_fail = false;
     }
 }
 
