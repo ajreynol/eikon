@@ -150,7 +150,10 @@ developer finds everything else where cvc5 has it. In detail:
   `SEP_` and `HO_`, cardinality constraints `C`) is not a logic name in
   eikon, and `set-logic` refuses it as it refuses junk, although the safe
   binary accepts the name and checks the terms it sees (decided by the
-  maintainer, 2026-12-14: no trace of what safe mode excludes). Comparisons
+  maintainer, 2026-12-14: no trace of what safe mode excludes). So eikon
+  refuses seven regressions of regress0 that cvc5 answers, whose logic
+  names (`AUFBVFPDTNIRA`, `QF_FFDT`, ...) name a disabled theory that their
+  terms do not use; compare-regress lists them as expected. Comparisons
   and sharing counts describe the theories built by eikon. `ALL` and `HORN`
   enable all of those theories. The arithmetic `T` suffix remains, as
   `SetDefaults` reads it (in `ALL` too, where it sets `--nl-ext=full`); the

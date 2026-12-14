@@ -54,6 +54,18 @@ EXPECTED = {
     "regress0/datatypes/proj-issue172.smt2":
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
 }
+# Inputs whose logic name names a theory safe mode disables, without a term
+# of it: cvc5 answers, eikon refuses the logic name (porting.md, "Logic
+# names").
+EXPECTED.update({f: "its logic name names a disabled theory (porting.md, \"Logic names\")" for f in [
+    "regress0/arith/issue9427-cdiv-neg.smt2",
+    "regress0/bv/issue9415-bv2nat.smt2",
+    "regress0/datatypes/proj-issue752-ipc.smt2",
+    "regress0/nl/issue9420-mod-abs.smt2",
+    "regress0/parser/non-std-char.smt2",
+    "regress0/preprocess/proj-issue749-ensureRew.smt2",
+    "regress0/quantifiers/issue8575-bv2nat.smt2",
+]})
 
 
 def default_eikon():
