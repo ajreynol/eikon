@@ -52,6 +52,7 @@ pub mod node_traversal;
 pub mod node_trie;
 pub mod node_trie_algorithm;
 pub mod node_value;
+pub mod node_visitor;
 pub mod sequence;
 pub mod skolem_manager;
 pub mod sort_to_term;

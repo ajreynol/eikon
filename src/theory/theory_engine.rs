@@ -19,7 +19,7 @@ use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::inference_id::InferenceId;
 use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::skolem_lemma::SkolemLemma;
-use crate::theory::theory::Effort;
+use crate::theory::theory::{Effort, Theory};
 use crate::theory::theory_id::TheoryId;
 use crate::theory::theory_model::TheoryModel;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
@@ -84,6 +84,26 @@ pub trait TheoryEngine: Registrar {
 
     /// Get the pointer to the model object used by this theory engine.
     fn getModel(&self) -> Option<Rc<dyn TheoryModel>>;
+
+    /// Get the theory associated to a the given theory id.
+    ///
+    /// @returns the theory
+    fn theoryOf_id(&self, theoryId: TheoryId) -> Option<Rc<dyn Theory>>;
+
+    fn isTheoryEnabled(&self, theoryId: TheoryId) -> bool;
+
+    /// Assert the formula to the given theory.
+    /// @param assertion the assertion to send (not necesserily normalized)
+    /// @param original the assertion as it was sent in from the propagating theory
+    /// @param toTheoryId the theory to assert to
+    /// @param fromTheoryId the theory that sent it
+    fn assertToTheory(
+        &self,
+        assertion: &TNode,
+        originalAssertion: &TNode,
+        toTheoryId: TheoryId,
+        fromTheoryId: TheoryId,
+    );
 
     /// Is the literal lit (possibly) critical for satisfying the input formula
     /// in the current context? This call is applicable only during collectModelInfo

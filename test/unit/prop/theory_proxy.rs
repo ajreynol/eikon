@@ -194,6 +194,24 @@ impl TheoryEngine for TheoryRecorder {
     fn getModel(&self) -> Option<Rc<dyn eikon::theory::theory_model::TheoryModel>> {
         unimplemented!()
     }
+    fn theoryOf_id(
+        &self,
+        _theoryId: eikon::theory::theory_id::TheoryId,
+    ) -> Option<Rc<dyn eikon::theory::theory::Theory>> {
+        unimplemented!()
+    }
+    fn isTheoryEnabled(&self, _theoryId: eikon::theory::theory_id::TheoryId) -> bool {
+        unimplemented!()
+    }
+    fn assertToTheory(
+        &self,
+        _assertion: &TNode,
+        _originalAssertion: &TNode,
+        _toTheoryId: eikon::theory::theory_id::TheoryId,
+        _fromTheoryId: eikon::theory::theory_id::TheoryId,
+    ) {
+        unimplemented!()
+    }
     fn isRelevant(&self, _lit: &Node) -> bool {
         unimplemented!()
     }

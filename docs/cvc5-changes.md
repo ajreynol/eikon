@@ -1509,6 +1509,14 @@ equalities above and what they are rewritten to under the same values.
   leaves both out.
   [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L61) · [`explain`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L410-L426)
 
+- `SharedTermsDatabase::d_registeredEqualities` is inserted into by
+  `addEqualityToPropagate` and never read, and `SharedTermsDatabase::d_pnm`
+  is declared, never initialized and never read. The statistic
+  `theory::shared_terms` (`d_statSharedTerms`) is registered and never
+  incremented, so it is always 0. eikon leaves out the first two and keeps
+  the statistic, which `--stats-all` lists.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.h#L45-L75) · [`addEqualityToPropagate`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.cpp#L66-L77)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
@@ -1536,8 +1544,8 @@ debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
 original clauses, SimpSolver's asymmetric branching, implication check,
 substitution, overloads and counters, `Theory::d_decManager`,
 OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
-the parts of UfModelTree above, and `TheoryUF::d_true` and its private
-`explain`.
+the parts of UfModelTree above, `TheoryUF::d_true` and its private
+`explain`, and `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
