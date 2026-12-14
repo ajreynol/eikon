@@ -16,13 +16,14 @@
 //! isBooleanConnective, used by the zero-level learner.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `hasFreeOrShadowedVar`,
-//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
+//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `match`,
 //! `getConversionConditions`, `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
 use std::collections::BTreeMap;
 
+use crate::expr::cardinality_constraint::CardinalityConstraint;
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
@@ -455,6 +456,39 @@ pub fn getSymbols_visited(n: &TNode, syms: &mut HashSet<Node>, visited: &mut Has
             }
             if cur.hasOperator() {
                 visit.push(TNode::from(&cur.getOperator()));
+            }
+            visit.extend(cur.begin().cloned());
+        }
+    }
+}
+
+/// Get types in node n.
+/// @param n The node under investigation
+/// @param types The set which component types are added to.
+pub fn getTypes(n: &TNode, types: &mut HashSet<TypeNode>) {
+    let mut visited: HashSet<TNode> = HashSet::default();
+    getTypes_visited(n, types, &mut visited);
+}
+
+/// Get types in node n.
+/// @param n The node under investigation
+/// @param types The set which component types are added to.
+/// @param visited A cache to be used for visited nodes.
+pub fn getTypes_visited(n: &TNode, types: &mut HashSet<TypeNode>, visited: &mut HashSet<TNode>) {
+    let mut visit: Vec<TNode> = Vec::new();
+    visit.push(n.clone());
+    while let Some(cur) = visit.pop() {
+        if !visited.contains(&cur) {
+            visited.insert(cur.clone());
+            types.insert(cur.getType(None));
+            // special cases where the type is not part of the AST
+            if cur.getKind() == Kind::CARDINALITY_CONSTRAINT {
+                types.insert(
+                    cur.getOperator()
+                        .getConst::<CardinalityConstraint>()
+                        .getType()
+                        .clone(),
+                );
             }
             visit.extend(cur.begin().cloned());
         }

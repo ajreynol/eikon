@@ -10,6 +10,7 @@ pub mod ascription_type;
 pub mod attribute;
 pub mod attribute_internals;
 pub mod attribute_unique_id;
+pub mod beta_reduce_converter;
 pub mod bound_var_id;
 pub mod bound_var_manager;
 pub mod cardinality_constraint;

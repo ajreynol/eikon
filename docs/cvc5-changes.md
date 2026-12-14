@@ -1544,9 +1544,20 @@ equalities above and what they are rewritten to under the same values.
   never used. eikon leaves it out.
   [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/static_learning.cpp#L36)
 
+- The local `ctnp` in `PrintBenchmark::printDeclarationsFrom` is the sort
+  converted by the printer's node converter, and is never read: the
+  declaration prints the unconverted `ctn`. This changes no output today:
+  the only converters given to `PrintBenchmark` are Eunoia's and Alethe's,
+  which convert no sorts (neither overrides `postConvertType`). If one
+  did, the sort would be declared unconverted while the terms using it are
+  converted. eikon has no converter here (it serves only the Eunoia proof
+  format, which `--proof-format-mode` reaches; the option is expert).
+  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L997)
+
 We checked each by searching `src/` and `include/` for its name.
 
-**Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
+**Suggested change:** delete them, and the mentions of `CDTrailHashMap`;
+for `ctnp`, print it instead of `ctn` (or delete it).
 eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
 `getFixedCardinality`, the overloads of
 `pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
@@ -1576,8 +1587,8 @@ the parts of UfModelTree above, `TheoryUF::d_true` and its private
 `CombinationEngine::d_logicInfo`, `TheoryEngineModule::d_name`,
 `TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
 the two unused vectors of `TheoryEngine::conflict`,
-`PreprocessingPassContext::printSubstitution` and the vector `toProcess` of
-`StaticLearning::applyInternal`.
+`PreprocessingPassContext::printSubstitution`, the vector `toProcess` of
+`StaticLearning::applyInternal` and, with the converter, `ctnp`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,

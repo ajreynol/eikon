@@ -8,6 +8,8 @@ pub mod logic_exception;
 pub mod model;
 pub mod preprocess_proof_generator;
 pub mod print_benchmark;
+pub mod process_assertions;
 pub mod set_defaults;
+pub mod solver_engine_stats;
 pub mod term_formula_removal;
 pub mod witness_form;
