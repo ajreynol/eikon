@@ -65,9 +65,35 @@ impl SatSolver for FakeSatSolver {
         self.alloc()
     }
 
+    fn solve(&self) -> SatValue {
+        unimplemented!("the CNF stream does not solve")
+    }
+
+    fn solve_resource(&self, _resource: &mut u64) -> SatValue {
+        unimplemented!("the CNF stream does not solve")
+    }
+
+    fn solve_assumptions(&self, _assumptions: &[SatLiteral]) -> SatValue {
+        unimplemented!("the CNF stream does not solve")
+    }
+
+    fn interrupt(&self) {}
+
     fn value(&self, _lit: SatLiteral) -> SatValue {
         SAT_VALUE_UNKNOWN
     }
+
+    fn modelValue(&self, _lit: SatLiteral) -> SatValue {
+        SAT_VALUE_UNKNOWN
+    }
+
+    fn ok(&self) -> bool {
+        true
+    }
+
+    fn getUnsatAssumptions(&self, _unsat_assumptions: &mut Vec<SatLiteral>) {}
+
+    fn initialize(&self) {}
 }
 
 #[test]

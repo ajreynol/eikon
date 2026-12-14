@@ -21,7 +21,7 @@ use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::proof_cnf_stream::ProofCnfStream;
 use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::Registrar;
-use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, undefSatLiteral,
 };
@@ -210,7 +210,7 @@ impl Fixture {
             env.finishInit(Some(&pnm));
             pnm
         });
-        let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
+        let sat = Rc::new(MinisatSatSolver::new(&env));
         let backend: Rc<dyn SatSolver> = sat.clone();
         let recorder = Rc::new(TheoryRecorder::default());
         let engine: Rc<dyn TheoryEngine> = recorder.clone();
@@ -229,7 +229,7 @@ impl Fixture {
             None,
         ));
         proxy.finishInit(&backend, &cnf);
-        sat.setTheoryProxy(&proxy);
+        sat.initialize_proxy(&proxy);
         // As PropEngine's constructor does when producing SAT proofs.
         let proofs = pnm.map(|pnm| {
             let ppm = PropPfManager::new(&env);
@@ -514,7 +514,7 @@ fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_liter
         TNode::from(n)
     })));
 
-    assert_eq!(fixture.sat.solveWithAssumptions(&[pLit]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.solve_assumptions(&[pLit]), SAT_VALUE_TRUE);
     let qLit = fixture.cnf.getLiteral(&q);
     assert_eq!(fixture.sat.modelValue(qLit), SAT_VALUE_TRUE);
     // As in cvc5, the trail stays where the search ended until it is reset.
@@ -558,13 +558,13 @@ fn mini_sat_backtracks_a_lemma_to_its_propagation_level() {
         TNode::null()
     })));
 
-    assert_eq!(fixture.sat.solveWithAssumptions(&[p, q]), SAT_VALUE_FALSE);
+    assert_eq!(fixture.sat.solve_assumptions(&[p, q]), SAT_VALUE_FALSE);
     assert!(fixture.sat.ok());
-    let assumptions = fixture.sat.getUnsatAssumptions();
+    let assumptions = unsatAssumptions(&*fixture.sat);
     assert_eq!(assumptions.len(), 2);
     assert!(assumptions.contains(&p) && assumptions.contains(&q));
     fixture.sat.resetTrail();
-    assert_eq!(fixture.sat.solveWithAssumptions(&[p]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.solve_assumptions(&[p]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(q), SAT_VALUE_FALSE);
     fixture.sat.resetTrail();
     assert_eq!(fixture.env.getContext().getLevel(), 0);
@@ -592,7 +592,7 @@ fn mini_sat_processes_pending_units_before_stopping_and_recovers_on_user_pop() {
         TNode::null()
     })));
     let mut budget = 1;
-    assert_eq!(fixture.sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(fixture.sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 1);
     assert!(!fixture.sat.ok());
     fixture.sat.resetTrail();
@@ -602,7 +602,7 @@ fn mini_sat_processes_pending_units_before_stopping_and_recovers_on_user_pop() {
     fixture.sat.pop();
     user.pop();
     assert!(fixture.sat.ok());
-    assert_eq!(fixture.sat.solveWithAssumptions(&[!p]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.solve_assumptions(&[!p]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(p), SAT_VALUE_FALSE);
 }
 
@@ -619,7 +619,7 @@ fn mini_sat_checks_theory_facts_and_explains_propagations_only_when_needed() {
         .eqNode(&nm.mkNode(Kind::APPLY_UF, (&f, &y)));
     let (aLit, bLit) = fixture.propagateFrom(&a, &b);
 
-    assert_eq!(fixture.sat.solveWithAssumptions(&[aLit]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.solve_assumptions(&[aLit]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(bLit), SAT_VALUE_TRUE);
     let events = fixture.recorder.events.take();
     assert!(events.windows(2).any(|ev| ev
@@ -637,11 +637,11 @@ fn mini_sat_checks_theory_facts_and_explains_propagations_only_when_needed() {
 
     fixture.sat.resetTrail();
     assert_eq!(
-        fixture.sat.solveWithAssumptions(&[aLit, !bLit]),
+        fixture.sat.solve_assumptions(&[aLit, !bLit]),
         SAT_VALUE_FALSE
     );
     assert!(fixture.sat.ok());
-    assert_eq!(fixture.sat.getUnsatAssumptions(), [!bLit, aLit]);
+    assert_eq!(unsatAssumptions(&*fixture.sat), [!bLit, aLit]);
     assert!(
         fixture
             .recorder
@@ -661,10 +661,10 @@ fn mini_sat_treats_a_propagation_opposite_to_an_assignment_as_a_conflict() {
     let (aLit, bLit) = fixture.propagateFrom(&a, &b);
 
     assert_eq!(
-        fixture.sat.solveWithAssumptions(&[!bLit, aLit]),
+        fixture.sat.solve_assumptions(&[!bLit, aLit]),
         SAT_VALUE_FALSE
     );
-    assert_eq!(fixture.sat.getUnsatAssumptions(), [aLit, !bLit]);
+    assert_eq!(unsatAssumptions(&*fixture.sat), [aLit, !bLit]);
     assert!(
         fixture
             .recorder
@@ -673,7 +673,7 @@ fn mini_sat_treats_a_propagation_opposite_to_an_assignment_as_a_conflict() {
             .contains(&TheoryEvent::Explain(b))
     );
     fixture.sat.resetTrail();
-    assert_eq!(fixture.sat.solveWithAssumptions(&[aLit]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.solve_assumptions(&[aLit]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(bLit), SAT_VALUE_TRUE);
 }
 
@@ -823,10 +823,7 @@ fn mini_sat_adds_the_lemmas_of_a_reregistration_in_the_same_update() {
         })));
     let resources = fixture.env.getResourceManager();
 
-    assert_eq!(
-        fixture.sat.solveWithAssumptions(&[pLit, qLit]),
-        SAT_VALUE_TRUE
-    );
+    assert_eq!(fixture.sat.solve_assumptions(&[pLit, qLit]), SAT_VALUE_TRUE);
     // cvc5 backtracks to level 0 for t before it attaches either lemma, in
     // one call of updateLemmas.
     assert_eq!(resources.getResource(Resource::LemmaStep), 1);
@@ -851,7 +848,7 @@ fn mini_sat_notifies_the_theories_of_a_restart() {
     let resources = fixture.env.getResourceManager();
 
     let mut budget = 1;
-    assert_eq!(fixture.sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(fixture.sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 1);
     assert!(
         fixture
@@ -1100,4 +1097,12 @@ fn mini_sat_proves_false_again_after_a_user_pop() {
     assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
     ctx.pop();
     user.pop();
+}
+
+/// The unsat assumptions of the last check, as cvc5's out parameter gives
+/// them.
+fn unsatAssumptions(sat: &dyn SatSolver) -> Vec<SatLiteral> {
+    let mut assumptions = Vec::new();
+    sat.getUnsatAssumptions(&mut assumptions);
+    assumptions
 }

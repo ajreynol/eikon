@@ -6,7 +6,7 @@ use eikon::options::decision_options::DecisionMode;
 use eikon::prop::cnf_stream::CnfStream;
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
-use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, undefSatLiteral,
 };
@@ -25,7 +25,7 @@ impl Fixture {
     fn new(nm: &NodeManager, mode: DecisionMode) -> Self {
         let env = Env::new(nm, None);
         env.getOptions().borrow_mut().write_decision().decisionMode = mode;
-        let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
+        let sat = Rc::new(MinisatSatSolver::new(&env));
         let backend: Rc<dyn SatSolver> = sat.clone();
         let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
         let cnf = Rc::new(CnfStream::new(
@@ -238,7 +238,7 @@ fn mini_sat_backtracks_justification_and_satisfies_untracked_clauses() {
     );
     assert_eq!(fixture.env.getContext().getLevel(), base);
 
-    assert_eq!(fixture.sat.solveWithAssumptions(&[!q]), SAT_VALUE_FALSE);
+    assert_eq!(fixture.sat.solve_assumptions(&[!q]), SAT_VALUE_FALSE);
     assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
     assert_eq!(fixture.env.getContext().getLevel(), base);
 }

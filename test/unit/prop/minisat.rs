@@ -16,7 +16,7 @@ use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::minisat::mtl::heap::Heap;
 use eikon::prop::minisat::simp::simp_solver::SimpSolver;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
-use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral,
 };
@@ -281,7 +281,7 @@ fn mini_sat_asserts_learned_units_and_records_root_conflicts() {
 fn mini_sat_propagates_clauses_from_the_cnf_stream() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    let sat = Rc::new(MinisatSatSolver::new());
+    let sat = Rc::new(MinisatSatSolver::withoutEnv(false));
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let user = env.getUserContext();
@@ -316,7 +316,7 @@ fn mini_sat_searches_clausified_formulas_and_reuses_the_root_after_assumptions()
     let env = Env::new(&nm, None);
     // Incremental, so that SimpSolver eliminates no variable: without it,
     // cvc5 checks once.
-    let sat = Rc::new(MinisatSatSolver::newIncremental());
+    let sat = Rc::new(MinisatSatSolver::withoutEnv(true));
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let user = env.getUserContext();
@@ -332,13 +332,13 @@ fn mini_sat_searches_clausified_formulas_and_reuses_the_root_after_assumptions()
     assert_eq!(sat.value(p), SAT_VALUE_UNKNOWN);
 
     let truth = SatLiteral::new(sat.trueVar(), false);
-    assert_eq!(sat.solveWithAssumptions(&[truth, !p, !q]), SAT_VALUE_FALSE);
-    assert_eq!(sat.getUnsatAssumptions(), vec![!q, !p]);
+    assert_eq!(sat.solve_assumptions(&[truth, !p, !q]), SAT_VALUE_FALSE);
+    assert_eq!(unsatAssumptions(&*sat), vec![!q, !p]);
     assert!(sat.ok());
     assert_eq!(sat.modelValue(q), SAT_VALUE_UNKNOWN);
 
-    assert_eq!(sat.solveWithAssumptions(&[!q]), SAT_VALUE_TRUE);
-    assert!(sat.getUnsatAssumptions().is_empty());
+    assert_eq!(sat.solve_assumptions(&[!q]), SAT_VALUE_TRUE);
+    assert!(unsatAssumptions(&*sat).is_empty());
     assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
     assert_eq!(sat.modelValue(q), SAT_VALUE_FALSE);
 
@@ -498,10 +498,10 @@ fn simp_solver_freezes_assumptions_while_it_eliminates() {
 
 #[test]
 fn mini_sat_phase_preference_survives_backtracking_and_expires_for_popped_variables() {
-    let sat = MinisatSatSolver::newIncremental();
+    let sat = MinisatSatSolver::withoutEnv(true);
     let p = SatLiteral::new(sat.newVar(false, false), false);
     sat.preferPhase(p);
-    assert_eq!(sat.solveWithAssumptions(&[!p]), SAT_VALUE_TRUE);
+    assert_eq!(sat.solve_assumptions(&[!p]), SAT_VALUE_TRUE);
     assert_eq!(sat.modelValue(p), SAT_VALUE_FALSE);
     assert_eq!(sat.solve(), SAT_VALUE_TRUE);
     assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
@@ -527,7 +527,7 @@ fn mini_sat_phase_preference_survives_backtracking_and_expires_for_popped_variab
 
 #[test]
 fn mini_sat_fixed_variables_are_assigned_at_the_base_scope() {
-    let sat = MinisatSatSolver::newIncremental();
+    let sat = MinisatSatSolver::withoutEnv(true);
     let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, false), false));
     sat.addClause(&SatClause(vec![!p, q]), false);
     assert!(sat.isFixed(sat.trueVar()));
@@ -582,7 +582,7 @@ fn mini_sat_restores_the_shared_context_on_backjumps_and_user_pop() {
 fn mini_sat_user_pop_restores_cnf_mappings_and_consistency() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    let sat = Rc::new(MinisatSatSolver::newIncremental());
+    let sat = Rc::new(MinisatSatSolver::withoutEnv(true));
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let user = env.getUserContext();
@@ -630,8 +630,8 @@ fn mini_sat_user_pop_restores_cnf_mappings_and_consistency() {
     assert_eq!(sat.value(p_lit), SAT_VALUE_UNKNOWN);
     assert_eq!(sat.value(q_lit), SAT_VALUE_UNKNOWN);
     assert_eq!(sat.modelValue(q_lit), SAT_VALUE_UNKNOWN);
-    assert_eq!(sat.solveWithAssumptions(&[p_lit, !q_lit]), SAT_VALUE_FALSE);
-    assert_eq!(sat.solveWithAssumptions(&[!q_lit]), SAT_VALUE_TRUE);
+    assert_eq!(sat.solve_assumptions(&[p_lit, !q_lit]), SAT_VALUE_FALSE);
+    assert_eq!(sat.solve_assumptions(&[!q_lit]), SAT_VALUE_TRUE);
 }
 
 #[test]
@@ -662,7 +662,7 @@ fn mini_sat_discards_learning_that_depends_on_a_scoped_unit() {
 
 #[test]
 fn mini_sat_keeps_removable_clauses_at_their_variables_birth_level() {
-    let sat = MinisatSatSolver::newIncremental();
+    let sat = MinisatSatSolver::withoutEnv(true);
     let a = SatLiteral::new(sat.newVar(false, true), false);
     let b = SatLiteral::new(sat.newVar(false, true), false);
     sat.push();
@@ -671,23 +671,23 @@ fn mini_sat_keeps_removable_clauses_at_their_variables_birth_level() {
     sat.addClause(&SatClause(vec![!inner, a]), true);
     sat.pop();
 
-    assert_eq!(sat.solveWithAssumptions(&[!a, !b]), SAT_VALUE_FALSE);
+    assert_eq!(sat.solve_assumptions(&[!a, !b]), SAT_VALUE_FALSE);
     let reused = SatLiteral::new(sat.newVar(false, true), false);
     assert_eq!(inner, reused);
-    assert_eq!(sat.solveWithAssumptions(&[!a, reused]), SAT_VALUE_TRUE);
+    assert_eq!(sat.solve_assumptions(&[!a, reused]), SAT_VALUE_TRUE);
 }
 
 #[test]
 fn mini_sat_reports_budget_exhaustion_and_keeps_a_root_conflict() {
     // Incremental, so that SimpSolver eliminates no variable: without it,
     // cvc5 checks once.
-    let sat = MinisatSatSolver::newIncremental();
+    let sat = MinisatSatSolver::withoutEnv(true);
     let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
     for lits in [[p, q], [p, !q], [!p, q], [!p, !q]] {
         sat.addClause(&SatClause(lits.to_vec()), false);
     }
     let mut budget = 2;
-    assert_eq!(sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 2);
     assert!(!sat.ok());
     assert_eq!(sat.modelValue(p), SAT_VALUE_UNKNOWN);
@@ -698,12 +698,12 @@ fn mini_sat_reports_budget_exhaustion_and_keeps_a_root_conflict() {
 fn mini_sat_reuses_propagations_after_a_limited_search() {
     // Incremental, so that SimpSolver eliminates no variable: without it,
     // cvc5 checks once.
-    let sat = MinisatSatSolver::newIncremental();
+    let sat = MinisatSatSolver::withoutEnv(true);
     let [p, q] = [(); 2].map(|()| SatLiteral::new(sat.newVar(false, true), false));
     sat.addClause(&SatClause(vec![p, q]), false);
     sat.addClause(&SatClause(vec![p, !q]), false);
     let mut budget = 1;
-    assert_eq!(sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 1);
     assert!(sat.ok());
     assert_eq!(sat.value(p), SAT_VALUE_TRUE);
@@ -725,14 +725,14 @@ fn mini_sat_resource_limits_and_interrupts_leave_the_backend_reusable() {
     let manager = env.getResourceManager();
     // Incremental, so that SimpSolver eliminates no variable: without it,
     // cvc5 checks once.
-    let sat = Rc::new(MinisatSatSolver::newIncremental().withResourceManager(&manager));
+    let sat = Rc::new(MinisatSatSolver::withoutEnv(true).withResourceManager(&manager));
     let p = SatLiteral::new(sat.newVar(false, true), false);
     env.getOptions()
         .borrow_mut()
         .write_base()
         .perCallResourceLimit = 1;
     manager.beginCall();
-    assert_eq!(sat.solveWithAssumptions(&[p]), SAT_VALUE_UNKNOWN);
+    assert_eq!(sat.solve_assumptions(&[p]), SAT_VALUE_UNKNOWN);
     assert_eq!(sat.modelValue(p), SAT_VALUE_UNKNOWN);
     assert!(manager.getResource(Resource::SatConflictStep) > 0);
     assert_eq!(manager.getResource(Resource::RestartStep), 1);
@@ -753,8 +753,16 @@ fn mini_sat_resource_limits_and_interrupts_leave_the_backend_reusable() {
     manager.setTerminator(None);
 
     manager.beginCall();
-    assert_eq!(sat.solveWithAssumptions(&[p]), SAT_VALUE_TRUE);
+    assert_eq!(sat.solve_assumptions(&[p]), SAT_VALUE_TRUE);
     assert_eq!(sat.modelValue(p), SAT_VALUE_TRUE);
     assert_eq!(sat.value(p), SAT_VALUE_UNKNOWN);
     manager.refresh();
+}
+
+/// The unsat assumptions of the last check, as cvc5's out parameter gives
+/// them.
+fn unsatAssumptions(sat: &dyn SatSolver) -> Vec<SatLiteral> {
+    let mut assumptions = Vec::new();
+    sat.getUnsatAssumptions(&mut assumptions);
+    assumptions
 }

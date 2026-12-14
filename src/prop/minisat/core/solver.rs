@@ -371,12 +371,15 @@ impl Solver {
         self.d_decisionEngine = engine.map(Rc::downgrade);
     }
 
+    /// cvc5 gives the proxy to the constructor, before the proxy has its
+    /// decision engine. With a proxy, decisions come from it, and the proxy
+    /// presolves its decision engine.
     pub(in crate::prop::minisat) fn setTheoryProxy(&mut self, proxy: &Rc<TheoryProxy>) {
         let proxyLink = Rc::downgrade(proxy);
         if self.d_proxy.ptr_eq(&proxyLink) {
             return;
         }
-        self.setDecisionEngine(Some(proxy.getDecisionEngine()));
+        self.setDecisionEngine(None);
         self.d_proxy = proxyLink;
     }
 
@@ -1574,6 +1577,8 @@ impl Solver {
             self.theoryProxy().is_some() || !self.theory.contains(&true),
             "the theory proxy must outlive its SAT literals"
         );
+        // Without a theory proxy, the white-box tests' decision engine is
+        // presolved here; TheoryProxy::presolve does it in cvc5.
         if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
             engine.presolve();
         }

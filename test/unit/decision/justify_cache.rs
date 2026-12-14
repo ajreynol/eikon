@@ -5,7 +5,7 @@ use eikon::decision::justify_cache::JustifyCache;
 use eikon::prop::cnf_stream::CnfStream;
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
-use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, undefSatLiteral,
 };
@@ -21,7 +21,7 @@ fn justification_cache_reads_atoms_and_backtracks_justified_values() {
         .borrow_mut()
         .write_base()
         .incrementalSolving = true;
-    let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
+    let sat = Rc::new(MinisatSatSolver::new(&env));
     let backend: Rc<dyn SatSolver> = sat.clone();
     let registrar: Rc<dyn Registrar> = Rc::new(NullRegistrar);
     let cnf = Rc::new(CnfStream::new(
