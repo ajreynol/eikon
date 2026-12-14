@@ -17,7 +17,11 @@ pub enum TrustId {
     THEORY_PREPROCESS,
     /// A lemma added during theory-preprocessing without a proof
     THEORY_PREPROCESS_LEMMA,
+    /// A step from the distinct extension
+    UF_DISTINCT,
     BV_BITBLAST_CONFLICT,
+    /// Diamonds preprocessing in TheoryUf::ppStaticLearn
+    DIAMONDS,
     FLATTENING_REWRITE,
     SUBS_MAP,
     SUBS_EQ,
@@ -32,7 +36,9 @@ impl TrustId {
         Self::THEORY_LEMMA,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
+        Self::UF_DISTINCT,
         Self::BV_BITBLAST_CONFLICT,
+        Self::DIAMONDS,
         Self::FLATTENING_REWRITE,
         Self::SUBS_MAP,
         Self::SUBS_EQ,
@@ -47,7 +53,9 @@ impl TrustId {
             Self::THEORY_LEMMA => "THEORY_LEMMA",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
+            Self::UF_DISTINCT => "UF_DISTINCT",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
+            Self::DIAMONDS => "DIAMONDS",
             Self::FLATTENING_REWRITE => "FLATTENING_REWRITE",
             Self::SUBS_MAP => "SUBS_MAP",
             Self::SUBS_EQ => "SUBS_EQ",

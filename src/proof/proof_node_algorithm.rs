@@ -1,6 +1,6 @@
-//! Port of src/proof/proof_node_algorithm.{h,cpp}: proof DAG queries and
-//! congruence rule selection. Proof construction (proveCong and
-//! proveEqualityWithRewriteSteps) waits for CDProof and Env. Safe mode excludes
+//! Port of src/proof/proof_node_algorithm.{h,cpp}: proof DAG queries,
+//! congruence rule selection and proveCong. proveEqualityWithRewriteSteps
+//! waits for its callers. Safe mode excludes
 //! floating-point, nullable and star-containment congruence cases. No tracing.
 
 use std::collections::BTreeMap;
@@ -8,7 +8,10 @@ use std::rc::{Rc, Weak};
 
 use crate::expr::node::Node;
 use crate::expr::node_manager::NodeManager;
+use crate::proof::proof::CDProof;
+use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::proof_node::{Pf, ProofNode, ProofNodeKey};
+use crate::smt::env::Env;
 use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, Kind, ProofRule};
 
@@ -145,4 +148,61 @@ pub fn getCongRule(n: &Node, args: &mut Vec<Node>) -> ProofRule {
         args.push(n.clone());
     }
     r
+}
+
+/// Prove congruence for left hand side term n.
+/// If n is a term of the form (f t1 ... tn), this proves
+///  (= (f t1 ... sn) (f s1 .... sn))
+/// where si is different from ti iff premises[i] is the equality (= ti si).
+/// Note that we permit providing null premises[i] in which case si is ti
+/// and we prove (= ti ti) by REFL. For example, given
+///   n = (f b a c) and premises = { null, a=b, null }
+/// we prove:
+///   ----- REFL        ---- REFL
+///   b = b      a = b  c = c
+///   ------------------------ CONG
+///   (f b a c) = (f b b c)
+pub fn proveCong(env: &Env, cdp: &CDProof, n: &Node, premises: &[Node]) -> Node {
+    let mut cpremises: Vec<Node> = premises.to_vec();
+    let mut cargs: Vec<Node> = Vec::new();
+    let cr = getCongRule(n, &mut cargs);
+    cpremises.resize(n.getNumChildren(), Node::null());
+    // congruence on closures omit the first argument
+    let mut offset = 0;
+    if n.isClosure() {
+        cpremises.remove(0);
+        offset = 1;
+    }
+    // add REFL if a premise is not provided
+    for i in 0..cpremises.len() {
+        if cpremises[i].isNull() {
+            let ii = i + offset;
+            let refl = n[ii].eqNode(&n[ii]);
+            cdp.addStep(
+                &refl,
+                ProofRule::REFL,
+                &[],
+                &[Node::from(&n[ii])],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            cpremises[i] = refl;
+        }
+    }
+    let pc = env
+        .getProofNodeManager()
+        .expect("proveCong without a proof node manager")
+        .getChecker();
+    let eq = pc.checkDebug(cr, &cpremises, &cargs, &Node::null());
+    if !eq.isNull() {
+        cdp.addStep(
+            &eq,
+            cr,
+            &cpremises,
+            &cargs,
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+    }
+    eq
 }

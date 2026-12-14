@@ -49,6 +49,8 @@ pub mod node_manager {
 
 pub mod node_manager_attributes;
 pub mod node_traversal;
+pub mod node_trie;
+pub mod node_trie_algorithm;
 pub mod node_value;
 pub mod sequence;
 pub mod skolem_manager;

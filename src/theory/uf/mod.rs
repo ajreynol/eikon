@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/uf/`, and its namespace
 //! `cvc5::internal::theory::uf`.
 
+pub mod diamonds_proof_generator;
 pub mod eq_proof;
 pub mod equality_engine;
 pub mod equality_engine_iterator;

@@ -7,6 +7,7 @@ pub mod booleans;
 pub mod builtin;
 pub mod bv;
 pub mod care_graph;
+pub mod care_pair_argument_callback;
 pub mod datatypes;
 pub mod decision_manager;
 pub mod decision_strategy;
