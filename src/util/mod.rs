@@ -21,6 +21,7 @@ pub mod real_algebraic_number_poly_imp;
 pub mod regexp;
 pub mod resource_manager;
 pub mod result;
+pub mod sexpr;
 pub mod smt2_quote_string;
 pub mod statistics_public;
 pub mod statistics_registry;

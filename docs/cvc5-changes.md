@@ -1562,6 +1562,21 @@ equalities above and what they are rewritten to under the same values.
   called; `markFinishInit` sets the flag. eikon leaves it out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine_state.h#L55-L59)
 
+- The private `ContextManager::pop` is never called; the manager pops with
+  `popto` and through the driver. eikon leaves it out.
+  [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L128-L132)
+
+- In `SolverEngine`, `getStatusOfLastCommand` and `getValues` are defined
+  and never called (the API's `getValue` calls `getValue` for each term);
+  `getPfManager` is never called; `setSolver` sets `d_solver`, which nothing
+  reads; and the private `checkInterpol` is declared and never defined (the
+  interpolation solver has its own). eikon leaves them out.
+  [getStatusOfLastCommand](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L152-L155) ·
+  [getValues](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1425-L1434) ·
+  [setSolver, getPfManager](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L916-L920) ·
+  [checkInterpol](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L970-L979) ·
+  [d_solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L1105)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`;
@@ -1596,8 +1611,10 @@ the parts of UfModelTree above, `TheoryUF::d_true` and its private
 `TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
 the two unused vectors of `TheoryEngine::conflict`,
 `PreprocessingPassContext::printSubstitution`, the vector `toProcess` of
-`StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`
-and `SolverEngineState::notifyFullyInited`; it prints `ctnp`.
+`StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`,
+`SolverEngineState::notifyFullyInited`, `ContextManager::pop`, and
+`SolverEngine`'s `getStatusOfLastCommand`, `getValues`, `getPfManager`,
+`setSolver`, `d_solver` and `checkInterpol`; it prints `ctnp`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -3248,3 +3265,24 @@ asking the status solver: in `getValue` to the term, and in `getModel` to
 each declared symbol, whose value is then that of its substituted form in
 the subsolver. eikon has not ported the timeout core manager yet; when it
 does, it will do this.
+
+## `toSExpr` prints a Boolean twice
+
+The generic `toSExpr(std::ostream&, const T&)` prints a Boolean as `true`
+or `false` in a first `if constexpr`, but the second, on
+`std::is_integral_v<T>`, is not its `else`, and `bool` is integral: it then
+prints the value again as a number. Compiled against the pinned header
+(`c++ -std=c++17 -D__BUILDING_CVC5LIB` with `src`, `src/include` and the
+build's `src` and `include` on the include path),
+
+```c++
+std::cout << toSExpr(true) << " " << toSExpr(false) << " " << toSExpr(42);
+```
+
+prints `true1 false0 42`. No caller in `src/` renders a Boolean today
+(`get-info` renders strings, integers and statistics), so the safe build
+prints nothing wrong.
+[sexpr.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/sexpr.h#L55-L69)
+
+**Suggested change:** make the second test `else if constexpr`. eikon prints
+`true` and `false`.

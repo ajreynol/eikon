@@ -43,7 +43,8 @@ pub struct Env {
     d_rewriter: Rc<Rewriter>,
     d_evalRew: Evaluator,
     d_eval: Evaluator,
-    d_logic: RefCell<Rc<LogicInfo>>,
+    /// The logic, which SolverEngine, a friend, sets.
+    pub(crate) d_logic: RefCell<Rc<LogicInfo>>,
     d_options: Rc<RefCell<Options>>,
     d_resourceManager: Rc<ResourceManager>,
     d_statisticsRegistry: Rc<StatisticsRegistry>,
@@ -164,6 +165,9 @@ impl Env {
     }
 
     /// Replace the active logic during solver initialization.
+    ///
+    /// eikon only: for the tests that make an environment without a
+    /// SolverEngine, which sets `d_logic` itself.
     pub fn setLogicInfo(&self, logic: LogicInfo) {
         Assert!(logic.isLocked());
         *self.d_logic.borrow_mut() = Rc::new(logic);

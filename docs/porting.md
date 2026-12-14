@@ -283,8 +283,10 @@ so no model comes from eliminated variables. With `(or a b)` and
 `(or a (not b))` in QF_UF, `--sat-solver=minisat --produce-models` gives `b`
 false, and with `--incremental` it gives `b` true. The unit tests in
 [test/unit/prop/minisat.rs](../test/unit/prop/minisat.rs) reproduce both.
-eikon has no SetDefaults yet, so the MiniSat adapter takes the mode from the
-options as they are; the caller must set `clause-elim` where cvc5 would.
+The MiniSat adapter takes the mode from the options as SetDefaults leaves
+them: `SolverEngine::finishInit` runs SetDefaults, as cvc5's does, and a
+test that makes a prop engine without a SolverEngine must set `clause-elim`
+where cvc5 would.
 
 **Terms are created in cvc5's order.** A term's id is the number of terms
 created before it, cvc5 orders terms by id, and that order decides, for
