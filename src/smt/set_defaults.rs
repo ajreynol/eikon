@@ -8,10 +8,10 @@
 //!
 //! The rest is cvc5's, without what safe mode cannot reach
 //! (docs/porting.md, "Safe mode decides the scope"):
-//! - the options of the theories safe mode disables (separation logic,
-//!   bags, finite fields, floating point), `hasSepHeap` and
-//!   `incompatibleWithSeparationLogic`, and those theories in the tests of
-//!   the logic;
+//! - the theories safe mode disables (separation logic, bags, finite
+//!   fields, floating point), but for the settings that turn them off:
+//!   `hasSepHeap` and `incompatibleWithSeparationLogic`, and those theories
+//!   in the tests of the logic;
 //! - higher-order logic and cardinality constraints, which eikon's
 //!   `LogicInfo` rejects when the logic is set;
 //! - the branches of expert options that the user cannot set in safe mode
@@ -74,6 +74,9 @@ macro_rules! write_domain {
     ($opts:ident, arrays) => {
         $opts.write_arrays()
     };
+    ($opts:ident, bags) => {
+        $opts.write_bags()
+    };
     ($opts:ident, base) => {
         $opts.write_base()
     };
@@ -86,6 +89,12 @@ macro_rules! write_domain {
     ($opts:ident, decision) => {
         $opts.write_decision()
     };
+    ($opts:ident, ff) => {
+        $opts.write_ff()
+    };
+    ($opts:ident, fp) => {
+        $opts.write_fp()
+    };
     ($opts:ident, proof) => {
         $opts.write_proof()
     };
@@ -94,6 +103,9 @@ macro_rules! write_domain {
     };
     ($opts:ident, quantifiers) => {
         $opts.write_quantifiers()
+    };
+    ($opts:ident, sep) => {
+        $opts.write_sep()
     };
     ($opts:ident, sets) => {
         $opts.write_sets()
@@ -493,6 +505,10 @@ impl SetDefaults {
         if self.base.options().borrow().base().safeMode != SafeMode::UNRESTRICTED {
             // all "experimental" theories that are enabled by default should
             // be disabled here
+            SET_AND_NOTIFY!(self, opts, sep, sep, false, "safe options");
+            SET_AND_NOTIFY!(self, opts, bags, bags, false, "safe options");
+            SET_AND_NOTIFY!(self, opts, ff, ff, false, "safe options");
+            SET_AND_NOTIFY!(self, opts, fp, fp, false, "safe options");
             // expert extensions to theories
             SET_AND_NOTIFY!(self, opts, uf, ufHoExp, false, "safe options");
             SET_AND_NOTIFY!(self, opts, uf, ufCardExp, false, "safe options");
@@ -502,6 +518,7 @@ impl SetDefaults {
             SET_AND_NOTIFY!(self, opts, sets, setsCardExp, false, "safe options");
             // these are disabled by default but are listed here in case they
             // are enabled by default later
+            SET_AND_NOTIFY!(self, opts, fp, fpExp, false, "safe options");
             SET_AND_NOTIFY!(self, opts, arrays, arraysExp, false, "safe options");
             SET_AND_NOTIFY!(self, opts, sets, setsExp, false, "safe options");
             // disable features that have no proof support but are considered

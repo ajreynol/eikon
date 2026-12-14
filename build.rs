@@ -28,12 +28,14 @@ const KINDS_TOML_FILES: &[&str] = &[
     "src/theory/quantifiers/kinds.toml",
 ];
 
-/// `options_toml_files` in src/CMakeLists.txt, in its order; without the
-/// modules of the theories safe mode disables (bags, ff, fp, sep), all of
-/// whose options are expert and which set_defaults.cpp turns off in safe mode.
+/// `options_toml_files` in src/CMakeLists.txt, in its order. The modules of
+/// the theories safe mode disables (bags, ff, fp, sep) are there too: all
+/// their options are expert, so safe mode refuses to set them, but
+/// `get-option` reads them, and set_defaults.cpp turns the theories off.
 const OPTIONS_TOML_FILES: &[&str] = &[
     "src/options/arith_options.toml",
     "src/options/arrays_options.toml",
+    "src/options/bags_options.toml",
     "src/options/base_options.toml",
     "src/options/booleans_options.toml",
     "src/options/builtin_options.toml",
@@ -41,6 +43,8 @@ const OPTIONS_TOML_FILES: &[&str] = &[
     "src/options/datatypes_options.toml",
     "src/options/decision_options.toml",
     "src/options/expr_options.toml",
+    "src/options/ff_options.toml",
+    "src/options/fp_options.toml",
     "src/options/main_options.toml",
     "src/options/parallel_options.toml",
     "src/options/parser_options.toml",
@@ -48,6 +52,7 @@ const OPTIONS_TOML_FILES: &[&str] = &[
     "src/options/proof_options.toml",
     "src/options/prop_options.toml",
     "src/options/quantifiers_options.toml",
+    "src/options/sep_options.toml",
     "src/options/sets_options.toml",
     "src/options/smt_options.toml",
     "src/options/strings_options.toml",

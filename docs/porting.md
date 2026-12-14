@@ -49,14 +49,17 @@ and the kinds it rejects in input are in
 eikon is faithful to cvc5 within safe mode, and takes liberties in what it
 deletes and simplifies because of safe mode, as ava6 does. What safe mode
 excludes is not in eikon at all: not its solver, its kinds, type rules,
-payload classes, type constructors, options, rewrites or tests. A cvc5
-developer finds everything else where cvc5 has it. In detail:
+payload classes, type constructors, rewrites or tests (its options are
+kept, below). A cvc5 developer finds everything else where cvc5 has it. In
+detail:
 
 - **Deleted:** the theories safe mode disables (floating point, finite
-  fields, bags, separation logic), with their options modules, all of whose
-  options are expert (process_assertions.cpp reads two of the finite
-  fields' to run their preprocessing passes, `ff-disjunctive-bit` by
-  default, which change nothing without finite-field terms); the extensions it rejects in any input
+  fields, bags, separation logic), but for their options modules, all of
+  whose options are expert: safe mode refuses to set them and `get-option`
+  reads them, so they are kept, and `setDefaultsPre` turns the theories off
+  as in cvc5 (nothing else reads them: process_assertions.cpp reads two of
+  the finite fields' to run their preprocessing passes, `ff-disjunctive-bit`
+  by default, which change nothing without finite-field terms); the extensions it rejects in any input
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
@@ -1756,9 +1759,9 @@ theory safe mode disables is not copied, and from the others whole entries
 are removed (with the comments above them), never edited, so that what
 remains is cvc5's text. [scripts/compare-generated](../scripts/compare-generated)
 leaves the missing kinds out of cvc5's tables and checks that the rest agree,
-in cvc5's order. The options files of the modules safe mode keeps are copied
-whole, with a first line naming the file (main_options.toml without the two
-options of TPTP models, above); compare-generated compares each module's
+in cvc5's order. The options files are copied whole, those of the theories
+safe mode disables included, with a first line naming the file
+(main_options.toml without the two options of TPTP models, above); compare-generated compares each module's
 long names, modes and holder, and the holders of `Options`, with cvc5's. A
 C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes one Rust
 template (`kind_template.rs`), and mkoptions.py's pair of module templates

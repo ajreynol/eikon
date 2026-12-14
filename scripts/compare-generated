@@ -10,9 +10,10 @@ eikon's kinds files are cvc5's without the kinds of what safe mode excludes
 (docs/porting.md, "Safe mode decides the scope"). Those kinds, the names in
 cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
 before they are compared, so that the rest must agree, in cvc5's order.
-Likewise eikon has no options modules for the theories safe mode disables
-(OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
-must the public tables of the options it has (options_public).
+Likewise eikon has no theories that safe mode disables (THEORIES_LEFT_OUT).
+Its options modules, those of these theories included, must agree with
+cvc5's, and so must the public tables of the options it has
+(options_public).
 
   scripts/compare-generated [OUT_DIR]
 
@@ -93,9 +94,14 @@ def left_out():
 # What eikon leaves out: set by main.
 LEFT_OUT = set()
 
-# The options modules eikon leaves out: those of the theories safe mode
-# disables (build.rs, OPTIONS_TOML_FILES).
-OPTION_MODULES_LEFT_OUT = {"bags", "ff", "fp", "sep"}
+# The theories eikon leaves out: those safe mode disables
+# (src/theory/theory_id.rs).
+THEORIES_LEFT_OUT = {"THEORY_BAGS", "THEORY_FF", "THEORY_FP", "THEORY_SEP"}
+
+# The options modules eikon leaves out: none; those of the theories safe mode
+# disables are kept, as get-option reads their options (build.rs,
+# OPTIONS_TOML_FILES).
+OPTION_MODULES_LEFT_OUT = set()
 
 # The options eikon leaves out of the modules it has: the two of TPTP models,
 # which nothing reads (docs/cvc5-changes.md, "The output language `smt2-tptp`
@@ -585,7 +591,7 @@ def main():
     # adds (eikon's comment keeps cvc5's call for a theory not yet ported).
     rs = read(os.path.join(out, "src", "theory", "theory_traits.rs"))
     h = read(os.path.join(CVC5_GEN, "theory", "theory_traits.h"))
-    left_out_theories = {"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT}
+    left_out_theories = THEORIES_LEFT_OUT
     ok &= compare("TheoryTraits: theory, rewriter class and traits, in order",
                   [(t, hasher(r), tuple(re.findall(r"pub const (\w+): bool = (true|false);", body)))
                    for t, r, body in re.findall(
@@ -612,7 +618,7 @@ def main():
     ok &= compare("Rewriter caches: theory, attribute and operation, in order",
                   re.findall(r"(THEORY_\w+) => RewriteAttibute::<\{ (THEORY_\w+)\.0 \}>::(\w+)\(node(?:, cache)?\)", rs),
                   re.findall(r"case (THEORY_\w+): return RewriteAttibute<(THEORY_\w+)>::(\w+)\(node(?:, cache)?\)", cpp),
-                  also={"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT})
+                  also=THEORIES_LEFT_OUT)
 
     # The incremental custom rewrite-rule enum keeps the header's order and
     # printed names. Other custom and RARE identifiers are not ported yet.
