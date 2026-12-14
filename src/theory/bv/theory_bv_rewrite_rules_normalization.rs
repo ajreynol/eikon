@@ -3,16 +3,18 @@
 //! BV normalization specializations. Multiplication coefficients follow the
 //! upstream invariant: nonconstant factors first, at most one constant last.
 //! Tracing and commented-out code are omitted, as in the safe build.
+//! The coefficient maps are libc++'s `std::map`, which frees its factors in
+//! the order of its tree (docs/porting.md, "Order of destruction").
 
 use super::theory_bv_rewrite_rules::*;
 use super::utils;
+use crate::base::std_map;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_algorithm::hasSubterm;
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_value::NodeValue;
 use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, BitVector, Kind, Unreachable};
-use std::collections::BTreeMap;
 
 impl RewriteRuleImplementation for RewriteRule<{ ExtractNot as u32 }> {
     fn applies(node: &TNode) -> bool {
@@ -88,7 +90,7 @@ impl RewriteRuleImplementation for RewriteRule<{ FlattenAssocCommut as u32 }> {
     }
 }
 
-fn addToCoefMap(map: &mut BTreeMap<Node, BitVector>, term: &TNode, coef: &BitVector) {
+fn addToCoefMap(map: &mut std_map::map<Node, BitVector>, term: &TNode, coef: &BitVector) {
     if let Some(value) = map.get_mut(&Node::from(term)) {
         *value = &*value + coef;
     } else {
@@ -99,7 +101,7 @@ fn addToCoefMap(map: &mut BTreeMap<Node, BitVector>, term: &TNode, coef: &BitVec
 fn updateCoefMap(
     current: &TNode,
     size: u32,
-    factorToCoefficient: &mut BTreeMap<Node, BitVector>,
+    factorToCoefficient: &mut std_map::map<Node, BitVector>,
     constSum: &mut BitVector,
 ) {
     match current.getKind() {
@@ -192,7 +194,7 @@ impl RewriteRuleImplementation for RewriteRule<{ AddCombineLikeTerms as u32 }> {
         let nm = node.getNodeManager();
         let size = utils::getSize(node);
         let mut constSum = BitVector::new(size, 0);
-        let mut factorToCoefficient = BTreeMap::new();
+        let mut factorToCoefficient = std_map::map::new();
         for current in node {
             updateCoefMap(current, size, &mut factorToCoefficient, &mut constSum);
         }
@@ -339,8 +341,8 @@ impl RewriteRuleImplementation for RewriteRule<{ SolveEq as u32 }> {
         let zero = BitVector::new(size, 0);
         let mut leftConst = BitVector::new(size, 0);
         let mut rightConst = BitVector::new(size, 0);
-        let mut leftMap = BTreeMap::new();
-        let mut rightMap = BTreeMap::new();
+        let mut leftMap = std_map::map::new();
+        let mut rightMap = std_map::map::new();
         if left.getKind() == Kind::BITVECTOR_ADD {
             for child in left {
                 updateCoefMap(child, size, &mut leftMap, &mut leftConst);

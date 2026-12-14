@@ -8,6 +8,7 @@ mod test_node;
 mod test_smt;
 
 mod base {
+    mod std_map;
     mod std_random;
     mod third_party;
 }

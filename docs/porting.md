@@ -2058,6 +2058,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `BoundVarManager`'s cache), when ids no longer matter, or holds nodes that
   others keep (a `LetBinding`'s, which holds subterms of the term printed);
   elsewhere the order is to be written out as "Order of destruction" says.
+  [src/base/std_map.rs](../src/base/std_map.rs) does so: its `map` keeps
+  libc++'s red-black tree and destroys it in post-order. BV normalization's
+  coefficient maps (`AddCombineLikeTerms`, `SolveEq`) use it, since
+  `--bv-rules` crossed the 5000th zombie while one was dropped (seed
+  20261213). Other maps of nodes have not been audited.
   A source map with a custom comparator wraps its key to supply that `Ord`
   (`addition::SumKey` uses `LeafNodeComparator`, leaving Node's id order
   unchanged). A printable map alias is a newtype around the map (`Sum`):

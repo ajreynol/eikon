@@ -66,6 +66,9 @@ toolchain (`share/doc/rust/COPYRIGHT-library.html` in a rustup toolchain).
   build. libc++ is part of the LLVM Project, under the Apache License v2.0
   with LLVM Exceptions, in
   [apache-2.0-with-llvm-exceptions.txt](apache-2.0-with-llvm-exceptions.txt).
+- [src/base/std_map.rs](../src/base/std_map.rs) builds the red-black tree
+  of libc++'s `std::map` with its algorithms, so that eikon frees a map's
+  nodes in the order cvc5's reference build does; under the same license.
 - [src/prop/minisat/](../src/prop/minisat/) follows the copy of MiniSat in
   cvc5. MiniSat is copyright 2003–2006 Niklas Een and Niklas Sorensson and
   2007–2010 Niklas Sorensson, under the [MIT license](minisat-LICENSE).
