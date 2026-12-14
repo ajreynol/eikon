@@ -28,3 +28,4 @@ pub mod statistics_stats;
 pub mod statistics_value;
 pub mod string;
 pub mod uninterpreted_sort_value;
+pub mod utility;
