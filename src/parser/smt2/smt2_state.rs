@@ -24,6 +24,14 @@
 //! (`isHoEnabled`, `@`, `lambda`, `->`, partial applications, equality of
 //! functions), whose logic names eikon's `LogicInfo` refuses, and
 //! cardinality constraints (`hasCardinalityConstraints`, `fmf.card`), likewise.
+//! Where cvc5 declares one of the others, its name alone stays reserved,
+//! so that a declaration that cvc5 refuses as shadowing it is refused too:
+//! the names of non-indexed operators (`addExcludedOperator`, which
+//! `checkUserSymbol` reads), of sorts (`defineExcludedType`, which
+//! `checkDeclaration` reads) and of constants (`defineExcludedVar`, which
+//! binds the name in the symbol table without a term), under cvc5's
+//! conditions, with `LogicInfo::isExcludedTheoryEnabled` for the theories
+//! eikon does not have; the functions that declare them keep cvc5's names.
 //! Also not ported: the skolem symbols (`addSkolemSymbols`, `addSkolemId`,
 //! `d_skolemMap` and the case of `Kind::SKOLEM` in `applyParseOp`), which
 //! only `--parse-skolem-definitions`, an expert option, declares; the check
@@ -36,13 +44,15 @@
 //! (docs/porting.md, "Not built").
 
 use std::cell::{Cell, Ref, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use eikon::include::cvc5::cvc5::{Grammar, Op, Solver, Sort, Term};
 use eikon::include::cvc5::cvc5_kind::Kind;
 use eikon::include::cvc5::cvc5_types::modes;
-use eikon::theory::logic_info::LogicInfo;
+use eikon::theory::logic_info::{
+    EXCLUDED_THEORY_BAGS, EXCLUDED_THEORY_FF, EXCLUDED_THEORY_FP, EXCLUDED_THEORY_SEP, LogicInfo,
+};
 use eikon::theory::theory_id::*;
 use eikon::{Assert, DebugUnhandled};
 
@@ -52,7 +62,9 @@ use crate::parser_state::{
     ParserState, ParserState_data, ParserState_getParametricSort, ParserStateCallback, ParsingMode,
     isNumeral,
 };
-use crate::parser_utils::{CHECK_DECLARED, DeclarationCheck, SYM_VARIABLE, SymbolType};
+use crate::parser_utils::{
+    CHECK_DECLARED, CHECK_UNDECLARED, DeclarationCheck, SYM_SORT, SYM_VARIABLE, SymbolType,
+};
 use crate::sym_manager::{NamingResult, SymManager};
 
 /// The state information when parsing smt2 inputs.
@@ -75,6 +87,13 @@ pub struct Smt2State<'a> {
     d_closureKindMap: RefCell<HashMap<String, Kind>>,
     /// The last named term and its name
     d_lastNamedTerm: RefCell<(Term, String)>,
+    /// eikon only: the names cvc5's `addOperator` gives here to the operators
+    /// of the theories and extensions that safe mode excludes, which
+    /// `checkUserSymbol` refuses as it does those of `d_operatorKindMap`.
+    d_excludedOperators: RefCell<HashSet<String>>,
+    /// eikon only: the names of the sorts cvc5 defines here for them, which
+    /// `checkDeclaration` refuses to declare again.
+    d_excludedTypes: RefCell<HashSet<String>>,
 }
 
 impl<'a> Smt2State<'a> {
@@ -97,6 +116,8 @@ impl<'a> Smt2State<'a> {
             d_indexedOpKindMap: RefCell::new(HashMap::new()),
             d_closureKindMap: RefCell::new(HashMap::new()),
             d_lastNamedTerm: RefCell::new((Term::default(), String::new())),
+            d_excludedOperators: RefCell::new(HashSet::new()),
+            d_excludedTypes: RefCell::new(HashSet::new()),
         }
     }
 
@@ -110,6 +131,22 @@ impl<'a> Smt2State<'a> {
         self.addOperator(Kind::LEQ, "<=");
         self.addOperator(Kind::GT, ">");
         self.addOperator(Kind::GEQ, ">=");
+        self.addExcludedOperator("int.star-contains");
+
+        if !self.strictModeEnabled() {
+            // NOTE: this operator is non-standard
+            self.addExcludedOperator("^");
+        }
+    }
+
+    /// eikon: safe mode excludes these operators; their names stay reserved.
+    fn addTranscendentalOperators(&self) {
+        for name in [
+            "exp", "sin", "cos", "tan", "csc", "sec", "cot", "arcsin", "arccos", "arctan",
+            "arccsc", "arcsec", "arccot", "sqrt",
+        ] {
+            self.addExcludedOperator(name);
+        }
     }
 
     fn addQuantifiersOperators(&self) {}
@@ -166,6 +203,13 @@ impl<'a> Smt2State<'a> {
         self.addIndexedOperator(Kind::BITVECTOR_ROTATE_RIGHT, "rotate_right");
     }
 
+    /// eikon: safe mode excludes finite fields; their names stay reserved.
+    fn addFiniteFieldOperators(&self) {
+        for name in ["ff.add", "ff.mul", "ff.neg", "ff.bitsum"] {
+            self.addExcludedOperator(name);
+        }
+    }
+
     fn addDatatypesOperators(&self) {
         let d_tm = self.base.d_tm;
         ParserState::addOperator(self, Kind::APPLY_CONSTRUCTOR);
@@ -189,6 +233,17 @@ impl<'a> Smt2State<'a> {
             self.defineVar("tuple.unit", &d_tm.mkTuple(&[]), None);
             self.addIndexedOperator(Kind::UNDEFINED_KIND, "tuple.select");
             self.addIndexedOperator(Kind::UNDEFINED_KIND, "tuple.update");
+            // eikon: safe mode excludes nullables; their names stay reserved.
+            self.defineExcludedVar("nullable.null", None);
+            for name in [
+                "nullable.some",
+                "nullable.val",
+                "nullable.lift",
+                "nullable.is_null",
+                "nullable.is_some",
+            ] {
+                self.addExcludedOperator(name);
+            }
         }
     }
 
@@ -253,11 +308,62 @@ impl<'a> Smt2State<'a> {
     }
 
     /// Add core theory symbols to the parser state.
+    /// eikon: safe mode excludes floating point. The names of its
+    /// non-indexed operators stay reserved; the indexed ones (`to_fp`,
+    /// `fp.to_ubv`, ...) need not be.
+    fn addFloatingPointOperators(&self) {
+        for name in [
+            "fp",
+            "fp.eq",
+            "fp.abs",
+            "fp.neg",
+            "fp.add",
+            "fp.sub",
+            "fp.mul",
+            "fp.div",
+            "fp.fma",
+            "fp.sqrt",
+            "fp.rem",
+            "fp.roundToIntegral",
+            "fp.min",
+            "fp.max",
+            "fp.leq",
+            "fp.lt",
+            "fp.geq",
+            "fp.gt",
+            "fp.isNormal",
+            "fp.isSubnormal",
+            "fp.isZero",
+            "fp.isInfinite",
+            "fp.isNaN",
+            "fp.isNegative",
+            "fp.isPositive",
+            "fp.to_real",
+        ] {
+            self.addExcludedOperator(name);
+        }
+    }
+
+    /// eikon: safe mode excludes separation logic; its names stay reserved.
+    fn addSepOperators(&self) {
+        let d_tm = self.base.d_tm;
+        self.defineExcludedVar("sep.emp", Some(d_tm.getBooleanSort()));
+        // the Boolean sort is a placeholder here since we don't have type info
+        // without type annotation
+        self.defineExcludedVar("sep.nil", Some(d_tm.getBooleanSort()));
+        for name in ["sep", "pto", "wand"] {
+            self.addExcludedOperator(name);
+        }
+    }
+
     pub fn addCoreSymbols(&self) {
         let d_tm = self.base.d_tm;
         self.defineType("Bool", &d_tm.getBooleanSort(), false);
         let tupleSort = d_tm.mkTupleSort(&[]);
         self.defineType("Relation", &d_tm.mkSetSort(&tupleSort), false);
+        // eikon: safe mode excludes bags, so the sort of tables; its name
+        // stays reserved.
+        self.defineExcludedType("Table");
         self.defineVar("true", &d_tm.mkTrue(), Some(true));
         self.defineVar("false", &d_tm.mkFalse(), Some(true));
         self.addOperator(Kind::AND, "and");
@@ -304,6 +410,31 @@ impl<'a> Smt2State<'a> {
         self.d_closureKindMap
             .borrow_mut()
             .insert(name.to_owned(), tKind);
+    }
+
+    /// eikon only: where cvc5 declares an operator that safe mode excludes,
+    /// keeps its name reserved for `checkUserSymbol`. Only names of
+    /// non-indexed operators are reserved, as cvc5's `checkUserSymbol` does
+    /// not look at indexed ones.
+    fn addExcludedOperator(&self, name: &str) {
+        self.d_excludedOperators
+            .borrow_mut()
+            .insert(name.to_owned());
+    }
+
+    /// eikon only: where cvc5 defines a sort that safe mode excludes, keeps
+    /// its name reserved for `checkDeclaration`.
+    fn defineExcludedType(&self, name: &str) {
+        self.d_excludedTypes.borrow_mut().insert(name.to_owned());
+    }
+
+    /// eikon only: where cvc5 defines a constant that safe mode excludes,
+    /// binds its name without a term (`SymbolTable::bindExcluded`). sort is
+    /// the sort of cvc5's constant, where eikon has that sort.
+    fn defineExcludedVar(&self, name: &str, sort: Option<Sort>) {
+        self.getSymbolManager()
+            .getSymbolTable()
+            .bindExcluded(name, sort);
     }
 
     pub fn getOperatorKind(&self, name: &str) -> Kind {
@@ -663,7 +794,15 @@ impl<'a> Smt2State<'a> {
                 self.addOperator(Kind::TO_REAL, "to_real");
             }
 
+            if d_logic.areTranscendentalsUsed() {
+                // eikon: safe mode excludes pi; its name stays reserved.
+                self.defineExcludedVar("real.pi", Some(d_tm.getRealSort()));
+                self.addTranscendentalOperators();
+            }
             if !self.strictModeEnabled() {
+                // eikon: safe mode excludes `iand`, an indexed operator, and
+                // `piand`, whose name stays reserved.
+                self.addExcludedOperator("piand");
                 // pow2
                 self.addOperator(Kind::POW2, "int.pow2");
                 // log2
@@ -704,6 +843,10 @@ impl<'a> Smt2State<'a> {
             // without type annotation
             let btype = d_tm.getBooleanSort();
             self.defineVar("set.empty", &d_tm.mkEmptySet(&d_tm.mkSetSort(&btype)), None);
+            // eikon: safe mode excludes the universe set, the complement and
+            // the higher-order set operators, relations and set
+            // comprehensions; their names stay reserved.
+            self.defineExcludedVar("set.universe", Some(btype));
 
             self.addOperator(Kind::SET_UNION, "set.union");
             self.addOperator(Kind::SET_INTER, "set.inter");
@@ -713,9 +856,63 @@ impl<'a> Smt2State<'a> {
             self.addOperator(Kind::SET_SINGLETON, "set.singleton");
             self.addOperator(Kind::SET_INSERT, "set.insert");
             self.addOperator(Kind::SET_CARD, "set.card");
+            self.addExcludedOperator("set.complement");
             self.addOperator(Kind::SET_CHOOSE, "set.choose");
             self.addOperator(Kind::SET_IS_EMPTY, "set.is_empty");
             self.addOperator(Kind::SET_IS_SINGLETON, "set.is_singleton");
+            for name in [
+                "set.map",
+                "set.filter",
+                "set.all",
+                "set.some",
+                "set.fold",
+                "rel.join",
+                "rel.table_join",
+                "rel.product",
+                "rel.transpose",
+                "rel.tclosure",
+                "rel.join_image",
+                "rel.iden",
+                "rel.group",
+                "rel.aggr",
+                "rel.project",
+                "set.comprehension",
+            ] {
+                self.addExcludedOperator(name);
+            }
+        }
+
+        if d_logic.isExcludedTheoryEnabled(EXCLUDED_THEORY_BAGS) {
+            // eikon: safe mode excludes bags and tables; their names stay
+            // reserved.
+            self.defineExcludedVar("bag.empty", None);
+            for name in [
+                "bag.union_max",
+                "bag.union_disjoint",
+                "bag.inter_min",
+                "bag.difference_subtract",
+                "bag.difference_remove",
+                "bag.subbag",
+                "bag.count",
+                "bag.member",
+                "bag.setof",
+                "bag",
+                "bag.card",
+                "bag.choose",
+                "bag.map",
+                "bag.filter",
+                "bag.all",
+                "bag.some",
+                "bag.fold",
+                "bag.partition",
+                "table.product",
+                "table.group",
+                "table.project",
+                "table.aggr",
+                "table.join",
+            ] {
+                self.addExcludedOperator(name);
+            }
         }
 
         if d_logic.isTheoryEnabled(THEORY_STRINGS) {
@@ -738,6 +935,37 @@ impl<'a> Smt2State<'a> {
 
         if d_logic.isQuantified() {
             self.addQuantifiersOperators();
+        }
+
+        if d_logic.isExcludedTheoryEnabled(EXCLUDED_THEORY_FP) {
+            // eikon: safe mode excludes floating point; the names of its
+            // sorts, rounding modes and operators stay reserved.
+            for name in ["RoundingMode", "Float16", "Float32", "Float64", "Float128"] {
+                self.defineExcludedType(name);
+            }
+            for name in [
+                "RNE",
+                "roundNearestTiesToEven",
+                "RNA",
+                "roundNearestTiesToAway",
+                "RTP",
+                "roundTowardPositive",
+                "RTN",
+                "roundTowardNegative",
+                "RTZ",
+                "roundTowardZero",
+            ] {
+                self.defineExcludedVar(name, None);
+            }
+            self.addFloatingPointOperators();
+        }
+
+        if d_logic.isExcludedTheoryEnabled(EXCLUDED_THEORY_FF) {
+            self.addFiniteFieldOperators();
+        }
+
+        if d_logic.isExcludedTheoryEnabled(EXCLUDED_THEORY_SEP) {
+            self.addSepOperators();
         }
 
         // Builtin symbols of the logic are declared at context level zero, hence
@@ -855,7 +1083,8 @@ impl<'a> Smt2State<'a> {
 
     pub fn checkUserSymbol(&self, name: &str) {
         self.checkReservedSymbol(name);
-        if self.isOperatorEnabled(name) {
+        // eikon: and the names of the operators safe mode excludes
+        if self.isOperatorEnabled(name) || self.d_excludedOperators.borrow().contains(name) {
             self.parseError(&format!(
                 "Symbol `{name}' is shadowing a theory function symbol"
             ));
@@ -906,6 +1135,20 @@ impl<'a> Smt2State<'a> {
         notes: Option<&str>,
     ) {
         let notes = notes.unwrap_or("");
+        // eikon: cvc5 has defined the sorts that safe mode excludes.
+        if check == CHECK_UNDECLARED
+            && r#type == Some(SYM_SORT)
+            && self.d_excludedTypes.borrow().contains(name)
+        {
+            let notes = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("\n{notes}")
+            };
+            self.parseError(&format!(
+                "Symbol '{name}' previously declared as a type{notes}"
+            ));
+        }
         // if the symbol is something like "-1", we'll give the user a helpful
         // syntax hint.  (-1 is a valid identifier in SMT-LIB, NOT unary minus.)
         let b = name.as_bytes();
@@ -1390,6 +1633,8 @@ impl<'a> ParserState<'a> for Smt2State<'a> {
         self.d_logicSet.set(false);
         *self.d_logic.borrow_mut() = LogicInfo::new();
         self.d_operatorKindMap.borrow_mut().clear();
+        self.d_excludedOperators.borrow_mut().clear();
+        self.d_excludedTypes.borrow_mut().clear();
         *self.d_lastNamedTerm.borrow_mut() = (Term::default(), String::new());
     }
 

@@ -574,7 +574,31 @@ skolem symbols, ...), nor the commands `declare-codatatype(s)` and
 `declare-heap`, so an input with one is a parse error ("Symbol ... not
 declared", "Expected SMT-LIBv2 command") where cvc5 rejects it later, or, for
 the leaks of cvc5-changes.md (a sort declared but not asserted, `declare-heap`,
-codatatypes), answers. Its errors that suggest the logic prefix `HO_`, which
+codatatypes), answers.
+
+Their names stay reserved, though, where cvc5 declares them (decided by
+Claude, 2026-12-14), as they decide which inputs cvc5 accepts: a declaration
+that cvc5 refuses because it would shadow one is refused, with cvc5's
+message. So `(declare-fun sin (Real) Real)` in `ALL` is "shadowing a theory
+function symbol", `(declare-sort Table 0)` in any logic is "previously
+declared as a type", and `(define-fun RNE () Int 0)` in `ALL` "previously
+declared as a variable". A constant that cvc5 defines (`real.pi`, `RNE`,
+`sep.nil`, `set.universe`, ...) is bound without a term
+([symbol_table.rs](../src/parser/symbol_table.rs), `bindExcluded`), so a
+user's symbol of its name is overloaded as in cvc5: refused if it has the
+constant's sort, and otherwise usable only with a type cast. Only the names
+of non-indexed operators are reserved, as cvc5's `checkUserSymbol` looks
+only at those (`iand` can be declared). The conditions are cvc5's: the
+logic, strict mode, and for the theories eikon does not have, what cvc5's
+`LogicInfo` would enable (`LogicInfo::isExcludedTheoryEnabled`: floating
+point and finite fields for `FP` and `FF` in the logic name, separation
+logic for `SEP_`, all four with bags in `ALL`). Using one of these
+constants is a parse error, "Symbol 'real.pi' is excluded in safe mode",
+where cvc5 refuses the assertion. Not reproduced: a user's symbol declared
+inside a `push` with `--incremental` has not been compared, as `push`
+initializes the solver, which needs arithmetic in `ALL`.
+
+Its errors that suggest the logic prefix `HO_`, which
 safe mode refuses, keep their reason without the hint ("Safe-mode errors
 suggest options that safe mode refuses"). A higher-order or cardinality
 constraint logic name is refused when `set-logic` reads it, by eikon's
@@ -661,9 +685,12 @@ Open: whether the output of other commands (`get-info`, `get-unsat-core`,
   default), each with the file's `COMMAND-LINE` options followed by
   `--no-check-proofs --sat-solver=minisat`, and compares the standard
   output and the exit status. A run that stops at code eikon has not ported
-  yet counts apart, as does one where only eikon runs out of time; any other
-  difference fails the check. Standard error is not compared (it holds
-  statistics and timings). Until proofs are checked by pathos and CaDiCaL is
+  yet counts apart, as does one where only eikon runs out of time, one where
+  both refuse the input after the same output (it is out of scope, above),
+  and one of the few regressions on which eikon is meant to differ, each
+  listed in the script with the paragraph of this file or cvc5-changes.md
+  that says why; any other difference fails the check. Standard error is
+  not compared (it holds statistics and timings). Until proofs are checked by pathos and CaDiCaL is
   ported, these are the only whole runs compared.
 
 Below whole runs, the components are compared one by one:

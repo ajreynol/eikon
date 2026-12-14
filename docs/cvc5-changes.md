@@ -3088,10 +3088,32 @@ another sort. In the pinned safe build:
 the kind of `RNE`.
 [Types of variables](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L288-L300)
 
+A constant that no assertion uses is not checked at all, as
+`checkAssertions` looks only at the assertions
+([illegal_checker.cpp:169-186](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L169-L186)).
+So the safe build answers, and builds a model value of the excluded sort:
+
+```smt2
+(set-logic ALL)
+(set-option :produce-models true)
+(declare-const x (_ FiniteField 13))
+(check-sat)
+(get-value (x))
+```
+
+gives `sat` and `((x #f0m13))`; with `RoundingMode` it gives
+`((r roundNearestTiesToEven))`, and with `(Bag Int)`, `get-model` defines
+`b` as `(as bag.empty (Bag Int))`. The regression
+`regress0/ff/proj-issue704.smt2` answers `sat` this way before its
+`get-value` is refused.
+
 **Suggested change**
 
-Collect the component types of every term's type, not only of variables.
-eikon has deleted these sorts, so it refuses them when it reads them.
+Collect the component types of every term's type, not only of variables,
+and check the sorts of declared constants as well as the assertions, for
+instance when `declare-const` and `declare-fun` are invoked, as the parser
+already knows them. eikon has deleted these sorts, so it refuses them when
+it reads them.
 
 ## Pre-simplification loops on AND_ELIM over a one-child AND_INTRO
 

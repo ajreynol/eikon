@@ -6,6 +6,12 @@
 //! `Trace` statements are not ported (docs/porting.md, "Not built"). The
 //! members are dropped in Rust's order, which the parser has not yet been
 //! audited for (docs/porting.md, "Order of destruction").
+//!
+//! eikon: `bindExcluded` stands for the terms cvc5's parser binds to the
+//! constants of the theories and extensions that safe mode excludes
+//! (`real.pi`, `RNE`, `sep.nil`, ...), which eikon cannot build; the names
+//! behave as in cvc5, except that a lookup finds no term (docs/porting.md,
+//! "What must match").
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -272,6 +278,9 @@ struct Implementation {
     d_exprMap: CDHashMap<String, Term>,
     /// A map for types.
     d_typeMap: TypeMap,
+    /// eikon only: the names bound by `bindExcluded`, with the sort of cvc5's
+    /// term where eikon has that sort.
+    d_excludedMap: CDHashMap<String, Option<Sort>>,
     //------------------------ operator overloading
     /// the null term
     d_nullTerm: Term,
@@ -288,6 +297,7 @@ impl Implementation {
             d_dummySortTerms: CDHashSet::new(&d_context),
             d_exprMap: CDHashMap::new(&d_context),
             d_typeMap: CDHashMap::new(&d_context),
+            d_excludedMap: CDHashMap::new(&d_context),
             d_nullTerm: Term::default(),
             d_nullSort: Sort::default(),
             d_overload_trie: OverloadedTypeTrie::new(&d_context, None),
@@ -315,6 +325,16 @@ impl Implementation {
 
     fn isBound(&self, name: &str) -> bool {
         self.d_exprMap.find(&name.to_string()).is_some()
+            || self.d_excludedMap.find(&name.to_string()).is_some()
+    }
+
+    fn bindExcluded(&self, name: &str, sort: Option<Sort>) {
+        self.d_excludedMap.insert(&name.to_string(), &sort);
+    }
+
+    fn isExcluded(&self, name: &str) -> bool {
+        self.d_exprMap.find(&name.to_string()).is_none()
+            && self.d_excludedMap.find(&name.to_string()).is_some()
     }
 
     fn lookup(&self, name: &str) -> Term {
@@ -455,10 +475,33 @@ impl Implementation {
                 if self.d_dummySortTerms.contains(&prev_bound_obj) {
                     return false;
                 }
+                // eikon: cvc5's term for an excluded constant was marked
+                // overloaded along with the first binding below, so one of
+                // its sort is refused.
+                if self.hasExcludedSort(name, obj) {
+                    return false;
+                }
                 return self.d_overload_trie.bind(name, &prev_bound_obj, obj);
             }
+        } else if self.d_excludedMap.find(&name.to_string()).is_some() {
+            // eikon: cvc5's term for an excluded constant is bound to name
+            // (`bindExcluded`), and d_overload_trie.bind(name, <that term>, obj)
+            // marks both as overloaded; it refuses obj if it has that term's
+            // sort.
+            if self.hasExcludedSort(name, obj) {
+                return false;
+            }
+            return self.d_overload_trie.markOverloaded(name, obj);
         }
         true
+    }
+
+    /// eikon only: was name bound by `bindExcluded` to cvc5's term of obj's
+    /// sort?
+    fn hasExcludedSort(&self, name: &str, obj: &Term) -> bool {
+        self.d_excludedMap
+            .find(&name.to_string())
+            .is_some_and(|it| it.get().as_ref() == Some(&obj.getSort()))
     }
 }
 
@@ -535,6 +578,30 @@ impl SymbolTable {
     /// Returns false if the binding was invalid.
     pub fn bindDummySortTerm(&self, name: &str, t: &Term) -> bool {
         self.d_implementation.borrow().bindDummySortTerm(name, t)
+    }
+
+    /// eikon only: where cvc5's parser binds a constant of a theory or
+    /// extension that safe mode excludes, which eikon cannot build, this
+    /// binds its name in the current scope without a term: the name is bound
+    /// (`isBound`), a lookup finds nothing, and a binding with overloading
+    /// overloads it as it would cvc5's term, and is refused if it has the
+    /// sort of cvc5's term (`sort`, where eikon has that sort; `None`
+    /// otherwise). A binding without overloading covers it, as it would cvc5's
+    /// term.
+    ///
+    /// cvc5 refuses a binding of its term's sort only while that term is
+    /// overloaded, which it is not while a binding without overloading covers
+    /// it; eikon refuses one whenever the name is excluded. At command level
+    /// the only binding without overloading is the dummy term of a sort, after
+    /// which cvc5 refuses every binding with overloading, so the two agree.
+    pub fn bindExcluded(&self, name: &str, sort: Option<Sort>) {
+        self.d_implementation.borrow().bindExcluded(name, sort)
+    }
+
+    /// eikon only: is name bound by `bindExcluded`, and by nothing that
+    /// covers it?
+    pub fn isExcluded(&self, name: &str) -> bool {
+        self.d_implementation.borrow().isExcluded(name)
     }
 
     /// Bind a type to a name in the current scope.  If <code>name</code>

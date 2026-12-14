@@ -7,6 +7,10 @@
 //! Higher-order and cardinality constraint logic names are rejected when parsed,
 //! since safe mode never enables their UF extensions. The arithmetic `T` suffix
 //! is kept since it affects option defaults for admitted logic names.
+//!
+//! eikon: a logic also records which of the excluded theories cvc5 would
+//! enable (`ExcludedTheory`), for the parser alone, which keeps the names of
+//! their symbols reserved (docs/porting.md, "What must match").
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -16,6 +20,19 @@ use crate::base::exception::Exception;
 use crate::smt::logic_exception::SafeLogicException;
 use crate::theory::theory_id::*;
 use crate::{Assert, PrettyCheckArgument, Unhandled, throw};
+
+/// eikon only: a theory that safe mode excludes and eikon does not have
+/// (`THEORY_FF`, `THEORY_FP`, `THEORY_SEP` and `THEORY_BAGS` in cvc5's
+/// `TheoryId`). cvc5's parser declares the symbols of each in the logics that
+/// enable it, and eikon's keeps their names reserved there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExcludedTheory(usize);
+
+pub const EXCLUDED_THEORY_FF: ExcludedTheory = ExcludedTheory(0);
+pub const EXCLUDED_THEORY_FP: ExcludedTheory = ExcludedTheory(1);
+pub const EXCLUDED_THEORY_SEP: ExcludedTheory = ExcludedTheory(2);
+pub const EXCLUDED_THEORY_BAGS: ExcludedTheory = ExcludedTheory(3);
+const EXCLUDED_THEORY_LAST: usize = 4;
 
 #[derive(Clone, Debug)]
 pub struct LogicInfo {
@@ -28,6 +45,10 @@ pub struct LogicInfo {
     d_linear: bool,
     d_differenceLogic: bool,
     d_locked: bool,
+    /// eikon only: the excluded theories cvc5 enables in this logic. Only
+    /// `isExcludedTheoryEnabled` reads them: comparisons, sharing and the
+    /// logic string describe the theories eikon has.
+    d_excludedTheories: [bool; EXCLUDED_THEORY_LAST],
 }
 
 impl LogicInfo {
@@ -44,6 +65,7 @@ impl LogicInfo {
         for id in THEORY_FIRST.0..THEORY_LAST.0 {
             logic.enableTheory(TheoryId(id));
         }
+        logic.d_excludedTheories = [true; EXCLUDED_THEORY_LAST];
         logic
     }
 
@@ -66,6 +88,7 @@ impl LogicInfo {
             d_linear: false,
             d_differenceLogic: false,
             d_locked: false,
+            d_excludedTheories: [false; EXCLUDED_THEORY_LAST],
         }
     }
 
@@ -77,6 +100,11 @@ impl LogicInfo {
     pub fn isTheoryEnabled(&self, theory: TheoryId) -> bool {
         self.checkLocked();
         self.d_theories[theory.0 as usize]
+    }
+
+    /// eikon only: would cvc5 enable this excluded theory here?
+    pub fn isExcludedTheoryEnabled(&self, theory: ExcludedTheory) -> bool {
+        self.d_excludedTheories[theory.0]
     }
 
     pub fn isQuantified(&self) -> bool {
@@ -257,6 +285,7 @@ impl LogicInfo {
                 }
                 // `SEP_` also selects UF and sets in cvc5.
                 if let Some(rest) = p.strip_prefix("SEP_") {
+                    logic.d_excludedTheories[EXCLUDED_THEORY_SEP.0] = true;
                     logic.enableTheory(THEORY_UF);
                     logic.enableTheory(THEORY_SETS);
                     p = rest;
@@ -353,6 +382,8 @@ impl LogicInfo {
                 }
             }
         }
+        self.d_excludedTheories[EXCLUDED_THEORY_FF.0] = hasFf;
+        self.d_excludedTheories[EXCLUDED_THEORY_FP.0] = hasFp;
         if hasFp {
             self.enableTheory(THEORY_BV);
         }

@@ -10,7 +10,15 @@ which run eikon as cvc5 runs without proofs and on the SAT solver eikon has
   SAME      when the standard output and the exit status are the same;
   UNPORTED  when eikon stops at code it has not ported yet (its message says
             "Unimplemented code encountered" or "not yet ported");
+  REJECTED  when both refuse the input: eikon exits with status 1, cvc5
+            with another status than 0, and their outputs are the same up
+            to the first line that begins with `(error` (all of it, where
+            there is none). Such an input is out of scope, and eikon must
+            reject it too, but not at the same point or with the same message
+            (docs/porting.md, "What must match");
   SLOW      when eikon runs out of time and cvc5 does not;
+  EXPECTED  when the regression is one of EXPECTED below, a difference that
+            docs/porting.md or docs/cvc5-changes.md describes;
   DIFF      otherwise.
 
 Standard error is not compared: it holds warnings, which the parser prints
@@ -38,6 +46,20 @@ REGRESS = os.path.join(ROOT, "deps", "cvc5", "test", "regress", "cli")
 CVC5 = os.path.join(ROOT, "deps", "cvc5", "build", "bin", "cvc5")
 EXTRA = ["--no-check-proofs", "--sat-solver=minisat"]
 UNPORTED = ("Unimplemented code encountered", "not yet ported")
+
+# The regressions on which eikon is meant to differ, with the reason.
+EXPECTED = {
+    "regress0/options/help.smt2":
+        "eikon names itself in its usage (porting.md, \"eikon reports itself\")",
+    "regress0/options/version.smt2":
+        "eikon reports its own version (porting.md, \"eikon reports itself\")",
+    "regress0/datatypes/cdt-enum-type-mismatch.smt2":
+        "cvc5-changes.md, \"Codatatypes get past safe mode\"",
+    "regress0/datatypes/proj-issue172.smt2":
+        "cvc5-changes.md, \"Codatatypes get past safe mode\"",
+    "regress0/ff/proj-issue704.smt2":
+        "cvc5-changes.md, \"Excluded sorts get past safe mode inside constants\"",
+}
 
 
 def default_eikon():
@@ -76,6 +98,21 @@ def one_line(s, n=300):
     return s[:n].replace("\n", "|")
 
 
+def before_error(out):
+    """The output up to its first line that begins with `(error`."""
+    lines = out.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith("(error"):
+            return "".join(lines[:i])
+    return out
+
+
+def rejected(er, eo, cr, co):
+    """Do both runs refuse the input after the same output?"""
+    return (er == 1 and cr not in (0, "timeout")
+            and before_error(eo) == before_error(co))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Compare eikon with cvc5 on cvc5's regressions.")
     ap.add_argument("--eikon", default=default_eikon())
@@ -87,6 +124,8 @@ def main():
         print("compare-regress: no eikon executable; build it with "
               "`cargo build --locked --release -p eikon-bin`")
         return 2
+    # each run starts in its regression's directory
+    a.eikon = os.path.abspath(a.eikon)
     if not os.path.exists(CVC5):
         print("compare-regress: no reference build; run scripts/fetch-cvc5")
         return 2
@@ -94,7 +133,7 @@ def main():
     if not files:
         print("compare-regress: nothing to run")
         return 2
-    counts = {"SAME": 0, "UNPORTED": 0, "SLOW": 0, "DIFF": 0}
+    counts = {"SAME": 0, "UNPORTED": 0, "REJECTED": 0, "SLOW": 0, "EXPECTED": 0, "DIFF": 0}
     for path in files:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -108,14 +147,22 @@ def main():
                 kind = "SAME"
             elif any(u in ee for u in UNPORTED):
                 kind = "UNPORTED"
+            elif rejected(er, eo, cr, co):
+                kind = "REJECTED"
             elif er == "timeout" and cr != "timeout":
                 kind = "SLOW"
+            elif name in EXPECTED:
+                kind = "EXPECTED"
             else:
                 kind = "DIFF"
             counts[kind] += 1
-            if kind == "SAME" and not a.verbose:
+            if kind in ("SAME", "REJECTED") and not a.verbose:
                 continue
-            why = ee.strip().splitlines()[-1][:200] if kind == "UNPORTED" else ""
+            why = ""
+            if kind == "UNPORTED" and ee.strip():
+                why = ee.strip().splitlines()[-1][:200]
+            elif kind == "EXPECTED":
+                why = EXPECTED[name]
             print(f"{kind:9} {name} [{line.strip()}] exit {er}/{cr} {why}".rstrip())
             if kind == "DIFF":
                 print("   eikon:", one_line(eo), "||", one_line(ee, 200))
