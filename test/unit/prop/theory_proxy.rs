@@ -35,6 +35,7 @@ use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::skolem_lemma::SkolemLemma;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
 use eikon::theory::theory_id::{THEORY_ARITH, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
@@ -81,6 +82,10 @@ impl Registrar for TheoryRecorder {
 }
 
 impl TheoryEngine for TheoryRecorder {
+    fn ppRewrite(&self, _term: &TNode, _lems: &mut Vec<SkolemLemma>) -> TrustNode {
+        TrustNode::null()
+    }
+
     fn notifyPreprocessedAssertions(&self, assertions: &[Node]) {
         self.events
             .borrow_mut()

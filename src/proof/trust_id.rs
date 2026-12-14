@@ -12,6 +12,11 @@ pub enum TrustId {
     NONE,
     PREPROCESSED_INPUT,
     THEORY_LEMMA,
+    /// A rewrite of the input formula made by a theory during preprocessing
+    /// without a proof
+    THEORY_PREPROCESS,
+    /// A lemma added during theory-preprocessing without a proof
+    THEORY_PREPROCESS_LEMMA,
     BV_BITBLAST_CONFLICT,
     FLATTENING_REWRITE,
     SUBS_MAP,
@@ -25,6 +30,8 @@ impl TrustId {
         Self::NONE,
         Self::PREPROCESSED_INPUT,
         Self::THEORY_LEMMA,
+        Self::THEORY_PREPROCESS,
+        Self::THEORY_PREPROCESS_LEMMA,
         Self::BV_BITBLAST_CONFLICT,
         Self::FLATTENING_REWRITE,
         Self::SUBS_MAP,
@@ -38,6 +45,8 @@ impl TrustId {
             Self::NONE => "NONE",
             Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
             Self::THEORY_LEMMA => "THEORY_LEMMA",
+            Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
+            Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::FLATTENING_REWRITE => "FLATTENING_REWRITE",
             Self::SUBS_MAP => "SUBS_MAP",

@@ -18,6 +18,7 @@ use eikon::proof::proof_node_updater::{ProofNodeUpdater, ProofNodeUpdaterCallbac
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::prop::proof_post_processor::ProofPostprocess;
+use eikon::prop::registrar::Registrar;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
@@ -30,11 +31,17 @@ use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
+use eikon::theory::skolem_lemma::SkolemLemma;
+use eikon::theory::theory::Effort;
+use eikon::theory::theory_engine::TheoryEngine;
+use eikon::theory::theory_preprocessor::TheoryPreprocessor;
+use eikon::theory::trust_substitutions::TrustSubstitutionMap;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
 use eikon::{
     AnnotationId, ArrayStoreAll, Kind, LogicInfo, Node, NodeManager, Options, ProofRule, Rational,
+    TNode,
 };
 
 #[test]
@@ -731,6 +738,129 @@ fn term_formula_removal_proves_rewrites_and_nested_skolem_lemmas() {
         expected
     );
     assert_eq!(repeated.len(), 2);
+}
+
+/// A theory engine whose theories rewrite nothing when preprocessing, which
+/// is all the theory preprocessor asks of it.
+struct NoPpRewrite;
+
+impl Registrar for NoPpRewrite {
+    fn notifySatLiteral(&self, _n: &Node) {}
+}
+
+impl TheoryEngine for NoPpRewrite {
+    fn ppRewrite(&self, _term: &TNode, _lems: &mut Vec<SkolemLemma>) -> TrustNode {
+        TrustNode::null()
+    }
+    fn notifyPreprocessedAssertions(&self, _assertions: &[Node]) {
+        unimplemented!()
+    }
+    fn solve(&self, _tliteral: &TrustNode, _substitutionOut: &TrustSubstitutionMap) -> bool {
+        unimplemented!()
+    }
+    fn assertFact(&self, _literal: &TNode) {
+        unimplemented!()
+    }
+    fn check(&self, _effort: Effort) {
+        unimplemented!()
+    }
+    fn getPropagatedLiterals(&self, _output: &mut Vec<TNode>) {
+        unimplemented!()
+    }
+    fn getExplanation(&self, _literal: &TNode) -> TrustNode {
+        unimplemented!()
+    }
+    fn getNextDecisionRequest(&self) -> TNode {
+        unimplemented!()
+    }
+    fn needCheck(&self) -> bool {
+        unimplemented!()
+    }
+    fn notifyRestart(&self) {
+        unimplemented!()
+    }
+}
+
+#[test]
+fn theory_preprocessing_removes_term_formulas_and_proves_its_rewrites() {
+    let nm = NodeManager::new();
+    for proofs in [false, true] {
+        let (env, _pnm) = if proofs {
+            let (env, pnm) = eager_proof_environment(&nm);
+            (env, Some(pnm))
+        } else {
+            let env = Env::new(&nm, None);
+            let rew = env.getRewriter();
+            rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
+            rew.registerTheoryRewriter(
+                THEORY_BUILTIN,
+                Some(Rc::new(TheoryBuiltinRewriter::new(&nm))),
+            );
+            rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
+            (env, None)
+        };
+        let engine: Rc<dyn TheoryEngine> = Rc::new(NoPpRewrite);
+        let tpp = TheoryPreprocessor::new(&env, &Rc::downgrade(&engine));
+        let sort = nm.mkSort();
+        let [a, b, c] = ["a", "b", "c"].map(|name| NodeManager::mkDummySkolem(name, &sort, None));
+        let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+        let ite = nm.mkNode(Kind::ITE, (&p, &a, &b));
+        let assertion = ite.eqNode(&c);
+        let user = env.getUserContext();
+        user.push();
+
+        let mut lemmas = Vec::new();
+        let trn = tpp.preprocess(&assertion, &mut lemmas);
+        assert_eq!(lemmas.len(), 1);
+        let k = lemmas[0].d_skolem.clone();
+        assert_eq!(SkolemManager::getOriginalForm(&k), ite);
+        let expected = env.getRewriter().rewrite(&k.eqNode(&c));
+        assert_eq!(trn.getNode(), expected);
+        // The lemma is preprocessed too, which rewrites it.
+        let definition = nm.mkNode(Kind::ITE, (&p, &k.eqNode(&a), &k.eqNode(&b)));
+        assert_ne!(lemmas[0].getProven(), definition);
+        assert_eq!(
+            lemmas[0].getProven(),
+            env.getRewriter().rewrite(&definition)
+        );
+        assert_eq!(trn.getGenerator().is_some(), proofs);
+        if proofs {
+            assert!(trn.toProofNode().unwrap().isClosed());
+            assert!(lemmas[0].d_lemma.toProofNode().unwrap().isClosed());
+        }
+        // The results are cached for the user context: no new lemma.
+        let mut again = Vec::new();
+        assert_eq!(tpp.preprocess(&assertion, &mut again).getNode(), expected);
+        assert!(again.is_empty());
+        // What is preprocessed already does not change.
+        assert!(tpp.preprocess(&expected, &mut again).isNull());
+
+        // A lemma is preprocessed with its proof.
+        let lemma = nm.mkNode(Kind::OR, (&p, &assertion));
+        let trusted = TrustNode::mkTrustLemma(&lemma, None);
+        let tlemma = tpp.preprocessLemma(&trusted, &mut again);
+        assert!(again.is_empty());
+        assert_eq!(tlemma.getProven(), nm.mkNode(Kind::OR, (&p, &expected)));
+        assert_eq!(tlemma.getGenerator().is_some(), proofs);
+        if proofs {
+            let proof = tlemma.toProofNode().unwrap();
+            assert_eq!(proof.getRule(), ProofRule::EQ_RESOLVE);
+            assert!(proof.isClosed());
+        }
+        // A lemma that preprocessing leaves alone is returned as it is.
+        let unchanged = TrustNode::mkTrustLemma(&p, None);
+        let same = tpp.preprocessLemma(&unchanged, &mut again);
+        assert_eq!(same.getProven(), p);
+        assert!(same.getGenerator().is_none());
+
+        // The ITE removal is undone when the user context pops.
+        user.pop();
+        let mut fresh = Vec::new();
+        tpp.preprocess(&assertion, &mut fresh);
+        assert_eq!(fresh.len(), 1);
+        // The purification skolem of the ITE is the same one.
+        assert_eq!(fresh[0].d_skolem, k);
+    }
 }
 
 #[test]
