@@ -34,11 +34,13 @@ pub mod theory_id;
 pub mod theory_inference;
 pub mod theory_inference_manager;
 pub mod theory_model;
+pub mod theory_model_builder;
 pub mod theory_preprocessor;
 pub mod theory_rewriter;
 pub mod theory_state;
 pub mod trust_substitutions;
 pub mod type_enumerator;
+pub mod type_set;
 pub mod uf;
 pub mod valuation;
 
