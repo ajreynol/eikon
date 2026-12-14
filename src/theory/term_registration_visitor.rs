@@ -79,14 +79,14 @@ pub fn isAlreadyVisited(
 pub struct PreRegisterVisitor {
     base: EnvObj,
     /// The engine
-    d_engine: Weak<dyn TheoryEngine>,
+    d_engine: Weak<TheoryEngine>,
     /// Map from terms to the theories that have already had this term
     /// pre-registered.
     d_visited: CDHashMap<TNode, TheoryIdSet>,
 }
 
 impl PreRegisterVisitor {
-    pub fn new(env: &Rc<Env>, engine: &Rc<dyn TheoryEngine>) -> Self {
+    pub fn new(env: &Rc<Env>, engine: &Rc<TheoryEngine>) -> Self {
         let base = EnvObj::new(env);
         let d_visited = CDHashMap::new(&base.context());
         Self {
@@ -113,7 +113,7 @@ impl PreRegisterVisitor {
     /// Otherwise, visitedTheories may be a subset of preregTheories.
     pub fn preRegister(
         env: &Env,
-        te: &dyn TheoryEngine,
+        te: &TheoryEngine,
         visitedTheories: &mut TheoryIdSet,
         current: &TNode,
         parent: &TNode,
@@ -163,7 +163,7 @@ impl PreRegisterVisitor {
     /// Helper for above, called whether we wish to register a term with a theory
     /// given by an identifier id.
     fn preRegisterWithTheory(
-        te: &dyn TheoryEngine,
+        te: &TheoryEngine,
         visitedTheories: &mut TheoryIdSet,
         id: TheoryId,
         current: &TNode,
@@ -227,7 +227,7 @@ impl Visitor for PreRegisterVisitor {
         let preregTheories = visitedTheories;
         Self::preRegister(
             &self.base.env(),
-            &*self.d_engine.get(),
+            &self.d_engine.get(),
             &mut visitedTheories,
             current,
             parent,
@@ -258,7 +258,7 @@ pub struct SharedTermsVisitor {
     /// The initial atom.
     d_atom: RefCell<TNode>,
     /// The engine
-    d_engine: Weak<dyn TheoryEngine>,
+    d_engine: Weak<TheoryEngine>,
     /// The shared terms database
     d_sharedTerms: Weak<SharedTermsDatabase>,
     /// Cache of nodes we have visited in this traversal
@@ -270,7 +270,7 @@ pub struct SharedTermsVisitor {
 impl SharedTermsVisitor {
     pub fn new(
         env: &Rc<Env>,
-        te: &Rc<dyn TheoryEngine>,
+        te: &Rc<TheoryEngine>,
         sharedTerms: &Rc<SharedTermsDatabase>,
     ) -> Self {
         let base = EnvObj::new(env);
@@ -328,7 +328,7 @@ impl Visitor for SharedTermsVisitor {
         // preregister the term with the current, parent or type theories, as needed
         PreRegisterVisitor::preRegister(
             &self.base.env(),
-            &*self.d_engine.get(),
+            &self.d_engine.get(),
             &mut visitedTheories,
             current,
             parent,

@@ -39,7 +39,7 @@ pub trait OutputChannel {
     /// @throws Interrupted if the theory can be safely interrupted.
     fn safePoint(&self, r: Resource) {
         self.spendResource(r);
-        if self.OutputChannel_data().engine().d_interrupted() {
+        if self.OutputChannel_data().engine().d_interrupted.get() {
             throw!(Interrupted::default());
         }
     }
@@ -56,7 +56,7 @@ pub trait OutputChannel {
         let d = self.OutputChannel_data();
         d.d_statistics.conflicts.inc();
         let engine = d.engine();
-        engine.set_d_outputChannelUsed(true);
+        engine.d_outputChannelUsed.set(true);
         let tConf = TrustNode::mkTrustConflict(&conflictNode.into(), None);
         engine.conflict(&tConf, id, d.d_theory);
     }
@@ -69,7 +69,7 @@ pub trait OutputChannel {
         let d = self.OutputChannel_data();
         d.d_statistics.propagations.inc();
         let engine = d.engine();
-        engine.set_d_outputChannelUsed(true);
+        engine.d_outputChannelUsed.set(true);
         engine.propagate(literal, d.d_theory)
     }
 
@@ -139,7 +139,7 @@ pub trait OutputChannel {
         }
         d.d_statistics.conflicts.inc();
         let engine = d.engine();
-        engine.set_d_outputChannelUsed(true);
+        engine.d_outputChannelUsed.set(true);
         engine.conflict(pconf, id, d.d_theory);
     }
 
@@ -156,7 +156,7 @@ pub trait OutputChannel {
         }
         d.d_statistics.lemmas.inc();
         let engine = d.engine();
-        engine.set_d_outputChannelUsed(true);
+        engine.d_outputChannelUsed.set(true);
         if isLemmaPropertySendAtoms(p) {
             engine.ensureLemmaAtoms(&TNode::from(&plem.getNode()), d.d_theory);
         }
@@ -172,7 +172,8 @@ pub trait OutputChannel {
     fn markUsed(&self) {
         self.OutputChannel_data()
             .engine()
-            .set_d_outputChannelUsed(true);
+            .d_outputChannelUsed
+            .set(true);
     }
 
     /// Get the theory identifier
@@ -208,7 +209,7 @@ impl Statistics {
 /// The members of OutputChannel, and the objects of the class itself.
 pub struct OutputChannel_data {
     /// The theory engine we're communicating with.
-    pub(crate) d_engine: Weak<dyn TheoryEngine>,
+    pub(crate) d_engine: Weak<TheoryEngine>,
     /// The statistics of the theory interractions.
     pub(crate) d_statistics: Statistics,
     /// The theory owning this channel.
@@ -217,7 +218,7 @@ pub struct OutputChannel_data {
 
 impl OutputChannel_data {
     /// Constructor for use by theory
-    pub fn new(sr: &StatisticsRegistry, engine: &Rc<dyn TheoryEngine>, theory: TheoryId) -> Self {
+    pub fn new(sr: &StatisticsRegistry, engine: &Rc<TheoryEngine>, theory: TheoryId) -> Self {
         Self {
             d_engine: Rc::downgrade(engine),
             d_statistics: Statistics::new(sr, &getStatsPrefix(theory)),
@@ -228,7 +229,7 @@ impl OutputChannel_data {
     /// Constructor for use by non-theory
     pub fn new_name(
         sr: &StatisticsRegistry,
-        engine: &Rc<dyn TheoryEngine>,
+        engine: &Rc<TheoryEngine>,
         name: &str,
         id: Option<usize>,
     ) -> Self {
@@ -239,7 +240,7 @@ impl OutputChannel_data {
         }
     }
 
-    fn engine(&self) -> Rc<dyn TheoryEngine> {
+    fn engine(&self) -> Rc<TheoryEngine> {
         self.d_engine.get()
     }
 }

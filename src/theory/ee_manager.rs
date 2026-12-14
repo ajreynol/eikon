@@ -81,7 +81,7 @@ pub trait EqEngineManager {
 pub struct EqEngineManager_data {
     pub(crate) base: EnvObj,
     /// Reference to the theory engine
-    pub(crate) d_te: Weak<dyn TheoryEngine>,
+    pub(crate) d_te: Weak<TheoryEngine>,
     /// Reference to the shared solver
     pub(crate) d_sharedSolver: Weak<dyn SharedSolver>,
     /// Information related to the equality engine, per theory.
@@ -92,7 +92,7 @@ impl EqEngineManager_data {
     /// @param te Reference to the theory engine
     /// @param sharedSolver The shared solver that is being used in combination
     /// with this equality engine manager
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, shs: &Rc<dyn SharedSolver>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, shs: &Rc<dyn SharedSolver>) -> Self {
         Self {
             base: EnvObj::new(env),
             d_te: Rc::downgrade(te),
@@ -101,7 +101,7 @@ impl EqEngineManager_data {
         }
     }
 
-    pub(crate) fn te(&self) -> Rc<dyn TheoryEngine> {
+    pub(crate) fn te(&self) -> Rc<TheoryEngine> {
         self.d_te.get()
     }
 

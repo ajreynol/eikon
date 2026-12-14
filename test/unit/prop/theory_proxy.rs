@@ -1,5 +1,5 @@
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::slice::from_ref;
 
 use eikon::expr::node_algorithm::hasSubterm;
@@ -31,260 +31,261 @@ use eikon::prop::sat_solver_types::{
 };
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
-use eikon::theory::arith::arith_rewriter::ArithRewriter;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
-use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::builtin::theory_builtin::TheoryBuiltin;
+use eikon::theory::decision_manager::{StrategyId, StrategyScope};
+use eikon::theory::decision_strategy::DecisionStrategy;
 use eikon::theory::incomplete_id::IncompleteId;
 use eikon::theory::inference_id::InferenceId;
 use eikon::theory::lemma_property::LemmaProperty;
-use eikon::theory::skolem_lemma::SkolemLemma;
+use eikon::theory::output_channel::OutputChannel;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
-use eikon::theory::theory_engine::TheoryEngine;
-use eikon::theory::theory_id::{THEORY_ARITH, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
-use eikon::theory::trust_substitutions::TrustSubstitutionMap;
+use eikon::theory::theory::{Theory, Theory_data};
+use eikon::theory::theory_engine::{TheoryClass, TheoryEngine};
+use eikon::theory::theory_engine_module::{TheoryEngineModule, TheoryEngineModule_data};
+use eikon::theory::theory_id::{THEORY_BOOL, THEORY_BUILTIN, THEORY_UF, TheoryId};
+use eikon::theory::theory_rewriter::TheoryRewriter;
+use eikon::theory::theory_state::{TheoryState, TheoryState_data};
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::theory::valuation::Valuation;
 use eikon::util::hash::{HashMap, HashSet};
-use eikon::util::rational::Rational;
+use eikon::util::integer::Integer;
 use eikon::util::resource_manager::Resource;
 use eikon::util::result::Status;
-use eikon::{Kind, Node, NodeManager, ProofRule, TNode};
+use eikon::util::uninterpreted_sort_value::UninterpretedSortValue;
+use eikon::{Kind, LogicInfo, Node, NodeManager, ProofRule, TNode};
 
+/// What the theory engine tells its theories and modules, in order.
 #[derive(Debug, PartialEq, Eq)]
-enum TheoryEvent {
+pub(super) enum TheoryEvent {
+    /// A theory preregisters a term.
     Register(Node),
+    /// The theories are told of the preprocessed input.
     Input(Vec<Node>),
+    /// The engine is given a fact.
     Assert(Node),
+    /// The engine checks, at this effort.
     Check(Effort),
+    /// A theory explains a literal it propagated.
     Explain(Node),
-    Restart,
     Presolve,
     Postsolve(SatValue),
 }
 
-type CheckHook = Box<dyn FnMut(&TheoryRecorder, Effort)>;
+/// Called at the end of a check of a dummy theory, with its output channel.
+type CheckHook = Box<dyn FnMut(&dyn OutputChannel, Effort)>;
 
+/// What the dummy theories, the recording module and the decision strategy
+/// of a fixture share: the events they record, and what a test scripts.
 #[derive(Default)]
-struct TheoryRecorder {
-    events: RefCell<Vec<TheoryEvent>>,
-    propagated: RefCell<Vec<TNode>>,
-    request: RefCell<Option<Box<dyn FnMut() -> TNode>>>,
+pub(super) struct TheoryRecorder {
+    pub(super) events: RefCell<Vec<TheoryEvent>>,
+    /// The decision strategy's next request, if any.
+    request: RefCell<Option<Box<dyn FnMut() -> Node>>>,
     checkHook: RefCell<Option<CheckHook>>,
-    registerHook: RefCell<Option<Box<dyn FnMut(&Node)>>>,
-    needCheck: Cell<bool>,
+    pub(super) registerHook: RefCell<Option<Box<dyn FnMut(&Node)>>>,
+    /// The explanation of each literal that a theory propagates.
     explanations: RefCell<HashMap<Node, Node>>,
-    /// Why the model, or the refutation, is unsound, or NONE.
-    modelUnsound: Cell<IncompleteId>,
-    refutationUnsound: Cell<IncompleteId>,
 }
 
-impl Registrar for TheoryRecorder {
-    fn notifySatLiteral(&self, n: &Node) {
-        self.events
+thread_local! {
+    /// The recorder of the dummy theories made next: `TheoryEngine::addTheory`
+    /// gives a theory only what cvc5's constructor takes, so the fixture sets
+    /// this before it adds them.
+    static RECORDER: RefCell<Option<Rc<TheoryRecorder>>> = const { RefCell::new(None) };
+}
+
+/// A theory that records what it is told, as cvc5's `DummyTheory`
+/// (test/unit/test_smt.h), in the slot of THEORY_ID. It has no equality
+/// engine. Unlike cvc5's, it has the theory's real rewriter, since the prop
+/// engine and the zero-level learner rewrite what they are given.
+struct DummyTheory<const THEORY_ID: u32> {
+    base: Theory_data,
+    /// Default theory state object, owned here; the theory points to it.
+    #[allow(dead_code)]
+    d_state: Rc<TheoryState_data>,
+    d_rewriter: Rc<dyn TheoryRewriter>,
+    recorder: Rc<TheoryRecorder>,
+}
+
+impl<const THEORY_ID: u32> TheoryClass for DummyTheory<THEORY_ID> {
+    fn new(env: &Rc<Env>, out: &Rc<dyn OutputChannel>, valuation: Valuation) -> Rc<Self> {
+        let id = TheoryId(THEORY_ID);
+        let base = Theory_data::new(id, env, out, &valuation, None);
+        let nm = env.getNodeManager();
+        let d_rewriter: Rc<dyn TheoryRewriter> = if id == THEORY_BOOL {
+            Rc::new(TheoryBoolRewriter::new(&nm))
+        } else {
+            assert_eq!(id, THEORY_UF);
+            Rc::new(TheoryUfRewriter::new(&nm))
+        };
+        let d_state = Rc::new(TheoryState_data::new(env, &valuation));
+        // use a default theory state object
+        base.setTheoryState(Rc::downgrade(&d_state) as Weak<dyn TheoryState>);
+        let recorder = RECORDER.with(|r| r.borrow().clone()).expect("a recorder");
+        Rc::new(Self {
+            base,
+            d_state,
+            d_rewriter,
+            recorder,
+        })
+    }
+}
+
+impl<const THEORY_ID: u32> Theory for DummyTheory<THEORY_ID> {
+    fn Theory_data(&self) -> &Theory_data {
+        &self.base
+    }
+
+    fn getTheoryRewriter(&self) -> Option<Rc<dyn TheoryRewriter>> {
+        Some(self.d_rewriter.clone())
+    }
+
+    fn getProofChecker(&self) -> Option<Rc<dyn ProofRuleChecker>> {
+        None
+    }
+
+    fn preRegisterTerm(&self, n: &TNode) {
+        let n = Node::from(n);
+        self.recorder
+            .events
             .borrow_mut()
             .push(TheoryEvent::Register(n.clone()));
-        if let Some(register) = self.registerHook.borrow_mut().as_mut() {
-            register(n);
+        if let Some(register) = self.recorder.registerHook.borrow_mut().as_mut() {
+            register(&n);
         }
+    }
+
+    fn preNotifyFact(
+        &self,
+        _atom: &TNode,
+        _pol: bool,
+        _fact: &TNode,
+        _isPrereg: bool,
+        _isInternal: bool,
+    ) -> bool {
+        // do not assert to equality engine, since this theory does not use one
+        true
+    }
+
+    fn postCheck(&self, level: Effort) {
+        if let Some(check) = self.recorder.checkHook.borrow_mut().as_mut() {
+            check(&*self.getOutputChannel(), level);
+        }
+    }
+
+    fn explain(&self, n: &TNode) -> TrustNode {
+        let node = Node::from(n);
+        self.recorder
+            .events
+            .borrow_mut()
+            .push(TheoryEvent::Explain(node.clone()));
+        TrustNode::mkTrustPropExp(&node, &self.recorder.explanations.borrow()[&node], None)
+    }
+
+    fn ppNotifyAssertions(&self, assertions: &[Node]) {
+        // Every theory is told; the Boolean one records it, once.
+        if TheoryId(THEORY_ID) == THEORY_BOOL {
+            self.recorder
+                .events
+                .borrow_mut()
+                .push(TheoryEvent::Input(assertions.to_vec()));
+        }
+    }
+
+    fn identify(&self) -> String {
+        format!("DummyTheory{}", TheoryId(THEORY_ID))
     }
 }
 
-impl TheoryEngine for TheoryRecorder {
-    fn ppRewrite(&self, _term: &TNode, _lems: &mut Vec<SkolemLemma>) -> TrustNode {
-        TrustNode::null()
+/// A module that records the facts, checks, presolves and postsolves of the
+/// engine.
+struct RecordingModule {
+    base: TheoryEngineModule_data,
+    recorder: Rc<TheoryRecorder>,
+}
+
+impl TheoryEngineModule for RecordingModule {
+    fn TheoryEngineModule_data(&self) -> &TheoryEngineModule_data {
+        &self.base
     }
 
-    fn notifyPreprocessedAssertions(&self, assertions: &[Node]) {
-        self.events
+    fn presolve(&self) {
+        self.recorder
+            .events
             .borrow_mut()
-            .push(TheoryEvent::Input(assertions.to_vec()));
-    }
-
-    /// Solve an equality for a variable that the other side does not
-    /// contain, as `TheoryUF::ppAssert` does.
-    fn solve(&self, tliteral: &TrustNode, substitutionOut: &TrustSubstitutionMap) -> bool {
-        let literal = tliteral.getNode();
-        if literal.getKind() != Kind::EQUAL {
-            return false;
-        }
-        for i in 0..2 {
-            if literal[i].isVar() && !hasSubterm(&literal[1 - i], &literal[i], None) {
-                substitutionOut.addSubstitution(&literal[i], &literal[1 - i], None);
-                return true;
-            }
-        }
-        false
-    }
-
-    fn assertFact(&self, literal: &TNode) {
-        self.events
-            .borrow_mut()
-            .push(TheoryEvent::Assert(Node::from(literal)));
-    }
-
-    fn check(&self, effort: Effort) {
-        self.events.borrow_mut().push(TheoryEvent::Check(effort));
-        if let Some(check) = self.checkHook.borrow_mut().as_mut() {
-            check(self, effort);
-        }
-    }
-
-    fn getPropagatedLiterals(&self, output: &mut Vec<TNode>) {
-        output.extend(self.propagated.take());
-    }
-
-    fn getExplanation(&self, literal: &TNode) -> TrustNode {
-        let node = Node::from(literal);
-        self.events
-            .borrow_mut()
-            .push(TheoryEvent::Explain(node.clone()));
-        TrustNode::mkTrustPropExp(&node, &self.explanations.borrow()[&node], None)
-    }
-
-    fn getNextDecisionRequest(&self) -> TNode {
-        self.request
-            .borrow_mut()
-            .as_mut()
-            .map(|request| request())
-            .unwrap_or_default()
-    }
-
-    fn needCheck(&self) -> bool {
-        self.needCheck.get()
-    }
-
-    fn notifyRestart(&self) {
-        self.events.borrow_mut().push(TheoryEvent::Restart);
-    }
-
-    fn presolve(&self) -> bool {
-        self.events.borrow_mut().push(TheoryEvent::Presolve);
-        false
+            .push(TheoryEvent::Presolve);
     }
 
     fn postsolve(&self, result: SatValue) {
-        self.events
+        self.recorder
+            .events
             .borrow_mut()
             .push(TheoryEvent::Postsolve(result));
     }
 
-    fn isModelUnsound(&self) -> bool {
-        self.modelUnsound.get() != IncompleteId::NONE
+    fn check(&self, effort: Effort) {
+        self.recorder
+            .events
+            .borrow_mut()
+            .push(TheoryEvent::Check(effort));
     }
 
-    fn isRefutationUnsound(&self) -> bool {
-        self.refutationUnsound.get() != IncompleteId::NONE
+    fn needsFacts(&self) -> bool {
+        true
     }
 
-    fn getModelUnsoundId(&self) -> IncompleteId {
-        self.modelUnsound.get()
-    }
-
-    fn getRefutationUnsoundId(&self) -> IncompleteId {
-        self.refutationUnsound.get()
-    }
-    fn spendResource(&self, _r: eikon::util::resource_manager::Resource) {
-        unimplemented!()
-    }
-    fn getPropEngine(&self) -> Rc<eikon::prop::prop_engine::PropEngine> {
-        unimplemented!()
-    }
-    fn getModel(&self) -> Option<Rc<dyn eikon::theory::theory_model::TheoryModel>> {
-        unimplemented!()
-    }
-    fn theoryOf_id(
-        &self,
-        _theoryId: eikon::theory::theory_id::TheoryId,
-    ) -> Option<Rc<dyn eikon::theory::theory::Theory>> {
-        unimplemented!()
-    }
-    fn isTheoryEnabled(&self, _theoryId: eikon::theory::theory_id::TheoryId) -> bool {
-        unimplemented!()
-    }
-    fn assertToTheory(
-        &self,
-        _assertion: &TNode,
-        _originalAssertion: &TNode,
-        _toTheoryId: eikon::theory::theory_id::TheoryId,
-        _fromTheoryId: eikon::theory::theory_id::TheoryId,
-    ) {
-        unimplemented!()
-    }
-    fn isRelevant(&self, _lit: &Node) -> bool {
-        unimplemented!()
-    }
-    fn isLegalElimination(&self, _x: &TNode, _val: &TNode) -> bool {
-        unimplemented!()
-    }
-    fn hasSatValue(&self, _n: &TNode, _value: Option<&mut bool>) -> bool {
-        unimplemented!()
-    }
-    fn getEqualityStatus(
-        &self,
-        _a: &TNode,
-        _b: &TNode,
-    ) -> eikon::theory::valuation::EqualityStatus {
-        unimplemented!()
-    }
-    fn getCandidateModelValue(&self, _var: &TNode) -> Node {
-        unimplemented!()
-    }
-    fn entailmentCheck(&self, _mode: eikon::options::TheoryOfMode, _lit: &TNode) -> (bool, Node) {
-        unimplemented!()
-    }
-    fn conflict(
-        &self,
-        _conflict: &TrustNode,
-        _id: eikon::theory::inference_id::InferenceId,
-        _theoryId: eikon::theory::TheoryId,
-    ) {
-        unimplemented!()
-    }
-    fn setModelUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
-        unimplemented!()
-    }
-    fn setRefutationUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
-        unimplemented!()
-    }
-    fn propagate(&self, _literal: &TNode, _theory: eikon::theory::TheoryId) -> bool {
-        unimplemented!()
-    }
-    fn lemma(
-        &self,
-        _node: &TrustNode,
-        _id: eikon::theory::inference_id::InferenceId,
-        _p: eikon::theory::lemma_property::LemmaProperty,
-        _from: Option<eikon::theory::TheoryId>,
-    ) {
-        unimplemented!()
-    }
-    fn ensureLemmaAtoms(&self, _n: &TNode, _atomsTo: eikon::theory::TheoryId) {
-        unimplemented!()
-    }
-    fn d_interrupted(&self) -> bool {
-        unimplemented!()
-    }
-    fn set_d_outputChannelUsed(&self, _used: bool) {
-        unimplemented!()
+    fn notifyFact(&self, literal: &TNode) {
+        self.recorder
+            .events
+            .borrow_mut()
+            .push(TheoryEvent::Assert(Node::from(literal)));
     }
 }
 
-struct Fixture {
+/// A decision strategy that asks for what the test scripts.
+struct RequestStrategy {
+    recorder: Rc<TheoryRecorder>,
+}
+
+impl DecisionStrategy for RequestStrategy {
+    fn initialize(&self) {}
+
+    fn getNextDecisionRequest(&self) -> Node {
+        self.recorder
+            .request
+            .borrow_mut()
+            .as_mut()
+            .map(|request| request())
+            .unwrap_or_else(Node::null)
+    }
+
+    fn identify(&self) -> String {
+        "RequestStrategy".to_owned()
+    }
+}
+
+pub(super) struct Fixture {
     proxy: Rc<TheoryProxy>,
     cnf: Rc<CnfStream>,
     sat: Rc<dyn CDCLTSatSolver>,
     propEngine: Rc<PropEngine>,
-    recorder: Rc<TheoryRecorder>,
-    env: Rc<Env>,
+    pub(super) engine: Rc<TheoryEngine>,
+    pub(super) recorder: Rc<TheoryRecorder>,
+    pub(super) env: Rc<Env>,
     /// With proofs: the prop proof manager, which clausifies with proofs,
     /// and the proof node manager.
     proofs: Option<(Rc<PropPfManager>, Rc<ProofNodeManager>)>,
+    /// Owned here; the engine and its decision manager point to them.
+    _module: Rc<dyn TheoryEngineModule>,
+    _strategy: Rc<dyn DecisionStrategy>,
 }
 
 impl Fixture {
-    fn new(nm: &NodeManager, mode: DecisionMode, preregister: PreRegisterMode) -> Self {
+    pub(super) fn new(nm: &NodeManager, mode: DecisionMode, preregister: PreRegisterMode) -> Self {
         Self::newWith(nm, mode, preregister, false, false)
     }
 
@@ -299,6 +300,10 @@ impl Fixture {
         Self::newWith(nm, mode, PreRegisterMode::EAGER, false, true)
     }
 
+    /// The engines of a solver for QF_UF, as `SmtSolver::finishInit` makes
+    /// them, with dummy theories for the Booleans and UF, a module that
+    /// records what the engine does, and a decision strategy that asks for
+    /// what the test scripts.
     fn newWith(
         nm: &NodeManager,
         mode: DecisionMode,
@@ -307,6 +312,7 @@ impl Fixture {
         produceProofs: bool,
     ) -> Self {
         let env = Env::new(nm, None);
+        env.setLogicInfo(LogicInfo::fromLogicString("QF_UF"));
         let options = env.getOptions();
         options.borrow_mut().write_decision().decisionMode = mode;
         options.borrow_mut().write_prop().preRegisterMode = preregister;
@@ -316,19 +322,6 @@ impl Fixture {
         // ids for `-o unsat-core-lemmas`.
         options.borrow_mut().write_base().outputTagHolder[OutputTag::UNSAT_CORE_LEMMAS as usize] =
             produceProofs;
-        {
-            // The prop engine rewrites the lemmas it preprocesses, the
-            // learner the literals it learns, and clausification with proofs
-            // normalizes the clauses.
-            let rew = env.getRewriter();
-            rew.registerTheoryRewriter(
-                THEORY_BUILTIN,
-                Some(Rc::new(TheoryBuiltinRewriter::new(nm))),
-            );
-            rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
-            rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
-            rew.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(nm))));
-        }
         let pnm = produceProofs.then(|| {
             options.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
             let rew = env.getRewriter();
@@ -344,12 +337,31 @@ impl Fixture {
             pnm
         });
         let recorder = Rc::new(TheoryRecorder::default());
-        let engine: Rc<dyn TheoryEngine> = recorder.clone();
+        RECORDER.with(|r| r.replace(Some(recorder.clone())));
+        let engine = TheoryEngine::new(&env);
+        engine.addTheory::<TheoryBuiltin>(THEORY_BUILTIN);
+        engine.addTheory::<DummyTheory<{ THEORY_BOOL.0 }>>(THEORY_BOOL);
+        engine.addTheory::<DummyTheory<{ THEORY_UF.0 }>>(THEORY_UF);
         // The prop engine makes the theory proxy, the CNF stream, MiniSat and,
         // when producing SAT proofs, the prop proof manager.
         options.borrow_mut().write_prop().satSolver = SatSolverMode::MINISAT;
         let propEngine = PropEngine::new(&env, &engine);
+        engine.setPropEngine(&propEngine);
+        engine.finishInit();
         propEngine.finishInit();
+        let module: Rc<dyn TheoryEngineModule> = Rc::new(RecordingModule {
+            base: TheoryEngineModule_data::new(&env, &engine, "RecordingModule"),
+            recorder: recorder.clone(),
+        });
+        engine.addModule(&module);
+        let strategy: Rc<dyn DecisionStrategy> = Rc::new(RequestStrategy {
+            recorder: recorder.clone(),
+        });
+        engine.getDecisionManager().registerStrategy(
+            StrategyId::STRAT_LAST,
+            &strategy,
+            Some(StrategyScope::STRAT_SCOPE_CTX_INDEPENDENT),
+        );
         let proxy = propEngine.getTheoryProxy().clone();
         let cnf = propEngine.getCnfStream().clone();
         let sat = propEngine.getSatSolver().clone();
@@ -359,10 +371,18 @@ impl Fixture {
             cnf,
             sat,
             propEngine,
+            engine,
             recorder,
             env,
             proofs,
+            _module: module,
+            _strategy: strategy,
         }
+    }
+
+    /// The output channel of the theory `id`.
+    fn out(&self, id: TheoryId) -> Rc<dyn OutputChannel> {
+        self.engine.theoryOf_id(id).unwrap().getOutputChannel()
     }
 
     fn next(&self) -> (SatLiteral, bool, bool) {
@@ -385,6 +405,9 @@ impl Fixture {
         HashSet::from_iter(self.proxy.getLearnedZeroLevelLiterals(ltype))
     }
 
+    /// Make the theory of `b` propagate it when `a` is true, with `a` as
+    /// its explanation. A Boolean variable is made a Boolean term skolem,
+    /// which UF owns, so that it is a theory atom.
     fn propagateFrom(&self, a: &Node, b: &Node) -> (SatLiteral, SatLiteral) {
         for n in [a, b] {
             if n.isVar() {
@@ -402,9 +425,9 @@ impl Fixture {
         let sat = self.sat.clone();
         self.recorder
             .checkHook
-            .replace(Some(Box::new(move |recorder, _| {
+            .replace(Some(Box::new(move |out, _| {
                 if sat.value(aLit) == SAT_VALUE_TRUE && sat.value(bLit) != SAT_VALUE_TRUE {
-                    recorder.propagated.borrow_mut().push(b.clone());
+                    out.propagate(&b);
                 }
             })));
         (aLit, bLit)
@@ -537,7 +560,9 @@ fn theory_proxy_restores_pending_facts_and_rechecks_after_activating_a_definitio
         [TheoryEvent::Check(EFFORT_FULL)]
     );
     assert!(!fixture.proxy.theoryNeedCheck());
-    fixture.recorder.needCheck.set(true);
+    // A theory that propagates, here p, which has no value, makes the engine
+    // need another check.
+    fixture.out(THEORY_BOOL).propagate(&TNode::from(&p));
     assert!(fixture.proxy.theoryNeedCheck());
     ctx.pop();
 }
@@ -559,15 +584,14 @@ fn theory_proxy_preserves_the_sign_of_theory_decisions_and_propagations() {
     fixture
         .recorder
         .request
-        .replace(Some(Box::new(move || TNode::from(&not_q))));
+        .replace(Some(Box::new(move || not_q.clone())));
     assert_eq!(fixture.next(), (!qLit, true, false));
     fixture.recorder.request.take();
     assert_eq!(fixture.next(), (pLit, false, false));
 
-    fixture
-        .recorder
-        .propagated
-        .replace(vec![TNode::from(&p), TNode::from(&q.notNode())]);
+    let out = fixture.out(THEORY_BOOL);
+    out.propagate(&TNode::from(&p));
+    out.propagate(&TNode::from(&q.notNode()));
     let mut propagated = vec![qLit];
     fixture.proxy.theoryPropagate(&mut propagated);
     assert_eq!(propagated, [qLit, pLit, !qLit]);
@@ -621,14 +645,14 @@ fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_liter
     let mut index = 0;
     fixture.recorder.request.replace(Some(Box::new(move || {
         let Some(n) = pending.get(index) else {
-            return TNode::null();
+            return Node::null();
         };
         index += 1;
         if index == 2 {
             cnf.ensureLiteral(n);
             sat.preferPhase(!cnf.getLiteral(n));
         }
-        TNode::from(n)
+        n.clone()
     })));
 
     assert_eq!(fixture.sat.solve_assumptions(&[pLit]), SAT_VALUE_TRUE);
@@ -672,7 +696,7 @@ fn mini_sat_backtracks_a_lemma_to_its_propagation_level() {
             assert_eq!(sat.value(q), SAT_VALUE_TRUE);
             sat.addClause(&lemma, false);
         }
-        TNode::null()
+        Node::null()
     })));
 
     assert_eq!(fixture.sat.solve_assumptions(&[p, q]), SAT_VALUE_FALSE);
@@ -706,7 +730,7 @@ fn mini_sat_processes_pending_units_before_stopping_and_recovers_on_user_pop() {
                 sat.addClause(&SatClause(vec![p]), false);
             }
         }
-        TNode::null()
+        Node::null()
     })));
     let mut budget = 1;
     assert_eq!(fixture.sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
@@ -869,16 +893,22 @@ fn mini_sat_rechecks_after_a_full_theory_check_adds_a_literal_and_lemma() {
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
     fixture.env.registerBooleanTermSkolem(&p);
     let mut pending = Some(p.clone());
+    let again = p.clone();
     let mut full_checks = 0;
     let sat = fixture.sat.clone();
     let cnf = fixture.cnf.clone();
     fixture
         .recorder
         .checkHook
-        .replace(Some(Box::new(move |recorder, effort| {
+        .replace(Some(Box::new(move |out, effort| {
             if effort == EFFORT_FULL {
                 full_checks += 1;
-                recorder.needCheck.set(full_checks == 2);
+                if full_checks == 2 {
+                    // p is true by now, so propagating it again only marks
+                    // the output channel used, and the engine needs another
+                    // check.
+                    out.propagate(&TNode::from(&again));
+                }
                 if let Some(node) = pending.take() {
                     cnf.ensureLiteral(&node);
                     sat.addClause(&SatClause(vec![cnf.getLiteral(&node)]), false);
@@ -923,7 +953,7 @@ fn mini_sat_adds_the_lemmas_of_a_reregistration_in_the_same_update() {
             cnf.ensureLiteral(&r);
             sat.addClause(&SatClause(vec![sLit, !pLit]), false);
         }
-        TNode::null()
+        Node::null()
     })));
     let sat = fixture.sat.clone();
     let mut registrations = 0;
@@ -949,7 +979,7 @@ fn mini_sat_adds_the_lemmas_of_a_reregistration_in_the_same_update() {
 }
 
 #[test]
-fn mini_sat_notifies_the_theories_of_a_restart() {
+fn mini_sat_notifies_the_theory_engine_of_a_restart() {
     let nm = NodeManager::new();
     let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
     let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
@@ -961,19 +991,14 @@ fn mini_sat_notifies_the_theories_of_a_restart() {
         fixture.sat.addClause(&SatClause(clause.to_vec()), false);
     }
     fixture.sat.preferPhase(a);
-    fixture.recorder.events.take();
     let resources = fixture.env.getResourceManager();
 
     let mut budget = 1;
     assert_eq!(fixture.sat.solve_resource(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 1);
-    assert!(
-        fixture
-            .recorder
-            .events
-            .take()
-            .contains(&TheoryEvent::Restart)
-    );
+    // The engine passes a restart on only to the theories whose kinds file
+    // says they want it, which none of builtin, Booleans and UF does, so the
+    // restart shows in the resource only.
     assert_eq!(resources.getResource(Resource::RestartStep), 1);
     fixture.sat.resetTrail();
     assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
@@ -987,13 +1012,15 @@ fn theory_proxy_learns_and_types_the_literals_asserted_at_level_zero() {
     let ctx = fixture.env.getContext();
     let u = nm.mkSort();
     let [x, y, z, v] = ["x", "y", "z", "v"].map(|name| NodeManager::mkDummySkolem(name, &u, None));
-    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &nm.integerType()), None);
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &u), None);
+    // Values of u, which are constants.
+    let value = |i: u64| nm.mkConst(&UninterpretedSortValue::new(&u, &Integer::from(i)));
     let [p, q, r, w, t] = ["p", "q", "r", "w", "t"]
         .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
     let fv = nm.mkNode(Kind::APPLY_UF, (&f, &v));
     let xy = x.eqNode(&y);
     let yz = y.eqNode(&z);
-    let fv3 = fv.eqNode(&nm.mkConstInt(&Rational::from(3)));
+    let fv3 = fv.eqNode(&value(3));
     let assertions = [
         nm.mkNode(Kind::OR, (&xy, &p)),
         q.clone(),
@@ -1015,7 +1042,7 @@ fn theory_proxy_learns_and_types_the_literals_asserted_at_level_zero() {
     let xz = x.eqNode(&z);
     fixture.enqueue(&xz, false);
     // An internal atom that gives a constant to a term of the input.
-    let fv5 = fv.eqNode(&nm.mkConstInt(&Rational::from(5)));
+    let fv5 = fv.eqNode(&value(5));
     fixture.enqueue(&fv5, false);
     // Any other internal literal.
     fixture.enqueue(&w, true);
@@ -1330,31 +1357,43 @@ fn the_prop_engine_checks_satisfiability() {
         fixture.recorder.events.take().last(),
         Some(&TheoryEvent::Postsolve(SAT_VALUE_FALSE))
     );
-    // ... unless a theory marks the refutation unsound.
+    // ... unless the refutation is marked unsound, which lasts for the user
+    // scope.
     fixture
-        .recorder
-        .refutationUnsound
-        .set(IncompleteId::QUANTIFIERS);
+        .engine
+        .setRefutationUnsound(IncompleteId::QUANTIFIERS);
     let result = pe.checkSat();
     assert_eq!(result.getStatus(), Status::UNKNOWN);
     assert_eq!(
         result.getUnknownExplanation(),
         UnknownExplanation::INCOMPLETE
     );
-    fixture.recorder.refutationUnsound.set(IncompleteId::NONE);
     pe.resetTrail();
     pe.pop();
     user.pop();
 
-    // A model that a theory marks unsound is "unknown".
-    fixture.recorder.modelUnsound.set(IncompleteId::ARITH_NL);
+    // A model that a theory marks unsound in a full check is "unknown". It
+    // is so in the SAT context, here that of a user scope.
+    user.push();
+    pe.push();
+    fixture
+        .recorder
+        .checkHook
+        .replace(Some(Box::new(|out, effort| {
+            if effort == EFFORT_FULL {
+                out.setModelUnsound(IncompleteId::ARITH_NL);
+            }
+        })));
     let result = pe.checkSat();
     assert_eq!(result.getStatus(), Status::UNKNOWN);
     assert_eq!(
         result.getUnknownExplanation(),
         UnknownExplanation::INCOMPLETE
     );
-    fixture.recorder.modelUnsound.set(IncompleteId::NONE);
+    fixture.recorder.checkHook.take();
+    pe.resetTrail();
+    pe.pop();
+    user.pop();
     assert_eq!(pe.checkSat().getStatus(), Status::SAT);
     pe.resetTrail();
 
@@ -1402,7 +1441,8 @@ fn the_prop_engine_preprocesses_terms_and_asserts_skolem_definitions() {
     user.push();
     ctx.push();
     let [c, d] = ["c", "d"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
-    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.integerType(), None));
+    let u = nm.mkSort();
+    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &u, None));
     // (= (ite c (ite d a b) b) a)
     let inner = nm.mkNode(Kind::ITE, (&d, &a, &b));
     let outer = nm.mkNode(Kind::ITE, (&c, &inner, &b));

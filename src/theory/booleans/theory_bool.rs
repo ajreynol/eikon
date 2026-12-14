@@ -11,6 +11,7 @@ use crate::theory::booleans::proof_checker::BoolProofRuleChecker;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use crate::theory::output_channel::OutputChannel;
 use crate::theory::theory::{Theory, Theory_data, Theory_ppAssert};
+use crate::theory::theory_engine::TheoryClass;
 use crate::theory::theory_id::THEORY_BOOL;
 use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
@@ -33,6 +34,13 @@ impl TheoryBool {
             d_checker: Rc::new(BoolProofRuleChecker::new(&nm)),
             base,
         })
+    }
+}
+
+/// eikon: the constructor that `TheoryEngine::addTheory` calls.
+impl TheoryClass for TheoryBool {
+    fn new(env: &Rc<Env>, out: &Rc<dyn OutputChannel>, valuation: Valuation) -> Rc<Self> {
+        TheoryBool::new(env, out, valuation)
     }
 }
 

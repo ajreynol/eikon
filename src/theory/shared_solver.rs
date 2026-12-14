@@ -191,7 +191,7 @@ pub trait SharedSolver {
 pub struct SharedSolver_data {
     pub(crate) base: EnvObj,
     /// Reference to the theory engine
-    pub(crate) d_te: Weak<dyn TheoryEngine>,
+    pub(crate) d_te: Weak<TheoryEngine>,
     /// Logic info of theory engine (cached)
     pub(crate) d_logicInfo: Rc<LogicInfo>,
     /// The database of shared terms.
@@ -211,7 +211,7 @@ impl SharedSolver_data {
     // In distributed equality engine management, shared terms database also
     // maintains an equality engine. In central equality engine management,
     // it does not.
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>) -> Self {
         let base = EnvObj::new(env);
         let d_logicInfo = base.logicInfo();
         let d_sharedTerms = SharedTermsDatabase::new(env, te);
@@ -233,7 +233,7 @@ impl SharedSolver_data {
         }
     }
 
-    pub(crate) fn te(&self) -> Rc<dyn TheoryEngine> {
+    pub(crate) fn te(&self) -> Rc<TheoryEngine> {
         self.d_te.get()
     }
 

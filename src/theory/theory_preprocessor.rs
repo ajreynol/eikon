@@ -51,7 +51,7 @@ type TppCache = CDInsertHashMap<(Node, u32), Node>;
 pub struct TheoryPreprocessor {
     base: EnvObj,
     /// Reference to owning theory engine
-    d_engine: Weak<dyn TheoryEngine>,
+    d_engine: Weak<TheoryEngine>,
     /// term formula removal cache
     ///
     /// This stores the results of theory preprocessing using the
@@ -81,7 +81,7 @@ pub struct TheoryPreprocessor {
 
 impl TheoryPreprocessor {
     /// Constructs a theory preprocessor
-    pub fn new(env: &Rc<Env>, engine: &Weak<dyn TheoryEngine>) -> Self {
+    pub fn new(env: &Rc<Env>, engine: &Weak<TheoryEngine>) -> Self {
         let base = EnvObj::new(env);
         let d_rtfc = Rc::new(RtfTermContext);
         let mut tpp = TheoryPreprocessor {
@@ -577,7 +577,7 @@ impl TheoryPreprocessor {
             );
     }
 
-    fn engine(&self) -> Rc<dyn TheoryEngine> {
+    fn engine(&self) -> Rc<TheoryEngine> {
         self.d_engine
             .upgrade()
             .expect("the theory engine must outlive its preprocessor")

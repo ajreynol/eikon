@@ -12,6 +12,7 @@ use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use crate::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use crate::theory::output_channel::OutputChannel;
 use crate::theory::theory::{Theory, Theory_data};
+use crate::theory::theory_engine::TheoryClass;
 use crate::theory::theory_id::THEORY_BUILTIN;
 use crate::theory::theory_inference_manager::{
     TheoryInferenceManager, TheoryInferenceManager_data,
@@ -68,6 +69,13 @@ impl TheoryBuiltin {
                 d_im,
             }
         })
+    }
+}
+
+/// eikon: the constructor that `TheoryEngine::addTheory` calls.
+impl TheoryClass for TheoryBuiltin {
+    fn new(env: &Rc<Env>, out: &Rc<dyn OutputChannel>, valuation: Valuation) -> Rc<Self> {
+        TheoryBuiltin::new(env, out, valuation)
     }
 }
 

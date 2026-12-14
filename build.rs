@@ -297,4 +297,12 @@ fn main() {
         "src/theory/type_enumerator_template.rs",
         "src/theory/type_enumerator.rs",
     );
+    generate(
+        &python,
+        &root,
+        &out,
+        "src/theory/mktheorytraits.py",
+        "src/theory/theory_traits_template.rs",
+        "src/theory/theory_traits.rs",
+    );
 }

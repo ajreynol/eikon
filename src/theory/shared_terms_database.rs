@@ -109,7 +109,7 @@ pub struct SharedTermsDatabase {
     /// The notify class for d_equalityEngine
     d_EENotify: Rc<EENotifyClass>,
     /// Theory engine
-    d_theoryEngine: Weak<dyn TheoryEngine>,
+    d_theoryEngine: Weak<TheoryEngine>,
     /// Are we in conflict
     d_inConflict: CDO<bool>,
     /// Conflicting terms, if any
@@ -129,7 +129,7 @@ pub struct SharedTermsDatabase {
 
 impl SharedTermsDatabase {
     /// @param theoryEngine The parent theory engine
-    pub fn new(env: &Rc<Env>, theoryEngine: &Rc<dyn TheoryEngine>) -> Rc<Self> {
+    pub fn new(env: &Rc<Env>, theoryEngine: &Rc<TheoryEngine>) -> Rc<Self> {
         Rc::new_cyclic(|this: &Weak<SharedTermsDatabase>| {
             let base = EnvObj::new(env);
             let context = env.getContext();
@@ -164,7 +164,7 @@ impl SharedTermsDatabase {
         })
     }
 
-    fn theoryEngine(&self) -> Rc<dyn TheoryEngine> {
+    fn theoryEngine(&self) -> Rc<TheoryEngine> {
         self.d_theoryEngine.get()
     }
 

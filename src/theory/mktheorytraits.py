@@ -13,10 +13,12 @@
 # and fills a Rust template (type_enumerator_template.rs), so the strings it
 # emits are Rust; the class names the kinds files give in C++ are translated
 # by rust_expr.py. Rust names items by path, so the headers are not
-# included. Not yet ported: what fills theory_traits_template.h
-# (`generate_code_for_theory`, `generate_code_for_rewriter`,
-# `generate_code_for_theory_includes` and their patterns), which waits for
-# the theory engine.
+# included. It also fills theory_traits_template.rs, the same way.
+#
+# A theory whose class eikon has not yet ported (NOT_YET_PORTED) is still
+# listed in TheoryTraits, but TheoryConstructor leaves its slot in the theory
+# engine empty, with cvc5's call in a comment; the engine stops with
+# Unimplemented! if the logic enables it.
 ##
 import argparse
 import re
@@ -34,6 +36,13 @@ try:
 except ImportError:
     import tomli as tomllib
 
+# eikon: the theories whose class is not yet ported. Remove a theory from
+# here when its class is ported.
+NOT_YET_PORTED = {
+    "THEORY_ARITH", "THEORY_BV", "THEORY_ARRAYS", "THEORY_DATATYPES",
+    "THEORY_SETS", "THEORY_STRINGS", "THEORY_QUANTIFIERS"
+}
+
 
 class CodeGenerator:
 
@@ -41,6 +50,9 @@ class CodeGenerator:
                  input_command):
         self.template_data = ""
         self.input_command = input_command
+        self.theory_includes = "\n"
+        self.theory_traits = ""
+        self.theory_constructors = ""
         self.type_enumerator_includes = "\n"
         self.type_kinds = ""
         self.type_constants = ""
@@ -53,6 +65,9 @@ class CodeGenerator:
         self.copyright_replacement_pattern = b'${copyright}'
         self.generation_command_replacement_pattern = b'${generation_command}'
         self.template_file_path_replacement_pattern = b'${template_file_path}'
+        self.theory_includes_replacement_pattern = b'${theory_includes}'
+        self.theory_traits_replacement_pattern = b'${theory_traits}'
+        self.theory_constructors_replacement_pattern = b'${theory_constructors}'
         self.type_enumerator_includes_replacement_pattern = b'${type_enumerator_includes}'
         self.mk_type_enumerator_type_constant_cases_replacement_pattern = b'${mk_type_enumerator_type_constant_cases}'
         self.mk_type_enumerator_cases_replacement_pattern = b'${mk_type_enumerator_cases}'
@@ -147,7 +162,77 @@ class CodeGenerator:
                 self.register_enumerator(kind["enumerator"], kind_name,
                                          theory_id, filename)
 
+    def generate_code_for_theory(self, theory, rewriter):
+        self.generate_code_for_theory_includes(theory["base_class_header"])
+        self.generate_code_for_rewriter(rewriter)
+
+        rewriter_class = rust_path(rewriter["class"])
+
+        theory_id = theory["id"]
+        properties = theory["properties"]
+        # eikon: the class by the path of its header's module, as the theory
+        # modules do not export their classes.
+        module = theory["base_class_header"][:-len(".h")].replace("/", "::")
+        theory_class = f"crate::{module}::{theory['base_class'].split('::')[-1]}"
+
+        if theory_id in NOT_YET_PORTED:
+            self.theory_constructors += f"""
+      {theory_id} => {{
+        // eikon: not yet ported, so its slot stays empty:
+        // engine.addTheory::<{theory_class}>({theory_id});
+        return;
+      }}
+        """
+        else:
+            self.theory_constructors += f"""
+      {theory_id} => {{
+        engine.addTheory::<{theory_class}>({theory_id});
+        return;
+      }}
+        """
+
+        theory_stable_infinite = 'true' if 'stable-infinite' in properties else 'false'
+        theory_finite = 'true' if 'finite' in properties else 'false'
+        theory_polite = 'true' if 'polite' in properties else 'false'
+        theory_parametric = 'true' if 'parametric' in properties else 'false'
+        theory_has_check = 'true' if 'check' in properties else 'false'
+        theory_has_propagate = 'true' if 'propagate' in properties else 'false'
+        theory_has_ppStaticLearn = 'true' if 'ppStaticLearn' in properties else 'false'
+        theory_has_notifyRestart = 'true' if 'notifyRestart' in properties else 'false'
+        theory_has_presolve = 'true' if 'presolve' in properties else 'false'
+
+        self.theory_traits += f"""
+impl TheoryTraits<{{ {theory_id}.0 }}> {{
+    // type theory_class = {theory_class};
+    // type rewriter_class = {rewriter_class};
+
+    pub const isStableInfinite: bool = {theory_stable_infinite};
+    pub const isFinite: bool = {theory_finite};
+    pub const isPolite: bool = {theory_polite};
+    pub const isParametric: bool = {theory_parametric};
+
+    pub const hasCheck: bool = {theory_has_check};
+    pub const hasPropagate: bool = {theory_has_propagate};
+    pub const hasPpStaticLearn: bool = {theory_has_ppStaticLearn};
+    pub const hasNotifyRestart: bool = {theory_has_notifyRestart};
+    pub const hasPresolve: bool = {theory_has_presolve};
+}}/* struct TheoryTraits<{theory_id}> */
+"""
+
+    def generate_code_for_rewriter(self, rewriter):
+        self.generate_code_for_theory_includes(rewriter["header"])
+
+    def generate_code_for_theory_includes(self, theory_include):
+        # eikon: Rust names the class by path, so the header is not included.
+        pass
+
     def fill_template_data(self):
+        self.fill_template(self.theory_includes_replacement_pattern,
+                           self.theory_includes)
+        self.fill_template(self.theory_traits_replacement_pattern,
+                           self.theory_traits)
+        self.fill_template(self.theory_constructors_replacement_pattern,
+                           self.theory_constructors)
         self.fill_template(self.type_enumerator_includes_replacement_pattern,
                            self.type_enumerator_includes)
         self.fill_template(
@@ -208,8 +293,7 @@ def mktheorytraits_main():
                 rewriter = kinds_data["rewriter"]
                 kinds = kinds_data["kinds"]
 
-                # eikon: `cg.generate_code_for_theory(theory, rewriter)`
-                # waits (above).
+                cg.generate_code_for_theory(theory, rewriter)
                 cg.register_kinds(kinds, theory["id"], filename)
         except Exception as e:
             print(f"Could not parse file {filename}")

@@ -197,7 +197,7 @@ pub trait ModelManager {
 pub struct ModelManager_data {
     pub(crate) base: EnvObj,
     /// Reference to the theory engine
-    pub(crate) d_te: Weak<dyn TheoryEngine>,
+    pub(crate) d_te: Weak<TheoryEngine>,
     /// The equality engine manager
     pub(crate) d_eem: Weak<dyn EqEngineManager>,
     /// A dummy context for the model equality engine, so we can clear it
@@ -220,7 +220,7 @@ pub struct ModelManager_data {
 }
 
 impl ModelManager_data {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, eem: &Rc<dyn EqEngineManager>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, eem: &Rc<dyn EqEngineManager>) -> Self {
         let base = EnvObj::new(env);
         let assignFunctionValues = base.options().borrow().theory().assignFunctionValues;
         let d_model: Rc<dyn TheoryModel> = Rc::new(TheoryModel_data::new(
@@ -243,7 +243,7 @@ impl ModelManager_data {
         }
     }
 
-    pub(crate) fn te(&self) -> Rc<dyn TheoryEngine> {
+    pub(crate) fn te(&self) -> Rc<TheoryEngine> {
         self.d_te.get()
     }
 

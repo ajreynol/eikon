@@ -768,10 +768,7 @@ pub trait TheoryEngineModelBuilder {
         }
 
         // modelBuilder-specific initialization
-        if !self.processBuildModel(tm) {
-            return false;
-        }
-        true
+        self.processBuildModel(tm)
     }
 
     /// postprocess model
@@ -942,6 +939,7 @@ pub trait TheoryEngineModelBuilder {
     /// - applications of array select,
     /// - applications of datatype selectors,
     /// - applications of uninterpreted functions.
+    ///
     /// Assignable terms must be first-order, that is, all instances of the above
     /// terms are not assignable if they have a higher-order (function) type.
     fn isAssignable(&self, n: &TNode) -> bool {

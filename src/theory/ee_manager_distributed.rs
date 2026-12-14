@@ -40,7 +40,7 @@ pub struct EqEngineManagerDistributed {
 }
 
 impl EqEngineManagerDistributed {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, shs: &Rc<dyn SharedSolver>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, shs: &Rc<dyn SharedSolver>) -> Self {
         Self {
             base: EqEngineManager_data::new(env, te, shs),
             d_masterEqualityEngine: RefCell::new(None),

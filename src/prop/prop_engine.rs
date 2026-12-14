@@ -71,7 +71,7 @@ pub struct PropEngine {
     /// The theory engine we will be using. cvc5 reads it only to make the
     /// theory proxy.
     #[allow(dead_code)]
-    d_theoryEngine: Weak<dyn TheoryEngine>,
+    d_theoryEngine: Weak<TheoryEngine>,
     /// The skolem definition manager. Owned here; the theory proxy points at
     /// it with a `Weak`.
     #[allow(dead_code)]
@@ -120,7 +120,7 @@ impl Drop for ScopedBool<'_> {
 
 impl PropEngine {
     /// Create a PropEngine with a particular decision and theory engine.
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>) -> Rc<PropEngine> {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>) -> Rc<PropEngine> {
         Rc::new_cyclic(|this: &Weak<PropEngine>| {
             let base = EnvObj::new(env);
             let userContext = base.userContext();

@@ -126,7 +126,7 @@ pub struct CombinationEngine_data {
     #[allow(dead_code)]
     pub(crate) base: EnvObj,
     /// Reference to the theory engine
-    pub(crate) d_te: Weak<dyn TheoryEngine>,
+    pub(crate) d_te: Weak<TheoryEngine>,
     /// Valuation for the engine
     pub(crate) d_valuation: Valuation,
     /// List of parametric theories of theory engine
@@ -146,7 +146,7 @@ pub struct CombinationEngine_data {
 }
 
 impl CombinationEngine_data {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, paraTheories: &[Rc<dyn Theory>]) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, paraTheories: &[Rc<dyn Theory>]) -> Self {
         let base = EnvObj::new(env);
         let d_cmbsPg = if env.isTheoryProofProducing() {
             Some(Rc::new(EagerProofGenerator::new(

@@ -50,7 +50,7 @@ type NodeSet = CDHashSet<Node>;
 pub struct ZeroLevelLearner {
     base: EnvObj,
     /// The theory engine we are using
-    d_theoryEngine: Weak<dyn TheoryEngine>,
+    d_theoryEngine: Weak<TheoryEngine>,
     /// Set of literals that hold at level 0
     d_levelZeroAsserts: NodeSet,
     /// What we have learned
@@ -72,7 +72,7 @@ pub struct ZeroLevelLearner {
 }
 
 impl ZeroLevelLearner {
-    pub fn new(env: &Rc<Env>, theoryEngine: &Weak<dyn TheoryEngine>) -> ZeroLevelLearner {
+    pub fn new(env: &Rc<Env>, theoryEngine: &Weak<TheoryEngine>) -> ZeroLevelLearner {
         let base = EnvObj::new(env);
         let userContext = base.userContext();
         ZeroLevelLearner {
@@ -333,7 +333,7 @@ impl ZeroLevelLearner {
         false
     }
 
-    fn theoryEngine(&self) -> Rc<dyn TheoryEngine> {
+    fn theoryEngine(&self) -> Rc<TheoryEngine> {
         self.d_theoryEngine
             .upgrade()
             .expect("the theory engine must outlive the zero-level learner")

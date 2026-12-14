@@ -26,7 +26,7 @@ pub struct ModelManagerDistributed {
 }
 
 impl ModelManagerDistributed {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, eem: &Rc<dyn EqEngineManager>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, eem: &Rc<dyn EqEngineManager>) -> Self {
         Self {
             base: ModelManager_data::new(env, te, eem),
         }
@@ -105,20 +105,13 @@ impl ModelManager for ModelManagerDistributed {
             }
         }
 
-        if !self.collectModelBooleanVariables() {
-            return false;
-        }
-
-        true
+        self.collectModelBooleanVariables()
     }
 
     /// Assign values to all equivalence classes in the equality engine of the
     /// model, return true if successful.
     fn finishBuildModel(&self) -> bool {
         // do not use relevant terms
-        if !self.base.modelBuilder().buildModel(&*self.base.d_model) {
-            return false;
-        }
-        true
+        self.base.modelBuilder().buildModel(&*self.base.d_model)
     }
 }

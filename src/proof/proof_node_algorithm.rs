@@ -174,8 +174,8 @@ pub fn proveCong(env: &Env, cdp: &CDProof, n: &Node, premises: &[Node]) -> Node 
         offset = 1;
     }
     // add REFL if a premise is not provided
-    for i in 0..cpremises.len() {
-        if cpremises[i].isNull() {
+    for (i, premise) in cpremises.iter_mut().enumerate() {
+        if premise.isNull() {
             let ii = i + offset;
             let refl = n[ii].eqNode(&n[ii]);
             cdp.addStep(
@@ -186,7 +186,7 @@ pub fn proveCong(env: &Env, cdp: &CDProof, n: &Node, premises: &[Node]) -> Node 
                 false,
                 CDPOverwrite::ASSUME_ONLY,
             );
-            cpremises[i] = refl;
+            *premise = refl;
         }
     }
     let pc = env

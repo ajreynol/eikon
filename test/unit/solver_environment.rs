@@ -18,8 +18,6 @@ use eikon::proof::proof_node_updater::{ProofNodeUpdater, ProofNodeUpdaterCallbac
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::prop::proof_post_processor::ProofPostprocess;
-use eikon::prop::registrar::Registrar;
-use eikon::prop::sat_solver_types::SatValue;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
@@ -31,19 +29,16 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
-use eikon::theory::incomplete_id::IncompleteId;
 use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
-use eikon::theory::skolem_lemma::SkolemLemma;
-use eikon::theory::theory::Effort;
 use eikon::theory::theory_engine::TheoryEngine;
+use eikon::theory::theory_id::{THEORY_FIRST, THEORY_LAST, TheoryId};
 use eikon::theory::theory_preprocessor::TheoryPreprocessor;
-use eikon::theory::trust_substitutions::TrustSubstitutionMap;
+use eikon::theory::theory_traits::TheoryConstructor;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
 use eikon::{
     AnnotationId, ArrayStoreAll, Kind, LogicInfo, Node, NodeManager, Options, ProofRule, Rational,
-    TNode,
 };
 
 #[test]
@@ -742,149 +737,6 @@ fn term_formula_removal_proves_rewrites_and_nested_skolem_lemmas() {
     assert_eq!(repeated.len(), 2);
 }
 
-/// A theory engine whose theories rewrite nothing when preprocessing, which
-/// is all the theory preprocessor asks of it.
-struct NoPpRewrite;
-
-impl Registrar for NoPpRewrite {
-    fn notifySatLiteral(&self, _n: &Node) {}
-}
-
-impl TheoryEngine for NoPpRewrite {
-    fn ppRewrite(&self, _term: &TNode, _lems: &mut Vec<SkolemLemma>) -> TrustNode {
-        TrustNode::null()
-    }
-    fn notifyPreprocessedAssertions(&self, _assertions: &[Node]) {
-        unimplemented!()
-    }
-    fn solve(&self, _tliteral: &TrustNode, _substitutionOut: &TrustSubstitutionMap) -> bool {
-        unimplemented!()
-    }
-    fn assertFact(&self, _literal: &TNode) {
-        unimplemented!()
-    }
-    fn check(&self, _effort: Effort) {
-        unimplemented!()
-    }
-    fn getPropagatedLiterals(&self, _output: &mut Vec<TNode>) {
-        unimplemented!()
-    }
-    fn getExplanation(&self, _literal: &TNode) -> TrustNode {
-        unimplemented!()
-    }
-    fn getNextDecisionRequest(&self) -> TNode {
-        unimplemented!()
-    }
-    fn needCheck(&self) -> bool {
-        unimplemented!()
-    }
-    fn notifyRestart(&self) {
-        unimplemented!()
-    }
-    fn presolve(&self) -> bool {
-        unimplemented!()
-    }
-    fn postsolve(&self, _result: SatValue) {
-        unimplemented!()
-    }
-    fn isModelUnsound(&self) -> bool {
-        unimplemented!()
-    }
-    fn isRefutationUnsound(&self) -> bool {
-        unimplemented!()
-    }
-    fn getModelUnsoundId(&self) -> IncompleteId {
-        unimplemented!()
-    }
-    fn getRefutationUnsoundId(&self) -> IncompleteId {
-        unimplemented!()
-    }
-    fn spendResource(&self, _r: eikon::util::resource_manager::Resource) {
-        unimplemented!()
-    }
-    fn getPropEngine(&self) -> Rc<eikon::prop::prop_engine::PropEngine> {
-        unimplemented!()
-    }
-    fn getModel(&self) -> Option<Rc<dyn eikon::theory::theory_model::TheoryModel>> {
-        unimplemented!()
-    }
-    fn theoryOf_id(
-        &self,
-        _theoryId: eikon::theory::theory_id::TheoryId,
-    ) -> Option<Rc<dyn eikon::theory::theory::Theory>> {
-        unimplemented!()
-    }
-    fn isTheoryEnabled(&self, _theoryId: eikon::theory::theory_id::TheoryId) -> bool {
-        unimplemented!()
-    }
-    fn assertToTheory(
-        &self,
-        _assertion: &TNode,
-        _originalAssertion: &TNode,
-        _toTheoryId: eikon::theory::theory_id::TheoryId,
-        _fromTheoryId: eikon::theory::theory_id::TheoryId,
-    ) {
-        unimplemented!()
-    }
-    fn isRelevant(&self, _lit: &Node) -> bool {
-        unimplemented!()
-    }
-    fn isLegalElimination(&self, _x: &TNode, _val: &TNode) -> bool {
-        unimplemented!()
-    }
-    fn hasSatValue(&self, _n: &TNode, _value: Option<&mut bool>) -> bool {
-        unimplemented!()
-    }
-    fn getEqualityStatus(
-        &self,
-        _a: &TNode,
-        _b: &TNode,
-    ) -> eikon::theory::valuation::EqualityStatus {
-        unimplemented!()
-    }
-    fn getCandidateModelValue(&self, _var: &TNode) -> Node {
-        unimplemented!()
-    }
-    fn entailmentCheck(&self, _mode: eikon::options::TheoryOfMode, _lit: &TNode) -> (bool, Node) {
-        unimplemented!()
-    }
-    fn conflict(
-        &self,
-        _conflict: &TrustNode,
-        _id: eikon::theory::inference_id::InferenceId,
-        _theoryId: eikon::theory::TheoryId,
-    ) {
-        unimplemented!()
-    }
-    fn setModelUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
-        unimplemented!()
-    }
-    fn setRefutationUnsound_theory(&self, _theory: eikon::theory::TheoryId, _id: IncompleteId) {
-        unimplemented!()
-    }
-    fn propagate(&self, _literal: &TNode, _theory: eikon::theory::TheoryId) -> bool {
-        unimplemented!()
-    }
-    fn lemma(
-        &self,
-        _node: &TrustNode,
-        _id: eikon::theory::inference_id::InferenceId,
-        _p: eikon::theory::lemma_property::LemmaProperty,
-        _from: Option<eikon::theory::TheoryId>,
-    ) {
-        unimplemented!()
-    }
-    fn ensureLemmaAtoms(&self, _n: &TNode, _atomsTo: eikon::theory::TheoryId) {
-        unimplemented!()
-    }
-    fn d_interrupted(&self) -> bool {
-        unimplemented!()
-    }
-    fn set_d_outputChannelUsed(&self, _used: bool) {
-        unimplemented!()
-    }
-}
-
 #[test]
 fn theory_preprocessing_removes_term_formulas_and_proves_its_rewrites() {
     let nm = NodeManager::new();
@@ -903,7 +755,13 @@ fn theory_preprocessing_removes_term_formulas_and_proves_its_rewrites() {
             rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
             (env, None)
         };
-        let engine: Rc<dyn TheoryEngine> = Rc::new(NoPpRewrite);
+        // The theory engine, with its theories, as the SMT solver adds them,
+        // for a logic set and locked.
+        env.setLogicInfo(LogicInfo::fromLogicString("QF_UF"));
+        let engine = TheoryEngine::new(&env);
+        for id in THEORY_FIRST.0..THEORY_LAST.0 {
+            TheoryConstructor::addTheory(&engine, TheoryId(id));
+        }
         let tpp = TheoryPreprocessor::new(&env, &Rc::downgrade(&engine));
         let sort = nm.mkSort();
         let [a, b, c] = ["a", "b", "c"].map(|name| NodeManager::mkDummySkolem(name, &sort, None));

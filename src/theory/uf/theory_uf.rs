@@ -53,6 +53,7 @@ use crate::theory::ee_setup_info::EeSetupInfo;
 use crate::theory::output_channel::OutputChannel;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory::{Effort, Theory, Theory_data};
+use crate::theory::theory_engine::TheoryClass;
 use crate::theory::theory_eq_notify::TheoryEqNotifyClass;
 use crate::theory::theory_id::{THEORY_UF, TheoryId};
 use crate::theory::theory_inference_manager::{
@@ -222,6 +223,13 @@ impl TheoryUF {
         let ret = tn.getArgTypes().iter().any(TypeNode::isFunction);
         self.d_isHoType.borrow_mut().insert(tn.clone(), ret);
         ret
+    }
+}
+
+/// eikon: the constructor that `TheoryEngine::addTheory` calls.
+impl TheoryClass for TheoryUF {
+    fn new(env: &Rc<Env>, out: &Rc<dyn OutputChannel>, valuation: Valuation) -> Rc<Self> {
+        TheoryUF::new(env, out, valuation, None)
     }
 }
 

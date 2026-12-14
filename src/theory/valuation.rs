@@ -74,18 +74,18 @@ pub fn equalityStatusCompatible(s1: EqualityStatus, s2: EqualityStatus) -> bool 
 /// `Weak` here, `None` for null.
 #[derive(Clone)]
 pub struct Valuation {
-    d_engine: Option<Weak<dyn TheoryEngine>>,
+    d_engine: Option<Weak<TheoryEngine>>,
 }
 
 impl Valuation {
-    pub fn new(engine: Option<&Rc<dyn TheoryEngine>>) -> Self {
+    pub fn new(engine: Option<&Rc<TheoryEngine>>) -> Self {
         Self {
             d_engine: engine.map(Rc::downgrade),
         }
     }
 
     /// The theory engine, which must exist.
-    fn engine(&self) -> Rc<dyn TheoryEngine> {
+    fn engine(&self) -> Rc<TheoryEngine> {
         Assert!(self.d_engine.is_some());
         self.d_engine
             .as_ref()
@@ -152,7 +152,7 @@ impl Valuation {
     pub fn getModel(&self) -> Option<Rc<dyn TheoryModel>> {
         // no theory engine, thus we don't have a model object
         self.d_engine.as_ref()?;
-        self.engine().getModel()
+        Some(self.engine().getModel())
     }
 
     /// Set that k is an unevaluated kind in the TheoryModel, if it exists.

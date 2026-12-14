@@ -21,7 +21,7 @@ pub struct SharedSolverDistributed {
 }
 
 impl SharedSolverDistributed {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>) -> Self {
         Self {
             base: SharedSolver_data::new(env, te),
         }

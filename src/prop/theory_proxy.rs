@@ -54,7 +54,7 @@ pub struct TheoryProxy {
     d_cnfStream: OnceCell<Weak<CnfStream>>,
     d_decisionEngine: OnceCell<Rc<dyn DecisionEngine>>,
     d_dmTrackActiveSkDefs: Cell<bool>,
-    d_theoryEngine: Weak<dyn TheoryEngine>,
+    d_theoryEngine: Weak<TheoryEngine>,
     /// Queue of asserted facts and their decision level.
     d_queue: CDQueue<(Node, i32)>,
     /// The theory preprocessor
@@ -70,10 +70,9 @@ impl TheoryProxy {
     pub fn new(
         env: &Rc<Env>,
         propEngine: &Weak<PropEngine>,
-        theoryEngine: &Rc<dyn TheoryEngine>,
+        theoryEngine: &Rc<TheoryEngine>,
         skdm: &Rc<SkolemDefManager>,
     ) -> Rc<Self> {
-        let registrar: Rc<dyn Registrar> = theoryEngine.clone();
         let base = EnvObj::new(env);
         // The deep restart, partitions and lemma inprocessing, which also
         // track the zero level, are expert.
@@ -92,7 +91,7 @@ impl TheoryProxy {
             d_theoryEngine,
             d_skdm: Rc::downgrade(skdm),
             d_zll,
-            d_prr: TheoryPreregistrar::new(env, &registrar),
+            d_prr: TheoryPreregistrar::new(env, theoryEngine),
             d_activatedSkDefs: Cell::new(false),
         })
     }
@@ -372,7 +371,7 @@ impl TheoryProxy {
             .expect("the prop engine must outlive its theory proxy")
     }
 
-    fn theoryEngine(&self) -> Rc<dyn TheoryEngine> {
+    fn theoryEngine(&self) -> Rc<TheoryEngine> {
         self.d_theoryEngine
             .upgrade()
             .expect("the theory engine must outlive the theory proxy")

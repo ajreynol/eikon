@@ -2408,13 +2408,38 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   Claude, 2026-12-14;
   [src/theory/output_channel.rs](../src/theory/output_channel.rs)).
 - A class whose port is partial while code already ported keeps pointers to
-  it (`TheoryEngine`) is a trait of its name with the methods that code
-  calls, reached as `dyn TheoryEngine`. A friend's read or write of one of
-  its private members is a method named for the member (`d_interrupted()`,
-  `set_d_outputChannelUsed(used)`). When the class is ported, the trait
+  it is a trait of its name with the methods that code calls, reached as
+  `dyn <Class>`. A friend's read or write of one of its private members is
+  a method named for the member. When the class is ported, the trait
   becomes the struct, and the tests that implement the trait with a mock are
   rewritten with dummy theories, as cvc5's test_smt.h does (decided by
-  Claude, 2026-12-14;
+  Claude, 2026-12-14). `TheoryEngine` was such a trait until its port; its
+  friends now reach its members, which are `pub(crate)`, as any friend
+  does. The prop tests run the real engine, with dummy theories in the
+  slots of the Booleans and UF that record what they are told, a
+  `TheoryEngineModule` that records the facts, checks, presolves and
+  postsolves, and a decision strategy that asks for what a test scripts
+  ([test/unit/prop/theory_proxy.rs](../test/unit/prop/theory_proxy.rs)).
+- A class template specialised for each value of an enum
+  (`TheoryTraits<THEORY_UF>`, which mktheorytraits.py generates) is a unit
+  struct with the value's integer as a const generic,
+  `TheoryTraits<const THEORY_ID: u32>`, and each specialisation an inherent
+  `impl TheoryTraits<{ THEORY_UF.0 }>`, whose `static const bool` members
+  are associated constants. Its `typedef`s stay as comments: an inherent
+  impl cannot have an associated type on stable Rust, and nothing reads
+  them. A macro that is defined anew before each expansion of another macro
+  that uses it (`CVC5_FOR_EACH_THEORY_STATEMENT` in `CVC5_FOR_EACH_THEORY`)
+  is a local `macro_rules!` of its name, and the outer macro takes it by
+  name, `CVC5_FOR_EACH_THEORY!(CVC5_FOR_EACH_THEORY_STATEMENT)`: a
+  `macro_rules!` that another macro expands is resolved where it is
+  written, not where it is expanded. `addTheory`'s template parameter, the
+  class it makes, is bound by a role trait, `TheoryClass`, with the
+  constructor that cvc5 calls. Until every theory is ported,
+  `CVC5_FOR_EACH_THEORY` lists the ported ones, `TheoryConstructor` leaves
+  the slot of another theory empty, and `TheoryEngine::finishInit` stops
+  with `Unimplemented!` if the logic enables one (decided by Claude,
+  2026-12-14;
+  [src/theory/theory_traits_template.rs](../src/theory/theory_traits_template.rs),
   [src/theory/theory_engine.rs](../src/theory/theory_engine.rs)).
 - A member that cvc5 initialises from the object under construction
   (`TheoryInferenceManager::d_out(t.getOutputChannel())`, where `t` is the

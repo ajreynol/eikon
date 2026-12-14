@@ -1,7 +1,6 @@
-//! Port of src/prop/theory_preregistrar.{h,cpp}. The theory engine's
-//! preregistration entry point uses the existing `Registrar` trait. The hooks
-//! that nothing overrides or calls are left out (docs/cvc5-changes.md, "Code
-//! that nothing reaches").
+//! Port of src/prop/theory_preregistrar.{h,cpp}. The hooks that nothing
+//! overrides or calls are left out (docs/cvc5-changes.md, "Code that nothing
+//! reaches").
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -11,16 +10,17 @@ use crate::options::prop_options::PreRegisterMode;
 use crate::prop::registrar::Registrar;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
+use crate::theory::theory_engine::TheoryEngine;
 use crate::{Kind, Node, TNode};
 
 pub struct TheoryPreregistrar {
     base: EnvObj,
-    d_theoryEngine: Weak<dyn Registrar>,
+    d_theoryEngine: Weak<TheoryEngine>,
     d_sat_literals: RefCell<Vec<(Node, u32)>>,
 }
 
 impl TheoryPreregistrar {
-    pub fn new(env: &Rc<Env>, theoryEngine: &Rc<dyn Registrar>) -> Rc<Self> {
+    pub fn new(env: &Rc<Env>, theoryEngine: &Rc<TheoryEngine>) -> Rc<Self> {
         let preregistrar = Rc::new(Self {
             base: EnvObj::new(env),
             d_theoryEngine: Rc::downgrade(theoryEngine),
@@ -49,7 +49,7 @@ impl TheoryPreregistrar {
                 node.clone()
             };
             // Preregistration can allocate more literals at this SAT level.
-            self.theoryEngine().notifySatLiteral(&node);
+            self.theoryEngine().preRegister(&node);
         }
     }
 
@@ -57,7 +57,7 @@ impl TheoryPreregistrar {
     pub fn notifyAsserted(&self, n: &TNode) -> bool {
         if !self.isEager() {
             let atom = if n.getKind() == Kind::NOT { &n[0] } else { n };
-            self.theoryEngine().notifySatLiteral(&Node::from(atom));
+            self.theoryEngine().preRegister(atom);
         }
         true
     }
@@ -66,7 +66,7 @@ impl TheoryPreregistrar {
         self.base.options().borrow().prop().preRegisterMode == PreRegisterMode::EAGER
     }
 
-    fn theoryEngine(&self) -> Rc<dyn Registrar> {
+    fn theoryEngine(&self) -> Rc<TheoryEngine> {
         self.d_theoryEngine
             .upgrade()
             .expect("the theory engine must outlive its preregistrar")
@@ -76,7 +76,7 @@ impl TheoryPreregistrar {
 impl Registrar for TheoryPreregistrar {
     fn notifySatLiteral(&self, n: &Node) {
         if self.isEager() {
-            self.theoryEngine().notifySatLiteral(n);
+            self.theoryEngine().preRegister(n);
             let level = self.base.context().getLevel();
             self.d_sat_literals.borrow_mut().push((n.clone(), level));
         }

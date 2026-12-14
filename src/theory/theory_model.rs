@@ -849,7 +849,9 @@ pub trait TheoryModel {
                     .clone();
                 let cval = self.getCardinality(cc.getType());
                 Assert!(cval > 0);
-                ret = nm.mkConst(&(Integer::from(cval as u64) <= *cc.getUpperBound()));
+                // eikon: `Integer(cval) <= cc.getUpperBound()`, compared
+                // without making the Integer.
+                ret = nm.mkConst(&(*cc.getUpperBound() >= cval as u64));
             }
             // if the value was constant, we return it. If it was non-constant,
             // we only return it if we are an evaluated kind. This can occur if the

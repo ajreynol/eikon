@@ -18,7 +18,7 @@ pub struct CombinationCareGraph {
 }
 
 impl CombinationCareGraph {
-    pub fn new(env: &Rc<Env>, te: &Rc<dyn TheoryEngine>, paraTheories: &[Rc<dyn Theory>]) -> Self {
+    pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, paraTheories: &[Rc<dyn Theory>]) -> Self {
         Self {
             base: CombinationEngine_data::new(env, te, paraTheories),
         }
