@@ -366,7 +366,7 @@ impl ProcessAssertions {
     ) {
         let printDefs = printDefs.unwrap_or(true);
         let printer: Rc<dyn Printer> = <dyn Printer>::getPrinter(os);
-        let pb = PrintBenchmark::new(&self.base.nodeManager(), &printer, None);
+        let pb = PrintBenchmark::new(&self.base.nodeManager(), &printer, None, None);
         let mut assertions: Vec<Node> = Vec::new();
         // Notice that users may define ordinary and recursive functions. The
         // latter get added to the list of assertions as quantified formulas.

@@ -512,6 +512,10 @@ how the comparisons treat them:
   equality involving a defined function. The pinned checker rejects each
   input on the first attempt and accepts it on the second
   ("Illegal assertions can pass a second check").
+- The context manager notifies a user push as a push and a pop as a pop
+  ("The context manager notifies a push as a pop, and a pop as a push").
+  Only the messages of errors that the API's own checks pre-empt differ,
+  so no input shows it.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -1813,7 +1817,10 @@ point to the same object. A global object of cvc5's that holds one
 name; `Warning() << a << b` is `Warning!(a, b)`.
 
 `std::ostream&` is `&mut dyn ostream` everywhere, the type rules' `errOut`
-included. `out << a << b` is `stream!(out, a, b)`, which calls
+included. A function that takes two streams, which a caller may make the
+same (`PrintBenchmark::printDeclarationsFrom(out, out, ...)`), takes the
+second as an `Option<&mut dyn ostream>`, `None` meaning the first, since
+Rust lends one stream mutably only once (decided by Claude, 2026-12-14). `out << a << b` is `stream!(out, a, b)`, which calls
 `StreamOut::stream_out` on each item. Every `Display` type writes its text
 that way. `Node`, `TNode` and `TypeNode` implement `StreamOut` with
 `toStream(out)` and have no `Display`, so what prints them sees the stream's

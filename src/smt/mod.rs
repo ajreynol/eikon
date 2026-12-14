@@ -12,6 +12,7 @@ pub mod preprocessor;
 pub mod print_benchmark;
 pub mod process_assertions;
 pub mod set_defaults;
+pub mod smt_mode;
 pub mod solver_engine_stats;
 pub mod term_formula_removal;
 pub mod witness_form;

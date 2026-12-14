@@ -2,24 +2,29 @@
 //!
 //! Print benchmark utility.
 //!
-//! eikon: without what safe mode cannot reach (docs/porting.md, "Safe mode
+//! eikon: a sort declaration prints the sort as the converter converts it,
+//! where cvc5 converts it and prints the original (docs/cvc5-changes.md,
+//! "Code that nothing reaches", `ctnp`; no converter converts sorts today).
+//! The converter, which cvc5's utility points to without owning, is a
+//! `Weak`. `printDeclarationsFrom` takes the stream for definitions as an
+//! `Option`, `None` meaning the stream for declarations (docs/porting.md,
+//! "Streams").
+//!
+//! Left out, as safe mode cannot reach them (docs/porting.md, "Safe mode
 //! decides the scope"):
-//! - what only the Eunoia proof printer uses, under an expert proof format:
-//!   the node converter (and with it cvc5's unused `ctnp`,
-//!   docs/cvc5-changes.md, "Code that nothing reaches"), and
-//!   `printDeclarationsFrom`'s separate stream for definitions and its
-//!   `skipDefs`;
 //! - recursive function definitions, which safe mode rejects: their
 //!   `forall` definitions, `recDefs` and `toStreamCmdDefineFunctionRec`. A
 //!   `forall` given as a definition is unhandled, as any other form is;
 //! - nullable datatypes, which safe mode rejects.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::attribute;
 use crate::base::ostream::ostream;
+use crate::base::pointer::Pointer;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_algorithm::{getSymbols_visited, getTypes_visited};
+use crate::expr::node_converter::NodeConverter;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
 use crate::options::io_utils;
@@ -44,6 +49,8 @@ pub struct PrintBenchmark {
     d_printer: Rc<dyn Printer>,
     /// True if declarations should be sorted wrt node id.
     d_sorted: bool,
+    /// (Optional) node converter
+    d_converter: Option<Weak<dyn NodeConverter>>,
 }
 
 impl PrintBenchmark {
@@ -51,22 +58,40 @@ impl PrintBenchmark {
     /// @param nm     The associated node manager.
     /// @param p      The associated printer.
     /// @param sorted True if declarations should be sorted wrt node id.
-    pub fn new(nm: &Rc<NodeManager>, p: &Rc<dyn Printer>, sorted: Option<bool>) -> Self {
+    /// @param c      The (optional) node converter.
+    pub fn new(
+        nm: &Rc<NodeManager>,
+        p: &Rc<dyn Printer>,
+        sorted: Option<bool>,
+        c: Option<&Rc<dyn NodeConverter>>,
+    ) -> Self {
         Self {
             d_nm: nm.clone(),
             d_printer: p.clone(),
             d_sorted: sorted.unwrap_or(true),
+            d_converter: c.map(Rc::downgrade),
         }
     }
 
     /// Print the declarations and definitions from a set of definitions and
     /// terms.
     ///
-    /// @param out The output stream to print the declarations and
-    /// definitions on
+    /// @param outDecl The output stream to print the declarations on
+    /// @param outDef The output stream to print the definitions on, `None`
+    /// for outDecl.
     /// @param def The definitions to print.
     /// @param term The terms to print declarations and definitions from.
-    pub fn printDeclarationsFrom(&self, out: &mut dyn ostream, defs: &[Node], terms: &[Node]) {
+    /// @param skipDefs If non-null, the symbols whose (non-recursive)
+    /// definitions are printed by the caller. These are neither defined nor
+    /// declared here.
+    pub fn printDeclarationsFrom(
+        &self,
+        outDecl: &mut dyn ostream,
+        mut outDef: Option<&mut dyn ostream>,
+        defs: &[Node],
+        terms: &[Node],
+        skipDefs: Option<&HashSet<Node>>,
+    ) {
         let mut unorderedTypes: HashSet<TypeNode> = HashSet::default();
         let mut typeVisited: HashSet<TNode> = HashSet::default();
         for a in defs {
@@ -106,8 +131,15 @@ impl PrintBenchmark {
                 if (ctn.isUninterpretedSort() && ctn.getNumChildren() == 0)
                     || ctn.isUninterpretedSortConstructor()
                 {
-                    self.d_printer.toStreamCmdDeclareType_type(out, ctn);
-                    crate::stream!(&mut *out, "\n");
+                    let mut ctnp = ctn.clone();
+                    if let Some(c) = &self.d_converter {
+                        ctnp = c.get().convertType(&ctnp);
+                    }
+                    // eikon: prints the converted sort, where cvc5 prints
+                    // `ctn` (docs/cvc5-changes.md, "Code that nothing
+                    // reaches").
+                    self.d_printer.toStreamCmdDeclareType_type(outDecl, &ctnp);
+                    crate::stream!(&mut *outDecl, "\n");
                 } else if ctn.isDatatype() && !ctn.isTuple() {
                     datatypeBlock.push(ctn.clone());
                 }
@@ -135,8 +167,9 @@ impl PrintBenchmark {
                         printed.insert(odt.clone());
                     }
                 }
-                self.d_printer.toStreamCmdDatatypeDeclaration(out, &block);
-                crate::stream!(&mut *out, "\n");
+                self.d_printer
+                    .toStreamCmdDatatypeDeclaration(outDecl, &block);
+                crate::stream!(&mut *outDecl, "\n");
             }
         }
 
@@ -183,7 +216,7 @@ impl PrintBenchmark {
             }
             // print the declarations that are encountered for the first time
             // in this block
-            self.printDeclaredFuns(out, &syms, &mut alreadyPrintedDecl);
+            self.printDeclaredFuns(outDecl, &syms, &mut alreadyPrintedDecl);
             // In general, we cannot sort the ordinary definitions since they
             // were added to the vector in an order which ensures the functions
             // they depend on are defined first.
@@ -192,11 +225,22 @@ impl PrintBenchmark {
             for f in &ordinaryDefs {
                 // a definition is also a declaration
                 alreadyPrintedDecl.insert(f.clone());
+                if skipDefs.is_some_and(|sd| sd.contains(f)) {
+                    // printed by the caller
+                    continue;
+                }
                 let itd = defMap.get(f);
                 Assert!(itd.is_some());
                 let itd = itd.expect("a definition of the symbol");
                 Assert!(!itd.0);
-                let def = itd.1.clone();
+                let mut def = itd.1.clone();
+                if let Some(c) = &self.d_converter {
+                    def = c.get().convert(&def, None);
+                }
+                let out: &mut dyn ostream = match outDef.as_deref_mut() {
+                    Some(o) => o,
+                    None => &mut *outDecl,
+                };
                 self.d_printer
                     .toStreamCmdDefineFunction_lambda(out, f, &def);
                 crate::stream!(&mut *out, "\n");
@@ -214,7 +258,7 @@ impl PrintBenchmark {
             // independent of the implementation of data structures.
             syms.sort();
         }
-        self.printDeclaredFuns(out, &syms, &mut alreadyPrintedDecl);
+        self.printDeclaredFuns(outDecl, &syms, &mut alreadyPrintedDecl);
     }
 
     /// Print assertions. This prints a parsable set of commands on the output
@@ -225,10 +269,14 @@ impl PrintBenchmark {
     /// (non-recursively) defined function, where the term t may be a lambda
     /// if s has non-zero arity.
     pub fn printAssertions(&self, out: &mut dyn ostream, defs: &[Node], assertions: &[Node]) {
-        self.printDeclarationsFrom(out, defs, assertions);
+        self.printDeclarationsFrom(out, None, defs, assertions, None);
         // print the assertions
         for a in assertions {
-            self.d_printer.toStreamCmdAssert(out, a);
+            let mut ap = a.clone();
+            if let Some(c) = &self.d_converter {
+                ap = c.get().convert(&ap, None);
+            }
+            self.d_printer.toStreamCmdAssert(out, &ap);
             crate::stream!(&mut *out, "\n");
         }
     }

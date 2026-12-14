@@ -1547,16 +1547,20 @@ equalities above and what they are rewritten to under the same values.
 - The local `ctnp` in `PrintBenchmark::printDeclarationsFrom` is the sort
   converted by the printer's node converter, and is never read: the
   declaration prints the unconverted `ctn`. This changes no output today:
-  the only converters given to `PrintBenchmark` are Eunoia's and Alethe's,
-  which convert no sorts (neither overrides `postConvertType`). If one
-  did, the sort would be declared unconverted while the terms using it are
-  converted. eikon has no converter here (it serves only the Eunoia proof
-  format, which `--proof-format-mode` reaches; the option is expert).
+  the only converter given to `PrintBenchmark` is the Eunoia printer's,
+  which prints CPC proofs (`get-proof`), and neither it nor Alethe's
+  converts sorts (neither overrides `postConvertType`). If one did, the
+  sort would be declared unconverted while the terms using it are
+  converted. eikon prints `ctnp`.
   [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L997)
 
 - The local `orig` in `ExpandDefs::expandDefinitions` is declared and never
   read. eikon leaves it out.
   [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/expand_definitions.cpp#L43)
+
+- `SolverEngineState::notifyFullyInited` is declared and never defined or
+  called; `markFinishInit` sets the flag. eikon leaves it out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine_state.h#L55-L59)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1593,7 +1597,7 @@ the parts of UfModelTree above, `TheoryUF::d_true` and its private
 the two unused vectors of `TheoryEngine::conflict`,
 `PreprocessingPassContext::printSubstitution`, the vector `toProcess` of
 `StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`
-and, with the converter, `ctnp`.
+and `SolverEngineState::notifyFullyInited`; it prints `ctnp`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -3191,3 +3195,56 @@ Describe the `CHAIN_M_RESOLUTION` steps, and drop the note on
 overwriting, or say why the policy does not matter. eikon passes `NEVER`
 explicitly and says why (src/prop/minisat/sat_proof_manager.rs,
 `endResChain_node`).
+
+## The context manager notifies a push as a pop, and a pop as a push
+
+`ContextManager::userPush` calls `SolverEngineState::notifyUserPop`, and
+`userPop` calls `notifyUserPush`. The two notifications do the same thing
+but name the command in their error: "Cannot push when not solving
+incrementally" and "Cannot pop when not solving incrementally". Nothing
+shows it today: the API refuses `push` and `pop` without `--incremental`
+first, with its own messages, so the state's checks never fail. On
+`(set-logic QF_UF) (push 1)` the safe build prints
+`(error "cannot push when not solving incrementally (use --incremental)")`,
+from the API. A caller of `SolverEngine::push` that skipped the API's check
+would be told that it could not pop.
+[userPush](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L93-L108) · [Notifications](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine_state.cpp#L175-L199) · [API check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L8234-L8240)
+
+**Suggested change:** call `notifyUserPush` from `userPush` and
+`notifyUserPop` from `userPop`. eikon does.
+
+## The model after `get-timeout-core` forgets the solved variables
+
+`get-timeout-core` answers with a subsolver, which it gives the
+preprocessed assertions, and from then on `get-model` and `get-value` ask
+that subsolver. Preprocessing has removed what it solved into top-level
+substitutions, and the subsolver is told nothing of them, so a solved
+symbol takes any value in its model:
+
+```smt2
+(set-logic QF_UF)
+(declare-const a Bool)
+(assert a)
+(get-timeout-core)
+(get-value (a))
+```
+
+With `--produce-unsat-cores --produce-models`, the safe build prints
+
+```text
+sat
+((a false))
+```
+
+although `a` is asserted. With `(check-sat)` in place of
+`(get-timeout-core)` it prints `((a true))`, and so it does with
+`--simplification=none` added, under which nothing is solved. `get-model`
+prints `(define-fun a () Bool false)` in the same way, and `--check-models`
+does not notice, as it checks no model of the subsolver.
+[getTimeoutCore](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L876-L921) · [The subsolver's assertions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/timeout_core_manager.cpp#L245-L258) · [getValue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1246-L1253) · [getModel](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1456-L1464)
+
+**Suggested change:** apply the parent's top-level substitutions before
+asking the status solver: in `getValue` to the term, and in `getModel` to
+each declared symbol, whose value is then that of its substituted form in
+the subsolver. eikon has not ported the timeout core manager yet; when it
+does, it will do this.
