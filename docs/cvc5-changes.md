@@ -1517,6 +1517,10 @@ equalities above and what they are rewritten to under the same values.
   the statistic, which `--stats-all` lists.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.h#L45-L75) · [`addEqualityToPropagate`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.cpp#L66-L77)
 
+- `CombinationEngine::d_logicInfo` is set in the constructor and never
+  read. eikon leaves it out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/combination_engine.h#L109-L110)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
@@ -1545,7 +1549,8 @@ original clauses, SimpSolver's asymmetric branching, implication check,
 substitution, overloads and counters, `Theory::d_decManager`,
 OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
 the parts of UfModelTree above, `TheoryUF::d_true` and its private
-`explain`, and `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`.
+`explain`, `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`, and
+`CombinationEngine::d_logicInfo`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
