@@ -1168,9 +1168,8 @@ impl Solver {
     /// before it rebuilds the order heap, which does not read the clauses.
     /// cvc5 first fails unless the solver is `ok` and
     /// propagate(CHECK_WITHOUT_THEORY) finds no conflict. In search both
-    /// hold here. Outside search, SimpSolver::eliminate checks `ok`, and a
-    /// unit clause has propagated when it was added (above, for the lemmas
-    /// that an interrupted search leaves).
+    /// hold here. Outside search, SimpSolver::eliminate checks both first
+    /// (above, for the lemmas that an interrupted search leaves).
     #[must_use]
     pub(in crate::prop::minisat) fn simplify(&mut self) -> bool {
         Assert!(self.decisionLevel() == 0 && self.qhead == self.trail.len());

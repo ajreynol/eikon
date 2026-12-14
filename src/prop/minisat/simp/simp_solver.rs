@@ -712,9 +712,12 @@ impl SimpSolver {
 
     /// Perform variable elimination based simplification.
     fn eliminate(&mut self) -> bool {
-        // Solver::simplify(), which collects garbage through the virtual
-        // garbageCollect().
-        if !self.ok {
+        // Solver::simplify(), which first propagates as
+        // propagate(CHECK_WITHOUT_THEORY) does on the clauses, and collects
+        // garbage through the virtual garbageCollect(). The units of the
+        // true and false variables have not been propagated yet.
+        if !self.ok || self.base.propagateBool() != CRef_Undef {
+            self.ok = false;
             return false;
         }
         if self.base.simplify() {
