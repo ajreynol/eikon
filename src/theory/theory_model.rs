@@ -9,7 +9,7 @@
 //! friend, reaches the members, which are `pub(crate)`.
 //!
 //! eikon leaves out what only higher-order logic reaches, which eikon's
-//! LogicInfo rejects (docs/porting.md, "Logic-name spellings"):
+//! LogicInfo rejects (docs/porting.md, "Logic names"):
 //! `assignFunctionDefaultHo`, `d_ho_uf_terms`, and the branches on
 //! `isHigherOrder()`. It also leaves out the separation-logic heap model
 //! (`setHeapModel`, `getHeapModel`, `d_sep_heap`, `d_sep_nil_eq`), which only

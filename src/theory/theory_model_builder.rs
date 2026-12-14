@@ -16,7 +16,7 @@
 //! `isCdtValueMatch` and the corecursive check where values are enumerated),
 //! as eikon has no codatatypes (docs/cvc5-changes.md, "Codatatypes get past
 //! safe mode"); the branches on `isHigherOrder()`, as eikon's LogicInfo
-//! rejects higher-order logic (docs/porting.md, "Logic-name spellings"); and
+//! rejects higher-order logic (docs/porting.md, "Logic names"); and
 //! the case of `FLOATINGPOINT_COMPONENT_SIGN` and `SEP_NIL` in
 //! `isAssignable`, kinds that the term layer excludes.
 //!

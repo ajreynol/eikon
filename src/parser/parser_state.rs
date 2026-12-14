@@ -154,11 +154,6 @@ pub trait ParserState<'a> {
         // if the lookup failed, throw an error
         if ret.isNull() {
             self.checkDeclaration(name, CHECK_DECLARED, Some(SYM_VARIABLE), None);
-            // eikon: cvc5 has a term here, which safe mode excludes
-            // (SymbolTable::bindExcluded); eikon refuses it now.
-            if self.getSymbolManager().getSymbolTable().isExcluded(name) {
-                self.parseError(&format!("Symbol '{name}' is excluded in safe mode"));
-            }
         }
         ret
     }

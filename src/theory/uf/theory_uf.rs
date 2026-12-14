@@ -7,7 +7,7 @@
 //! `TheoryUF::NotifyClass` is `NotifyClass`, beside it.
 //!
 //! eikon leaves out what only higher-order logic reaches, which eikon's
-//! LogicInfo rejects (docs/porting.md, "Logic-name spellings"): `d_ho`,
+//! LogicInfo rejects (docs/porting.md, "Logic names"): `d_ho`,
 //! `d_lambdaLift` (of LambdaLift only the static `isLambda` is ported), the
 //! branches on `isHigherOrder()`, and with them the overrides that only the
 //! higher-order extension fills: `collectModelValues` and

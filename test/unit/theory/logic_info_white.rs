@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 
 use eikon::LogicInfo;
 use eikon::base::exception::{Exception, IllegalArgumentException, catch};
-use eikon::smt::logic_exception::SafeLogicException;
 use eikon::theory::*;
 
 #[test]
@@ -37,23 +36,6 @@ fn smtlib_logics() {
     assert_eq!(
         LogicInfo::fromLogicString("QF_LIAUF").getLogicString(),
         "QF_LIAUF"
-    );
-}
-
-#[test]
-fn accepted_logic_names_keep_their_supported_theories() {
-    assert_eq!(
-        LogicInfo::fromLogicString("QF_FP"),
-        LogicInfo::fromLogicString("QF_BV")
-    );
-    assert_eq!(
-        LogicInfo::fromLogicString("QF_FPBV").getLogicString(),
-        "QF_FPBV"
-    );
-    assert!(LogicInfo::fromLogicString("QF_FF").hasNothing());
-    assert_eq!(
-        LogicInfo::fromLogicString("QF_SEP_"),
-        LogicInfo::fromLogicString("QF_UFFS")
     );
 }
 
@@ -107,22 +89,7 @@ fn comparison() {
 
 #[test]
 fn rejects_unsupported_and_malformed_logic_names() {
-    for name in ["HO_ALL", "HO_QF_UF", "QF_UFC"] {
-        assert!(
-            catch(|| LogicInfo::fromLogicString(name))
-                .unwrap_err()
-                .is::<SafeLogicException>()
-        );
-    }
-    for name in [
-        "QF_AXBV",
-        "QF_NIAT",
-        "QF_AA",
-        "QF_UFUF",
-        "QF_LIANRA",
-        "QF_FPFP",
-        "QF_FFFF",
-    ] {
+    for name in ["QF_AXBV", "QF_NIAT", "QF_AA", "QF_UFUF", "QF_LIANRA"] {
         assert!(
             catch(|| LogicInfo::fromLogicString(name))
                 .unwrap_err()

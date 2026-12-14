@@ -2,9 +2,10 @@
 //!
 //! Left out with what sets them (docs/porting.md, "Safe mode decides the
 //! scope"): `FP_ABSTRACTION_REFINEMENT` (floating point), `SEP` (separation
-//! logic), `SETS_HO_CARD` and `SETS_RELS_CARD` (`set.map` and the other
-//! higher-order set operators, and relations), and `STOP_SEARCH`, which only
-//! the zero-level learner's deep restart (`--deep-restart`, expert) sets.
+//! logic), `UF_HO_EXT_DISABLED` (higher-order logic), `SETS_HO_CARD` and
+//! `SETS_RELS_CARD` (`set.map` and the other higher-order set operators, and
+//! relations), and `STOP_SEARCH`, which only the zero-level learner's deep
+//! restart (`--deep-restart`, expert) sets.
 
 use std::fmt;
 
@@ -56,8 +57,6 @@ pub enum IncompleteId {
     // when finite model finding is enabled, uninterpreted sorts have a
     // cardinality that depends on their interpretation in the current model).
     SEQ_FINITE_DYNAMIC_CARDINALITY,
-    // HO extensionality axiom was disabled
-    UF_HO_EXT_DISABLED,
     // UF+cardinality solver was disabled
     UF_CARD_DISABLED,
     // UF+cardinality solver used in an incomplete mode
@@ -96,7 +95,6 @@ pub fn toString(i: IncompleteId) -> &'static str {
         IncompleteId::STRINGS_LOOP_SKIP => "STRINGS_LOOP_SKIP",
         IncompleteId::STRINGS_REGEXP_NO_SIMPLIFY => "STRINGS_REGEXP_NO_SIMPLIFY",
         IncompleteId::SEQ_FINITE_DYNAMIC_CARDINALITY => "SEQ_FINITE_DYNAMIC_CARDINALITY",
-        IncompleteId::UF_HO_EXT_DISABLED => "UF_HO_EXT_DISABLED",
         IncompleteId::UF_CARD_DISABLED => "UF_CARD_DISABLED",
         IncompleteId::UF_CARD_MODE => "UF_CARD_MODE",
         IncompleteId::UNPROCESSED_THEORY_CONFLICT => "UNPROCESSED_THEORY_CONFLICT",

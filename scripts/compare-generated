@@ -10,10 +10,9 @@ eikon's kinds files are cvc5's without the kinds of what safe mode excludes
 (docs/porting.md, "Safe mode decides the scope"). Those kinds, the names in
 cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
 before they are compared, so that the rest must agree, in cvc5's order.
-Likewise eikon has no theories that safe mode disables (THEORIES_LEFT_OUT).
-Its options modules, those of these theories included, must agree with
-cvc5's, and so must the public tables of the options it has
-(options_public).
+Likewise eikon has no options modules for the theories safe mode disables
+(OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
+must the public tables of the options it has (options_public).
 
   scripts/compare-generated [OUT_DIR]
 
@@ -94,19 +93,40 @@ def left_out():
 # What eikon leaves out: set by main.
 LEFT_OUT = set()
 
-# The theories eikon leaves out: those safe mode disables
-# (src/theory/theory_id.rs).
-THEORIES_LEFT_OUT = {"THEORY_BAGS", "THEORY_FF", "THEORY_FP", "THEORY_SEP"}
-
-# The options modules eikon leaves out: none; those of the theories safe mode
-# disables are kept, as get-option reads their options (build.rs,
-# OPTIONS_TOML_FILES).
-OPTION_MODULES_LEFT_OUT = set()
+# The options modules eikon leaves out: those of the theories safe mode
+# disables (build.rs, OPTIONS_TOML_FILES).
+OPTION_MODULES_LEFT_OUT = {"bags", "ff", "fp", "sep"}
 
 # The options eikon leaves out of the modules it has: the two of TPTP models,
 # which nothing reads (docs/cvc5-changes.md, "The output language `smt2-tptp`
-# aborts at its first output").
-OPTIONS_LEFT_OUT = {"tptpModels", "tptpModelVerification"}
+# aborts at its first output"), and those of what safe mode disables: the
+# expert extensions of theories that the safe options turn off, the options
+# without proof support that safe mode turns off, and the options that only
+# these, higher-order logic or codatatype bisimilarity read
+# (docs/porting.md, "Safe mode decides the scope"). Their modes go with them.
+OPTIONS_LEFT_OUT = {
+    "tptpModels", "tptpModelVerification",
+    # arith
+    "arithExp", "nlCov", "nlCovForce", "nlCovVarElim", "nlCovPrune",
+    "nlCovLinearModel", "nlCovProjection", "nlCovLifting", "nlExtTfTaylorDegree",
+    "bvToIntUsePow2", "BVAndIntegerGranularity", "iandMode",
+    # arrays
+    "arraysExp",
+    # bv
+    "bitvectorToBool", "boolToBitvector",
+    # datatypes
+    "datatypesExp", "cdtBisimilar",
+    # quantifiers
+    "cegqiBv", "varEntEqElimQuant", "cegqiFullEffort", "cegqiBvInterleaveValue",
+    "cegqiBvIneqMode", "cegqiBvRmExtract", "cegqiBvLinearize", "cegqiBvSolveNl",
+    "hoMatching", "hoMergeTermDb", "hoElim", "hoElimStoreAx", "sygusGrammarHoPartial",
+    # sets
+    "relsExp", "setsCardExp", "setsExp",
+    # smt
+    "solveBVAsInt",
+    # uf
+    "ufHoExp", "ufCardExp", "ufSymmetryBreaker", "ufHoLambdaQe", "ufHoExt",
+}
 
 
 def without(items, gone):
@@ -171,6 +191,15 @@ def compare_options(out):
         gone = OPTIONS_LEFT_OUT | {n + "WasSetByUser" for n in OPTIONS_LEFT_OUT}
         return [f for f in fields if not (set(f) & gone)]
 
+    def without_modes(cpp, modes):
+        """A module's .cpp without the operator<< and stringTo<mode> of the
+        modes given, each of which runs to the next mode's operator<<."""
+        head, sep, tail = cpp.partition("// clang-format on")
+        chunks = re.split(r"(?=^std::ostream& operator<<\(std::ostream& os, \w+ mode\)$)", head, flags=re.M)
+        return "".join(c for c in chunks
+                       if not any(c.startswith(f"std::ostream& operator<<(std::ostream& os, {t} mode)")
+                                  for t in modes)) + sep + tail
+
     ok = True
     theirs_modules = sorted(os.path.basename(p)[:-len("_options.h")] for p in
                             glob.glob(os.path.join(CVC5_GEN, "options", "*_options.h")))
@@ -182,6 +211,11 @@ def compare_options(out):
         rs = read(os.path.join(out, "src", "options", f"{m}_options.rs"))
         h = read(os.path.join(CVC5_GEN, "options", f"{m}_options.h"))
         cpp = read(os.path.join(CVC5_GEN, "options", f"{m}_options.cpp"))
+        theirs_fields = re.findall(r"^\s*(\S+) (\w+) = (.*);$", block(h, "struct Holder", "\n};"), re.M)
+        theirs_enums = re.findall(r"enum class (\w+)\s*\{\s*([^}]*?),\s*__MAX_VALUE = (\w+)\s*\};", h)
+        gone_modes = ({t for t, _, _ in theirs_fields} - {t for t, _, _ in kept(theirs_fields)}
+                      & {t for t, _, _ in theirs_enums})
+        cpp = without_modes(cpp, gone_modes)
         ok &= compare_as_is(f"options {m}: long names, in order",
                       [(unraw(n), v) for n, v in re.findall(r'pub const ((?:r#)?\w+): &str = "([^"]*)";', rs)],
                       kept(re.findall(r'static constexpr const char\* (\w+) = "([^"]*)";', h)))
@@ -189,11 +223,10 @@ def compare_options(out):
                       [(t, [unraw(v) for v in re.findall(r"[\w#]+", vs)], mx) for t, vs, mx in re.findall(
                           r"pub enum (\w+) \{\s*([^}]*?),\s*\}\s*impl \w+ \{\s*pub const __MAX_VALUE: \w+ = \w+::([\w#]+);",
                           rs)],
-                      [(t, re.findall(r"\w+", vs), mx) for t, vs, mx in re.findall(
-                          r"enum class (\w+)\s*\{\s*([^}]*?),\s*__MAX_VALUE = (\w+)\s*\};", h)])
+                      [(t, re.findall(r"\w+", vs), mx) for t, vs, mx in theirs_enums
+                       if t not in gone_modes])
         ours_fields = re.findall(r"^\s*pub ([\w#]+): (.+),$", block(rs, "pub struct Holder", "\n}"), re.M)
         ours_inits = dict(re.findall(r"^\s*([\w#]+): (.+),$", block(rs, "impl Default for Holder", "\n}"), re.M))
-        theirs_fields = re.findall(r"^\s*(\S+) (\w+) = (.*);$", block(h, "struct Holder", "\n};"), re.M)
         ok &= compare_as_is(f"options {m}: holder fields, their types and defaults, in order",
                       [(unraw(n), t, ours_inits.get(n)) for n, t in ours_fields],
                       [(n, mkoptions.rust_type(t), mkoptions.rust_default(Stub(t, d, n)))
@@ -591,7 +624,7 @@ def main():
     # adds (eikon's comment keeps cvc5's call for a theory not yet ported).
     rs = read(os.path.join(out, "src", "theory", "theory_traits.rs"))
     h = read(os.path.join(CVC5_GEN, "theory", "theory_traits.h"))
-    left_out_theories = THEORIES_LEFT_OUT
+    left_out_theories = {"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT}
     ok &= compare("TheoryTraits: theory, rewriter class and traits, in order",
                   [(t, hasher(r), tuple(re.findall(r"pub const (\w+): bool = (true|false);", body)))
                    for t, r, body in re.findall(
@@ -618,7 +651,7 @@ def main():
     ok &= compare("Rewriter caches: theory, attribute and operation, in order",
                   re.findall(r"(THEORY_\w+) => RewriteAttibute::<\{ (THEORY_\w+)\.0 \}>::(\w+)\(node(?:, cache)?\)", rs),
                   re.findall(r"case (THEORY_\w+): return RewriteAttibute<(THEORY_\w+)>::(\w+)\(node(?:, cache)?\)", cpp),
-                  also=THEORIES_LEFT_OUT)
+                  also={"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT})
 
     # The incremental custom rewrite-rule enum keeps the header's order and
     # printed names. Other custom and RARE identifiers are not ported yet.
@@ -717,8 +750,8 @@ def main():
 
     # The inferences, whose numbers proofs store, and the resources: all but
     # those of what safe mode excludes, and the resources that nothing spends.
-    excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|MAP|FILTER)|QUANTIFIERS_ORACLE)_\w+"
-                          r"|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
+    excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|MAP|FILTER)|QUANTIFIERS_ORACLE|UF_HO|QUANTIFIERS_HO)_\w+"
+                          r"|QUANTIFIERS_INST_E_MATCHING_HO|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
     def members(text, start, end):
         """Those of an enumeration with braces in its comments, or whose names
         are not all in upper case."""

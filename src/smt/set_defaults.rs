@@ -8,33 +8,39 @@
 //!
 //! The rest is cvc5's, without what safe mode cannot reach
 //! (docs/porting.md, "Safe mode decides the scope"):
-//! - the theories safe mode disables (separation logic, bags, finite
-//!   fields, floating point), but for the settings that turn them off:
-//!   `hasSepHeap` and `incompatibleWithSeparationLogic`, and those theories
-//!   in the tests of the logic;
-//! - higher-order logic and cardinality constraints, which eikon's
-//!   `LogicInfo` rejects when the logic is set;
+//! - the theories and extensions safe mode disables, with their options
+//!   and the settings cvc5 makes of them (the expert extensions that the
+//!   safe options turn off, `hasSepHeap`, `incompatibleWithSeparationLogic`,
+//!   and those theories in the tests of the logic); eikon's `LogicInfo`
+//!   does not know them, nor higher-order logic or cardinality constraints;
+//! - the options without proof support that safe mode turns off, and with
+//!   them what cvc5 sets of them: the cylindrical algebraic coverings
+//!   (`nlCov`, and the libpoly code under it), the conversions between
+//!   Booleans and bit-vectors of width one, solving bit-vectors as integers,
+//!   the symmetry breaker, CEGQI for bit-vectors and the entailed
+//!   equalities of `varEntEqElimQuant`; also `cegqiFullEffort`, which only
+//!   CEGQI for bit-vectors and SyGuS set, and which nothing reads once
+//!   they are gone;
 //! - the branches of expert options that the user cannot set in safe mode
 //!   and that cvc5 sets, if at all, only to their default:
 //!   `checkProofSteps`, `proofLog`, `proofFormatMode` (Alethe),
 //!   `freshBinders`, `globalNegate`, `bvAssertInput`, `deepRestartMode`,
 //!   `lemmaInprocess`, `computePartitions`, `solveIntAsBV`, `sortInference`,
-//!   `arithMLTrick`, `pbRewrites`, `doITESimp`, `arraysExp`,
-//!   `arraysWeakEquivalence`, `nlRlvMode`, `sygusInference`,
-//!   `fmfFunWellDefinedRelevant` (and with it `fmfFunWellDefined`),
-//!   `fmfBoundLazy`, `instMaxLevel`, `mbqiEnumChoiceGrammar`, `cegqiAll`,
-//!   `cbqiTConstraint`, `quantInduction` (and with it `dtStcInduction` and
-//!   `intWfInduction`), `conjectureGenPerRound`, `fullSygusVerify`,
-//!   `preSkolemQuantNested` set by the user, and `unconstrainedSimp` set by
-//!   the user;
+//!   `arithMLTrick`, `pbRewrites`, `doITESimp`, `arraysWeakEquivalence`,
+//!   `nlRlvMode`, `sygusInference`, `fmfFunWellDefinedRelevant` (and with it
+//!   `fmfFunWellDefined`), `fmfBoundLazy`, `instMaxLevel`,
+//!   `mbqiEnumChoiceGrammar`, `cegqiAll`, `cbqiTConstraint`,
+//!   `quantInduction` (and with it `dtStcInduction` and `intWfInduction`),
+//!   `conjectureGenPerRound`, `fullSygusVerify`, `preSkolemQuantNested` set
+//!   by the user, and `unconstrainedSimp` set by the user;
 //! - the branches of options without proof support, which safe mode refuses
 //!   from the user and which cvc5 sets, if at all, only to their default or
-//!   off in safe mode: `nlCov` (and the libpoly code under it),
-//!   `bitvectorToBool`, `boolToBitvector`, `solveBVAsInt`, `bvSolver` other
-//!   than `bitblast-internal`, `ufSymmetryBreaker`, `cegqiBv`,
+//!   off in safe mode: `bvSolver` other than `bitblast-internal`,
 //!   `cegqiNestedQE`, `preSkolemQuant`, `learnedRewrite`, `stringLazyPreproc`
 //!   and `regExpElim`; and the empty branch for MiniSat in
-//!   `incompatibleWithProofs`.
+//!   `incompatibleWithProofs`;
+//! - the macro `OPTION_EXCEPTION_IF_NOT`, which cvc5 uses only for `nlCov`
+//!   and `proofLog`.
 //!
 //! The settings that safe mode itself makes are kept as they are. A
 //! `std::ostream& reason` is a `String`. A value that a macro prints is the
@@ -74,9 +80,6 @@ macro_rules! write_domain {
     ($opts:ident, arrays) => {
         $opts.write_arrays()
     };
-    ($opts:ident, bags) => {
-        $opts.write_bags()
-    };
     ($opts:ident, base) => {
         $opts.write_base()
     };
@@ -89,12 +92,6 @@ macro_rules! write_domain {
     ($opts:ident, decision) => {
         $opts.write_decision()
     };
-    ($opts:ident, ff) => {
-        $opts.write_ff()
-    };
-    ($opts:ident, fp) => {
-        $opts.write_fp()
-    };
     ($opts:ident, proof) => {
         $opts.write_proof()
     };
@@ -103,9 +100,6 @@ macro_rules! write_domain {
     };
     ($opts:ident, quantifiers) => {
         $opts.write_quantifiers()
-    };
-    ($opts:ident, sep) => {
-        $opts.write_sep()
     };
     ($opts:ident, sets) => {
         $opts.write_sets()
@@ -121,24 +115,6 @@ macro_rules! write_domain {
     };
     ($opts:ident, uf) => {
         $opts.write_uf()
-    };
-}
-
-/// Throw an option exception if domain.optName is set by the user and not the
-/// given value. Give an error message where reason is given.
-/// Note this macro should be used if the value is concrete.
-///
-/// eikon: `optNameWasSetByUser` is given, as macro_rules cannot paste it.
-macro_rules! OPTION_EXCEPTION_IF_NOT {
-    ($opts:ident, $domain:ident, $optName:ident, $wasSet:ident, $value:expr, $reason:expr) => {
-        if write_domain!($opts, $domain).$wasSet && write_domain!($opts, $domain).$optName != $value
-        {
-            throw!(FatalOptionException::new(format!(
-                "Cannot use --{} due to {}.",
-                crate::options::$domain::longName::$optName,
-                $reason
-            )));
-        }
     };
 }
 
@@ -388,15 +364,6 @@ impl SetDefaults {
         }
         if opts.smt().proofMode == ProofMode::FULL_STRICT {
             // these are always disabled by safe options, ok to silently change
-            // symmetry breaking does not have proof support
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                uf,
-                ufSymmetryBreaker,
-                false,
-                "full strict proofs"
-            );
             // CEGQI with deltas and infinities is not supported
             SET_AND_NOTIFY!(
                 self,
@@ -503,79 +470,9 @@ impl SetDefaults {
         }
         // safe options
         if self.base.options().borrow().base().safeMode != SafeMode::UNRESTRICTED {
-            // all "experimental" theories that are enabled by default should
-            // be disabled here
-            SET_AND_NOTIFY!(self, opts, sep, sep, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, bags, bags, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, ff, ff, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, fp, fp, false, "safe options");
-            // expert extensions to theories
-            SET_AND_NOTIFY!(self, opts, uf, ufHoExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, uf, ufCardExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, datatypes, datatypesExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, arith, arithExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, sets, relsExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, sets, setsCardExp, false, "safe options");
-            // these are disabled by default but are listed here in case they
-            // are enabled by default later
-            SET_AND_NOTIFY!(self, opts, fp, fpExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, arrays, arraysExp, false, "safe options");
-            SET_AND_NOTIFY!(self, opts, sets, setsExp, false, "safe options");
-            // disable features that have no proof support but are considered
-            // regular.
+            // eikon: the theories, extensions and features that cvc5 disables
+            // here, with their options, are not in eikon.
             if self.base.options().borrow().base().safeMode == SafeMode::SAFE {
-                // specific options that are disabled
-                OPTION_EXCEPTION_IF_NOT!(
-                    opts,
-                    arith,
-                    nlCov,
-                    nlCovWasSetByUser,
-                    false,
-                    "safe options"
-                );
-                SET_AND_NOTIFY!(self, opts, arith, nlCov, false, "safe options");
-                // preprocessing passes converting between Booleans and
-                // bit-vectors of width one do not have proof support. Note
-                // that setting these options is already disallowed in safe
-                // mode since they are marked no_support proofs; bv-to-bool may
-                // however be enabled internally, e.g. based on the
-                // bv-sat-solver.
-                SET_AND_NOTIFY!(self, opts, bv, bitvectorToBool, false, "safe options");
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    bv,
-                    boolToBitvector,
-                    crate::options::BoolToBVMode::OFF,
-                    "safe options"
-                );
-                // solve-bv-as-int has no proof support, and furthermore
-                // enables bv-to-bool in setDefaultsPost. It is already
-                // disallowed in safe mode since it is marked no_support
-                // proofs; we disable it here to ensure bv-to-bool is not
-                // re-enabled if solve-bv-as-int is ever enabled internally.
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    smt,
-                    solveBVAsInt,
-                    crate::options::SolveBVAsIntMode::OFF,
-                    "safe options"
-                );
-                // never use symmetry breaker, which does not have proofs
-                SET_AND_NOTIFY!(self, opts, uf, ufSymmetryBreaker, false, "safe options");
-                // proofs not yet supported on main
-                SET_AND_NOTIFY!(self, opts, quantifiers, cegqiBv, false, "safe options");
-                // class of rewrites in quantifiers we don't have proof support
-                // for but is enabled by default
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    quantifiers,
-                    varEntEqElimQuant,
-                    false,
-                    "safe options"
-                );
                 // if we check proofs, we require that they are checked for
                 // completeness, unless the granularity is intentionally set to
                 // lower.
@@ -1554,18 +1451,6 @@ impl SetDefaults {
                 true,
                 "logic"
             );
-            // check whether we should apply full cbqi
-            if logic.isPure(THEORY_BV) {
-                SET_AND_NOTIFY_IF_NOT_USER!(
-                    self,
-                    opts,
-                    quantifiers,
-                    cegqiFullEffort,
-                    cegqiFullEffortWasSetByUser,
-                    true,
-                    "pure BV logic"
-                );
-            }
         }
         if opts.quantifiers().cegqi && (logic.isPure(THEORY_ARITH) || logic.isPure(THEORY_BV)) {
             SET_AND_NOTIFY_IF_NOT_USER!(
@@ -1627,17 +1512,6 @@ impl SetDefaults {
         SET_AND_NOTIFY!(self, opts, quantifiers, sygus, true, "enabling sygus");
         // must use Ferrante/Rackoff for real arithmetic
         SET_AND_NOTIFY!(self, opts, quantifiers, cegqiMidpoint, true, "sygus");
-        // must disable cegqi-bv since it may introduce witness terms, which
-        // cannot appear in synthesis solutions
-        SET_AND_NOTIFY_IF_NOT_USER!(
-            self,
-            opts,
-            quantifiers,
-            cegqiBv,
-            cegqiBvWasSetByUser,
-            false,
-            "sygus"
-        );
         if opts.quantifiers().sygusRepairConst {
             SET_AND_NOTIFY_IF_NOT_USER!(
                 self,
@@ -1675,16 +1549,6 @@ impl SetDefaults {
             instNoEntail,
             instNoEntailWasSetByUser,
             false,
-            "sygus"
-        );
-        // should use full effort cbqi for single invocation and repair const
-        SET_AND_NOTIFY_IF_NOT_USER!(
-            self,
-            opts,
-            quantifiers,
-            cegqiFullEffort,
-            cegqiFullEffortWasSetByUser,
-            true,
             "sygus"
         );
         // Whether we must use "basic" sygus algorithms. A non-basic sygus

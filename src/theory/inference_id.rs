@@ -5,7 +5,9 @@
 //! Left out with what makes them (docs/porting.md, "Safe mode decides the
 //! scope"): the inferences of bags and tables (`BAGS_*`, `TABLES_*`),
 //! separation logic (`SEP_*`), finite fields (`FF_*`) and floating point
-//! (`FP_*`); of nonlinear arithmetic's coverings and interval propagation,
+//! (`FP_*`); of higher-order logic (`UF_HO_*`, `QUANTIFIERS_HO_*`,
+//! `QUANTIFIERS_INST_E_MATCHING_HO`); of
+//! nonlinear arithmetic's coverings and interval propagation,
 //! which need libpoly (`ARITH_NL_COVERING_*`, `ARITH_NL_ICP_*`), of `iand`,
 //! `piand` and the transcendental functions (`ARITH_NL_IAND_*`,
 //! `ARITH_NL_PIAND_*`, `ARITH_NL_T_*`, `ARITH_NL_CONGRUENCE`) and of
@@ -232,8 +234,6 @@ pub enum InferenceId {
     QUANTIFIERS_INST_E_MATCHING_MT,
     // E-matching using linear implementation of multi-triggers
     QUANTIFIERS_INST_E_MATCHING_MTL,
-    // instantiation due to higher-order matching on top of e-matching
-    QUANTIFIERS_INST_E_MATCHING_HO,
     // E-matching based on variable triggers
     QUANTIFIERS_INST_E_MATCHING_VAR_GEN,
     // E-matching based on relational triggers
@@ -369,10 +369,6 @@ pub enum InferenceId {
     QUANTIFIERS_SKOLEMIZE,
     // Q1 <=> Q2, where Q1 and Q2 are alpha equivalent
     QUANTIFIERS_REDUCE_ALPHA_EQ,
-    // a higher-order match predicate lemma
-    QUANTIFIERS_HO_MATCH_PRED,
-    // purification of non-variable higher-order function
-    QUANTIFIERS_HO_PURIFY,
     // reduction of quantifiers that don't have triggers that cover all variables
     QUANTIFIERS_PARTIAL_TRIGGER_REDUCE,
     // a purification lemma for a ground term appearing in a quantified formula,
@@ -769,50 +765,6 @@ pub enum InferenceId {
     // to satisfy the cardinality constraints on the type of t1, t2.
     UF_CARD_SPLIT,
     //-------------------- end cardinality extension to UF
-    //-------------------- HO extension to UF
-    // A care graph split due to HO
-    UF_HO_CG_SPLIT,
-    // Encodes an n-ary application as a chain of binary HO_APPLY applications
-    //   (= (f t1 ... tn) (@ (@ ... (@ f t1) ...) tn))
-    UF_HO_APP_ENCODE,
-    // A lemma corresponding to the definition of a skolem k used to convert
-    // HO_APPLY terms to APPLY_UF terms. This is of the form:
-    //   (forall x1 ... xn) (@ (@ k x1) ... xn) = t
-    // where notice that t is a function whose free variables (if any) are
-    // x1 ... xn.
-    UF_HO_APP_CONV_SKOLEM,
-    // Adds an extensionality lemma to witness that disequal functions have
-    // different applications
-    //   (not (= (f sk1 .. skn) (g sk1 .. skn))
-    UF_HO_EXTENSIONALITY,
-    //-------------------- model-construction specific part
-    // These rules are necessary to ensure that we build models properly. For more
-    // details see Section 3.3 of Barbosa et al. CADE'19.
-    //
-    // Enforces that a regular APPLY_UF term in the model is equal to its HO_APPLY
-    // equivalent by adding the equality as a lemma
-    //   (= (f t1 ... tn) (@ (@ ... (@ f t1) ...) tn))
-    UF_HO_MODEL_APP_ENCODE,
-    // Adds an extensionality lemma to witness that disequal functions have
-    // different applications
-    //   (not (= (f sk1 .. skn) (g sk1 .. skn))
-    UF_HO_MODEL_EXTENSIONALITY,
-    // equivalence of lambdas
-    //   l1 = l2 => forall x. reduce(l1(x)) = reduce(l2(x))
-    // This is applied when lambdas l1 and l2 are in the same eq class.
-    UF_HO_LAMBDA_UNIV_EQ,
-    // equivalence of a lambda and an ordinary function
-    //   h = l => h(t) = reduce(l(t))
-    // This is applied for each application h(t) in the equality engine, when
-    // lambda l and ordinary function h are in the same eq class, and l does not
-    // need lifting (see LambdaLift::needsLift).
-    UF_HO_LAMBDA_APP_REDUCE,
-    // Lazy lambda lifting
-    //   h = l => forall x. h(x) = l(x)
-    // This is applied when lambda l and ordinary function h are in the same eq
-    // class, and l needs lifting (see LambdaLift::needsLift).
-    UF_HO_LAMBDA_LAZY_LIFT,
-    //-------------------- end HO extension to UF
     //-------------------- UF arith/bv conversions solver
     // range constraint for an unsigned bit-vector to integer conversion term
     UF_ARITH_BV_CONV_RANGE,
@@ -921,7 +873,6 @@ impl InferenceId {
         Self::QUANTIFIERS_INST_E_MATCHING_SIMPLE,
         Self::QUANTIFIERS_INST_E_MATCHING_MT,
         Self::QUANTIFIERS_INST_E_MATCHING_MTL,
-        Self::QUANTIFIERS_INST_E_MATCHING_HO,
         Self::QUANTIFIERS_INST_E_MATCHING_VAR_GEN,
         Self::QUANTIFIERS_INST_E_MATCHING_RELATIONAL,
         Self::QUANTIFIERS_INST_CBQI_CONFLICT,
@@ -984,8 +935,6 @@ impl InferenceId {
         Self::QUANTIFIERS_CONJ_GEN_GT_ENUM,
         Self::QUANTIFIERS_SKOLEMIZE,
         Self::QUANTIFIERS_REDUCE_ALPHA_EQ,
-        Self::QUANTIFIERS_HO_MATCH_PRED,
-        Self::QUANTIFIERS_HO_PURIFY,
         Self::QUANTIFIERS_PARTIAL_TRIGGER_REDUCE,
         Self::QUANTIFIERS_GT_PURIFY,
         Self::QUANTIFIERS_TDB_DEQ_CONG,
@@ -1113,15 +1062,6 @@ impl InferenceId {
         Self::UF_CARD_ENFORCE_NEGATIVE,
         Self::UF_CARD_SIMPLE_CONFLICT,
         Self::UF_CARD_SPLIT,
-        Self::UF_HO_CG_SPLIT,
-        Self::UF_HO_APP_ENCODE,
-        Self::UF_HO_APP_CONV_SKOLEM,
-        Self::UF_HO_EXTENSIONALITY,
-        Self::UF_HO_MODEL_APP_ENCODE,
-        Self::UF_HO_MODEL_EXTENSIONALITY,
-        Self::UF_HO_LAMBDA_UNIV_EQ,
-        Self::UF_HO_LAMBDA_APP_REDUCE,
-        Self::UF_HO_LAMBDA_LAZY_LIFT,
         Self::UF_ARITH_BV_CONV_RANGE,
         Self::UF_ARITH_BV_CONV_REDUCTION,
         Self::UF_ARITH_BV_CONV_VALUE_REFINE,
@@ -1224,7 +1164,6 @@ impl InferenceId {
             Self::QUANTIFIERS_INST_E_MATCHING_SIMPLE => "QUANTIFIERS_INST_E_MATCHING_SIMPLE",
             Self::QUANTIFIERS_INST_E_MATCHING_MT => "QUANTIFIERS_INST_E_MATCHING_MT",
             Self::QUANTIFIERS_INST_E_MATCHING_MTL => "QUANTIFIERS_INST_E_MATCHING_MTL",
-            Self::QUANTIFIERS_INST_E_MATCHING_HO => "QUANTIFIERS_INST_E_MATCHING_HO",
             Self::QUANTIFIERS_INST_E_MATCHING_VAR_GEN => "QUANTIFIERS_INST_E_MATCHING_VAR_GEN",
             Self::QUANTIFIERS_INST_E_MATCHING_RELATIONAL => {
                 "QUANTIFIERS_INST_E_MATCHING_RELATIONAL"
@@ -1307,8 +1246,6 @@ impl InferenceId {
             Self::QUANTIFIERS_CONJ_GEN_GT_ENUM => "QUANTIFIERS_CONJ_GEN_GT_ENUM",
             Self::QUANTIFIERS_SKOLEMIZE => "QUANTIFIERS_SKOLEMIZE",
             Self::QUANTIFIERS_REDUCE_ALPHA_EQ => "QUANTIFIERS_REDUCE_ALPHA_EQ",
-            Self::QUANTIFIERS_HO_MATCH_PRED => "QUANTIFIERS_HO_MATCH_PRED",
-            Self::QUANTIFIERS_HO_PURIFY => "QUANTIFIERS_HO_PURIFY",
             Self::QUANTIFIERS_PARTIAL_TRIGGER_REDUCE => "QUANTIFIERS_PARTIAL_TRIGGER_REDUCE",
             Self::QUANTIFIERS_GT_PURIFY => "QUANTIFIERS_GT_PURIFY",
             Self::QUANTIFIERS_TDB_DEQ_CONG => "QUANTIFIERS_TDB_DEQ_CONG",
@@ -1438,15 +1375,6 @@ impl InferenceId {
             Self::UF_CARD_ENFORCE_NEGATIVE => "UF_CARD_ENFORCE_NEGATIVE",
             Self::UF_CARD_SIMPLE_CONFLICT => "UF_CARD_SIMPLE_CONFLICT",
             Self::UF_CARD_SPLIT => "UF_CARD_SPLIT",
-            Self::UF_HO_CG_SPLIT => "UF_HO_CG_SPLIT",
-            Self::UF_HO_APP_ENCODE => "UF_HO_APP_ENCODE",
-            Self::UF_HO_APP_CONV_SKOLEM => "UF_HO_APP_CONV_SKOLEM",
-            Self::UF_HO_EXTENSIONALITY => "UF_HO_EXTENSIONALITY",
-            Self::UF_HO_MODEL_APP_ENCODE => "UF_HO_MODEL_APP_ENCODE",
-            Self::UF_HO_MODEL_EXTENSIONALITY => "UF_HO_MODEL_EXTENSIONALITY",
-            Self::UF_HO_LAMBDA_UNIV_EQ => "HO_LAMBDA_UNIV_EQ",
-            Self::UF_HO_LAMBDA_APP_REDUCE => "HO_LAMBDA_APP_REDUCE",
-            Self::UF_HO_LAMBDA_LAZY_LIFT => "UF_HO_LAMBDA_LAZY_LIFT",
             Self::UF_ARITH_BV_CONV_RANGE => "UF_ARITH_BV_CONV_RANGE",
             Self::UF_ARITH_BV_CONV_REDUCTION => "UF_ARITH_BV_CONV_REDUCTION",
             Self::UF_ARITH_BV_CONV_VALUE_REFINE => "UF_ARITH_BV_CONV_VALUE_REFINE",

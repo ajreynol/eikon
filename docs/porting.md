@@ -49,17 +49,14 @@ and the kinds it rejects in input are in
 eikon is faithful to cvc5 within safe mode, and takes liberties in what it
 deletes and simplifies because of safe mode, as ava6 does. What safe mode
 excludes is not in eikon at all: not its solver, its kinds, type rules,
-payload classes, type constructors, rewrites or tests (its options are
-kept, below). A cvc5 developer finds everything else where cvc5 has it. In
-detail:
+payload classes, type constructors, options, rewrites or tests. A cvc5
+developer finds everything else where cvc5 has it. In detail:
 
 - **Deleted:** the theories safe mode disables (floating point, finite
-  fields, bags, separation logic), but for their options modules, all of
-  whose options are expert: safe mode refuses to set them and `get-option`
-  reads them, so they are kept, and `setDefaultsPre` turns the theories off
-  as in cvc5 (nothing else reads them: process_assertions.cpp reads two of
-  the finite fields' to run their preprocessing passes, `ff-disjunctive-bit`
-  by default, which change nothing without finite-field terms); the extensions it rejects in any input
+  fields, bags, separation logic), with their options modules, all of whose
+  options are expert (process_assertions.cpp reads two of the finite
+  fields' to run their preprocessing passes, `ff-disjunctive-bit` by
+  default, which change nothing without finite-field terms); the extensions it rejects in any input
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
@@ -93,8 +90,17 @@ detail:
   never has. An option that safe mode fixes (an expert option, an option
   that does not support proofs, one that `setDefaultsPre` sets) has its one
   value, and the branches for the others are deleted. The option itself is
-  kept, as `get-option` reads it (`safe-mode` is `safe`); it goes only when
-  nothing reads it. So the managed streams of `--out`, `--err` and `--in`,
+  kept, as `get-option` reads it (`safe-mode` is `safe`), unless it belongs
+  to what safe mode disables: the options of the expert extensions of
+  theories that the safe options turn off (`--arith-exp`, `--uf-ho-exp`,
+  ...), of the features without proof support that safe mode turns off
+  (`--nl-cov`, `--bool-to-bv`, `--bv-to-bool`, `--solve-bv-as-int`,
+  `--uf-symmetry-breaker`, `--cegqi-bv`, `--var-ent-eq-elim-quant`), and
+  the options that only those, higher-order logic or codatatype
+  bisimilarity read, are not in eikon, and neither is what cvc5's
+  SetDefaults sets of them (decided by the maintainer, 2026-12-14: no
+  trace of what safe mode excludes). An option also goes when nothing
+  reads it. So the managed streams of `--out`, `--err` and `--in`,
   expert options, are always the standard streams, and what opens a file
   for them is not ported
   ([src/options/managed_streams.rs](../src/options/managed_streams.rs)).
@@ -115,7 +121,7 @@ detail:
   symbols (`--parse-skolem-definitions`) go, as both options are expert;
   `--strict-parsing`, a common option, keeps the strict mode.
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
-  `varEntEqElimQuant` off
+  `varEntEqElimQuant` off, and eikon has neither option
   ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
   The CEGQI inverter in `TermRegistry`, its model queries, witness generation,
   nonlinear projection and inequality solving are excluded. Equality inversion
@@ -137,18 +143,18 @@ detail:
     (or (not (= (bvadd x a) b)) (P x))))
   ```
 
-  to `(P (bvadd b (bvneg a)))`, while `--cegqi-bv` and
-  `--var-ent-eq-elim-quant` are refused for lacking proof support.
-- **Logic-name spellings.** The safe binary accepts logic declarations that
-  name disabled theories and checks their use when it sees terms. `LogicInfo`
-  accepts the `FP`, `FF` and `SEP_` spellings and keeps their requirements on
-  supported theories (`FP` adds BV, `SEP_` adds UF and sets). Comparisons and
-  sharing counts describe the theories built by eikon. `ALL` and `HORN`
-  enable all of those theories. The arithmetic `T` suffix remains available
-  because admitted logic names use it and `SetDefaults` reads it even in safe
-  mode. The term layer excludes transcendental operators. `HO_` and `C`
-  logic requests are rejected at logic-name parsing, where the cvc5 solver
-  rejects them when initializing UF.
+  to `(P (bvadd b (bvneg a)))`, while cvc5 refuses `--cegqi-bv` and
+  `--var-ent-eq-elim-quant` for lacking proof support.
+- **Logic names.** `LogicInfo` knows only the theories eikon has: a logic
+  name that names a disabled theory or extension (`FP`, `FF`, the prefixes
+  `SEP_` and `HO_`, cardinality constraints `C`) is not a logic name in
+  eikon, and `set-logic` refuses it as it refuses junk, although the safe
+  binary accepts the name and checks the terms it sees (decided by the
+  maintainer, 2026-12-14: no trace of what safe mode excludes). Comparisons
+  and sharing counts describe the theories built by eikon. `ALL` and `HORN`
+  enable all of those theories. The arithmetic `T` suffix remains, as
+  `SetDefaults` reads it (in `ALL` too, where it sets `--nl-ext=full`); the
+  term layer excludes transcendental operators.
 - **Kept**, although safe mode rejects it in input: what code that safe mode
   runs builds itself. `CARDINALITY_CONSTRAINT` (finite model finding),
   `set.card` (bounded integers under finite model finding), `int.pow2`,
@@ -167,9 +173,9 @@ safe mode means to exclude (its option is expert, or it has no proofs),
 eikon deletes it all the same, and the leak goes into
 [cvc5-changes.md](cvc5-changes.md).
 
-Consequences. An input that uses something deleted is an error in eikon
-too, but not at the same point or with the same message: eikon's parser may
-not know the symbol. An input that cvc5 lets through although safe mode
+Consequences. An input that uses something deleted is out of scope, and
+usually an error in eikon too, but not at the same point or with the same
+message: eikon's parser may not know the symbol. An input that cvc5 lets through although safe mode
 means to exclude it is an error in eikon, where cvc5 answers. And every
 enumeration (`Kind`, `TheoryId`, `InternalSkolemId`, and later the proof
 rules, rewrites, inferences and the rest) is numbered without what was
@@ -256,10 +262,14 @@ still define the port.
 defaults, and the defaults with any one regular option. eikon's defaults
 check proofs ("The rule for `unsat`", below), so eikon is compared with
 cvc5 given `--check-proofs` as well, and eikon given `--no-check-proofs`
-with cvc5 as it is. An input that cvc5
-rejects in safe mode is out of scope: eikon must reject it too, in any way.
-So is an input that cvc5 lets through although safe mode means to exclude
-it (above): eikon rejects it.
+with cvc5 as it is.
+
+**An input that cvc5 rejects in safe mode is out of scope**, and what eikon
+does with it does not matter (decided by the maintainer, 2026-12-14): eikon
+holds no code, option or name for what safe mode excludes, not even to
+refuse it as cvc5 does. So is an input that cvc5 lets through although
+safe mode means to exclude it (above), which eikon, lacking the feature,
+refuses.
 
 **Not compared:** the text of proofs (eikon's need only be accepted by
 pathos), statistics, timing, and trace and debug output.
@@ -577,36 +587,13 @@ skolem symbols, ...), nor the commands `declare-codatatype(s)` and
 `declare-heap`, so an input with one is a parse error ("Symbol ... not
 declared", "Expected SMT-LIBv2 command") where cvc5 rejects it later, or, for
 the leaks of cvc5-changes.md (a sort declared but not asserted, `declare-heap`,
-codatatypes), answers.
-
-Their names stay reserved, though, where cvc5 declares them (decided by
-Claude, 2026-12-14), as they decide which inputs cvc5 accepts: a declaration
-that cvc5 refuses because it would shadow one is refused, with cvc5's
-message. So `(declare-fun sin (Real) Real)` in `ALL` is "shadowing a theory
-function symbol", `(declare-sort Table 0)` in any logic is "previously
-declared as a type", and `(define-fun RNE () Int 0)` in `ALL` "previously
-declared as a variable". A constant that cvc5 defines (`real.pi`, `RNE`,
-`sep.nil`, `set.universe`, ...) is bound without a term
-([symbol_table.rs](../src/parser/symbol_table.rs), `bindExcluded`), so a
-user's symbol of its name is overloaded as in cvc5: refused if it has the
-constant's sort, and otherwise usable only with a type cast. Only the names
-of non-indexed operators are reserved, as cvc5's `checkUserSymbol` looks
-only at those (`iand` can be declared). The conditions are cvc5's: the
-logic, strict mode, and for the theories eikon does not have, what cvc5's
-`LogicInfo` would enable (`LogicInfo::isExcludedTheoryEnabled`: floating
-point and finite fields for `FP` and `FF` in the logic name, separation
-logic for `SEP_`, all four with bags in `ALL`). Using one of these
-constants is a parse error, "Symbol 'real.pi' is excluded in safe mode",
-where cvc5 refuses the assertion. Not reproduced: a user's symbol declared
-inside a `push` with `--incremental` has not been compared, as `push`
-initializes the solver, which needs arithmetic in `ALL`.
-
-Its errors that suggest the logic prefix `HO_`, which
-safe mode refuses, keep their reason without the hint ("Safe-mode errors
-suggest options that safe mode refuses"). A higher-order or cardinality
-constraint logic name is refused when `set-logic` reads it, by eikon's
-`LogicInfo`, with a message of its own, where cvc5 refuses it when the
-solver starts.
+codatatypes), answers. Nor does it reserve their names: a user may declare
+`sin` or `fp.add` in `ALL`, which cvc5 refuses as "shadowing a theory function
+symbol", and the sort `Table`. Its errors that suggest the logic prefix
+`HO_`, which safe mode refuses, keep their reason without the hint
+("Safe-mode errors suggest options that safe mode refuses"). A logic name
+that names what safe mode excludes is refused when `set-logic` reads it
+(above).
 
 `LogicInfo::setLogicString` installs the new logic after successful parsing.
 `disableEverything` resets to an unlocked propositional logic. The native
@@ -687,13 +674,13 @@ Open: whether the output of other commands (`get-info`, `get-unsat-core`,
   executable and the reference binary on cvc5's regressions (regress0 by
   default), each with the file's `COMMAND-LINE` options followed by
   `--no-check-proofs --sat-solver=minisat`, and compares the standard
-  output and the exit status. A run that stops at code eikon has not ported
-  yet counts apart, as does one where only eikon runs out of time, one where
-  both refuse the input after the same output (it is out of scope, above),
+  output and the exit status. A run in which cvc5 refuses the input is out
+  of scope and not compared (above). A run that stops at code eikon has not
+  ported yet counts apart, as does one where only eikon runs out of time,
   and one of the few regressions on which eikon is meant to differ, each
-  listed in the script with the paragraph of this file or cvc5-changes.md
-  that says why; any other difference fails the check. Standard error is
-  not compared (it holds statistics and timings). Until proofs are checked by pathos and CaDiCaL is
+  listed in the script with the paragraph that says why; any other
+  difference fails the check. Standard error is not compared (it holds
+  statistics and timings). Until proofs are checked by pathos and CaDiCaL is
   ported, these are the only whole runs compared.
 
 Below whole runs, the components are compared one by one:
@@ -1759,9 +1746,10 @@ theory safe mode disables is not copied, and from the others whole entries
 are removed (with the comments above them), never edited, so that what
 remains is cvc5's text. [scripts/compare-generated](../scripts/compare-generated)
 leaves the missing kinds out of cvc5's tables and checks that the rest agree,
-in cvc5's order. The options files are copied whole, those of the theories
-safe mode disables included, with a first line naming the file
-(main_options.toml without the two options of TPTP models, above); compare-generated compares each module's
+in cvc5's order. The options files of the modules safe mode keeps are copied
+with a first line naming the file, and without whole entries: the options
+of what safe mode disables ("Simplified", above) and, in
+main_options.toml, the two options of TPTP models (above); compare-generated compares each module's
 long names, modes and holder, and the holders of `Options`, with cvc5's. A
 C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes one Rust
 template (`kind_template.rs`), and mkoptions.py's pair of module templates
@@ -2109,7 +2097,7 @@ comparisons: a node that dies later can be just past the 5000th.
   options::HolderARITH& arith;`, bound to `*d_arith`) is an accessor of the
   same name, `arith()`, since a struct cannot hold a reference to its own
   field; the owner keeps cvc5's member (`d_arith`). Code reads
-  `options().arith().nlCov` where cvc5 reads `options().arith.nlCov`
+  `options().arith().nlExt` where cvc5 reads `options().arith.nlExt`
   ([src/options/options_template.rs](../src/options/options_template.rs)).
 - `std::bitset<N>` is `[bool; N]`: `b.set(i)` is `b[i] = true` and
   `b.test(i)` is `b[i]` (`outputTagHolder`).

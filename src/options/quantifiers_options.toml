@@ -82,15 +82,6 @@ name   = "Quantifiers"
   help       = "enable simple variable elimination for quantified formulas"
 
 [[option]]
-  name       = "varEntEqElimQuant"
-  category   = "regular"
-  long       = "var-ent-eq-elim-quant"
-  type       = "bool"
-  default    = "true"
-  no_support = ["proofs"]
-  help       = "enable variable elimination for quantified formulas that infers entailed equalities corresponding to eliminations"
-
-[[option]]
   name       = "varIneqElimQuant"
   category   = "regular"
   long       = "var-ineq-elim-quant"
@@ -1238,14 +1229,6 @@ name   = "Quantifiers"
   help       = "statically normalize sygus grammars based on flattening (linearization)"
 
 [[option]]
-  name       = "sygusGrammarHoPartial"
-  category   = "expert"
-  long       = "sygus-grammar-ho-partial"
-  type       = "bool"
-  default    = "false"
-  help       = "add partial function applications to the grammar"
-
-[[option]]
   name       = "sygusGrammarConsMode"
   category   = "regular"
   long       = "sygus-grammar-cons=MODE"
@@ -1622,14 +1605,6 @@ name   = "Quantifiers"
   help       = "turns on counterexample-based quantifier instantiation"
 
 [[option]]
-  name       = "cegqiFullEffort"
-  category   = "expert"
-  long       = "cegqi-full"
-  type       = "bool"
-  default    = "false"
-  help       = "turns on full effort counterexample-based quantifier instantiation, which may resort to model-value instantiation"
-
-[[option]]
   name       = "cegqiAll"
   category   = "expert"
   long       = "cegqi-all"
@@ -1712,67 +1687,6 @@ name   = "Quantifiers"
   default    = "true"
   help       = "non-optimal bounds for counterexample-based quantifier instantiation"
 
-# CEGQI for BV
-
-[[option]]
-  name       = "cegqiBv"
-  category   = "regular"
-  long       = "cegqi-bv"
-  type       = "bool"
-  default    = "true"
-  no_support = ["proofs"]
-  help       = "use word-level inversion approach for counterexample-guided quantifier instantiation for bit-vectors"
-
-[[option]]
-  name       = "cegqiBvInterleaveValue"
-  category   = "expert"
-  long       = "cegqi-bv-interleave-value"
-  type       = "bool"
-  default    = "false"
-  help       = "interleave model value instantiation with word-level inversion approach"
-
-[[option]]
-  name       = "cegqiBvIneqMode"
-  category   = "expert"
-  long       = "cegqi-bv-ineq=MODE"
-  type       = "CegqiBvIneqMode"
-  default    = "EQ_BOUNDARY"
-  help       = "choose mode for handling bit-vector inequalities with counterexample-guided instantiation"
-  help_mode  = "Modes for handling bit-vector inequalities in counterexample-guided instantiation."
-[[option.mode.EQ_SLACK]]
-  name = "eq-slack"
-  help = "Solve for the inequality using the slack value in the model, e.g., t > s becomes t = s + ( t-s )^M."
-[[option.mode.EQ_BOUNDARY]]
-  name = "eq-boundary"
-  help = "Solve for the boundary point of the inequality, e.g., t > s becomes t = s+1."
-[[option.mode.KEEP]]
-  name = "keep"
-  help = "Solve for the inequality directly using side conditions for invertibility."
-
-[[option]]
-  name       = "cegqiBvRmExtract"
-  category   = "expert"
-  long       = "cegqi-bv-rm-extract"
-  type       = "bool"
-  default    = "true"
-  help       = "replaces extract terms with variables for counterexample-guided instantiation for bit-vectors"
-
-[[option]]
-  name       = "cegqiBvLinearize"
-  category   = "expert"
-  long       = "cegqi-bv-linear"
-  type       = "bool"
-  default    = "true"
-  help       = "linearize adder chains for variables"
-
-[[option]]
-  name       = "cegqiBvSolveNl"
-  category   = "expert"
-  long       = "cegqi-bv-solve-nl"
-  type       = "bool"
-  default    = "false"
-  help       = "try to solve non-linear bv literals using model value projections"
-
 ### Reduction options
 
 [[option]]
@@ -1830,38 +1744,6 @@ name   = "Quantifiers"
   help = "Aggressively split quantified formulas."
 
 ### Higher-order options
-
-[[option]]
-  name       = "hoMatching"
-  category   = "expert"
-  long       = "ho-matching"
-  type       = "bool"
-  default    = "true"
-  help       = "do higher-order matching algorithm for triggers with variable operators"
-
-[[option]]
-  name       = "hoMergeTermDb"
-  category   = "expert"
-  long       = "ho-merge-term-db"
-  type       = "bool"
-  default    = "true"
-  help       = "merge term indices modulo equality"
-
-[[option]]
-  name       = "hoElim"
-  category   = "expert"
-  long       = "ho-elim"
-  type       = "bool"
-  default    = "false"
-  help       = "eagerly eliminate higher-order constraints"
-
-[[option]]
-  name       = "hoElimStoreAx"
-  category   = "expert"
-  long       = "ho-elim-store-ax"
-  type       = "bool"
-  default    = "true"
-  help       = "use store axiom during ho-elim"
 
 [[option]]
   name       = "instLocal"

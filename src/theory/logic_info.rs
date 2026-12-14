@@ -1,38 +1,20 @@
 //! Port of src/theory/logic_info.{h,cpp}.
 //!
 //! Logic names describe the theories and arithmetic available to a solver.
-//! Safe mode drops floating point, finite fields, separation logic and bags.
-//! The logic-name parser recognizes the admitted `FP`, `FF`, and `SEP_`
-//! spellings and retains their requirements on enabled theories.
-//! Higher-order and cardinality constraint logic names are rejected when parsed,
-//! since safe mode never enables their UF extensions. The arithmetic `T` suffix
-//! is kept since it affects option defaults for admitted logic names.
 //!
-//! eikon: a logic also records which of the excluded theories cvc5 would
-//! enable (`ExcludedTheory`), for the parser alone, which keeps the names of
-//! their symbols reserved (docs/porting.md, "What must match").
+//! eikon: without the theories and extensions safe mode excludes, so a logic
+//! name that names one (`FP`, `FF`, the prefixes `SEP_` and `HO_`,
+//! cardinality constraints `C`) is not a logic name (docs/porting.md, "Safe
+//! mode decides the scope"). The arithmetic `T` suffix is kept, as SetDefaults
+//! reads it, in `ALL` too.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::fmt;
 
 use crate::base::exception::Exception;
-use crate::smt::logic_exception::SafeLogicException;
 use crate::theory::theory_id::*;
 use crate::{Assert, PrettyCheckArgument, Unhandled, throw};
-
-/// eikon only: a theory that safe mode excludes and eikon does not have
-/// (`THEORY_FF`, `THEORY_FP`, `THEORY_SEP` and `THEORY_BAGS` in cvc5's
-/// `TheoryId`). cvc5's parser declares the symbols of each in the logics that
-/// enable it, and eikon's keeps their names reserved there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExcludedTheory(usize);
-
-pub const EXCLUDED_THEORY_FF: ExcludedTheory = ExcludedTheory(0);
-pub const EXCLUDED_THEORY_FP: ExcludedTheory = ExcludedTheory(1);
-pub const EXCLUDED_THEORY_SEP: ExcludedTheory = ExcludedTheory(2);
-pub const EXCLUDED_THEORY_BAGS: ExcludedTheory = ExcludedTheory(3);
-const EXCLUDED_THEORY_LAST: usize = 4;
 
 #[derive(Clone, Debug)]
 pub struct LogicInfo {
@@ -45,10 +27,6 @@ pub struct LogicInfo {
     d_linear: bool,
     d_differenceLogic: bool,
     d_locked: bool,
-    /// eikon only: the excluded theories cvc5 enables in this logic. Only
-    /// `isExcludedTheoryEnabled` reads them: comparisons, sharing and the
-    /// logic string describe the theories eikon has.
-    d_excludedTheories: [bool; EXCLUDED_THEORY_LAST],
 }
 
 impl LogicInfo {
@@ -65,7 +43,6 @@ impl LogicInfo {
         for id in THEORY_FIRST.0..THEORY_LAST.0 {
             logic.enableTheory(TheoryId(id));
         }
-        logic.d_excludedTheories = [true; EXCLUDED_THEORY_LAST];
         logic
     }
 
@@ -88,7 +65,6 @@ impl LogicInfo {
             d_linear: false,
             d_differenceLogic: false,
             d_locked: false,
-            d_excludedTheories: [false; EXCLUDED_THEORY_LAST],
         }
     }
 
@@ -100,11 +76,6 @@ impl LogicInfo {
     pub fn isTheoryEnabled(&self, theory: TheoryId) -> bool {
         self.checkLocked();
         self.d_theories[theory.0 as usize]
-    }
-
-    /// eikon only: would cvc5 enable this excluded theory here?
-    pub fn isExcludedTheoryEnabled(&self, theory: ExcludedTheory) -> bool {
-        self.d_excludedTheories[theory.0]
     }
 
     pub fn isQuantified(&self) -> bool {
@@ -256,9 +227,6 @@ impl LogicInfo {
         logic.enableTheory(THEORY_BUILTIN);
         logic.enableTheory(THEORY_BOOL);
         let mut p = logicString;
-        if p.starts_with("HO_") {
-            throw!(SafeLogicException::new("Higher-order logic is unavailable"));
-        }
         match p {
             "" | "QF_SAT" => p = "",
             "SAT" => {
@@ -282,13 +250,6 @@ impl LogicInfo {
                     p = rest;
                 } else {
                     logic.enableQuantifiers();
-                }
-                // `SEP_` also selects UF and sets in cvc5.
-                if let Some(rest) = p.strip_prefix("SEP_") {
-                    logic.d_excludedTheories[EXCLUDED_THEORY_SEP.0] = true;
-                    logic.enableTheory(THEORY_UF);
-                    logic.enableTheory(THEORY_SETS);
-                    p = rest;
                 }
                 if let Some(rest) = p.strip_prefix("AX") {
                     logic.enableTheory(THEORY_ARRAYS);
@@ -314,25 +275,7 @@ impl LogicInfo {
 
     fn readTheories<'a>(&mut self, mut p: &'a str) -> &'a str {
         let mut arithmeticTheory = "";
-        let mut hasFf = false;
-        let mut hasFp = false;
         while !p.is_empty() {
-            if p.starts_with('C') {
-                throw!(SafeLogicException::new(
-                    "Logic with cardinality constraints is unavailable"
-                ));
-            }
-            if let Some((name, seen)) = [("FF", &mut hasFf), ("FP", &mut hasFp)]
-                .into_iter()
-                .find(|(name, _)| p.starts_with(name))
-            {
-                if *seen {
-                    throw!(Exception::new(format!("duplicate theory: {name}")));
-                }
-                *seen = true;
-                p = &p[name.len()..];
-                continue;
-            }
             if let Some((name, theory)) = [
                 ("A", THEORY_ARRAYS),
                 ("UF", THEORY_UF),
@@ -381,11 +324,6 @@ impl LogicInfo {
                     p = &p[1..];
                 }
             }
-        }
-        self.d_excludedTheories[EXCLUDED_THEORY_FF.0] = hasFf;
-        self.d_excludedTheories[EXCLUDED_THEORY_FP.0] = hasFp;
-        if hasFp {
-            self.enableTheory(THEORY_BV);
         }
         p
     }

@@ -2,7 +2,7 @@
 //!
 //! The rest of LambdaLift lifts lambdas for the higher-order extension, which
 //! only higher-order logic reaches, and eikon's LogicInfo rejects it
-//! (docs/porting.md, "Logic-name spellings"). TheoryUF constructs one in cvc5
+//! (docs/porting.md, "Logic names"). TheoryUF constructs one in cvc5
 //! only to hand it to that extension; eikon's does not.
 
 use crate::expr::kind::Kind;

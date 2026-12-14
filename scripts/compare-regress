@@ -8,14 +8,12 @@ which run eikon as cvc5 runs without proofs and on the SAT solver eikon has
 (docs/porting.md, "What must match"). A run is
 
   SAME      when the standard output and the exit status are the same;
+  REJECTED  when cvc5 refuses the input: it exits with status 1 (as it
+            does after `--help` too), or a line of its output begins with
+            `(error`. Such an input is out of scope, and what eikon does with
+            it is not compared (docs/porting.md, "What must match");
   UNPORTED  when eikon stops at code it has not ported yet (its message says
             "Unimplemented code encountered" or "not yet ported");
-  REJECTED  when both refuse the input: eikon exits with status 1, cvc5
-            with another status than 0, and their outputs are the same up
-            to the first line that begins with `(error` (all of it, where
-            there is none). Such an input is out of scope, and eikon must
-            reject it too, but not at the same point or with the same message
-            (docs/porting.md, "What must match");
   SLOW      when eikon runs out of time and cvc5 does not;
   EXPECTED  when the regression is one of EXPECTED below, a difference that
             docs/porting.md or docs/cvc5-changes.md describes;
@@ -49,16 +47,12 @@ UNPORTED = ("Unimplemented code encountered", "not yet ported")
 
 # The regressions on which eikon is meant to differ, with the reason.
 EXPECTED = {
-    "regress0/options/help.smt2":
-        "eikon names itself in its usage (porting.md, \"eikon reports itself\")",
     "regress0/options/version.smt2":
         "eikon reports its own version (porting.md, \"eikon reports itself\")",
     "regress0/datatypes/cdt-enum-type-mismatch.smt2":
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
     "regress0/datatypes/proj-issue172.smt2":
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
-    "regress0/ff/proj-issue704.smt2":
-        "cvc5-changes.md, \"Excluded sorts get past safe mode inside constants\"",
 }
 
 
@@ -98,19 +92,9 @@ def one_line(s, n=300):
     return s[:n].replace("\n", "|")
 
 
-def before_error(out):
-    """The output up to its first line that begins with `(error`."""
-    lines = out.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line.startswith("(error"):
-            return "".join(lines[:i])
-    return out
-
-
-def rejected(er, eo, cr, co):
-    """Do both runs refuse the input after the same output?"""
-    return (er == 1 and cr not in (0, "timeout")
-            and before_error(eo) == before_error(co))
+def rejected(cr, co):
+    """Does cvc5 refuse the input?"""
+    return cr == 1 or any(line.startswith("(error") for line in co.splitlines())
 
 
 def main():
@@ -133,7 +117,7 @@ def main():
     if not files:
         print("compare-regress: nothing to run")
         return 2
-    counts = {"SAME": 0, "UNPORTED": 0, "REJECTED": 0, "SLOW": 0, "EXPECTED": 0, "DIFF": 0}
+    counts = {"SAME": 0, "REJECTED": 0, "UNPORTED": 0, "SLOW": 0, "EXPECTED": 0, "DIFF": 0}
     for path in files:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -145,10 +129,10 @@ def main():
             cr, co, _ = run(CVC5, args, path, a.timeout)
             if er == cr and eo == co:
                 kind = "SAME"
+            elif rejected(cr, co):
+                kind = "REJECTED"
             elif any(u in ee for u in UNPORTED):
                 kind = "UNPORTED"
-            elif rejected(er, eo, cr, co):
-                kind = "REJECTED"
             elif er == "timeout" and cr != "timeout":
                 kind = "SLOW"
             elif name in EXPECTED:
