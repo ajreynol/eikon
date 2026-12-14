@@ -2,6 +2,7 @@
 //! `cvc5::internal::theory::uf`.
 
 pub mod diamonds_proof_generator;
+pub mod distinct_extension;
 pub mod eq_proof;
 pub mod equality_engine;
 pub mod equality_engine_iterator;

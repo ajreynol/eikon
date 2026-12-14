@@ -21,6 +21,7 @@ use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory::Effort;
 use crate::theory::theory_id::TheoryId;
+use crate::theory::theory_model::TheoryModel;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
 use crate::theory::valuation::EqualityStatus;
 use crate::util::resource_manager::Resource;
@@ -80,6 +81,9 @@ pub trait TheoryEngine: Registrar {
 
     /// Get a pointer to the underlying propositional engine.
     fn getPropEngine(&self) -> Rc<PropEngine>;
+
+    /// Get the pointer to the model object used by this theory engine.
+    fn getModel(&self) -> Option<Rc<dyn TheoryModel>>;
 
     /// Is the literal lit (possibly) critical for satisfying the input formula
     /// in the current context? This call is applicable only during collectModelInfo

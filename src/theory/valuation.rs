@@ -1,10 +1,9 @@
 //! Port of src/theory/valuation.{h,cpp}.
 //!
-//! Not yet ported, as what they reach is not: `getModel`, `getSortInference`,
-//! `setUnevaluatedKind`, `setSemiEvaluatedKind`, `setIrrelevantKind` (the
-//! theory model and sort inference), `factsBegin` and `factsEnd` (the
-//! theories' fact queues, through the theory engine), and
-//! `notifyInternalFact` (the quantifiers engine).
+//! Not yet ported, as what they reach is not: `getSortInference` (sort
+//! inference), `factsBegin` and `factsEnd` (the theories' fact queues,
+//! through the theory engine), and `notifyInternalFact` (the quantifiers
+//! engine).
 
 use std::fmt;
 use std::rc::{Rc, Weak};
@@ -12,6 +11,7 @@ use std::rc::{Rc, Weak};
 use crate::base::pointer::Pointer;
 use crate::options::TheoryOfMode;
 use crate::theory::theory_engine::TheoryEngine;
+use crate::theory::theory_model::TheoryModel;
 use crate::{Assert, Kind, Node, TNode};
 
 /// The status of an equality in the current context.
@@ -145,6 +145,41 @@ impl Valuation {
     /// prior to running theory combination and final model construction.
     pub fn getCandidateModelValue(&self, var: &TNode) -> Node {
         self.engine().getCandidateModelValue(var)
+    }
+
+    /// Returns pointer to model. This model is only valid during last call effort
+    /// check.
+    pub fn getModel(&self) -> Option<Rc<dyn TheoryModel>> {
+        // no theory engine, thus we don't have a model object
+        self.d_engine.as_ref()?;
+        self.engine().getModel()
+    }
+
+    /// Set that k is an unevaluated kind in the TheoryModel, if it exists.
+    /// See TheoryModel::setUnevaluatedKind for details.
+    pub fn setUnevaluatedKind(&self, k: Kind) {
+        if let Some(m) = self.getModel() {
+            m.setUnevaluatedKind(k);
+        }
+        // If no model is available, this command has no effect. This is the case
+        // when e.g. calling Theory::finishInit for theories that are using a
+        // Valuation with no model.
+    }
+
+    /// Set that k is an unevaluated kind in the TheoryModel, if it exists.
+    /// See TheoryModel::setSemiEvaluatedKind for details.
+    pub fn setSemiEvaluatedKind(&self, k: Kind) {
+        if let Some(m) = self.getModel() {
+            m.setSemiEvaluatedKind(k);
+        }
+    }
+
+    /// Set that k is an irrelevant kind in the TheoryModel, if it exists.
+    /// See TheoryModel::setIrrelevantKind for details.
+    pub fn setIrrelevantKind(&self, k: Kind) {
+        if let Some(m) = self.getModel() {
+            m.setIrrelevantKind(k);
+        }
     }
 
     /// Ensure that the given node will have a designated SAT literal

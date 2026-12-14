@@ -805,6 +805,9 @@ impl TheoryEngine for NoPpRewrite {
     fn getPropEngine(&self) -> Rc<eikon::prop::prop_engine::PropEngine> {
         unimplemented!()
     }
+    fn getModel(&self) -> Option<Rc<dyn eikon::theory::theory_model::TheoryModel>> {
+        unimplemented!()
+    }
     fn isRelevant(&self, _lit: &Node) -> bool {
         unimplemented!()
     }
