@@ -87,6 +87,7 @@ fn proof_mode_uses_the_shared_solver_options_and_a_nonowning_manager() {
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         options.borrow().proof().proofCheck,
+        None,
     ));
     let pnm = Rc::new(ProofNodeManager::new(
         &nm,
@@ -120,6 +121,7 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
+        None,
     ));
     Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);

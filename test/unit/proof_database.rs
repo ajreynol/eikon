@@ -58,7 +58,7 @@ impl Setup {
         let ctx = Context::new();
         let opts = Rc::new(RefCell::new(Options::default()));
         let sr = StatisticsRegistry::new(None, None, None);
-        let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE));
+        let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
         let eq = Rc::new(Equalities {
             base: ProofRuleChecker_data::new(&nm),
         });

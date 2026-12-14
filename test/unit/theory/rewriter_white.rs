@@ -399,14 +399,14 @@ fn boolean_nnf_preserves_truth_tables_and_theory_atoms() {
     let eval = Evaluator::new(None, None);
     let args = [p.clone(), q.clone(), r.clone()];
     for (original, expected) in &cases {
-        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, original);
+        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, original, None);
         assert_eq!(&normalized, expected);
         assert_eq!(
-            TheoryBoolRewriter::computeNnfNorm(&nm, original),
+            TheoryBoolRewriter::computeNnfNorm(&nm, original, None),
             normalized
         );
         assert_eq!(
-            TheoryBoolRewriter::computeNnfNorm(&nm, &normalized),
+            TheoryBoolRewriter::computeNnfNorm(&nm, &normalized, None),
             normalized
         );
     }
@@ -419,7 +419,7 @@ fn boolean_nnf_preserves_truth_tables_and_theory_atoms() {
         }
     }
     for formula in formulas {
-        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, &formula);
+        let normalized = TheoryBoolRewriter::computeNnfNorm(&nm, &formula, None);
         for assignment in 0..8 {
             let vals: Vec<Node> = (0..3)
                 .map(|i| nm.mkConst(&(assignment & (1 << i) != 0)))
@@ -438,7 +438,10 @@ fn boolean_nnf_preserves_truth_tables_and_theory_atoms() {
         (nm.mkNode(Kind::BOUND_VAR_LIST, &p), p.impNode(&q)),
     );
     for literal in [atom.clone(), atom.notNode(), quantified] {
-        assert_eq!(TheoryBoolRewriter::computeNnfNorm(&nm, &literal), literal);
+        assert_eq!(
+            TheoryBoolRewriter::computeNnfNorm(&nm, &literal, None),
+            literal
+        );
     }
 }
 
@@ -452,7 +455,7 @@ fn boolean_named_rules_and_nnf_depth() {
     for _ in 0..4000 {
         deep = deep.notNode().notNode();
     }
-    assert_eq!(TheoryBoolRewriter::computeNnfNorm(&nm, &deep), p);
+    assert_eq!(TheoryBoolRewriter::computeNnfNorm(&nm, &deep, None), p);
     assert_eq!(
         tr.rewriteViaRule(ProofRewriteRule::MACRO_BOOL_NNF_NORM, &deep),
         p

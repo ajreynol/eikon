@@ -93,6 +93,7 @@ impl Setup {
         let pc = Rc::new(ProofChecker::new(
             &StatisticsRegistry::new(None, None, None),
             ProofCheckMode::NONE,
+            None,
         ));
         let rules = Rc::new(Rules(ProofRuleChecker_data::new(&nm)));
         for r in [

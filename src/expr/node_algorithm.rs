@@ -18,10 +18,10 @@
 //! getKindSubterms and match (`r#match`), used by the RARE rules
 //! (rewriter/rewrite_proof_rule, rewriter/rewrite_db);
 //! getConversionConditions, used by proof reconstruction
-//! (rewriter/basic_rewrite_rcons).
+//! (rewriter/basic_rewrite_rcons); hasAbstractSubterm, used by DSL proof
+//! reconstruction (rewriter/rewrite_db_proof_cons).
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getOperatorsMap`,
-//! `hasAbstractSubterm`).
+//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getOperatorsMap`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
@@ -739,4 +739,38 @@ pub fn isTheoryAtom(n: &TNode) -> bool {
         kind,
         Kind::AND | Kind::OR | Kind::IMPLIES | Kind::ITE | Kind::XOR
     ) && (kind != Kind::EQUAL || !n[0].getType(None).isBoolean())
+}
+
+struct HasAbstractSubtermTag;
+struct HasAbstractSubtermComputedTag;
+attribute!(
+    /// Attribute true for expressions that have subterms with abstract type
+    AbstractSubtermVarAttr = Attribute<HasAbstractSubtermTag, bool>
+);
+attribute!(HasAbstractSubtermComputedAttr = Attribute<HasAbstractSubtermComputedTag, bool>);
+
+/// Returns true iff the node n contains a subterm with abstract type.
+/// @param n The node under investigation
+/// @return true iff this node contains a subterm with abstract type
+pub fn hasAbstractSubterm(n: &TNode) -> bool {
+    if !n.getAttribute(HasAbstractSubtermComputedAttr) {
+        let mut hasAbs = false;
+        if n.getType(None).isAbstract() {
+            hasAbs = true;
+        } else {
+            for i in n {
+                if hasAbstractSubterm(i) {
+                    hasAbs = true;
+                    break;
+                }
+            }
+        }
+        if !hasAbs && n.hasOperator() {
+            hasAbs = hasAbstractSubterm(&n.getOperator());
+        }
+        n.setAttribute(AbstractSubtermVarAttr, hasAbs);
+        n.setAttribute(HasAbstractSubtermComputedAttr, true);
+        return hasAbs;
+    }
+    n.getAttribute(AbstractSubtermVarAttr)
 }

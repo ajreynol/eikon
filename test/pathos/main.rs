@@ -26,8 +26,7 @@ fn main() -> std::io::Result<()> {
     env.setLogicInfo(LogicInfo::fromLogicString("QF_UF"));
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
-        ProofCheckMode::EAGER,
-    ));
+        ProofCheckMode::EAGER, None));
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(
         &nm,

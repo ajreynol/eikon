@@ -1,21 +1,25 @@
 //! Port of src/theory/builtin/proof_checker.{h,cpp}.
 //!
-//! ENCODE_EQ_INTRO and DSL_REWRITE (with `getEncodeEqIntro` and the rewrite
-//! database `d_rdb`) wait for the rewrite database and its term converter:
-//! they are neither registered nor checked yet.
-//!
-//! The rewriter and the environment are non-owning (docs/porting.md,
-//! "Mutual references").
+//! The rewriter, the environment and the rewrite database are non-owning
+//! (docs/porting.md, "Mutual references"); the database, which registerTo
+//! takes from the proof checker, is in a `RefCell`.
 
+use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use crate::base::pointer::Pointer;
 use crate::expr::aci_norm::{getZeroElement, isACINorm};
+use crate::expr::nary_term_util::narySubstitute;
+use crate::expr::node_converter::NodeConverter;
 use crate::expr::skolem_manager::SkolemManager;
 use crate::proof::annotation_id::getAnnotationId;
 use crate::proof::method_id::{MethodId, getMethodId, getMethodIds};
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
+use crate::rewriter::rewrite_db::RewriteDb;
+use crate::rewriter::rewrite_db_term_process::{
+    IndexedOpFoldNodeConverter, RewriteDbNodeConverter,
+};
 use crate::rewriter::rewrites::getRewriteRule;
 use crate::smt::env::Env;
 use crate::smt::term_formula_removal::RemoveTermFormulas;
@@ -31,7 +35,10 @@ use crate::{
 pub struct BuiltinProofRuleChecker {
     base: ProofRuleChecker_data,
     d_rewriter: Weak<Rewriter>,
+    /// Reference to the environment.
     d_env: Weak<Env>,
+    /// Pointer to the rewrite database
+    d_rdb: RefCell<Option<Weak<RewriteDb>>>,
 }
 
 impl BuiltinProofRuleChecker {
@@ -41,6 +48,7 @@ impl BuiltinProofRuleChecker {
             base: ProofRuleChecker_data::new(nm),
             d_rewriter: Rc::downgrade(r),
             d_env: Rc::downgrade(env),
+            d_rdb: RefCell::new(None),
         }
     }
 
@@ -207,6 +215,16 @@ impl BuiltinProofRuleChecker {
     pub fn mkTheoryIdNode(nm: &NodeManager, tid: TheoryId) -> Node {
         nm.mkConstInt(&Rational::from(tid.0))
     }
+
+    /// @param nm The node manager.
+    /// @param n The term to rewrite via ENCODE_EQ_INTRO.
+    /// @return The right hand side of the equality concluded by ENCODE_EQ_INTRO
+    /// for n.
+    pub fn getEncodeEqIntro(nm: &NodeManager, n: &Node) -> Node {
+        let rconv = RewriteDbNodeConverter::new(nm, None, None, None);
+        // run a single (small) step conversion
+        rconv.postConvert(n)
+    }
 }
 
 impl ProofRuleChecker for BuiltinProofRuleChecker {
@@ -224,6 +242,8 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         pc.registerChecker(ProofRule::ACI_NORM, Some(self.clone()));
         pc.registerChecker(ProofRule::ABSORB, Some(self.clone()));
         pc.registerChecker(ProofRule::ITE_EQ, Some(self.clone()));
+        pc.registerChecker(ProofRule::ENCODE_EQ_INTRO, Some(self.clone()));
+        pc.registerChecker(ProofRule::DSL_REWRITE, Some(self.clone()));
         pc.registerChecker(ProofRule::THEORY_REWRITE, Some(self.clone()));
         pc.registerChecker(ProofRule::ANNOTATE, Some(self.clone()));
         // rules depending on the rewriter
@@ -234,7 +254,9 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
         pc.registerTrustedChecker(ProofRule::MACRO_SR_PRED_TRANSFORM, Some(self.clone()), 4);
         pc.registerTrustedChecker(ProofRule::TRUST_THEORY_REWRITE, Some(self.clone()), 4);
         // trusted rules
-        pc.registerTrustedChecker(ProofRule::TRUST, Some(self), 1);
+        pc.registerTrustedChecker(ProofRule::TRUST, Some(self.clone()), 1);
+
+        *self.d_rdb.borrow_mut() = pc.getRewriteDatabase().map(|rdb| Rc::downgrade(&rdb));
     }
 
     /// Return the conclusion of the given proof step, or null if it is
@@ -445,6 +467,48 @@ impl ProofRuleChecker for BuiltinProofRuleChecker {
             Assert!(!args.is_empty());
             Assert!(args[0].getType(None).isBoolean());
             return args[0].clone();
+        } else if id == ProofRule::ENCODE_EQ_INTRO {
+            Assert!(children.is_empty());
+            Assert!(args.len() == 1);
+            let ac = Self::getEncodeEqIntro(nm, &args[0]);
+            return args[0].eqNode(&ac);
+        } else if id == ProofRule::DSL_REWRITE {
+            // consult rewrite db, apply args[1]...args[n] as a substitution
+            // to variable list and prove equality between LHS and RHS.
+            Assert!(self.d_rdb.borrow().is_some());
+            let mut di = ProofRewriteRule::NONE;
+            if !getRewriteRule(&args[0], &mut di) {
+                return Node::null();
+            }
+            let rdb = self
+                .d_rdb
+                .borrow()
+                .as_ref()
+                .expect("DSL_REWRITE is checked with a rewrite database")
+                .get();
+            let rpr = rdb.getRule(di);
+            let varList = rpr.getVarList();
+            let conds = rpr.getConditions();
+            let subs = &args[1..];
+            if varList.len() != subs.len() {
+                return Node::null();
+            }
+            // check whether child proof match
+            if conds.len() != children.len() {
+                return Node::null();
+            }
+            // Note that we fold applications of indexed operators whose indices are
+            // given as explicit arguments, which is a no-op for the (common) case of
+            // rules that do not mention indexed operators.
+            for (cond, child) in conds.iter().zip(children) {
+                let mut scond = narySubstitute(cond, varList, subs);
+                scond = IndexedOpFoldNodeConverter::fold(nm, &scond);
+                if scond != *child {
+                    return Node::null();
+                }
+            }
+            let conc = rpr.getConclusionFor(subs);
+            return IndexedOpFoldNodeConverter::fold(nm, &conc);
         } else if id == ProofRule::THEORY_REWRITE {
             Assert!(args.len() == 2);
             let mut di = ProofRewriteRule::NONE;

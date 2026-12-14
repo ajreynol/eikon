@@ -147,12 +147,8 @@ impl BasicRewriteRCons {
         }
 
         // try theory rewrite (pre-rare)
-        if tmode == TheoryRewriteMode::STANDARD
+        tmode == TheoryRewriteMode::STANDARD
             && self.tryTheoryRewrite(cdp, &eq, TheoryRewriteCtx::PRE_DSL)
-        {
-            return true;
-        }
-        false
     }
 
     /// There are theory rewrites which cannot be expressed in RARE rules. In this
@@ -721,17 +717,14 @@ impl BasicRewriteRCons {
         } else {
             ProofRule::ARITH_POLY_NORM_REL
         };
-        if !cdp.addStep(
+        cdp.addStep(
             eq,
             rrule,
             std::slice::from_ref(&premise),
             std::slice::from_ref(eq),
             false,
             CDPOverwrite::ASSUME_ONLY,
-        ) {
-            return false;
-        }
-        true
+        )
     }
 
     /// Prove congruence for left hand side term n.

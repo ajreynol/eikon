@@ -125,6 +125,7 @@ mod proof_foundations;
 
 mod lazy_proofs;
 mod proof_database;
+mod rewrite_proofs;
 mod set_defaults;
 mod solver_environment;
 mod trust_proofs;

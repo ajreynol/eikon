@@ -309,7 +309,7 @@ fn production_registration_dispatches_and_marks_trusted_placeholders() {
     use ProofRule::*;
     let nm = NodeManager::new();
     let sr = StatisticsRegistry::new(Some(true), Some(true), Some(false));
-    let pc = ProofChecker::new(&sr, ProofCheckMode::EAGER);
+    let pc = ProofChecker::new(&sr, ProofCheckMode::EAGER, None);
     let c = Rc::new(BoolProofRuleChecker::new(&nm));
     c.clone().registerTo(&pc);
     let [p, _, _] = atoms(&nm);

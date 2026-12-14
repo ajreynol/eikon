@@ -86,7 +86,7 @@ fn clone_preserves_sharing_and_isolates_mutation() {
     let opts = Rc::default();
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(Some(true), Some(true), Some(false));
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
     let m = ProofNodeManager::new(&nm, &opts, &rr, &pc);
     let p = symbol(&nm, "p");
     let a = m.mkAssume(&p);
@@ -121,7 +121,7 @@ fn free_assumptions_distinguish_scope_sharing_and_matching_subtrees() {
     let nm = NodeManager::new();
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(None, None, None);
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
     let m = ProofNodeManager::new(&nm, &Rc::default(), &rr, &pc);
     let p = symbol(&nm, "p");
     let q = symbol(&nm, "q");
@@ -187,7 +187,7 @@ fn free_assumptions_distinguish_scope_sharing_and_matching_subtrees() {
 fn checker_modes_registration_reset_and_statistics() {
     let nm = NodeManager::new();
     let sr = StatisticsRegistry::new(Some(true), Some(true), Some(false));
-    let pc = ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE);
+    let pc = ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE, None);
     let a = echo(&nm, false);
     let b = echo(&nm, true);
     let p = symbol(&nm, "p");
@@ -234,7 +234,7 @@ fn lazy_conclusions_are_checked_once_and_failed_updates_preserve_state() {
     opts.borrow_mut().write_proof().proofCheck = ProofCheckMode::LAZY;
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(None, None, None);
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE, None));
     let e = echo(&nm, false);
     pc.registerChecker(ProofRule::REFL, Some(e.clone()));
     let m = ProofNodeManager::new(&nm, &opts, &rr, &pc);
@@ -263,7 +263,7 @@ fn scope_repair_reorients_equalities_and_rewrites_assumptions() {
     let nm = NodeManager::new();
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(None, None, None);
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
     let m = ProofNodeManager::new(&nm, &Rc::default(), &rr, &pc);
     let x = NodeManager::mkBoundVar("x", &nm.integerType());
     let y = NodeManager::mkBoundVar("y", &nm.integerType());
@@ -312,7 +312,7 @@ fn eager_cycle_detection_rejects_the_update_before_mutation() {
     let opts = Rc::new(RefCell::new(Options::default()));
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(None, None, None);
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
     let m = ProofNodeManager::new(&nm, &opts, &rr, &pc);
     let p = symbol(&nm, "p");
     let a = m.mkAssume(&p);
@@ -391,7 +391,7 @@ fn fatal_failure_child() {
     let opts = Rc::new(RefCell::new(Options::default()));
     let rr = rewriter(&nm);
     let sr = StatisticsRegistry::new(None, None, None);
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER_SIMPLE, None));
     pc.registerChecker(ProofRule::REFL, Some(echo(&nm, false)));
     let m = ProofNodeManager::new(&nm, &opts, &rr, &pc);
     let p = symbol(&nm, "p");

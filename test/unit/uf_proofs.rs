@@ -22,7 +22,7 @@ fn equality_steps_dispatch_through_the_proof_manager() {
     let nm = NodeManager::new();
     let sr = StatisticsRegistry::new(None, None, None);
     let checker = Rc::new(UfProofRuleChecker::new(&nm));
-    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER, None));
     checker.clone().registerTo(&pc);
     let rr = super::proof_foundations::rewriter(&nm);
     let pnm = ProofNodeManager::new(&nm, &Rc::default(), &rr, &pc);

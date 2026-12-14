@@ -1302,6 +1302,14 @@ equalities above and what they are rewritten to under the same values.
   on `SEQ_NTH` of an empty integer sequence it returns null. The arm cannot
   evaluate a well-typed term. eikon leaves it out; its evaluator comparison
   includes `SEQ_NTH` of a sequence, which still returns null.
+- `RewriteDbProofCons::d_false`
+  ([rewrite_db_proof_cons.h:392](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.h#L392)):
+  the constructor sets it to `false`
+  ([rewrite_db_proof_cons.cpp:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.cpp#L58)), and
+  nothing reads it. Nor does anything read the local `currContext` of
+  `getRuleConclusion`
+  ([rewrite_db_proof_cons.cpp:1716](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.cpp#L1716)),
+  which is declared and initialised only. eikon leaves both out.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly

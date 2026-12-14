@@ -167,7 +167,7 @@ impl TheoryBoolRewriter {
                 }
                 // if proof producing, possibly add a pre-rewrite step
                 if let Some(pg) = pg
-                    && preCur != Node::from(&cur)
+                    && preCur != cur
                 {
                     pg.addRewriteStep(
                         &Node::from(&cur),

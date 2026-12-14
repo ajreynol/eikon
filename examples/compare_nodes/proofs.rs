@@ -247,7 +247,7 @@ pub struct Cases {
 impl Cases {
     pub fn new(nm: &NodeManager, rr: &Rc<Rewriter>, sr: &StatisticsRegistry) -> Self {
         let opts = Rc::new(RefCell::new(Options::default()));
-        let pc = Rc::new(ProofChecker::new(sr, ProofCheckMode::NONE));
+        let pc = Rc::new(ProofChecker::new(sr, ProofCheckMode::NONE, None));
         let pnm = Rc::new(ProofNodeManager::new(nm, &opts, rr, &pc));
         // the environment of the generators made from one, as cvc5's driver
         // has it: its proof node manager is the one above
@@ -613,7 +613,7 @@ impl Cases {
         if f[0] == "PB" {
             if f[1] == "pinned-eager" || f[1] == "probe-eager" {
                 let stats = StatisticsRegistry::new(None, None, None);
-                let pc = Rc::new(ProofChecker::new(&stats, ProofCheckMode::NONE));
+                let pc = Rc::new(ProofChecker::new(&stats, ProofCheckMode::NONE, None));
                 for rule in [ProofRule::TRUST, ProofRule::SCOPE, ProofRule::CONTRA] {
                     pc.registerChecker(rule, Some(self.normal.clone()));
                 }

@@ -3859,7 +3859,9 @@ fn main() {
                 &sortOf(&nm, &datatypes, f[1]),
                 &live[f[2].parse::<usize>().unwrap()],
             )),
-            "BN" => TheoryBoolRewriter::computeNnfNorm(&nm, &live[f[1].parse::<usize>().unwrap()]),
+            "BN" => {
+                TheoryBoolRewriter::computeNnfNorm(&nm, &live[f[1].parse::<usize>().unwrap()], None)
+            }
             "UR" => {
                 let rule = rewriteRuleOf(f[2]);
                 let n = &live[f[3].parse::<usize>().unwrap()];

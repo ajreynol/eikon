@@ -245,6 +245,7 @@ fn proof_stream(nm: &NodeManager) -> ProofStream {
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
+        None,
     ));
     Rc::new(BuiltinProofRuleChecker::new(nm, &rew, &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);

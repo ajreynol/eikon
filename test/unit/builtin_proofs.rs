@@ -24,6 +24,7 @@ fn boolean_refutation_checks_and_scopes_through_registered_rules() {
     let pc = Rc::new(ProofChecker::new(
         &env.getStatisticsRegistry(),
         ProofCheckMode::EAGER,
+        None,
     ));
     Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
@@ -75,7 +76,7 @@ fn builtin_rewrite_rules_use_the_environment_and_reject_invalid_normalizations()
     use ProofRule::*;
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    let pc = ProofChecker::new(&env.getStatisticsRegistry(), ProofCheckMode::EAGER);
+    let pc = ProofChecker::new(&env.getStatisticsRegistry(), ProofCheckMode::EAGER, None);
     Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
     let t = nm.mkConst(&true);

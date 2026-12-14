@@ -1560,7 +1560,10 @@ Below whole runs, the components are compared one by one:
   that cvc5 and eikon number alike (for theories, up to `THEORY_BV`); eikon
   declines a number that names no method or annotation, as for `MethodId`
   (below). `ITE_EQ` uses `RemoveTermFormulas::getAxiomFor`.
-  `ENCODE_EQ_INTRO` and `DSL_REWRITE` await the rewrite database.
+  `ENCODE_EQ_INTRO` and `DSL_REWRITE`, which consult the rewrite database
+  that the proof checker is given, are not compared yet; native tests check
+  them on the proofs that `RewriteDbProofCons` reconstructs
+  ([test/unit/rewrite_proofs.rs](../test/unit/rewrite_proofs.rs)).
   Among these checks, `EQ tpsb` drives a `TheoryProofStepBuffer`
   (`src/proof/theory_proof_step_buffer.{h,cpp}`) over the same checker:
   `applyEqIntro`, `applyPredTransform`, `applyPredIntro` and `applyPredElim`
@@ -1623,8 +1626,9 @@ Below whole runs, the components are compared one by one:
   `FLATTENING_REWRITE`, `SUBS_MAP` and
   `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
   excluded theory/extension identifiers are introduced. `src/rewriter/rewrites`
-  ports rewrite-id encoding/decoding from `rewrites_template.cpp`, while
-  generated rule registration waits for `RewriteDb`. The generated-source
+  ports rewrite-id encoding/decoding from `rewrites_template.cpp`, and the
+  generated rules are registered in `RewriteDb` ("The RARE rules", below).
+  The generated-source
   comparison checks identifier order, printed names and complete lookup
   arrays. Invalid or unported integer enum values are rejected, as for kinds.
   The differential corpus seeds every encoded numeral before use, and prints
@@ -2452,6 +2456,16 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   cache. Closure checks snapshot their enabling option values before calling
   a generator. Derived maps are cleared before dropping the base database,
   matching cvc5's destruction order.
+  A `CDProof*` that a method is lent and passes on as a generator (the
+  only case is the term conversion of a fixed-point rule in
+  `RewriteDbProofCons::ensureProofInternal`) cannot be the `Weak` link,
+  since the method does not own it: the method copies the proofs that the
+  generator will be asked for into a local `Rc<CDProof>` without automatic
+  symmetry, which it keeps until the conversion is done, and passes that.
+  The proof nodes are the same; a step that cvc5's generator would find
+  added to the lent proof after the copy cannot arise, since the conversion
+  asks for the steps at once (decided by Claude, 2026-12-14;
+  [src/rewriter/rewrite_db_proof_cons.rs](../src/rewriter/rewrite_db_proof_cons.rs)).
 - **Trust nodes and eager generators.** `TrustNode` copies its formula and a
   weak generator link, following the lazy-generator convention. Its factories
   retain cvc5's assertion-only availability checks. Eager methods that return

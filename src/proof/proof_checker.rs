@@ -3,18 +3,21 @@
 //! Rule dispatch, trusted registrations, check modes and statistics. Safe mode
 //! fixes proof-pedantic to zero, so pedantic failures and diagnostics are
 //! omitted; registered rule levels remain queryable. Tracing is omitted.
-//! The rewrite-database link waits for RewriteDb. Rule-specific checkers are
+//! The rewrite database, which the proof manager owns, is held through a
+//! `Weak` (docs/porting.md, "Mutual references"). Rule-specific checkers are
 //! registered separately; this framework does not validate an SMT refutation.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::ProofRule;
+use crate::base::pointer::Pointer;
 use crate::expr::node::Node;
 use crate::options::proof_options::ProofCheckMode;
 use crate::proof::proof_node::{Pf, ProofNode};
 use crate::proof::proof_rule_checker::ProofRuleChecker;
+use crate::rewriter::rewrite_db::RewriteDb;
 use crate::util::statistics_registry::StatisticsRegistry;
 use crate::util::statistics_stats::{HistogramStat, IntStat};
 use crate::{AlwaysAssert, Assert, Unreachable};
@@ -37,14 +40,22 @@ pub struct ProofChecker {
     d_checker: RefCell<BTreeMap<ProofRule, Option<Rc<dyn ProofRuleChecker>>>>,
     d_plevel: RefCell<BTreeMap<ProofRule, u32>>,
     d_pcMode: Cell<ProofCheckMode>,
+    /// Pointer to the rewrite database
+    d_rdb: Option<Weak<RewriteDb>>,
 }
 impl ProofChecker {
-    pub fn new(sr: &StatisticsRegistry, pcMode: ProofCheckMode) -> Self {
+    /// eikon: without cvc5's pclevel, which safe mode fixes at zero (above).
+    pub fn new(
+        sr: &StatisticsRegistry,
+        pcMode: ProofCheckMode,
+        rdb: Option<&Rc<RewriteDb>>,
+    ) -> Self {
         Self {
             d_stats: ProofCheckerStatistics::new(sr),
             d_checker: RefCell::default(),
             d_plevel: RefCell::default(),
             d_pcMode: Cell::new(pcMode),
+            d_rdb: rdb.map(Rc::downgrade),
         }
     }
     pub fn reset(&self) {
@@ -142,6 +153,10 @@ impl ProofChecker {
     }
     pub fn getCheckerFor(&self, id: ProofRule) -> Option<Rc<dyn ProofRuleChecker>> {
         self.d_checker.borrow().get(&id).cloned().flatten()
+    }
+    /// get the rewrite database
+    pub fn getRewriteDatabase(&self) -> Option<Rc<RewriteDb>> {
+        self.d_rdb.as_ref().map(Pointer::get)
     }
     pub fn getPedanticLevel(&self, id: ProofRule) -> u32 {
         self.d_plevel.borrow().get(&id).copied().unwrap_or(0)

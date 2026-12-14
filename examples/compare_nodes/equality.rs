@@ -321,6 +321,7 @@ impl Cases {
         let checker = Rc::new(ProofChecker::new(
             &env.getStatisticsRegistry(),
             ProofCheckMode::EAGER,
+            None,
         ));
         let pnm = Rc::new(ProofNodeManager::new(nm, &opts, &rr, &checker));
         env.finishInit(Some(&pnm));

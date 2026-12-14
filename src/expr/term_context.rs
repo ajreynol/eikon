@@ -3,16 +3,18 @@
 //! generator is made with by its users, BoolSkeletonTermContext, which proof
 //! reconstruction uses (rewriter/basic_rewrite_rcons), and
 //! WithinKindTermContext, which the RARE term processor uses
-//! (rewriter/rewrite_db_term_process). The other term-context
+//! (rewriter/rewrite_db_term_process), and WithinPathTermContext, which DSL
+//! proof reconstruction uses (rewriter/rewrite_db_proof_cons). The other
+//! term-context
 //! implementations wait for their users; ArithSubsTermContext is in
 //! theory/arith/arith_subs. InQuantTermContext is left out: nothing in cvc5
 //! uses it (see "Code that nothing reaches" in docs/cvc5-changes.md).
 
-use crate::Kind;
 use crate::expr::kind::kindToTheoryId;
 use crate::expr::node::TNode;
 use crate::expr::node_algorithm::isBooleanConnective;
 use crate::theory::theory_id::THEORY_BOOL;
+use crate::{Assert, Kind};
 
 pub trait TermContext {
     fn initialValue(&self) -> u32;
@@ -125,5 +127,41 @@ impl TermContext for WithinKindTermContext {
             return 0;
         }
         1
+    }
+}
+
+/// Increments value if we are on (repeated) traversals of the given path.
+/// The context value is 0 if the term context is not on the path, or
+/// 1 + depth otherwise.
+pub struct WithinPathTermContext {
+    /// The path
+    d_path: Vec<usize>,
+}
+
+impl WithinPathTermContext {
+    pub fn new(path: &[usize]) -> Self {
+        Self {
+            d_path: path.to_vec(),
+        }
+    }
+}
+
+impl TermContext for WithinPathTermContext {
+    /// The initial value: value 1.
+    fn initialValue(&self) -> u32 {
+        1
+    }
+
+    /// Compute the value of the index^th child of t whose hash is tval
+    fn computeValue(&self, _t: &TNode, tval: u32, index: usize) -> u32 {
+        if tval == 0 {
+            return 0;
+        }
+        Assert!(!self.d_path.is_empty());
+        let cc = (tval as usize - 1) % self.d_path.len();
+        if index == self.d_path[cc] {
+            return tval + 1;
+        }
+        0
     }
 }
