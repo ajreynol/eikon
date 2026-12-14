@@ -1,6 +1,7 @@
 //! src/smt.
 
 pub mod assertions;
+pub mod check_models;
 pub mod context_manager;
 pub mod env;
 pub mod env_obj;

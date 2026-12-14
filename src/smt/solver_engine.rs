@@ -49,12 +49,11 @@
 //! proof manager (finishInit, when proofs are produced, which they are by
 //! default: run with `--no-check-proofs`), and with it the unsat core
 //! manager, the proofs and unsat cores asked for, and the final check of a
-//! proof by pathos (docs/porting.md, "The rule for `unsat`"); CheckModels
-//! (`--check-models`); the model core builder (`--model-cores`); the SyGuS,
-//! find-synth, abduction, interpolation and quantifier elimination solvers;
-//! the timeout core manager; the model blocker; the difficulty map; and the
-//! subsolvers of `getValue` (`--check-model-subsolver`) and
-//! `checkUnsatCore`. `addPlugin` waits for the plugins of `Env`, and the
+//! proof by pathos (docs/porting.md, "The rule for `unsat`"); the model
+//! core builder (`--model-cores`); the SyGuS, find-synth, abduction,
+//! interpolation and quantifier elimination solvers; the timeout core
+//! manager; the model blocker; and the difficulty map. `addPlugin` waits for
+//! the plugins of `Env`, and the
 //! methods that ask the quantifiers engine (`getAvailableQuantifiersEngine`,
 //! `printInstantiations`, `getInstantiationTermVectors`,
 //! `getInstantiatedQuantifiedFormulas`, `getRelevantQuantTermVectors`) wait
@@ -74,6 +73,7 @@ use crate::base::ostream::{endl, ostream, stringstream};
 use crate::expr::node::{Node, TypeCheckingExceptionPrivate};
 use crate::expr::node_algorithm::{getFreeVariables, hasFreeVar};
 use crate::expr::node_converter::NodeConverter;
+use crate::expr::non_closed_node_converter::NonClosedNodeConverter;
 use crate::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use crate::expr::type_node::TypeNode;
 use crate::include::cvc5::cvc5_types::modes::{
@@ -83,10 +83,12 @@ use crate::options::base_options::OutputTag;
 use crate::options::option_exception::FatalOptionException;
 use crate::options::options::Options;
 use crate::options::{
-    self, Category, ModelCoresMode, ProofCheckMode, ProofGranularityMode, SafeMode, UnsatCoresMode,
+    self, Category, ModelCoresMode, ProofCheckMode, ProofGranularityMode, SafeMode,
+    SimplificationMode, UnsatCoresMode,
 };
 use crate::proof::proof_node::Pf;
 use crate::proof::unsat_core::UnsatCore;
+use crate::smt::check_models::CheckModels;
 use crate::smt::context_manager::ContextManager;
 use crate::smt::env::Env;
 use crate::smt::expand_definitions::ExpandDefs;
@@ -100,6 +102,9 @@ use crate::smt::smt_solver::SmtSolver;
 use crate::smt::solver_engine_state::SolverEngineState;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
 use crate::theory::logic_info::LogicInfo;
+use crate::theory::smt_engine_subsolver::{
+    SubsolverSetupInfo, assertToSubsolver, initializeSubsolver, initializeSubsolver_env,
+};
 use crate::theory::theory_model::TheoryModel;
 use crate::util::hash::HashSet;
 use crate::util::random::Random;
@@ -111,7 +116,8 @@ use crate::util::statistics_stats::CodeTimer;
 use crate::util::synth_result::SynthResult;
 use crate::util::utility::container_to_stream;
 use crate::{
-    AlwaysAssert, Assert, Kind, Language, NodeManager, Unimplemented, Warning, stream, throw,
+    AlwaysAssert, Assert, InternalError, InternalSkolemId, Kind, Language, NodeManager,
+    Unimplemented, Warning, stream, throw,
 };
 
 /// eikon: the moment the first SolverEngine was made, from which `get-info
@@ -172,6 +178,9 @@ pub struct SolverEngine {
     d_isInternalSubsolver: Cell<bool>,
     /// The expand definition module, responsible for expanding definitions
     d_expDef: ExpandDefs,
+    /// The utility used for checking models, made by finishInit if
+    /// `--check-models` is on.
+    d_checkModels: RefCell<Option<CheckModels>>,
     /// The context manager of this SolverEngine, which is responsible for
     /// maintaining which SAT and user contexts are active.
     d_ctxManager: Rc<ContextManager>,
@@ -220,6 +229,7 @@ impl SolverEngine {
                 d_safeOptsSetRegularOptionToDefault: Cell::new(false),
                 d_isInternalSubsolver: Cell::new(false),
                 d_expDef,
+                d_checkModels: RefCell::new(None),
                 d_ctxManager,
             }
         })
@@ -342,7 +352,7 @@ impl SolverEngine {
         }
         // check models utility
         if self.d_env.getOptions().borrow().smt().checkModels {
-            Unimplemented!("SolverEngine::finishInit: CheckModels is not yet ported");
+            *self.d_checkModels.borrow_mut() = Some(CheckModels::new(&self.d_env));
         }
 
         AlwaysAssert!(
@@ -1229,7 +1239,7 @@ impl SolverEngine {
         }
 
         let m = self.getAvailableModel("get-value");
-        let resultNode = m.getValue(&n);
+        let mut resultNode = m.getValue(&n);
 
         // type-check the result we got
         Assert!(
@@ -1241,10 +1251,51 @@ impl SolverEngine {
         // numbers), or a lambda (for uninterpreted functions). This assertion only
         // holds for models that do not have approximate values.
         if !m.isValue(&resultNode) {
-            let subSuccess = false;
+            let mut subSuccess = false;
             if fromUser && self.d_env.getOptions().borrow().smt().checkModelSubsolver {
                 // invoke satisfiability check
-                Unimplemented!("SolverEngine::getValue: subsolvers are not yet ported");
+                // ensure symbols have been substituted
+                resultNode = m.simplify(&resultNode);
+                // Note that we must be a "closed" term, i.e. one that can be
+                // given in an assertion.
+                if NonClosedNodeConverter::isClosed(&self.d_env, &resultNode) {
+                    // set up a resource limit
+                    let rm = self.getResourceManager();
+                    rm.beginCall();
+                    let rtn = resultNode.getType(None);
+                    let nm = self.d_env.getNodeManager();
+                    let skm = nm.getSkolemManager();
+                    let k = skm.mkInternalSkolemFunction(
+                        InternalSkolemId::GET_VALUE_PURIFY,
+                        &rtn,
+                        Some(&[resultNode.clone()]),
+                    );
+                    // the query is (k = resultNode)
+                    let checkQuery = resultNode.eqNode(&k);
+                    let mut subOptions = Options::default();
+                    subOptions.copyValues(&self.d_env.getOptions().borrow());
+                    SetDefaults::disableChecking(&mut subOptions);
+                    // ensure no infinite loop
+                    subOptions.write_smt().checkModelSubsolver = false;
+                    subOptions.write_smt().modelVarElimUneval = false;
+                    subOptions.write_smt().simplificationMode = SimplificationMode::NONE;
+                    // initialize the subsolver
+                    let ssi = SubsolverSetupInfo::new_env_opts(&self.d_env, &subOptions);
+                    let mut getValueChecker = None;
+                    initializeSubsolver(&nm, &mut getValueChecker, &ssi, None, None);
+                    let getValueChecker = getValueChecker.expect("made by initializeSubsolver");
+                    // disable all checking options
+                    SetDefaults::disableChecking(&mut getValueChecker.getOptions().borrow_mut());
+                    getValueChecker.assertFormula(&checkQuery);
+                    let r = getValueChecker.checkSat();
+                    if r == Result::new(Status::SAT, None) {
+                        // value is the result of getting the value of k
+                        resultNode = getValueChecker.getValue(&k, None);
+                        subSuccess = m.isValue(&resultNode);
+                    }
+                    // end resource limit
+                    rm.refresh();
+                }
             }
             if !subSuccess {
                 let warning = self.d_env.warning();
@@ -1578,10 +1629,50 @@ impl SolverEngine {
                 endl
             );
         }
-        let _core = self.getUnsatCoreInternal(None);
+        let core = self.getUnsatCoreInternal(None);
 
         // initialize the core checker
-        Unimplemented!("SolverEngine::checkUnsatCore: subsolvers are not yet ported")
+        let mut coreChecker = None;
+        initializeSubsolver_env(&mut coreChecker, &self.d_env, None, None);
+        let coreChecker = coreChecker.expect("made by initializeSubsolver");
+        // disable all proof options
+        SetDefaults::disableChecking(&mut coreChecker.getOptions().borrow_mut());
+
+        {
+            let verbose = self.d_env.verbose(1);
+            stream!(
+                &mut *verbose.borrow_mut(),
+                "SolverEngine::checkUnsatCore(): pushing core assertions",
+                endl
+            );
+        }
+        // set up the subsolver
+        let adefs = self
+            .d_smtSolver
+            .getAssertions()
+            .getCurrentAssertionListDefitions();
+        let removed: HashSet<Node> = HashSet::default();
+        assertToSubsolver(&coreChecker, core.getCore(), &adefs, &removed);
+        let r = coreChecker.checkSat();
+        {
+            let verbose = self.d_env.verbose(1);
+            stream!(
+                &mut *verbose.borrow_mut(),
+                "SolverEngine::checkUnsatCore(): result is ",
+                &r,
+                endl
+            );
+        }
+        if r.isUnknown() {
+            let warning = self.d_env.warning();
+            stream!(
+                &mut *warning.borrow_mut(),
+                "SolverEngine::checkUnsatCore(): could not check core result unknown.",
+                endl
+            );
+        } else if r.getStatus() == Status::SAT {
+            InternalError!("SolverEngine::checkUnsatCore(): produced core was satisfiable.");
+        }
     }
 
     /// Check that a generated Model (via getModel()) actually satisfies all
@@ -1607,7 +1698,7 @@ impl SolverEngine {
                 endl
             );
         }
-        let _m = self.getAvailableModel("check model");
+        let m = self.getAvailableModel("check model");
 
         // check the model with the theory engine for debugging
         if self.options().borrow().smt().debugCheckModels {
@@ -1615,7 +1706,14 @@ impl SolverEngine {
         }
 
         // check the model with the check models utility
-        Unimplemented!("SolverEngine::checkModel: CheckModels is not yet ported")
+        let checkModels = self.d_checkModels.borrow();
+        let checkModels = checkModels.as_ref();
+        Assert!(checkModels.is_some());
+        let asserts = self.d_smtSolver.getAssertions();
+        let al = asserts.getAssertionList();
+        checkModels
+            .expect("made by finishInit under --check-models")
+            .checkModel(&*m, al, hardFailure);
     }
 
     /// Get an unsatisfiable core (only if immediately preceded by an UNSAT

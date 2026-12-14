@@ -35,6 +35,7 @@ pub mod shared_solver;
 pub mod shared_solver_distributed;
 pub mod shared_terms_database;
 pub mod skolem_lemma;
+pub mod smt_engine_subsolver;
 pub mod strings;
 pub mod substitutions;
 pub mod term_registration_visitor;

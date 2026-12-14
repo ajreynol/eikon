@@ -2468,6 +2468,15 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   environment it never changes, so it reads the same values as cvc5's
   (decided by Claude, 2026-12-14;
   [src/smt/set_defaults.rs](../src/smt/set_defaults.rs)).
+- **A subsolver's setup info holds copies.** cvc5's `SubsolverSetupInfo`
+  holds references to the options and the logic it is given, often the
+  environment's, which eikon keeps in a `RefCell` and an `Rc`. A reference
+  would keep the environment's options borrowed for as long as the info
+  lives. Every user in cvc5 makes the info as a local just before it starts
+  the subsolver, so eikon's info holds copies of the options and the logic,
+  taken when it is made, which are the values cvc5's subsolver reads; the
+  parent's resource manager is a `Weak` (decided by Claude, 2026-12-14;
+  [src/theory/smt_engine_subsolver.rs](../src/theory/smt_engine_subsolver.rs)).
 
 **Mutual references** (decided by an agent with the maintainer's leave,
 2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's
