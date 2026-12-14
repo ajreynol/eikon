@@ -12,18 +12,22 @@ use std::sync::{
 use crate::decision::decision_engine::DecisionEngine;
 use crate::options::decision_options::DecisionMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
-use crate::prop::minisat::core::solver::Solver;
-use crate::prop::minisat::core::solver_types::{Lit, Var, l_True, l_Undef, lbool, mkLit};
+use crate::prop::minisat::core::solver::{SearchStep, Solver};
+use crate::prop::minisat::core::solver_types::{
+    Lit, Var, l_False, l_True, l_Undef, lbool, lit_Undef, mkLit,
+};
 use crate::prop::sat_solver::SatSolver;
 use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
     SatVariable,
 };
+use crate::prop::theory_proxy::TheoryProxy;
 use crate::smt::env::Env;
 use crate::util::resource_manager::ResourceManager;
 
 pub struct MinisatSatSolver {
     d_minisat: RefCell<Solver>,
+    d_proxy: RefCell<Weak<TheoryProxy>>,
     // The decision engine reads live assignments while search borrows d_minisat.
     assigns: Weak<RefCell<Vec<lbool>>>,
     asynch_interrupt: Arc<AtomicBool>,
@@ -59,6 +63,7 @@ impl MinisatSatSolver {
             assigns: solver.assignments(),
             asynch_interrupt: solver.interruptFlag(),
             d_minisat: RefCell::new(solver),
+            d_proxy: RefCell::default(),
         }
     }
 
@@ -70,6 +75,15 @@ impl MinisatSatSolver {
     /// The caller owns the decision engine and its CNF stream.
     pub fn setDecisionEngine(&self, engine: Option<&Rc<dyn DecisionEngine>>) {
         self.d_minisat.borrow_mut().setDecisionEngine(engine);
+        self.d_proxy.replace(Weak::new());
+    }
+
+    /// Use the proxy for decision requests. The caller owns the proxy and CNF stream.
+    pub fn setTheoryProxy(&self, proxy: &Rc<TheoryProxy>) {
+        self.d_minisat
+            .borrow_mut()
+            .setDecisionEngine(Some(proxy.getDecisionEngine()));
+        self.d_proxy.replace(Rc::downgrade(proxy));
     }
 
     pub fn getAssertionLevel(&self) -> u32 {
@@ -118,13 +132,16 @@ impl MinisatSatSolver {
     /// A zero budget runs without a conflict limit. On return, `resource`
     /// holds the number of conflicts processed in this call.
     pub fn solveWithBudget(&self, resource: &mut u64) -> SatValue {
-        let mut solver = self.d_minisat.borrow_mut();
-        solver.budgetOff();
-        if *resource != 0 {
-            solver.setConfBudget(*resource);
-        }
-        let before = solver.conflicts();
-        let result = solver.solveLimited(&[]);
+        let before = {
+            let mut solver = self.d_minisat.borrow_mut();
+            solver.budgetOff();
+            if *resource != 0 {
+                solver.setConfBudget(*resource);
+            }
+            solver.conflicts()
+        };
+        let result = self.solveLimited(&[]);
+        let solver = self.d_minisat.borrow();
         solver.clearInterrupt();
         *resource = solver.conflicts() - before;
         Self::toSatLiteralValue(result)
@@ -136,10 +153,48 @@ impl MinisatSatSolver {
             .copied()
             .map(Self::toMinisatLit)
             .collect();
-        let mut solver = self.d_minisat.borrow_mut();
-        let result = solver.solve(&lits);
-        solver.clearInterrupt();
+        self.d_minisat.borrow_mut().budgetOff();
+        let result = self.solveLimited(&lits);
+        self.d_minisat.borrow().clearInterrupt();
         Self::toSatLiteralValue(result)
+    }
+
+    fn solveLimited(&self, assumptions: &[Lit]) -> lbool {
+        let proxy = self.d_proxy.borrow().upgrade();
+        let Some(proxy) = proxy else {
+            return self.d_minisat.borrow_mut().solveLimited(assumptions);
+        };
+        let Some(mut state) = self.d_minisat.borrow_mut().startSearch() else {
+            return l_False;
+        };
+        let result = 'search: loop {
+            let step = self
+                .d_minisat
+                .borrow_mut()
+                .advanceSearch(assumptions, &mut state);
+            if let SearchStep::Done(status) = step {
+                break status;
+            }
+            // A theory strategy can allocate literals while deciding. The
+            // callback runs after the borrow of MiniSat has ended.
+            loop {
+                let mut requirePhase = false;
+                let mut stopSearch = false;
+                let lit = proxy.getNextDecisionRequest(&mut requirePhase, &mut stopSearch);
+                let mut solver = self.d_minisat.borrow_mut();
+                if !solver.ok() {
+                    break 'search l_False;
+                }
+                if let Some(next) = solver.resolveDecisionRequest(lit, requirePhase, stopSearch) {
+                    if next == lit_Undef {
+                        break 'search l_True;
+                    }
+                    solver.makeDecision(next);
+                    break;
+                }
+            }
+        };
+        self.d_minisat.borrow_mut().finishSearch(result)
     }
 
     pub fn interrupt(&self) {

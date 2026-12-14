@@ -30,7 +30,7 @@ enum TheoryEvent {
 struct TheoryRecorder {
     events: RefCell<Vec<TheoryEvent>>,
     propagated: RefCell<Vec<TNode>>,
-    request: RefCell<Option<Node>>,
+    request: RefCell<Option<Box<dyn FnMut() -> TNode>>>,
     needCheck: Cell<bool>,
 }
 
@@ -65,9 +65,9 @@ impl TheoryEngine for TheoryRecorder {
 
     fn getNextDecisionRequest(&self) -> TNode {
         self.request
-            .borrow()
-            .as_ref()
-            .map(TNode::from)
+            .borrow_mut()
+            .as_mut()
+            .map(|request| request())
             .unwrap_or_default()
     }
 
@@ -110,7 +110,7 @@ impl Fixture {
             None,
         ));
         proxy.finishInit(&backend, &cnf);
-        sat.setDecisionEngine(Some(proxy.getDecisionEngine()));
+        sat.setTheoryProxy(&proxy);
         Self {
             proxy,
             cnf,
@@ -273,7 +273,11 @@ fn theory_proxy_preserves_the_sign_of_theory_decisions_and_propagations() {
     let pLit = fixture.cnf.getLiteral(&p);
     let qLit = fixture.cnf.getLiteral(&q);
 
-    fixture.recorder.request.replace(Some(q.notNode()));
+    let not_q = q.notNode();
+    fixture
+        .recorder
+        .request
+        .replace(Some(Box::new(move || TNode::from(&not_q))));
     assert_eq!(fixture.next(), (!qLit, true, false));
     fixture.recorder.request.take();
     assert_eq!(fixture.next(), (pLit, false, false));
@@ -287,4 +291,35 @@ fn theory_proxy_preserves_the_sign_of_theory_decisions_and_propagations() {
     assert_eq!(propagated, [qLit, pLit, !qLit]);
     fixture.proxy.theoryPropagate(&mut propagated);
     assert_eq!(propagated, [qLit, pLit, !qLit]);
+}
+
+#[test]
+fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_literal() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    fixture.cnf.ensureLiteral(&p);
+    let pLit = fixture.cnf.getLiteral(&p);
+    let sat = fixture.sat.clone();
+    let cnf = fixture.cnf.clone();
+    let pending = [p, q.clone()];
+    let mut index = 0;
+    fixture.recorder.request.replace(Some(Box::new(move || {
+        let Some(n) = pending.get(index) else {
+            return TNode::null();
+        };
+        index += 1;
+        if index == 2 {
+            cnf.ensureLiteral(n);
+            sat.preferPhase(!cnf.getLiteral(n));
+        }
+        TNode::from(n)
+    })));
+
+    assert_eq!(fixture.sat.solveWithAssumptions(&[pLit]), SAT_VALUE_TRUE);
+    assert_eq!(
+        fixture.sat.modelValue(fixture.cnf.getLiteral(&q)),
+        SAT_VALUE_TRUE
+    );
+    assert_eq!(fixture.env.getContext().getLevel(), 0);
 }

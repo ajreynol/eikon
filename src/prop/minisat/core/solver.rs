@@ -24,7 +24,7 @@ use crate::prop::minisat::core::solver_types::{
 use crate::prop::minisat::minisat::MinisatSatSolver;
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
-use crate::prop::sat_solver_types::undefSatLiteral;
+use crate::prop::sat_solver_types::{SatLiteral, undefSatLiteral};
 use crate::util::resource_manager::{Resource, ResourceManager};
 
 struct VarData {
@@ -86,6 +86,18 @@ impl LearntSizeLimit {
             self.max_learnts *= 1.5;
         }
     }
+}
+
+pub(in crate::prop::minisat) struct SearchState {
+    limit: LearntSizeLimit,
+    restart: usize,
+    conflicts: usize,
+    learnt_clause: Vec<Lit>,
+}
+
+pub(in crate::prop::minisat) enum SearchStep {
+    Decision,
+    Done(lbool),
 }
 
 /// The Boolean part of MiniSat. A conflict is local to the current decision
@@ -400,35 +412,51 @@ impl Solver {
             loop {
                 let mut stopSearch = false;
                 let lit = engine.getNext(&mut stopSearch);
-                if stopSearch {
-                    // A standalone SAT client can add clauses the strategy
-                    // has not seen. Stop only when the clause database is satisfied.
-                    if self
-                        .clauses_persistent
-                        .iter()
-                        .chain(&self.clauses_removable)
-                        .all(|&cr| self.satisfied(cr))
-                    {
-                        return lit_Undef;
-                    }
-                    break;
-                }
-                if lit == undefSatLiteral {
-                    break;
-                }
-                let lit = MinisatSatSolver::toMinisatLit(lit);
-                if self.value(lit) == l_Undef {
-                    let phase = &self.polarity[lit.var() as usize];
-                    return if phase.frozen {
-                        mkLit(lit.var(), phase.sign)
-                    } else {
-                        lit
-                    };
+                if let Some(next) = self.resolveDecisionRequest(lit, false, stopSearch) {
+                    return next;
                 }
             }
-        } else {
-            self.spendResource(Resource::DecisionStep);
         }
+        self.spendResource(Resource::DecisionStep);
+        self.pickBranchLitFromHeap()
+    }
+
+    /// None means the requested variable already has an assignment.
+    pub(in crate::prop::minisat) fn resolveDecisionRequest(
+        &mut self,
+        lit: SatLiteral,
+        requirePhase: bool,
+        stopSearch: bool,
+    ) -> Option<Lit> {
+        if stopSearch {
+            // The SAT client may have added clauses unknown to the strategy.
+            let satisfied = self
+                .clauses_persistent
+                .iter()
+                .chain(&self.clauses_removable)
+                .all(|&cr| self.satisfied(cr));
+            return Some(if satisfied {
+                lit_Undef
+            } else {
+                self.pickBranchLitFromHeap()
+            });
+        }
+        if lit == undefSatLiteral {
+            return Some(self.pickBranchLitFromHeap());
+        }
+        let lit = MinisatSatSolver::toMinisatLit(lit);
+        if self.value(lit) != l_Undef {
+            return None;
+        }
+        let phase = &self.polarity[lit.var() as usize];
+        Some(if !requirePhase && phase.frozen {
+            mkLit(lit.var(), phase.sign)
+        } else {
+            lit
+        })
+    }
+
+    fn pickBranchLitFromHeap(&mut self) -> Lit {
         // Random decisions and random polarities are disabled in safe mode.
         let assigns = self.assigns.borrow();
         while !self.order_heap.empty() {
@@ -801,10 +829,8 @@ impl Solver {
         &mut self,
         assumptions: &[Lit],
         conflict_limit: usize,
-        limit: &mut LearntSizeLimit,
-    ) -> lbool {
-        let mut conflicts = 0;
-        let mut learnt_clause = Vec::new();
+        state: &mut SearchState,
+    ) -> SearchStep {
         loop {
             let confl = self.propagateBool();
             if confl != CRef_Undef {
@@ -812,23 +838,25 @@ impl Solver {
                 // Remember a root conflict even if the final budget check
                 // returns unknown (docs/cvc5-changes.md, "MiniSat can lose a
                 // root conflict when its budget expires").
-                if !self.learn(confl, &mut learnt_clause) {
-                    return l_False;
+                if !self.learn(confl, &mut state.learnt_clause) {
+                    return SearchStep::Done(l_False);
                 }
-                conflicts += 1;
-                limit.conflict();
+                state.conflicts += 1;
+                state.limit.conflict();
                 continue;
             }
 
-            if conflicts >= conflict_limit || !self.withinBudget() {
+            if state.conflicts >= conflict_limit || !self.withinBudget() {
                 self.cancelUntil(0);
                 self.spendResource(Resource::RestartStep);
-                return l_Undef;
+                return SearchStep::Done(l_Undef);
             }
             if self.decisionLevel() == 0 {
                 self.simplify();
             }
-            if self.clauses_removable.len() as f64 - self.trail.len() as f64 >= limit.max_learnts {
+            if self.clauses_removable.len() as f64 - self.trail.len() as f64
+                >= state.limit.max_learnts
+            {
                 self.reduceDB();
             }
 
@@ -837,7 +865,7 @@ impl Solver {
                 let value = self.value(p);
                 if value == l_False {
                     self.analyzeFinal(!p);
-                    return l_False;
+                    return SearchStep::Done(l_False);
                 }
                 if value == l_Undef {
                     next = p;
@@ -848,13 +876,9 @@ impl Solver {
             }
 
             if next == lit_Undef {
-                next = self.pickBranchLit();
-                if next == lit_Undef {
-                    return l_True;
-                }
+                return SearchStep::Decision;
             }
-            self.newDecisionLevel();
-            self.uncheckedEnqueue(next, CRef_Undef);
+            self.makeDecision(next);
         }
     }
 
@@ -881,28 +905,68 @@ impl Solver {
     }
 
     pub fn solveLimited(&mut self, assumptions: &[Lit]) -> lbool {
+        let Some(mut state) = self.startSearch() else {
+            return l_False;
+        };
+        loop {
+            match self.advanceSearch(assumptions, &mut state) {
+                SearchStep::Done(status) => return self.finishSearch(status),
+                SearchStep::Decision => {
+                    let next = self.pickBranchLit();
+                    if next == lit_Undef {
+                        return self.finishSearch(l_True);
+                    }
+                    self.makeDecision(next);
+                }
+            }
+        }
+    }
+
+    pub(in crate::prop::minisat) fn startSearch(&mut self) -> Option<SearchState> {
         self.cancelUntil(0);
         if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
             engine.presolve();
         }
         self.model.clear();
         self.d_conflict.clear();
-        if !self.ok {
-            return l_False;
-        }
+        self.ok.then(|| SearchState {
+            limit: LearntSizeLimit::new(self.nClauses()),
+            restart: 0,
+            conflicts: 0,
+            learnt_clause: Vec::new(),
+        })
+    }
 
-        let mut limit = LearntSizeLimit::new(self.nClauses());
-        let mut restart = 0;
-        let mut status = loop {
+    pub(in crate::prop::minisat) fn advanceSearch(
+        &mut self,
+        assumptions: &[Lit],
+        state: &mut SearchState,
+    ) -> SearchStep {
+        loop {
             // Safe mode keeps MiniSat's Luby schedule, base 25 and factor 3.
             let conflict_limit =
-                25_usize.saturating_mul(3_usize.saturating_pow(Self::luby(restart)));
-            let status = self.search(assumptions, conflict_limit, &mut limit);
-            if !self.withinBudget() || status != l_Undef {
-                break status;
+                25_usize.saturating_mul(3_usize.saturating_pow(Self::luby(state.restart)));
+            let step = self.search(assumptions, conflict_limit, state);
+            if !matches!(step, SearchStep::Done(status) if status == l_Undef) {
+                return step;
             }
-            restart += 1;
-        };
+            if !self.withinBudget() {
+                return step;
+            }
+            state.restart += 1;
+            state.conflicts = 0;
+        }
+    }
+
+    pub(in crate::prop::minisat) fn makeDecision(&mut self, lit: Lit) {
+        self.newDecisionLevel();
+        self.uncheckedEnqueue(lit, CRef_Undef);
+    }
+
+    pub(in crate::prop::minisat) fn finishSearch(&mut self, mut status: lbool) -> lbool {
+        if status != l_Undef {
+            self.withinBudget();
+        }
         if !self.withinBudget() {
             status = l_Undef;
             self.d_conflict.clear();
