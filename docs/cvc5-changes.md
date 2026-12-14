@@ -2521,3 +2521,54 @@ the queue is meant to be empty there, assert it and empty it before
 `solve_` returns. eikon drops the queued lemmas whose clause level is above
 the popped level, which include every one that mentions a removed
 variable (`Solver::pop`).
+
+## A parametric constructor clashes with its own ascription
+
+`utils::checkClash` decides that two constructor applications clash when
+their operators are different nodes. A constructor of a parametric datatype
+can appear bare or with a type ascription. Rewriting adds the ascription
+before it compares (`DatatypesRewriter::preRewrite`), but the proof rewrite
+rules that call `checkClash` get terms as they are. We built, with the API of
+the safe build,
+
+```
+(declare-datatypes ((P 1)) ((par (X) ((nil) (cons (hd X) (tl (P X)))))))
+(declare-const i Int)
+(declare-const d (P Int))
+(= (cons i d) ((as cons (P Int)) i d))
+```
+
+where the first `cons` is the bare constructor (`getTerm`) and the second
+the instantiated one (`getInstantiatedTerm`). We then called
+`Rewriter::rewriteViaRule` from a driver linked with the safe build's
+objects. It printed:
+
+```
+simplify: true
+macro-dt-cons-eq: false
+dt-cons-eq-clash: false
+dt-cons-eq: null
+```
+
+The equality is true, but `MACRO_DT_CONS_EQ` and `DT_CONS_EQ_CLASH` rewrite
+it to `false`. The proof checker accepts a `THEORY_REWRITE` step whenever
+`rewriteViaRule` gives its right-hand side. The steps are reached from
+proof reconstruction (`BasicRewriteRCons`, `RewriteDbProofCons`), datatype
+inference proofs, and `TheoryDatatypes::ppStaticRewrite`. On the binary,
+inputs arrive rewritten. We found none that answers wrongly or prints such
+a step (`(= (cons i d) ((as cons (P Int)) j d))` is `sat`, with and without
+`--simplification=none`, `--produce-proofs` and `--incremental`).
+eikon's daily comparison found it, with seed 20261213 of
+`--datatypes-rewriter`. That comparison checks that each rewrite keeps the
+value of a term, using cvc5's own answers.
+[`checkClash`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes_utils.cpp#L200-L244) · [Ascription](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/datatypes_rewriter.cpp#L580-L610) · [The rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/datatypes_rewriter.cpp#L142-L203) · [Checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L517-L535) · [`ppStaticRewrite`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L450-L462)
+
+**Suggested change**
+
+Compare constructors, not operator nodes:
+`if (indexOf(n1.getOperator()) != indexOf(n2.getOperator()))`. Both terms
+have the same type, and `DType::indexOf` looks through an ascription. On
+rewritten terms, which always carry the ascription, nothing changes.
+`DT_CONS_EQ` has the same operator test and returns null for such a pair,
+which only loses a rewrite. eikon compares the indices, and the comparison
+links cvc5 with this change (`scripts/compare-nodes`, `CORRECTED`).

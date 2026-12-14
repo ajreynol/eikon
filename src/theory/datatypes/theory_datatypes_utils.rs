@@ -244,7 +244,11 @@ pub fn checkClash_path(
     path: &mut Vec<usize>,
 ) -> bool {
     if n1.getKind() == Kind::APPLY_CONSTRUCTOR && n2.getKind() == Kind::APPLY_CONSTRUCTOR {
-        if n1.getOperator() != n2.getOperator() {
+        // cvc5 compares the operators, so a parametric constructor clashes
+        // with its own ascription (docs/cvc5-changes.md, "A parametric
+        // constructor clashes with its own ascription"). eikon compares the
+        // constructors: both terms have the same type.
+        if indexOf(&n1.getOperator()) != indexOf(&n2.getOperator()) {
             return true;
         }
         Assert!(n1.getNumChildren() == n2.getNumChildren());

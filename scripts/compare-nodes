@@ -296,6 +296,10 @@ CORRECTED = [
     else
     {
       ret = regExpIncludes(""")]),
+    # "A parametric constructor clashes with its own ascription"
+    ("theory/datatypes/theory_datatypes_utils.cpp", [],
+     [("    if (n1.getOperator() != n2.getOperator())",
+       "    if (indexOf(n1.getOperator()) != indexOf(n2.getOperator()))")]),
     # "The evaluator takes the start of str.indexof modulo 2^32"
     ("theory/evaluator.cpp", ["Evaluator", "EvalResult"], [("""          Integer i = results[currNode[2]].d_rat.getNumerator();
 

@@ -288,6 +288,11 @@ how the comparisons treat them:
 - A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
   keeps queued lemmas across a user pop"). No input is known to reach the
   difference in the safe build.
+- `utils::checkClash` compares constructor indices, so a parametric
+  constructor does not clash with its own ascription ("A parametric
+  constructor clashes with its own ascription"). The comparison links the
+  corrected `theory_datatypes_utils.cpp`. Rewritten terms always carry the
+  ascription, so answers do not change.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.
