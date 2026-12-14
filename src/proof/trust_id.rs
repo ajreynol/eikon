@@ -12,11 +12,15 @@ pub enum TrustId {
     NONE,
     PREPROCESSED_INPUT,
     THEORY_LEMMA,
+    /// A ppStaticRewrite step
+    PP_STATIC_REWRITE,
     /// A rewrite of the input formula made by a theory during preprocessing
     /// without a proof
     THEORY_PREPROCESS,
     /// A lemma added during theory-preprocessing without a proof
     THEORY_PREPROCESS_LEMMA,
+    /// StaticLearning preprocessing pass
+    PREPROCESS_STATIC_LEARNING_LEMMA,
     /// A step from the distinct extension
     UF_DISTINCT,
     BV_BITBLAST_CONFLICT,
@@ -34,8 +38,10 @@ impl TrustId {
         Self::NONE,
         Self::PREPROCESSED_INPUT,
         Self::THEORY_LEMMA,
+        Self::PP_STATIC_REWRITE,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
+        Self::PREPROCESS_STATIC_LEARNING_LEMMA,
         Self::UF_DISTINCT,
         Self::BV_BITBLAST_CONFLICT,
         Self::DIAMONDS,
@@ -51,8 +57,10 @@ impl TrustId {
             Self::NONE => "NONE",
             Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
             Self::THEORY_LEMMA => "THEORY_LEMMA",
+            Self::PP_STATIC_REWRITE => "PP_STATIC_REWRITE",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
+            Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
             Self::UF_DISTINCT => "UF_DISTINCT",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::DIAMONDS => "DIAMONDS",

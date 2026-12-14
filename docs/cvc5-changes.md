@@ -1536,6 +1536,14 @@ equalities above and what they are rewritten to under the same values.
   out.
   [Locals](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1821-L1824)
 
+- `PreprocessingPassContext::printSubstitution` is declared and never
+  defined or called. eikon leaves it out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_context.h#L124-L125)
+
+- The vector `toProcess` in `StaticLearning::applyInternal` is declared and
+  never used. eikon leaves it out.
+  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/static_learning.cpp#L36)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`.
@@ -1566,8 +1574,10 @@ OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
 the parts of UfModelTree above, `TheoryUF::d_true` and its private
 `explain`, `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`,
 `CombinationEngine::d_logicInfo`, `TheoryEngineModule::d_name`,
-`TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`, and
-the two unused vectors of `TheoryEngine::conflict`.
+`TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
+the two unused vectors of `TheoryEngine::conflict`,
+`PreprocessingPassContext::printSubstitution` and the vector `toProcess` of
+`StaticLearning::applyInternal`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
