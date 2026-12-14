@@ -1,7 +1,7 @@
 //! Native tests of the reconstruction of rewrite proofs from the RARE rules
-//! (rewriter/rewrite_db_proof_cons), and of the builtin rules that check
-//! them (DSL_REWRITE, ENCODE_EQ_INTRO). cvc5 tests these only through its
-//! regressions; this file has no cvc5 counterpart.
+//! (rewriter/rewrite_db_proof_cons, smt/proof_post_processor_dsl), and of the
+//! builtin rules that check them (DSL_REWRITE, ENCODE_EQ_INTRO). cvc5 tests
+//! these only through its regressions; this file has no cvc5 counterpart.
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -19,6 +19,7 @@ use eikon::rewriter::rewrite_db::RewriteDb;
 use eikon::rewriter::rewrite_db_proof_cons::RewriteDbProofCons;
 use eikon::rewriter::rewrites::{getRewriteRule, mkRewriteRuleNode};
 use eikon::smt::env::Env;
+use eikon::smt::proof_post_processor_dsl::ProofPostprocessDsl;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
@@ -307,4 +308,72 @@ fn the_builtin_checker_consults_the_rewrite_database() {
         &Node::null(),
     );
     assert_eq!(res, a.eqNode(&a));
+}
+
+/// ProofPostprocessDsl replaces the trusted steps of a proof in place: a
+/// rewrite left by a theory rewrite, proven by the RARE rules alone; a
+/// formula, proven equal to true and concluded by TRUE_ELIM; and a step it
+/// cannot prove, which stays.
+#[test]
+fn the_dsl_postprocessor_replaces_trusted_steps_in_place() {
+    let f = fixture();
+    let nm = &f.nm;
+    let (p, q) = (boolVar(nm, "p"), boolVar(nm, "q"));
+    let dneg = p.notNode().notNode().eqNode(&p);
+    let taut = nm.mkNode(Kind::OR, &[p.clone(), p.notNode()]);
+    let unproven = p.eqNode(&q);
+    let trusted = |id, conc: &Node| f.pnm.mkTrustedNode(id, &[], &[], conc).unwrap();
+    let pfs = vec![
+        trusted(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE, &dneg),
+        trusted(TrustId::NONE, &taut),
+        trusted(TrustId::NONE, &unproven),
+    ];
+    let mut ppdsl = ProofPostprocessDsl::new(&f.env, &f.rdb);
+    ppdsl.reconstruct(&pfs);
+
+    let dsl = checkClosed(&f, &pfs[0], &dneg);
+    assert_eq!(
+        dsl,
+        vec![(ProofRewriteRule::BOOL_DOUBLE_NOT_ELIM, vec![p.clone()])]
+    );
+    assert_eq!(pfs[1].getRule(), ProofRule::TRUE_ELIM);
+    let dsl = checkClosed(&f, &pfs[1], &taut);
+    assert!(
+        dsl.iter()
+            .any(|(id, _)| *id == ProofRewriteRule::BOOL_OR_TAUT),
+        "{dsl:?}"
+    );
+    assert_eq!(pfs[2].getRule(), ProofRule::TRUST);
+    assert_eq!(pfs[2].getResult(), unproven);
+}
+
+/// A trusted rewrite that theory rewrites may prove (STANDARD) goes through
+/// the Boolean NNF macro, whose own trusted steps the updater visits again
+/// and proves by the RARE rules. The safe binary's proof of this rewrite
+/// (cvc5 --dump-proofs --proof-granularity=dsl-rewrite, on an input that
+/// asserts (not (not (not (not p))))) has two steps of bool-double-not-elim
+/// with argument p, two of cong and one of trans.
+#[test]
+fn the_dsl_postprocessor_revisits_what_a_theory_rewrite_leaves() {
+    let f = fixture();
+    let p = boolVar(&f.nm, "p");
+    let eq = p.notNode().notNode().notNode().notNode().eqNode(&p);
+    let pf = f.pnm.mkTrustedNode(TrustId::NONE, &[], &[], &eq).unwrap();
+    let mut ppdsl = ProofPostprocessDsl::new(&f.env, &f.rdb);
+    ppdsl.reconstruct(std::slice::from_ref(&pf));
+    let dsl = checkClosed(&f, &pf, &eq);
+    assert!(!dsl.is_empty());
+    assert!(
+        dsl.iter()
+            .all(|step| *step == (ProofRewriteRule::BOOL_DOUBLE_NOT_ELIM, vec![p.clone()])),
+        "{dsl:?}"
+    );
+    let mut rules = Vec::new();
+    let mut visit = vec![pf.clone()];
+    while let Some(cur) = visit.pop() {
+        rules.push(cur.getRule());
+        visit.extend(cur.getChildren());
+    }
+    assert!(rules.contains(&ProofRule::CONG), "{rules:?}");
+    assert!(rules.contains(&ProofRule::TRANS), "{rules:?}");
 }
