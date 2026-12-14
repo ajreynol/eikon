@@ -5,6 +5,7 @@ use std::slice::from_ref;
 use eikon::expr::skolem_manager::SkolemManager;
 use eikon::options::decision_options::DecisionMode;
 use eikon::options::prop_options::PreRegisterMode;
+use eikon::proof::trust_node::TrustNode;
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::minisat::MinisatSatSolver;
 use eikon::prop::registrar::Registrar;
@@ -34,6 +35,7 @@ struct TheoryRecorder {
     propagated: RefCell<Vec<TNode>>,
     request: RefCell<Option<Box<dyn FnMut() -> TNode>>>,
     needCheck: Cell<bool>,
+    explanations: RefCell<HashMap<Node, Node>>,
 }
 
 impl Registrar for TheoryRecorder {
@@ -63,6 +65,11 @@ impl TheoryEngine for TheoryRecorder {
 
     fn getPropagatedLiterals(&self, output: &mut Vec<TNode>) {
         output.extend(self.propagated.take());
+    }
+
+    fn getExplanation(&self, literal: &TNode) -> TrustNode {
+        let node = Node::from(literal);
+        TrustNode::mkTrustPropExp(&node, &self.explanations.borrow()[&node], None)
     }
 
     fn getNextDecisionRequest(&self) -> TNode {
@@ -293,6 +300,38 @@ fn theory_proxy_preserves_the_sign_of_theory_decisions_and_propagations() {
     assert_eq!(propagated, [qLit, pLit, !qLit]);
     fixture.proxy.theoryPropagate(&mut propagated);
     assert_eq!(propagated, [qLit, pLit, !qLit]);
+}
+
+#[test]
+fn theory_proxy_negates_each_explanation_premise_and_preserves_the_trust_node() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [a, b, c] =
+        ["a", "b", "c"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let not_b = b.notNode();
+    let propagated = c.notNode();
+    for node in [&a, &b, &c] {
+        fixture.cnf.ensureLiteral(node);
+    }
+    let [aLit, bLit, cLit] = [&a, &b, &c].map(|n| fixture.cnf.getLiteral(n));
+    let conjunction = nm.mkNode(Kind::AND, (&a, &not_b));
+    for (premise, expected) in [
+        (not_b, vec![!cLit, bLit]),
+        (conjunction, vec![!cLit, !aLit, bLit]),
+    ] {
+        fixture
+            .recorder
+            .explanations
+            .borrow_mut()
+            .insert(propagated.clone(), premise.clone());
+        let mut clause = SatClause::default();
+        let trust = fixture.proxy.explainPropagation(!cLit, &mut clause);
+        assert_eq!(*clause, expected);
+        assert_eq!(
+            trust.getProven(),
+            nm.mkNode(Kind::IMPLIES, (&premise, &propagated))
+        );
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Partial port of src/prop/theory_proxy.{h,cpp}. Connects the CNF stream,
-//! decision engine and theory callbacks. Propagation explanations, zero-level
-//! learning and preprocessing await their ports.
+//! decision engine and theory callbacks. Proof registration for propagation
+//! explanations, zero-level learning and preprocessing await their ports.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
@@ -9,10 +9,11 @@ use crate::context::cdqueue::CDQueue;
 use crate::decision::decision_engine::{DecisionEngine, DecisionEngineEmpty};
 use crate::decision::justification_strategy::JustificationStrategy;
 use crate::options::decision_options::DecisionMode;
+use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::prop::cnf_stream::CnfStream;
 use crate::prop::registrar::Registrar;
 use crate::prop::sat_solver::SatSolver;
-use crate::prop::sat_solver_types::SatLiteral;
+use crate::prop::sat_solver_types::{SatClause, SatLiteral};
 use crate::prop::skolem_def_manager::SkolemDefManager;
 use crate::prop::theory_preregistrar::TheoryPreregistrar;
 use crate::smt::env::Env;
@@ -20,7 +21,7 @@ use crate::smt::env_obj::EnvObj;
 use crate::theory::theory::Effort;
 use crate::theory::theory_engine::TheoryEngine;
 use crate::util::hash::{HashMap, HashSet};
-use crate::{Assert, Node, TNode};
+use crate::{Assert, Kind, Node, TNode};
 
 pub struct TheoryProxy {
     base: EnvObj,
@@ -129,6 +130,24 @@ impl TheoryProxy {
         self.theoryEngine().getPropagatedLiterals(&mut literals);
         let cnf = self.getCnfStream();
         output.extend(literals.iter().map(|n| cnf.getLiteral(n)));
+    }
+
+    /// Append the propagated literal and the negation of each explanation
+    /// premise. Return the trust node for the proof consumer.
+    pub fn explainPropagation(&self, lit: SatLiteral, explanation: &mut SatClause) -> TrustNode {
+        let cnf = self.getCnfStream();
+        let literal = cnf.getNode(&lit);
+        let trust = self.theoryEngine().getExplanation(&literal);
+        Assert!(trust.getKind() == TrustNodeKind::PROP_EXP && trust.getProven()[1] == literal);
+        Assert!(!self.base.env().isTheoryProofProducing() || trust.getGenerator().is_some());
+        let premises = trust.getNode();
+        explanation.push(lit);
+        if premises.getKind() == Kind::AND {
+            explanation.extend(premises.begin().map(|n| !cnf.getLiteral(n)));
+        } else {
+            explanation.push(!cnf.getLiteral(&premises));
+        }
+        trust
     }
 
     pub fn enqueueTheoryLiteral(&self, lit: &SatLiteral) {
