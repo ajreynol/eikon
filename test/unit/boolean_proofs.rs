@@ -335,3 +335,167 @@ fn production_registration_dispatches_and_marks_trusted_placeholders() {
         );
     }
 }
+
+/// The macro resolution step of cvc5's comment on `eliminateCrowdingLits`
+/// (proof/resolution_proofs_util.h), and one whose unit eliminator can move
+/// to the end of the chain, expanded with and without moving eliminators.
+/// The steps are those of cvc5's function, with the correction of
+/// docs/cvc5-changes.md ("Eliminating crowding literals resolves a single
+/// premise"), on the same clauses: the first case is where cvc5 crashes,
+/// and its expansion is the figure (4) of the comment.
+#[test]
+fn crowding_literals_are_eliminated_by_resolution_and_factoring() {
+    use ProofRule::{ASSUME, CHAIN_RESOLUTION, FACTORING};
+    use eikon::proof::proof::CDProof;
+    use eikon::proof::proof_node_manager::ProofNodeManager;
+    use eikon::proof::resolution_proofs_util::eliminateCrowdingLits;
+    let nm = NodeManager::new();
+    let sr = StatisticsRegistry::new(None, None, None);
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::EAGER, None));
+    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
+    let rr = super::proof_foundations::rewriter(&nm);
+    let pnm = Rc::new(ProofNodeManager::new(&nm, &Rc::default(), &rr, &pc));
+    let l: Vec<Node> = (0..5)
+        .map(|i| NodeManager::mkDummySkolem(&format!("l{i}"), &nm.booleanType(), None))
+        .collect();
+    let or = |lits: &[&Node]| {
+        nm.mkNode(
+            Kind::OR,
+            lits.iter().map(|n| (*n).clone()).collect::<Vec<_>>(),
+        )
+    };
+    let tt = nm.mkConst(&true);
+    let (nl0, nl1, nl3) = (l[0].notNode(), l[1].notNode(), l[3].notNode());
+    let first = or(&[&l[0], &l[0], &l[0], &l[1], &l[2]]);
+    let second = or(&[&l[0], &l[0], &l[2], &l[3]]);
+    let l2l4 = or(&[&l[2], &l[4]]);
+    // (premises, pivots with positive polarity, conclusion of the macro
+    // step, conclusion of the chain, steps without and with moving, in the
+    // order of the probe: from the conclusion, the last premise first)
+    let cases = [
+        (
+            vec![first.clone(), or(&[&nl0, &l[1]]), nl1.clone()],
+            vec![l[0].clone(), l[1].clone()],
+            l[2].clone(),
+            or(&[&l[0], &l[0], &l[2], &l[1]]),
+            [
+                vec![
+                    (CHAIN_RESOLUTION, l[2].clone()),
+                    (ASSUME, nl1.clone()),
+                    (FACTORING, or(&[&l[1], &l[2]])),
+                    (CHAIN_RESOLUTION, or(&[&l[1], &l[2], &l[1]])),
+                    (ASSUME, or(&[&nl0, &l[1]])),
+                    (FACTORING, or(&[&l[0], &l[1], &l[2]])),
+                    (ASSUME, first.clone()),
+                ],
+                vec![
+                    (CHAIN_RESOLUTION, l[2].clone()),
+                    (ASSUME, nl1.clone()),
+                    (FACTORING, or(&[&l[1], &l[2]])),
+                    (CHAIN_RESOLUTION, or(&[&l[1], &l[2], &l[1]])),
+                    (ASSUME, or(&[&nl0, &l[1]])),
+                    (FACTORING, or(&[&l[0], &l[1], &l[2]])),
+                    (ASSUME, first.clone()),
+                ],
+            ],
+        ),
+        (
+            vec![
+                second.clone(),
+                or(&[&nl3, &l[4], &l[1]]),
+                nl0.clone(),
+                nl1.clone(),
+            ],
+            vec![l[3].clone(), l[0].clone(), l[1].clone()],
+            l2l4.clone(),
+            or(&[&l[0], &l[2], &l[4]]),
+            [
+                vec![
+                    (CHAIN_RESOLUTION, l2l4.clone()),
+                    (ASSUME, nl1.clone()),
+                    (ASSUME, nl0.clone()),
+                    (FACTORING, or(&[&l[0], &l[2], &l[4], &l[1]])),
+                    (CHAIN_RESOLUTION, or(&[&l[0], &l[0], &l[2], &l[4], &l[1]])),
+                    (ASSUME, or(&[&nl3, &l[4], &l[1]])),
+                    (ASSUME, second.clone()),
+                ],
+                vec![
+                    (CHAIN_RESOLUTION, l2l4.clone()),
+                    (ASSUME, nl0.clone()),
+                    (FACTORING, or(&[&l[0], &l[2], &l[4]])),
+                    (CHAIN_RESOLUTION, or(&[&l[0], &l[0], &l[2], &l[4]])),
+                    (ASSUME, nl1.clone()),
+                    (ASSUME, or(&[&nl3, &l[4], &l[1]])),
+                    (ASSUME, second.clone()),
+                ],
+            ],
+        ),
+    ];
+    for (children, pivots, conclusion, chainConclusion, expected) in cases {
+        let pols = vec![tt.clone(); pivots.len()];
+        let chain = pc.checkDebug(
+            CHAIN_RESOLUTION,
+            &children,
+            &[
+                nm.mkNode(Kind::SEXPR, &pols),
+                nm.mkNode(Kind::SEXPR, &pivots),
+            ],
+            &Node::null(),
+        );
+        assert_eq!(chain, chainConclusion);
+        let clauseLits: Vec<Node> = chain.begin().map(Node::from).collect();
+        let targetLits: Vec<Node> = if conclusion.getKind() == Kind::OR {
+            conclusion.begin().map(Node::from).collect()
+        } else {
+            vec![conclusion.clone()]
+        };
+        // the arguments interleave polarities and pivots after the conclusion
+        let mut args = vec![conclusion.clone()];
+        for p in &pivots {
+            args.push(tt.clone());
+            args.push(p.clone());
+        }
+        for (reorder, steps) in [false, true].into_iter().zip(expected) {
+            let cdp = CDProof::new(&pnm, None, "crowding", false);
+            let res = eliminateCrowdingLits(
+                &nm,
+                reorder,
+                &clauseLits,
+                &targetLits,
+                &children,
+                &args,
+                &cdp,
+                &pnm,
+            );
+            assert_eq!(res, conclusion, "reorder {reorder}");
+            let mut got = Vec::new();
+            let mut visit = vec![cdp.getProofFor(&res)];
+            while let Some(cur) = visit.pop() {
+                got.push((cur.getRule(), cur.getResult()));
+                visit.extend(cur.getChildren());
+            }
+            assert_eq!(got, steps, "reorder {reorder}");
+        }
+    }
+}
+
+/// `isSingletonClause` tells a disjunction that is a literal of the
+/// resolvent from the resolvent of its disjuncts (the case cvc5's comment on
+/// CHAIN_M_RESOLUTION's expansion describes).
+#[test]
+fn a_disjunction_is_a_singleton_clause_when_a_premise_brings_it_whole() {
+    use eikon::proof::resolution_proofs_util::isSingletonClause;
+    let nm = NodeManager::new();
+    let [a, b, c] = atoms(&nm);
+    let bc = b.orNode(&c);
+    let tt = nm.mkConst(&true);
+    let args = [tt.clone(), a.clone()];
+    // (or (or b c) a), (not a) |- (or b c), a singleton
+    let children = [bc.orNode(&a), a.notNode()];
+    assert!(isSingletonClause(&TNode::from(&bc), &children, &args));
+    // (or b a), (or (not a) c) |- (or b c), not a singleton
+    let children = [b.orNode(&a), a.notNode().orNode(&c)];
+    assert!(!isSingletonClause(&TNode::from(&bc), &children, &args));
+    // a literal that is not a disjunction is always a singleton
+    assert!(isSingletonClause(&TNode::from(&b), &children, &args));
+}

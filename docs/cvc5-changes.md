@@ -3636,3 +3636,100 @@ the parser invokes each command once.
 **Suggested change:** set `CommandSuccess::instance()` in `FindSynthCommand`
 and reset the solution with `d_solution.str("")`. eikon matches cvc5 in both
 and says so where it does.
+
+## Eliminating crowding literals resolves a single premise
+
+`proof::eliminateCrowdingLits` expands a `CHAIN_M_RESOLUTION` step whose
+plain chain resolution leaves "crowding" literals, by cutting the chain at
+the premises that eliminate them and factoring in between. The first
+segment runs from premise 1 to the premise before the first eliminator
+([resolution_proofs_util.cpp:478-511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/resolution_proofs_util.cpp#L478-L511)).
+When the first eliminator is premise 1, that segment is empty, and the
+function checks and adds a `CHAIN_RESOLUTION` of premise 0 alone, with
+empty polarities and pivots. The Boolean checker asserts at least two
+premises and, without assertions, reads the first polarity and pivot of the
+empty lists
+([booleans/proof_checker.cpp:194-231](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/booleans/proof_checker.cpp#L194-L231)).
+This happens on the example of the function's own comment
+([resolution_proofs_util.h:30-79](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/resolution_proofs_util.h#L30-L79)),
+the premises `(or l0 l0 l0 l1 l2)`, `(or (not l0) l1)` and `(not l1)` with
+pivots `l0` and `l1`, whose expansion the comment draws as figure (4):
+
+```c++
+// an Env whose d_proofNodeManager is pnm (as scripts/compare-proofs.inc
+// sets it), a ProofChecker pc with BoolProofRuleChecker registered
+Node tt = nm.mkConst(true);
+std::vector<Node> children{nm.mkNode(Kind::OR, {l0, l0, l0, l1, l2}),
+                           nm.mkNode(Kind::OR, l0.notNode(), l1),
+                           l1.notNode()};
+Node chain = pc.checkDebug(ProofRule::CHAIN_RESOLUTION, children,
+                           {nm.mkNode(Kind::SEXPR, tt, tt),
+                            nm.mkNode(Kind::SEXPR, l0, l1)}, Node::null(), "");
+std::cout << "chain: " << chain << std::endl;
+std::vector<Node> clauseLits(chain.begin(), chain.end());
+CDProof cdp(env, nullptr, "probe", false);
+Node res = proof::eliminateCrowdingLits(&nm, reorder, clauseLits, {l2},
+                                        children, {l2, tt, l0, tt, l1},
+                                        &cdp, &pnm);
+```
+
+Linked with the safe build's objects, this prints
+`chain: (or l0_1 l0_1 l2_3 l1_2)` and then crashes, with `reorder` true
+(the default of `--opt-res-recon-size`) or false:
+
+```
+Segmentation fault (core dumped)
+#0  NodeTemplate<true>::operator[](int) const
+#1  theory::booleans::BoolProofRuleChecker::checkInternal(...)
+#2  ProofRuleChecker::check(...)
+#3  ProofChecker::checkInternal(...)
+#4  ProofChecker::checkDebug(...)
+#5  proof::eliminateCrowdingLits(...)
+```
+
+The crowding literal `l0` is last brought in by premise 0 and eliminated by
+premise 1, and moving eliminators does not move premise 1, which brings in
+the other crowding literal `l1`. The empty segment can only be the first:
+a later segment starts after the last one and ends before an eliminator
+that follows the last inclusion of a crowding literal brought in after it.
+The safe build reaches the function when it expands the `CHAIN_M_RESOLUTION`
+steps of a SAT proof
+([proof_post_processor.cpp:595](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L595),
+[sat_proof_manager.cpp:309](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L309)),
+where premise 0 would have to repeat a literal that premise 1 eliminates
+and nothing later brings in again. We have not found an input on which the
+binary does so; the clauses of the SAT solver come from rewritten formulas,
+which do not repeat a disjunct.
+
+**Suggested change:** when the segment is empty, factor the clause
+directly, as figure (4) does:
+
+```diff
+-    resPlaceHolder = pnm->getChecker()->checkDebug(
+-        ProofRule::CHAIN_RESOLUTION, childrenRes, cargs, Node::null(), "");
+-    ...
+-    cdp->addStep(
+-        resPlaceHolder, ProofRule::CHAIN_RESOLUTION, childrenRes, cargs);
++    if (childrenRes.size() == 1)
++    {
++      // the first eliminator is the second premise: there is nothing to
++      // resolve the first premise with before factoring it
++      resPlaceHolder = lastClause;
++    }
++    else
++    {
++      resPlaceHolder = pnm->getChecker()->checkDebug(
++          ProofRule::CHAIN_RESOLUTION, childrenRes, cargs, Node::null(), "");
++      ...
++      cdp->addStep(
++          resPlaceHolder, ProofRule::CHAIN_RESOLUTION, childrenRes, cargs);
++    }
+```
+
+With this change, the same program gives `l2` by the steps of figure (4):
+factoring premise 0 to `(or l0 l1 l2)`, resolving it with premise 1 on
+`l0`, factoring `(or l1 l2 l1)` to `(or l1 l2)` and resolving it with
+premise 2 on `l1`. eikon makes the change
+([src/proof/resolution_proofs_util.rs](../src/proof/resolution_proofs_util.rs));
+test/unit/boolean_proofs.rs checks that its steps on this example, and on a
+chain whose eliminator moves, are those of cvc5's function with the change.

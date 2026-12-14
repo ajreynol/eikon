@@ -580,6 +580,12 @@ how the comparisons treat them:
   last line that has no line break, where cvc5 drops it ("The interactive
   shell drops a last line without a line break"): eikon answers the
   command on that line.
+- Expanding a macro resolution step whose first crowding literal is
+  eliminated by its second premise factors the first premise, where cvc5
+  checks a resolution of it alone and crashes ("Eliminating crowding
+  literals resolves a single premise"). No input is known to reach it on
+  the binary; test/unit/boolean_proofs.rs compares eikon's steps with
+  those of cvc5's function with the change.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -686,6 +692,21 @@ one found that does is recorded here:
 - `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
   of a `CDHashSet`, so `get-learned-literals` can print them in another
   order than cvc5. Found by reading; it changes no answer.
+
+**Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
+cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
+the ties is the library's: libc++, which the reference build uses, sorts up
+to five elements by fixed networks, up to 30 by insertion and more by
+introsort. eikon sorts stably (Rust's `sort_by` and `sort_by_key`), which
+need not order ties as libc++ does. Each place where ties can occur and the
+order shows is recorded here:
+
+- `proof::eliminateCrowdingLits` sorts the crowding literals by the premise
+  that last brings each in
+  ([src/proof/resolution_proofs_util.rs](../src/proof/resolution_proofs_util.rs)).
+  Literals that the same premise brings in are tied, and their order
+  decides which eliminator moves first, and so the shape of the resolution
+  and factoring steps, not their conclusion.
 
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 …) must match word for word.

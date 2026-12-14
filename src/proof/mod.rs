@@ -21,6 +21,7 @@ pub mod proof_node_updater;
 pub mod proof_rule_checker;
 pub mod proof_set;
 pub mod proof_step_buffer;
+pub mod resolution_proofs_util;
 pub mod rewrite_proof_generator;
 pub mod theory_proof_step_buffer;
 pub mod trust_id;
