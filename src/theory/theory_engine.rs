@@ -15,9 +15,13 @@ pub trait TheoryEngine: Registrar {
 
     fn getPropagatedLiterals(&self, output: &mut Vec<TNode>);
 
+    /// Explain a propagation using literals already assigned before it.
     fn getExplanation(&self, literal: &TNode) -> TrustNode;
 
     fn getNextDecisionRequest(&self) -> TNode;
 
     fn needCheck(&self) -> bool;
+
+    /// Called by the SAT solver after it restarts its search.
+    fn notifyRestart(&self);
 }

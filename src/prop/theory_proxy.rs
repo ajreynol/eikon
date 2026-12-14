@@ -21,6 +21,7 @@ use crate::smt::env_obj::EnvObj;
 use crate::theory::theory::Effort;
 use crate::theory::theory_engine::TheoryEngine;
 use crate::util::hash::{HashMap, HashSet};
+use crate::util::resource_manager::Resource;
 use crate::{Assert, Kind, Node, TNode};
 
 pub struct TheoryProxy {
@@ -173,6 +174,21 @@ impl TheoryProxy {
 
     pub fn theoryNeedCheck(&self) -> bool {
         self.d_activatedSkDefs.get() || self.theoryEngine().needCheck()
+    }
+
+    pub fn notifyRestart(&self) {
+        // PropEngine::spendResource
+        self.base
+            .env()
+            .getResourceManager()
+            .spendResource(Resource::RestartStep);
+        self.theoryEngine().notifyRestart();
+    }
+
+    /// cvc5 also stops when the zero-level learner, not yet ported, finds
+    /// that the search should stop.
+    pub fn isDecisionEngineDone(&self) -> bool {
+        self.getDecisionEngine().isDone()
     }
 
     pub fn getCnfStream(&self) -> Rc<CnfStream> {

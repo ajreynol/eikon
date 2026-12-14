@@ -1,6 +1,6 @@
 //! Partial port of src/prop/minisat/minisat.{h,cpp}. The adapter exposes
-//! Boolean search, assumptions, models, phase preferences and assignment
-//! queries. The SimpSolver preprocessing pass and CDCL(T) await their ports.
+//! search, assumptions, models and phase preferences. Theory callbacks run
+//! outside the solver borrow so they can add literals and lemmas.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -13,9 +13,7 @@ use crate::decision::decision_engine::DecisionEngine;
 use crate::options::decision_options::DecisionMode;
 use crate::proof::clause_id::{ClauseId, ClauseIdError, ClauseIdUndef};
 use crate::prop::minisat::core::solver::{SearchStep, Solver};
-use crate::prop::minisat::core::solver_types::{
-    Lit, Var, l_False, l_True, l_Undef, lbool, lit_Undef, mkLit,
-};
+use crate::prop::minisat::core::solver_types::{Lit, Var, l_False, l_True, l_Undef, lbool, mkLit};
 use crate::prop::sat_solver::SatSolver;
 use crate::prop::sat_solver_types::{
     SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
@@ -27,7 +25,6 @@ use crate::util::resource_manager::ResourceManager;
 
 pub struct MinisatSatSolver {
     d_minisat: RefCell<Solver>,
-    d_proxy: RefCell<Weak<TheoryProxy>>,
     // The decision engine reads live assignments while search borrows d_minisat.
     assigns: Weak<RefCell<Vec<lbool>>>,
     asynch_interrupt: Arc<AtomicBool>,
@@ -63,7 +60,6 @@ impl MinisatSatSolver {
             assigns: solver.assignments(),
             asynch_interrupt: solver.interruptFlag(),
             d_minisat: RefCell::new(solver),
-            d_proxy: RefCell::default(),
         }
     }
 
@@ -75,15 +71,11 @@ impl MinisatSatSolver {
     /// The caller owns the decision engine and its CNF stream.
     pub fn setDecisionEngine(&self, engine: Option<&Rc<dyn DecisionEngine>>) {
         self.d_minisat.borrow_mut().setDecisionEngine(engine);
-        self.d_proxy.replace(Weak::new());
     }
 
-    /// Use the proxy for decision requests. The caller owns the proxy and CNF stream.
+    /// The caller owns the theory proxy and CNF stream.
     pub fn setTheoryProxy(&self, proxy: &Rc<TheoryProxy>) {
-        self.d_minisat
-            .borrow_mut()
-            .setDecisionEngine(Some(proxy.getDecisionEngine()));
-        self.d_proxy.replace(Rc::downgrade(proxy));
+        self.d_minisat.borrow_mut().setTheoryProxy(proxy);
     }
 
     pub fn getAssertionLevel(&self) -> u32 {
@@ -103,6 +95,10 @@ impl MinisatSatSolver {
 
     pub(in crate::prop::minisat) fn toMinisatLit(lit: SatLiteral) -> Lit {
         mkLit(Self::toMinisatVar(lit.getSatVariable()), lit.isNegated())
+    }
+
+    pub(in crate::prop::minisat) fn toSatLiteral(lit: Lit) -> SatLiteral {
+        SatLiteral::new(lit.var() as SatVariable, lit.sign())
     }
 
     fn toMinisatVar(var: SatVariable) -> Var {
@@ -160,44 +156,62 @@ impl MinisatSatSolver {
     }
 
     fn solveLimited(&self, assumptions: &[Lit]) -> lbool {
-        let proxy = self.d_proxy.borrow().upgrade();
+        let proxy = self.d_minisat.borrow().theoryProxy();
         let Some(proxy) = proxy else {
             return self.d_minisat.borrow_mut().solveLimited(assumptions);
         };
         let Some(mut state) = self.d_minisat.borrow_mut().startSearch() else {
             return l_False;
         };
-        let result = 'search: loop {
+        // The theory callbacks run outside the borrow of the solver, since
+        // they can add literals and lemmas.
+        let result = loop {
             let step = self
                 .d_minisat
                 .borrow_mut()
                 .advanceSearch(assumptions, &mut state);
-            if let SearchStep::Done(status) = step {
-                break status;
-            }
-            // A theory strategy can allocate literals while deciding. The
-            // callback runs after the borrow of MiniSat has ended.
-            loop {
-                let mut requirePhase = false;
-                let mut stopSearch = false;
-                let lit = proxy.getNextDecisionRequest(&mut requirePhase, &mut stopSearch);
-                let mut solver = self.d_minisat.borrow_mut();
-                if !solver.ok() {
-                    break 'search l_False;
+            match step {
+                SearchStep::Done(status) => break status,
+                SearchStep::Decision => {
+                    let next = self.pickBranchLit(&proxy);
+                    self.d_minisat.borrow_mut().branch(&mut state, next);
                 }
-                if let Some(next) = solver.resolveDecisionRequest(lit, requirePhase, stopSearch) {
-                    if next == lit_Undef {
-                        if solver.hasPendingLemmas() {
-                            break;
-                        }
-                        break 'search l_True;
-                    }
-                    solver.makeDecision(next);
-                    break;
-                }
+                SearchStep::TheoryCheck(effort) => proxy.theoryCheck(effort),
+                SearchStep::Backtrack => proxy.notifyBacktrack(),
+                SearchStep::Restart => proxy.notifyRestart(),
             }
         };
-        self.d_minisat.borrow_mut().finishSearch(result)
+        let mut solver = self.d_minisat.borrow_mut();
+        let result = solver.finishSearch(result);
+        solver.endSearch();
+        result
+    }
+
+    /// Solver::pickBranchLit with a theory proxy: the theory's requests,
+    /// then the decision engine's, then MiniSat's activity order.
+    fn pickBranchLit(&self, proxy: &TheoryProxy) -> Lit {
+        loop {
+            let mut requirePhase = false;
+            let mut stopSearch = false;
+            let lit = proxy.getNextDecisionRequest(&mut requirePhase, &mut stopSearch);
+            if let Some(next) =
+                self.d_minisat
+                    .borrow_mut()
+                    .resolveDecisionRequest(lit, requirePhase, stopSearch)
+            {
+                return next;
+            }
+        }
+    }
+
+    /// Backtrack to the root level. With a theory proxy, the trail stays
+    /// where the last search ended until this call, as in cvc5.
+    pub fn resetTrail(&self) {
+        self.d_minisat.borrow_mut().cancelUntil(0);
+        let backtracked = self.d_minisat.borrow_mut().takeBacktrackNotification();
+        if backtracked && let Some(proxy) = self.d_minisat.borrow().theoryProxy() {
+            proxy.notifyBacktrack();
+        }
     }
 
     pub fn interrupt(&self) {
@@ -209,10 +223,7 @@ impl MinisatSatSolver {
             .borrow()
             .assumptionConflict()
             .iter()
-            .map(|&p| {
-                let assumption = !p;
-                SatLiteral::new(assumption.var() as SatVariable, assumption.sign())
-            })
+            .map(|&p| Self::toSatLiteral(!p))
             .collect()
     }
 
@@ -259,11 +270,7 @@ impl SatSolver for MinisatSatSolver {
     }
 
     fn newVar(&self, isTheoryAtom: bool, _canErase: bool) -> SatVariable {
-        assert!(
-            !isTheoryAtom,
-            "theory atoms require the MiniSat theory proxy"
-        );
-        self.d_minisat.borrow_mut().newVar() as SatVariable
+        self.d_minisat.borrow_mut().newVarWithTheory(isTheoryAtom) as SatVariable
     }
 
     fn trueVar(&self) -> SatVariable {

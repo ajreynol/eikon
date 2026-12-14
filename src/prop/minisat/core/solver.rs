@@ -1,7 +1,9 @@
-//! Partial port of src/prop/minisat/core/Solver.{h,cc}: Boolean clause insertion,
-//! watched propagation, conflict learning, search and user scopes. Theory
-//! decision requests and pending lemmas use the same search state as SAT.
-//! SAT proofs and theory propagation await their ports.
+//! Partial port of src/prop/minisat/core/Solver.{h,cc}: clause insertion,
+//! watched propagation, conflict learning, CDCL(T) search with theory checks,
+//! propagations and lemmas, and user scopes. Not yet ported: SAT proofs,
+//! clause levels for unsat cores without proofs (assertionLevelOnly), the
+//! notification of learned clauses to plugins, and the zero-level learner's
+//! request to stop.
 
 // Copyright (c) 2003-2006, Niklas Een, Niklas Sorensson
 // Copyright (c) 2007-2010, Niklas Sorensson
@@ -25,7 +27,9 @@ use crate::prop::minisat::core::solver_types::{
 use crate::prop::minisat::minisat::MinisatSatSolver;
 use crate::prop::minisat::mtl::heap::Heap;
 use crate::prop::minisat::mtl::sort::sort;
-use crate::prop::sat_solver_types::{SatLiteral, undefSatLiteral};
+use crate::prop::sat_solver_types::{SatClause, SatLiteral, undefSatLiteral};
+use crate::prop::theory_proxy::TheoryProxy;
+use crate::theory::theory::Effort;
 use crate::util::resource_manager::{Resource, ResourceManager};
 
 struct VarData {
@@ -95,15 +99,81 @@ impl LearntSizeLimit {
     }
 }
 
+/// The kind of check propagate() makes, as in cvc5.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TheoryCheckType {
+    // Quick check, but don't perform theory reasoning
+    CHECK_WITHOUT_THEORY,
+    // Check and perform theory reasoning
+    CHECK_WITH_THEORY,
+    // The SAT abstraction of the problem is satisfiable, perform a full theory
+    // check
+    CHECK_FINAL,
+}
+
+/// Where search() continues after the adapter has run a theory callback.
+/// Each callback of cvc5's search(), propagate() and updateLemmas() that can
+/// reach back into the SAT solver ends a call of advanceSearch; the next call
+/// continues with the statement that follows it in cvc5.
+#[derive(Clone, Copy)]
+enum Resume {
+    /// search() calls propagate(check_type).
+    Propagate,
+    /// propagate() adds the lemmas left behind.
+    LeftLemmas,
+    /// propagate(CHECK_FINAL), after the full effort check.
+    FullCheck,
+    /// propagate(CHECK_FINAL) adds the lemmas of the full effort check.
+    FullCheckLemmas,
+    /// The loop of propagate(), at Boolean propagation.
+    PropagateBool,
+    /// The loop of propagate(), after a standard effort check.
+    StandardCheck,
+    /// The loop of propagate() adds the lemmas of a standard effort check.
+    StandardCheckLemmas,
+    /// The loop of propagate() adds lemmas despite a conflict.
+    ConflictLemmas { confl: CRef, oldLevel: usize },
+    /// search() has backtracked to where its learned clause asserts.
+    Learn { max_level: i32 },
+    /// search() has backtracked for a restart.
+    Restart,
+    /// search() has notified the theories of the restart.
+    Restarted,
+    /// search() waits for the branch literal of pickBranchLit().
+    Decide,
+}
+
+/// The locals of cvc5's solve_() and search(), and the member `recheck`,
+/// kept across the theory callbacks of one search.
 pub(in crate::prop::minisat) struct SearchState {
     limit: LearntSizeLimit,
     restart: usize,
     conflicts: usize,
     learnt_clause: Vec<Lit>,
+    check_type: TheoryCheckType,
+    recheck: bool,
+    resume: Resume,
 }
 
+/// The progress of one call of cvc5's updateLemmas(), kept across the
+/// backtrack notifications of its loop.
+struct LemmaUpdate {
+    i: usize,
+    backtrackLevel: usize,
+    conflict: CRef,
+}
+
+/// What advanceSearch() asks of the adapter: a theory callback, a branch
+/// literal, or nothing more.
 pub(in crate::prop::minisat) enum SearchStep {
+    /// pickBranchLit(); give the literal to branch().
     Decision,
+    /// theoryCheck(effort).
+    TheoryCheck(Effort),
+    /// notifyBacktrack(), which cvc5 calls from cancelUntil().
+    Backtrack,
+    /// notifyRestart().
+    Restart,
     Done(lbool),
 }
 
@@ -114,8 +184,11 @@ pub struct Solver {
     incremental: bool,
     d_context: Weak<Context>,
     d_decisionEngine: Option<Weak<dyn DecisionEngine>>,
+    d_proxy: Weak<TheoryProxy>,
+    notify_backtrack: bool,
     minisat_busy: bool,
     lemmas: Vec<Lemma>,
+    lemma_update: Option<LemmaUpdate>,
     user_scopes: Vec<UserScope>,
     clauses_persistent: Vec<CRef>,
     clauses_removable: Vec<CRef>,
@@ -128,6 +201,7 @@ pub struct Solver {
     trail: Vec<Lit>,
     trail_lim: Vec<usize>,
     vardata: Vec<VarData>,
+    theory: Vec<bool>,
     qhead: usize,
     simpDB_assigns: Option<usize>,
     simpDB_props: usize,
@@ -171,8 +245,11 @@ impl Solver {
             incremental,
             d_context,
             d_decisionEngine: None,
+            d_proxy: Weak::new(),
+            notify_backtrack: false,
             minisat_busy: false,
             lemmas: Vec::new(),
+            lemma_update: None,
             user_scopes: Vec::new(),
             clauses_persistent: Vec::new(),
             clauses_removable: Vec::new(),
@@ -185,6 +262,7 @@ impl Solver {
             trail: Vec::new(),
             trail_lim: Vec::new(),
             vardata: Vec::new(),
+            theory: Vec::new(),
             qhead: 0,
             simpDB_assigns: None,
             simpDB_props: 0,
@@ -224,7 +302,25 @@ impl Solver {
                 "MiniSat and the decision engine must share the SAT context"
             );
         }
+        assert!(
+            !self.theory.contains(&true),
+            "cannot detach the proxy with live theory atoms"
+        );
+        self.d_proxy = Weak::new();
         self.d_decisionEngine = engine.map(Rc::downgrade);
+    }
+
+    pub(in crate::prop::minisat) fn setTheoryProxy(&mut self, proxy: &Rc<TheoryProxy>) {
+        let proxyLink = Rc::downgrade(proxy);
+        if self.d_proxy.ptr_eq(&proxyLink) {
+            return;
+        }
+        self.setDecisionEngine(Some(proxy.getDecisionEngine()));
+        self.d_proxy = proxyLink;
+    }
+
+    pub(in crate::prop::minisat) fn theoryProxy(&self) -> Option<Rc<TheoryProxy>> {
+        self.d_proxy.upgrade()
     }
 
     pub(in crate::prop::minisat) fn assignments(&self) -> Weak<RefCell<Vec<lbool>>> {
@@ -236,15 +332,26 @@ impl Solver {
     }
 
     pub fn newVar(&mut self) -> Var {
+        self.newVarWithTheory(false)
+    }
+
+    pub(in crate::prop::minisat) fn newVarWithTheory(&mut self, isTheoryAtom: bool) -> Var {
+        assert!(
+            !isTheoryAtom || self.theoryProxy().is_some(),
+            "theory atoms require the MiniSat theory proxy"
+        );
         let v =
             Var::try_from(self.assigns.borrow().len()).expect("MiniSat variable index fits in Var");
         assert!(v <= Var::MAX / 2, "MiniSat literal space exhausted");
-        self.model.clear();
-        self.d_conflict.clear();
+        if !self.minisat_busy {
+            self.model.clear();
+            self.d_conflict.clear();
+        }
         self.watches.init(Self::watchIndex(mkLit(v, true)));
         self.assigns.borrow_mut().push(l_Undef);
         self.vardata
             .push(VarData::unassigned(self.getAssertionLevel()));
+        self.theory.push(isTheoryAtom);
         // The heap can still contain variables from a popped scope. Keep
         // their old scores available until the heap discards those entries.
         let x = v as usize;
@@ -321,9 +428,6 @@ impl Solver {
             previous = p;
         }
         ps.truncate(kept);
-        self.model.clear();
-        self.d_conflict.clear();
-
         if self.minisat_busy {
             self.lemmas.push(Lemma {
                 lits: ps.clone(),
@@ -332,6 +436,8 @@ impl Solver {
             });
             return true;
         }
+        self.model.clear();
+        self.d_conflict.clear();
         if ps.len() == false_literals {
             self.ok = false;
             return false;
@@ -410,6 +516,7 @@ impl Solver {
         }
         self.qhead = limit;
         self.trail_lim.truncate(level);
+        self.notify_backtrack = self.theoryProxy().is_some();
     }
 
     fn undoAssignment(&mut self) {
@@ -451,13 +558,11 @@ impl Solver {
         stopSearch: bool,
     ) -> Option<Lit> {
         if stopSearch {
-            // The SAT client may have added clauses unknown to the strategy.
-            let satisfied = self
-                .clauses_persistent
-                .iter()
-                .chain(&self.clauses_removable)
-                .all(|&cr| self.satisfied(cr));
-            return Some(if satisfied {
+            // With a theory proxy the decision engine ends the search, as in
+            // cvc5, even if clauses it was not given are unsatisfied. The
+            // standalone backend's client may have added clauses unknown to
+            // the strategy, so it stops once they are satisfied.
+            return Some(if self.theoryProxy().is_some() || self.clausesSatisfied() {
                 lit_Undef
             } else {
                 self.pickBranchLitFromHeap()
@@ -541,7 +646,7 @@ impl Solver {
                 out_learnt[0] = !p;
                 break;
             }
-            confl = self.reason(p.var());
+            confl = self.resolveReason(p.var());
             // A reason has its propagated literal at index zero.
             skip = 1;
         }
@@ -589,7 +694,7 @@ impl Solver {
         self.analyze_stack.push(p);
         let top = self.analyze_toclear.len();
         while let Some(p) = self.analyze_stack.pop() {
-            let c_reason = self.reason(p.var());
+            let c_reason = self.resolveReason(p.var());
             for &p2 in &self.ca[c_reason][1..] {
                 let v = p2.var();
                 if !self.seen[v as usize] && self.level(v).expect("reason literal is assigned") > 0
@@ -621,12 +726,13 @@ impl Solver {
         };
 
         self.seen[p.var() as usize] = true;
-        for &lit in self.trail[root..].iter().rev() {
+        for index in (root..self.trail.len()).rev() {
+            let lit = self.trail[index];
             let x = lit.var() as usize;
             if !self.seen[x] {
                 continue;
             }
-            let reason = self.vardata[x].d_reason;
+            let reason = self.resolveReason(lit.var());
             if reason == CRef_Undef {
                 self.d_conflict.push(!lit);
             } else {
@@ -653,6 +759,148 @@ impl Solver {
             d_trail_index: self.trail.len(),
         };
         self.trail.push(p);
+        if self.theory[x] {
+            self.theoryProxy()
+                .expect("the theory proxy must outlive its SAT literals")
+                .enqueueTheoryLiteral(&MinisatSatSolver::toSatLiteral(p));
+        }
+    }
+
+    /// cvc5's propagate(check_type): add the lemmas left behind, then make
+    /// a full effort check, or propagate Boolean and theory consequences until
+    /// nothing new is asserted. `Err` asks the adapter for a callback, after
+    /// which the next call continues where this one stopped. The standalone
+    /// backend, which has no theory proxy, makes no theory check.
+    fn propagate(&mut self, state: &mut SearchState) -> Result<CRef, SearchStep> {
+        loop {
+            // confl at the condition of the loop of propagate()
+            let confl = match state.resume {
+                Resume::Propagate => {
+                    state.recheck = false;
+                    if !self.lemmas.is_empty() {
+                        state.resume = Resume::LeftLemmas;
+                    } else {
+                        Self::checkOrPropagate(state)?;
+                    }
+                    continue;
+                }
+                Resume::LeftLemmas => {
+                    let confl = self.updateLemmas().ok_or(SearchStep::Backtrack)?;
+                    if confl != CRef_Undef {
+                        return Ok(confl);
+                    }
+                    Self::checkOrPropagate(state)?;
+                    continue;
+                }
+                Resume::FullCheck => {
+                    // Pick up the theory propagated literals (there could be
+                    // some, if new lemmas are added)
+                    self.propagateTheory();
+                    if !self.lemmas.is_empty() {
+                        state.recheck = true;
+                        state.resume = Resume::FullCheckLemmas;
+                        continue;
+                    }
+                    state.recheck = self
+                        .theoryProxy()
+                        .expect("theory checks require the theory proxy")
+                        .theoryNeedCheck();
+                    return Ok(CRef_Undef);
+                }
+                Resume::FullCheckLemmas => {
+                    return self.updateLemmas().ok_or(SearchStep::Backtrack);
+                }
+                Resume::PropagateBool => {
+                    let confl = self.propagateBool();
+                    if confl == CRef_Undef
+                        && state.check_type != TheoryCheckType::CHECK_WITHOUT_THEORY
+                        && self.theoryProxy().is_some()
+                    {
+                        state.resume = Resume::StandardCheck;
+                        return Err(SearchStep::TheoryCheck(Effort::EFFORT_STANDARD));
+                    }
+                    // Even though in conflict, we still need to discharge the lemmas
+                    if !self.lemmas.is_empty() {
+                        state.resume = Resume::ConflictLemmas {
+                            confl,
+                            oldLevel: self.decisionLevel(),
+                        };
+                        continue;
+                    }
+                    confl
+                }
+                Resume::StandardCheck => {
+                    self.propagateTheory();
+                    if !self.lemmas.is_empty() {
+                        state.resume = Resume::StandardCheckLemmas;
+                        continue;
+                    }
+                    CRef_Undef
+                }
+                Resume::StandardCheckLemmas => self.updateLemmas().ok_or(SearchStep::Backtrack)?,
+                Resume::ConflictLemmas { confl, oldLevel } => {
+                    let lemmaConflict = self.updateLemmas().ok_or(SearchStep::Backtrack)?;
+                    if lemmaConflict != CRef_Undef {
+                        // Lemma conflict takes precedence, since it's earlier in the trail
+                        lemmaConflict
+                    } else if oldLevel > self.decisionLevel() {
+                        // the Boolean conflict is canceled in the case we popped the trail
+                        CRef_Undef
+                    } else {
+                        confl
+                    }
+                }
+                Resume::Learn { .. } | Resume::Restart | Resume::Restarted | Resume::Decide => {
+                    unreachable!("search() continues outside propagate()")
+                }
+            };
+            if confl != CRef_Undef || self.qhead == self.trail.len() {
+                return Ok(confl);
+            }
+            state.resume = Resume::PropagateBool;
+        }
+    }
+
+    /// What propagate() does once no lemma is left behind: a full effort
+    /// check for CHECK_FINAL, otherwise its loop.
+    fn checkOrPropagate(state: &mut SearchState) -> Result<(), SearchStep> {
+        if state.check_type == TheoryCheckType::CHECK_FINAL {
+            state.resume = Resume::FullCheck;
+            return Err(SearchStep::TheoryCheck(Effort::EFFORT_FULL));
+        }
+        state.resume = Resume::PropagateBool;
+        Ok(())
+    }
+
+    /// Enqueue the literals the theories propagated during the last check.
+    /// One already false is a conflict: its explanation becomes a lemma.
+    fn propagateTheory(&mut self) {
+        let proxy = self
+            .theoryProxy()
+            .expect("theory propagation requires the theory proxy");
+        let mut propagatedLiterals = Vec::new();
+        // Doesn't actually call propagate(); that's done in theoryCheck() now
+        // that combination is online. This just incorporates those
+        // propagations previously discovered.
+        proxy.theoryPropagate(&mut propagatedLiterals);
+        for lit in propagatedLiterals {
+            // multiple theories can propagate the same literal
+            let p = MinisatSatSolver::toMinisatLit(lit);
+            let value = self.value(p);
+            if value == l_Undef {
+                self.uncheckedEnqueue(p, CRef_Lazy);
+            } else if value == l_False {
+                let mut explanation_cl = SatClause::default();
+                proxy.explainPropagation(lit, &mut explanation_cl);
+                let mut explanation: Vec<_> = explanation_cl
+                    .iter()
+                    .copied()
+                    .map(MinisatSatSolver::toMinisatLit)
+                    .collect();
+                let mut id = ClauseIdUndef;
+                self.addClause_(&mut explanation, true, &mut id);
+            }
+        }
     }
 
     /// Propagate every queued literal, or return the first conflicting clause.
@@ -731,11 +979,16 @@ impl Solver {
     /// the learned clause's asserting literal for the next propagation.
     pub fn learnFromConflict(&mut self, confl: CRef) -> Option<Vec<Lit>> {
         let mut learnt_clause = Vec::new();
-        self.learn(confl, &mut learnt_clause)
-            .then_some(learnt_clause)
+        let max_level = self.analyzeConflict(confl, &mut learnt_clause)?;
+        self.learnClause(&learnt_clause, max_level);
+        Some(learnt_clause)
     }
 
-    fn learn(&mut self, confl: CRef, learnt_clause: &mut Vec<Lit>) -> bool {
+    /// The first half of search()'s handling of a conflict: analyze it and
+    /// backtrack to where the learned clause asserts. The theories are
+    /// notified of the backtrack before the second half, learnClause, as in
+    /// cvc5. `None` records a root conflict.
+    fn analyzeConflict(&mut self, confl: CRef, learnt_clause: &mut Vec<Lit>) -> Option<i32> {
         assert_ne!(confl, CRef_Undef, "propagation must return a conflict");
         Assert!(if confl == CRef_Lazy {
             self.decisionLevel() == 0
@@ -743,16 +996,22 @@ impl Solver {
             self.ca[confl].iter().all(|&p| self.value(p) == l_False)
         });
         if self.decisionLevel() == 0 {
+            // Remember a root conflict even if the final budget check
+            // returns unknown (docs/cvc5-changes.md, "MiniSat can lose a
+            // root conflict when its budget expires").
             self.ok = false;
-            return false;
+            return None;
         }
-
-        let (backtrack_level, max_resolution_level) = self.analyze(confl, learnt_clause);
+        let (backtrack_level, max_level) = self.analyze(confl, learnt_clause);
         self.cancelUntil(backtrack_level);
+        Some(max_level)
+    }
+
+    fn learnClause(&mut self, learnt_clause: &[Lit], max_level: i32) {
         let cr = if learnt_clause.len() == 1 {
             CRef_Undef
         } else {
-            let cr = self.ca.alloc(max_resolution_level, learnt_clause, true);
+            let cr = self.ca.alloc(max_level, learnt_clause, true);
             self.clauses_removable.push(cr);
             self.attachClause(cr);
             self.claBumpActivity(cr);
@@ -761,7 +1020,6 @@ impl Solver {
         self.uncheckedEnqueue(learnt_clause[0], cr);
         self.var_inc *= 1.0 / 0.95;
         self.cla_inc *= 1.0 / 0.999;
-        true
     }
 
     fn reduceDB(&mut self) {
@@ -808,6 +1066,13 @@ impl Solver {
             .any(|&lit| Self::valueOf(&assigns, lit) == l_True)
     }
 
+    fn clausesSatisfied(&self) -> bool {
+        self.clauses_persistent
+            .iter()
+            .chain(&self.clauses_removable)
+            .all(|&cr| self.satisfied(cr))
+    }
+
     fn removeClausesAboveLevel(&mut self, clauses: &mut Vec<CRef>, level: i32) {
         clauses.retain(|&cr| {
             if self.ca[cr].level() > level {
@@ -851,49 +1116,111 @@ impl Solver {
             .sum();
     }
 
+    /// cvc5's search(nof_conflicts), up to its next theory callback or
+    /// decision. A theory proxy's decision is the adapter's: it gives the
+    /// literal to branch(). The standalone backend picks its own.
     fn search(
         &mut self,
         assumptions: &[Lit],
-        conflict_limit: usize,
+        nof_conflicts: usize,
         state: &mut SearchState,
     ) -> SearchStep {
         loop {
-            let mut confl = CRef_Undef;
-            if self.hasPendingLemmas() {
-                confl = self.updateLemmas();
+            match state.resume {
+                Resume::Learn { max_level } => {
+                    let learnt_clause = std::mem::take(&mut state.learnt_clause);
+                    self.learnClause(&learnt_clause, max_level);
+                    state.learnt_clause = learnt_clause;
+                    state.limit.conflict();
+                    state.check_type = TheoryCheckType::CHECK_WITH_THEORY;
+                    state.resume = Resume::Propagate;
+                    continue;
+                }
+                Resume::Restart => {
+                    state.resume = Resume::Restarted;
+                    if self.theoryProxy().is_some() {
+                        // The proxy spends the restart step, as in cvc5.
+                        return SearchStep::Restart;
+                    }
+                    self.spendResource(Resource::RestartStep);
+                    continue;
+                }
+                Resume::Restarted => {
+                    state.resume = Resume::Propagate;
+                    return SearchStep::Done(l_Undef);
+                }
+                Resume::Decide => unreachable!("the adapter must give the branch literal"),
+                _ => {}
             }
-            if confl == CRef_Undef {
-                confl = self.propagateBool();
-            }
+            // Propagate and call the theory solvers
+            let confl = match self.propagate(state) {
+                Ok(confl) => confl,
+                Err(step) => return step,
+            };
+            state.resume = Resume::Propagate;
+            Assert!(self.lemmas.is_empty());
+
             if confl != CRef_Undef {
                 self.conflicts = self.conflicts.saturating_add(1);
-                // Remember a root conflict even if the final budget check
-                // returns unknown (docs/cvc5-changes.md, "MiniSat can lose a
-                // root conflict when its budget expires").
-                if !self.learn(confl, &mut state.learnt_clause) {
-                    return SearchStep::Done(l_False);
-                }
                 state.conflicts += 1;
-                state.limit.conflict();
+                let Some(max_level) = self.analyzeConflict(confl, &mut state.learnt_clause) else {
+                    return SearchStep::Done(l_False);
+                };
+                state.resume = Resume::Learn { max_level };
+                if self.takeBacktrackNotification() {
+                    return SearchStep::Backtrack;
+                }
                 continue;
             }
 
-            if state.conflicts >= conflict_limit || !self.withinBudget() {
-                self.cancelUntil(0);
-                self.spendResource(Resource::RestartStep);
-                return SearchStep::Done(l_Undef);
+            // If this was a final check, we are satisfiable
+            if state.check_type == TheoryCheckType::CHECK_FINAL {
+                // Note that we are done making decisions when there are no
+                // pending decisions on assumptions, and the decision engine
+                // indicates it is done.
+                let decisionEngineDone = self.decisionLevel() >= assumptions.len()
+                    && self
+                        .theoryProxy()
+                        .expect("a full check requires the theory proxy")
+                        .isDecisionEngineDone();
+                // Unless a lemma has added more stuff to the queues
+                if !decisionEngineDone
+                    && (!self.order_heap.empty() || self.qhead < self.trail.len())
+                {
+                    state.check_type = TheoryCheckType::CHECK_WITH_THEORY;
+                    continue;
+                } else if state.recheck {
+                    // There some additional stuff added, so we go for another
+                    // full-check
+                    continue;
+                }
+                // Yes, we're truly satisfiable
+                return SearchStep::Done(l_True);
             }
+
+            if state.conflicts >= nof_conflicts || !self.withinBudget() {
+                // Reached bound on number of conflicts:
+                self.cancelUntil(0);
+                state.resume = Resume::Restart;
+                if self.takeBacktrackNotification() {
+                    return SearchStep::Backtrack;
+                }
+                continue;
+            }
+            // Simplify the set of problem clauses:
             if self.decisionLevel() == 0 {
                 self.simplify();
             }
             if self.clauses_removable.len() as f64 - self.trail.len() as f64
                 >= state.limit.max_learnts
             {
+                // Reduce the set of learnt clauses:
                 self.reduceDB();
             }
 
             let mut next = lit_Undef;
             while let Some(&p) = assumptions.get(self.decisionLevel()) {
+                // Perform user provided assumption:
                 let value = self.value(p);
                 if value == l_False {
                     self.analyzeFinal(!p);
@@ -903,14 +1230,18 @@ impl Solver {
                     next = p;
                     break;
                 }
-                // Even an already true assumption gets a decision level.
+                // Dummy decision level:
                 self.newDecisionLevel();
             }
 
             if next == lit_Undef {
+                // New variable decision:
+                state.resume = Resume::Decide;
                 return SearchStep::Decision;
             }
-            self.makeDecision(next);
+            // Increase decision level and enqueue 'next'
+            self.newDecisionLevel();
+            self.uncheckedEnqueue(next, CRef_Undef);
         }
     }
 
@@ -936,27 +1267,45 @@ impl Solver {
         self.solveLimited(assumptions)
     }
 
+    /// The standalone Boolean backend. It returns to the root level, and a
+    /// solver with a theory proxy searches through its adapter.
     pub fn solveLimited(&mut self, assumptions: &[Lit]) -> lbool {
+        assert!(
+            self.theoryProxy().is_none(),
+            "the MiniSat adapter drives theory checks"
+        );
+        self.cancelUntil(0);
         let Some(mut state) = self.startSearch() else {
             return l_False;
         };
-        loop {
+        let result = loop {
             match self.advanceSearch(assumptions, &mut state) {
-                SearchStep::Done(status) => return self.finishSearch(status),
+                SearchStep::Done(status) => break self.finishSearch(status),
                 SearchStep::Decision => {
                     let next = self.pickBranchLit();
                     if next == lit_Undef {
-                        return self.finishSearch(l_True);
+                        break self.finishSearch(l_True);
                     }
-                    self.makeDecision(next);
+                    self.branch(&mut state, next);
+                }
+                SearchStep::TheoryCheck(_) | SearchStep::Backtrack | SearchStep::Restart => {
+                    unreachable!("standalone Boolean search")
                 }
             }
-        }
+        };
+        self.cancelUntil(0);
+        self.endSearch();
+        result
     }
 
+    /// The start of cvc5's solve_(). The search runs at the root level.
     pub(in crate::prop::minisat) fn startSearch(&mut self) -> Option<SearchState> {
         assert!(!self.minisat_busy, "MiniSat is already searching");
-        self.cancelUntil(0);
+        assert_eq!(self.decisionLevel(), 0, "reset the trail before searching");
+        assert!(
+            self.theoryProxy().is_some() || !self.theory.contains(&true),
+            "the theory proxy must outlive its SAT literals"
+        );
         if let Some(engine) = self.d_decisionEngine.as_ref().and_then(Weak::upgrade) {
             engine.presolve();
         }
@@ -968,9 +1317,14 @@ impl Solver {
             restart: 0,
             conflicts: 0,
             learnt_clause: Vec::new(),
+            check_type: TheoryCheckType::CHECK_WITH_THEORY,
+            recheck: false,
+            resume: Resume::Propagate,
         })
     }
 
+    /// The loop of cvc5's solve_(), restarting search() while the budget
+    /// allows, up to the next callback, decision or result.
     pub(in crate::prop::minisat) fn advanceSearch(
         &mut self,
         assumptions: &[Lit],
@@ -978,9 +1332,9 @@ impl Solver {
     ) -> SearchStep {
         loop {
             // Safe mode keeps MiniSat's Luby schedule, base 25 and factor 3.
-            let conflict_limit =
+            let nof_conflicts =
                 25_usize.saturating_mul(3_usize.saturating_pow(Self::luby(state.restart)));
-            let step = self.search(assumptions, conflict_limit, state);
+            let step = self.search(assumptions, nof_conflicts, state);
             if !matches!(step, SearchStep::Done(status) if status == l_Undef) {
                 return step;
             }
@@ -988,15 +1342,33 @@ impl Solver {
                 return step;
             }
             state.restart += 1;
+            // a new call of search()
             state.conflicts = 0;
+            state.check_type = TheoryCheckType::CHECK_WITH_THEORY;
         }
     }
 
-    pub(in crate::prop::minisat) fn makeDecision(&mut self, lit: Lit) {
+    /// Continue search() with the result of pickBranchLit(): branch on it,
+    /// or make a full effort check if it is undefined.
+    pub(in crate::prop::minisat) fn branch(&mut self, state: &mut SearchState, next: Lit) {
+        assert!(
+            matches!(state.resume, Resume::Decide),
+            "search() is not waiting for a decision"
+        );
+        state.resume = Resume::Propagate;
+        if next == lit_Undef {
+            // We need to do a full theory check to confirm
+            state.check_type = TheoryCheckType::CHECK_FINAL;
+            return;
+        }
+        // Increase decision level and enqueue 'next'
         self.newDecisionLevel();
-        self.uncheckedEnqueue(lit, CRef_Undef);
+        self.uncheckedEnqueue(next, CRef_Undef);
     }
 
+    /// The end of cvc5's solve_(): the final budget check, and the model of
+    /// a satisfiable search. The trail stays where the search ended, as in
+    /// cvc5, until resetTrail().
     pub(in crate::prop::minisat) fn finishSearch(&mut self, mut status: lbool) -> lbool {
         if status != l_Undef {
             self.withinBudget();
@@ -1008,13 +1380,16 @@ impl Solver {
         if status == l_True {
             self.model.clone_from(&self.assigns.borrow());
         }
-        self.cancelUntil(0);
-        self.minisat_busy = false;
         status
     }
 
-    pub(in crate::prop::minisat) fn hasPendingLemmas(&self) -> bool {
-        !self.lemmas.is_empty()
+    pub(in crate::prop::minisat) fn endSearch(&mut self) {
+        self.minisat_busy = false;
+    }
+
+    /// Whether the last backtrack has yet to be notified to the theory proxy.
+    pub(in crate::prop::minisat) fn takeBacktrackNotification(&mut self) -> bool {
+        std::mem::take(&mut self.notify_backtrack)
     }
 
     pub fn setConfBudget(&mut self, limit: u64) {
@@ -1149,38 +1524,70 @@ impl Solver {
         self.watches.resizeTo(2 * scope.nvars);
         self.assigns.borrow_mut().truncate(scope.nvars);
         self.vardata.truncate(scope.nvars);
+        self.theory.truncate(scope.nvars);
         self.polarity.truncate(scope.nvars);
         self.seen.truncate(scope.nvars);
+        self.lemmas.retain(|lemma| lemma.level <= level);
         self.model.clear();
         self.d_conflict.clear();
         self.ok = scope.ok;
     }
 
-    fn updateLemmas(&mut self) -> CRef {
-        self.spendResource(Resource::LemmaStep);
+    /// Add the lemmas queued during search: backtrack to the lowest level
+    /// where one propagates, then attach them and enqueue what they
+    /// propagate. Returns the conflict, if any. `None` means the backtrack
+    /// must be notified to the theory proxy first, which can add lemmas, as
+    /// in cvc5, and that the next call continues where this one stopped.
+    fn updateLemmas(&mut self) -> Option<CRef> {
+        let mut update = match self.lemma_update.take() {
+            Some(update) => update,
+            None => {
+                // Avoid adding lemmas indefinitely without resource-out
+                self.spendResource(Resource::LemmaStep);
+                LemmaUpdate {
+                    i: 0,
+                    backtrackLevel: self.decisionLevel(),
+                    conflict: CRef_Undef,
+                }
+            }
+        };
         let mut lemmas = std::mem::take(&mut self.lemmas);
-        let mut backtrackLevel = self.decisionLevel();
-        let mut conflict = CRef_Undef;
-        for lemma in &mut lemmas {
-            sort(&mut lemma.lits, &|x, y| self.lemmaLt(x, y));
-            let propagationLevel = match lemma.lits.as_slice() {
-                [] => {
-                    backtrackLevel = 0;
-                    conflict = CRef_Lazy;
+        // We need this loop as when we backtrack, due to registration more
+        // lemmas could be added
+        while update.i < lemmas.len() {
+            for lemma in &mut lemmas[update.i..] {
+                update.i += 1;
+                // If it's an empty lemma, we have a conflict at zero level
+                if lemma.lits.is_empty() {
+                    update.conflict = CRef_Lazy;
+                    update.backtrackLevel = 0;
                     continue;
                 }
-                [_] => Some(0),
-                [_, second, ..] if self.value(*second) == l_False => self.level(second.var()),
-                _ => None,
-            };
-            let first = lemma.lits[0];
-            if let Some(level) = propagationLevel
-                && (self.value(first) != l_True || self.level(first.var()) > Some(level))
-            {
-                backtrackLevel = backtrackLevel.min(level);
+                sort(&mut lemma.lits, &|x, y| self.lemmaLt(x, y));
+                // See if the lemma propagates something
+                let currentBacktrackLevel = match lemma.lits.as_slice() {
+                    [_] => Some(0),
+                    [_, second, ..] if self.value(*second) == l_False => self.level(second.var()),
+                    _ => None,
+                };
+                // Even if the first literal is true, we should propagate it
+                // at this level (unless it's set at a lower level)
+                let first = lemma.lits[0];
+                if let Some(level) = currentBacktrackLevel
+                    && (self.value(first) != l_True || self.level(first.var()) > Some(level))
+                {
+                    update.backtrackLevel = update.backtrackLevel.min(level);
+                }
+            }
+            // Pop so that propagation would be current
+            self.cancelUntil(update.backtrackLevel);
+            if self.takeBacktrackNotification() {
+                self.lemmas = lemmas;
+                self.lemma_update = Some(update);
+                return None;
             }
         }
-        self.cancelUntil(backtrackLevel);
+        let conflict = &mut update.conflict;
 
         // A watch made false by another lemma will be processed by propagation.
         let backtrack_index = self.trail.len();
@@ -1200,7 +1607,7 @@ impl Solver {
                 self.attachClause(cr);
                 cr
             };
-            if conflict != CRef_Undef || self.value(*first) == l_True {
+            if *conflict != CRef_Undef || self.value(*first) == l_True {
                 continue;
             }
             let is_unit = tail.first().is_none_or(|&second| {
@@ -1209,13 +1616,13 @@ impl Solver {
             });
             if is_unit {
                 if self.value(*first) == l_False {
-                    conflict = if cr == CRef_Undef { CRef_Lazy } else { cr };
+                    *conflict = if cr == CRef_Undef { CRef_Lazy } else { cr };
                 } else {
                     self.uncheckedEnqueue(*first, cr);
                 }
             }
         }
-        conflict
+        Some(update.conflict)
     }
 
     pub fn ok(&self) -> bool {
@@ -1274,6 +1681,54 @@ impl Solver {
 
     pub fn reason(&self, v: Var) -> CRef {
         self.vardata[v as usize].d_reason
+    }
+
+    fn resolveReason(&mut self, v: Var) -> CRef {
+        let reason = self.reason(v);
+        if reason != CRef_Lazy {
+            return reason;
+        }
+        let x = v as usize;
+        let index = self.vardata[x].d_trail_index;
+        let propagated = self.trail[index];
+        let proxy = self
+            .theoryProxy()
+            .expect("theory propagations require their proxy");
+        let mut explanation = SatClause::default();
+        proxy.explainPropagation(MinisatSatSolver::toSatLiteral(propagated), &mut explanation);
+        let mut lits: Vec<_> = explanation
+            .iter()
+            .copied()
+            .map(MinisatSatSolver::toMinisatLit)
+            .collect();
+        sort(&mut lits, &|a, b| self.lemmaLt(a, b));
+        Assert!(lits[0] == propagated);
+        let mut explLevel = self.vardata[x].d_intro_level;
+        let mut kept = 1;
+        for i in 1..lits.len() {
+            let prem = lits[i];
+            let data = &self.vardata[prem.var() as usize];
+            explLevel = explLevel.max(data.d_intro_level);
+            Assert!(self.value(prem) == l_False && data.d_trail_index < index);
+            // cvc5 also means to drop the literals fixed at level 0, but its
+            // test reads the user level of variable 0 or 1 and never holds
+            // (docs/cvc5-changes.md, "A theory explanation keeps the literals
+            // it means to drop"). eikon keeps them too, as suggested there:
+            // a SAT proof needs the reason to be the explanation's clause.
+            if prem != lits[kept - 1] {
+                lits[kept] = prem;
+                kept += 1;
+            }
+        }
+        lits.truncate(kept);
+        if kept == 1 {
+            lits.push(mkLit(self.trueVar(), true));
+        }
+        let cr = self.ca.alloc(explLevel, &lits, true);
+        self.vardata[x].d_reason = cr;
+        self.clauses_removable.push(cr);
+        self.attachClause(cr);
+        cr
     }
 
     pub fn clause(&self, cr: CRef) -> &Clause {

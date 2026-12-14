@@ -19,6 +19,7 @@ use eikon::smt::env::Env;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
 use eikon::util::hash::HashMap;
+use eikon::util::resource_manager::Resource;
 use eikon::{Kind, Node, NodeManager, TNode};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,13 +28,19 @@ enum TheoryEvent {
     Input(Vec<Node>),
     Assert(Node),
     Check(Effort),
+    Explain(Node),
+    Restart,
 }
+
+type CheckHook = Box<dyn FnMut(&TheoryRecorder, Effort)>;
 
 #[derive(Default)]
 struct TheoryRecorder {
     events: RefCell<Vec<TheoryEvent>>,
     propagated: RefCell<Vec<TNode>>,
     request: RefCell<Option<Box<dyn FnMut() -> TNode>>>,
+    checkHook: RefCell<Option<CheckHook>>,
+    registerHook: RefCell<Option<Box<dyn FnMut(&Node)>>>,
     needCheck: Cell<bool>,
     explanations: RefCell<HashMap<Node, Node>>,
 }
@@ -43,6 +50,9 @@ impl Registrar for TheoryRecorder {
         self.events
             .borrow_mut()
             .push(TheoryEvent::Register(n.clone()));
+        if let Some(register) = self.registerHook.borrow_mut().as_mut() {
+            register(n);
+        }
     }
 }
 
@@ -61,6 +71,9 @@ impl TheoryEngine for TheoryRecorder {
 
     fn check(&self, effort: Effort) {
         self.events.borrow_mut().push(TheoryEvent::Check(effort));
+        if let Some(check) = self.checkHook.borrow_mut().as_mut() {
+            check(self, effort);
+        }
     }
 
     fn getPropagatedLiterals(&self, output: &mut Vec<TNode>) {
@@ -69,6 +82,9 @@ impl TheoryEngine for TheoryRecorder {
 
     fn getExplanation(&self, literal: &TNode) -> TrustNode {
         let node = Node::from(literal);
+        self.events
+            .borrow_mut()
+            .push(TheoryEvent::Explain(node.clone()));
         TrustNode::mkTrustPropExp(&node, &self.explanations.borrow()[&node], None)
     }
 
@@ -82,6 +98,10 @@ impl TheoryEngine for TheoryRecorder {
 
     fn needCheck(&self) -> bool {
         self.needCheck.get()
+    }
+
+    fn notifyRestart(&self) {
+        self.events.borrow_mut().push(TheoryEvent::Restart);
     }
 }
 
@@ -135,6 +155,31 @@ impl Fixture {
         let mut stop = true;
         let lit = self.proxy.getNextDecisionRequest(&mut phase, &mut stop);
         (lit, phase, stop)
+    }
+
+    fn propagateFrom(&self, a: &Node, b: &Node) -> (SatLiteral, SatLiteral) {
+        for n in [a, b] {
+            if n.isVar() {
+                self.env.registerBooleanTermSkolem(n);
+            }
+            self.cnf.ensureLiteral(n);
+        }
+        let aLit = self.cnf.getLiteral(a);
+        let bLit = self.cnf.getLiteral(b);
+        self.recorder
+            .explanations
+            .borrow_mut()
+            .insert(b.clone(), a.clone());
+        let b = TNode::from(b);
+        let sat = self.sat.clone();
+        self.recorder
+            .checkHook
+            .replace(Some(Box::new(move |recorder, _| {
+                if sat.value(aLit) == SAT_VALUE_TRUE && sat.value(bLit) != SAT_VALUE_TRUE {
+                    recorder.propagated.borrow_mut().push(b.clone());
+                }
+            })));
+        (aLit, bLit)
     }
 }
 
@@ -340,6 +385,7 @@ fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_liter
     let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
     let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
     fixture.cnf.ensureLiteral(&p);
+    fixture.env.registerBooleanTermSkolem(&q);
     let pLit = fixture.cnf.getLiteral(&p);
     let sat = fixture.sat.clone();
     let cnf = fixture.cnf.clone();
@@ -358,10 +404,24 @@ fn mini_sat_retries_assigned_requests_and_honors_the_theory_phase_of_a_new_liter
     })));
 
     assert_eq!(fixture.sat.solveWithAssumptions(&[pLit]), SAT_VALUE_TRUE);
-    assert_eq!(
-        fixture.sat.modelValue(fixture.cnf.getLiteral(&q)),
-        SAT_VALUE_TRUE
-    );
+    let qLit = fixture.cnf.getLiteral(&q);
+    assert_eq!(fixture.sat.modelValue(qLit), SAT_VALUE_TRUE);
+    // As in cvc5, the trail stays where the search ended until it is reset.
+    assert_eq!(fixture.env.getContext().getLevel(), 2);
+    assert_eq!(fixture.sat.value(qLit), SAT_VALUE_TRUE);
+    let registrations = |fixture: &Fixture| {
+        fixture
+            .recorder
+            .events
+            .borrow()
+            .iter()
+            .filter(|event| **event == TheoryEvent::Register(q.clone()))
+            .count()
+    };
+    assert_eq!(registrations(&fixture), 1);
+    fixture.sat.resetTrail();
+    assert_eq!(registrations(&fixture), 2);
+    assert_eq!(fixture.sat.value(qLit), SAT_VALUE_UNKNOWN);
     assert_eq!(fixture.env.getContext().getLevel(), 0);
 }
 
@@ -392,8 +452,10 @@ fn mini_sat_backtracks_a_lemma_to_its_propagation_level() {
     let assumptions = fixture.sat.getUnsatAssumptions();
     assert_eq!(assumptions.len(), 2);
     assert!(assumptions.contains(&p) && assumptions.contains(&q));
+    fixture.sat.resetTrail();
     assert_eq!(fixture.sat.solveWithAssumptions(&[p]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(q), SAT_VALUE_FALSE);
+    fixture.sat.resetTrail();
     assert_eq!(fixture.env.getContext().getLevel(), 0);
 }
 
@@ -422,11 +484,231 @@ fn mini_sat_processes_pending_units_before_stopping_and_recovers_on_user_pop() {
     assert_eq!(fixture.sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
     assert_eq!(budget, 1);
     assert!(!fixture.sat.ok());
+    fixture.sat.resetTrail();
     assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
 
+    fixture.sat.resetTrail();
     fixture.sat.pop();
     user.pop();
     assert!(fixture.sat.ok());
     assert_eq!(fixture.sat.solveWithAssumptions(&[!p]), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(p), SAT_VALUE_FALSE);
+}
+
+#[test]
+fn mini_sat_checks_theory_facts_and_explains_propagations_only_when_needed() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::LAZY);
+    let u = nm.mkSort();
+    let [x, y] = ["x", "y"].map(|name| NodeManager::mkDummySkolem(name, &u, None));
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &u), None);
+    let a = x.eqNode(&y);
+    let b = nm
+        .mkNode(Kind::APPLY_UF, (&f, &x))
+        .eqNode(&nm.mkNode(Kind::APPLY_UF, (&f, &y)));
+    let (aLit, bLit) = fixture.propagateFrom(&a, &b);
+
+    assert_eq!(fixture.sat.solveWithAssumptions(&[aLit]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.modelValue(bLit), SAT_VALUE_TRUE);
+    let events = fixture.recorder.events.take();
+    assert!(events.windows(2).any(|ev| ev
+        == [
+            TheoryEvent::Register(a.clone()),
+            TheoryEvent::Assert(a.clone())
+        ]));
+    assert!(events.contains(&TheoryEvent::Assert(b.clone())));
+    assert!(events.contains(&TheoryEvent::Check(EFFORT_FULL)));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, TheoryEvent::Explain(_)))
+    );
+
+    fixture.sat.resetTrail();
+    assert_eq!(
+        fixture.sat.solveWithAssumptions(&[aLit, !bLit]),
+        SAT_VALUE_FALSE
+    );
+    assert!(fixture.sat.ok());
+    assert_eq!(fixture.sat.getUnsatAssumptions(), [!bLit, aLit]);
+    assert!(
+        fixture
+            .recorder
+            .events
+            .take()
+            .contains(&TheoryEvent::Explain(b))
+    );
+    fixture.sat.resetTrail();
+    assert_eq!(fixture.env.getContext().getLevel(), 0);
+}
+
+#[test]
+fn mini_sat_treats_a_propagation_opposite_to_an_assignment_as_a_conflict() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let (aLit, bLit) = fixture.propagateFrom(&a, &b);
+
+    assert_eq!(
+        fixture.sat.solveWithAssumptions(&[!bLit, aLit]),
+        SAT_VALUE_FALSE
+    );
+    assert_eq!(fixture.sat.getUnsatAssumptions(), [aLit, !bLit]);
+    assert!(
+        fixture
+            .recorder
+            .events
+            .take()
+            .contains(&TheoryEvent::Explain(b))
+    );
+    fixture.sat.resetTrail();
+    assert_eq!(fixture.sat.solveWithAssumptions(&[aLit]), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.modelValue(bLit), SAT_VALUE_TRUE);
+}
+
+#[test]
+fn mini_sat_resolves_a_lazy_theory_reason_during_conflict_learning() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [a, b, c] =
+        ["a", "b", "c"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let (aLit, bLit) = fixture.propagateFrom(&a, &b);
+    fixture.cnf.ensureLiteral(&c);
+    let cLit = fixture.cnf.getLiteral(&c);
+    fixture.sat.preferPhase(aLit);
+    fixture
+        .sat
+        .addClause(&SatClause(vec![!aLit, !bLit, cLit]), false);
+    fixture.sat.addClause(&SatClause(vec![!bLit, !cLit]), false);
+
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.value(aLit), SAT_VALUE_FALSE);
+    assert!(
+        fixture
+            .recorder
+            .events
+            .take()
+            .contains(&TheoryEvent::Explain(b))
+    );
+}
+
+#[test]
+fn mini_sat_rechecks_after_a_full_theory_check_adds_a_literal_and_lemma() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);
+    let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
+    fixture.env.registerBooleanTermSkolem(&p);
+    let mut pending = Some(p.clone());
+    let mut full_checks = 0;
+    let sat = fixture.sat.clone();
+    let cnf = fixture.cnf.clone();
+    fixture
+        .recorder
+        .checkHook
+        .replace(Some(Box::new(move |recorder, effort| {
+            if effort == EFFORT_FULL {
+                full_checks += 1;
+                recorder.needCheck.set(full_checks == 2);
+                if let Some(node) = pending.take() {
+                    cnf.ensureLiteral(&node);
+                    sat.addClause(&SatClause(vec![cnf.getLiteral(&node)]), false);
+                }
+            }
+        })));
+
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(
+        fixture.sat.modelValue(fixture.cnf.getLiteral(&p)),
+        SAT_VALUE_TRUE
+    );
+    let events = fixture.recorder.events.take();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|ev| **ev == TheoryEvent::Check(EFFORT_FULL))
+            .count(),
+        3
+    );
+    assert!(events.contains(&TheoryEvent::Assert(p)));
+}
+
+#[test]
+fn mini_sat_adds_the_lemmas_of_a_reregistration_in_the_same_update() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [p, q, r, s, t] = ["p", "q", "r", "s", "t"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    for n in [&p, &q, &s, &t] {
+        fixture.cnf.ensureLiteral(n);
+    }
+    let [pLit, qLit, sLit, tLit] = [&p, &q, &s, &t].map(|n| fixture.cnf.getLiteral(n));
+    fixture.env.registerBooleanTermSkolem(&r);
+    // At decision level 2, r gets a literal and (s or not p) is added. The
+    // lemma backtracks to level 1, which reregisters r and adds the unit t.
+    let sat = fixture.sat.clone();
+    let cnf = fixture.cnf.clone();
+    let mut pending = Some(r.clone());
+    fixture.recorder.request.replace(Some(Box::new(move || {
+        if let Some(r) = pending.take() {
+            cnf.ensureLiteral(&r);
+            sat.addClause(&SatClause(vec![sLit, !pLit]), false);
+        }
+        TNode::null()
+    })));
+    let sat = fixture.sat.clone();
+    let mut registrations = 0;
+    fixture
+        .recorder
+        .registerHook
+        .replace(Some(Box::new(move |n| {
+            if *n == r {
+                registrations += 1;
+                if registrations == 2 {
+                    sat.addClause(&SatClause(vec![tLit]), false);
+                }
+            }
+        })));
+    let resources = fixture.env.getResourceManager();
+
+    assert_eq!(
+        fixture.sat.solveWithAssumptions(&[pLit, qLit]),
+        SAT_VALUE_TRUE
+    );
+    // cvc5 backtracks to level 0 for t before it attaches either lemma, in
+    // one call of updateLemmas.
+    assert_eq!(resources.getResource(Resource::LemmaStep), 1);
+    assert_eq!(fixture.sat.modelValue(sLit), SAT_VALUE_TRUE);
+    assert!(fixture.sat.isFixed(tLit.getSatVariable()));
+}
+
+#[test]
+fn mini_sat_notifies_the_theories_of_a_restart() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::INTERNAL, PreRegisterMode::EAGER);
+    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    for n in [&a, &b] {
+        fixture.cnf.ensureLiteral(n);
+    }
+    let [a, b] = [&a, &b].map(|n| fixture.cnf.getLiteral(n));
+    for clause in [[!a, b], [!a, !b]] {
+        fixture.sat.addClause(&SatClause(clause.to_vec()), false);
+    }
+    fixture.sat.preferPhase(a);
+    fixture.recorder.events.take();
+    let resources = fixture.env.getResourceManager();
+
+    let mut budget = 1;
+    assert_eq!(fixture.sat.solveWithBudget(&mut budget), SAT_VALUE_UNKNOWN);
+    assert_eq!(budget, 1);
+    assert!(
+        fixture
+            .recorder
+            .events
+            .take()
+            .contains(&TheoryEvent::Restart)
+    );
+    assert_eq!(resources.getResource(Resource::RestartStep), 1);
+    fixture.sat.resetTrail();
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.sat.modelValue(a), SAT_VALUE_FALSE);
 }

@@ -281,6 +281,10 @@ how the comparisons treat them:
 - MiniSat clears the decision level of every backtracked assignment
   ("MiniSat reports a decision after backtracking over it"). The unit test
   checks that `isDecision` is false after the variable leaves the trail.
+- MiniSat writes no progress table to standard output under `-v` ("MiniSat
+  writes its progress table to standard output"). A comparison of whole runs
+  with a verbosity above 0 and MiniSat must drop those lines from cvc5's
+  output; no comparison runs whole solves yet.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.
@@ -2280,11 +2284,19 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   skips those entries until a variable is reintroduced, preserving cvc5's
   decision order while keeping heap comparisons within allocated storage.
   The solver owns the assignment vector and the adapter reads it through
-  a weak reference. With a theory proxy, search yields at a decision point
-  so a theory strategy can read assignments and allocate SAT literals before
-  the next borrow of the solver. The standalone Boolean backend honors a
-  request to stop once its active clauses are satisfied, including clauses added
-  directly through its SAT interface.
+  a weak reference. With a theory proxy, search returns to the adapter at
+  each callback that can reach back into the SAT solver (a decision request,
+  a theory check, the backtrack and restart notifications), and the next
+  call continues with what follows the callback in cvc5, inside
+  `updateLemmas` and between conflict analysis and learning too. So
+  callbacks allocate SAT literals and submit lemmas between solver borrows,
+  in cvc5's order. The callbacks that collect theory propagations, explain
+  one, or ask the decision engine whether it is done only read SAT
+  assignments, and run inside the borrow. As in cvc5, the trail stays where a search ended
+  until `resetTrail`. The standalone Boolean backend, which has no
+  counterpart in cvc5, returns to the root level after each search and
+  honors a request to stop once its active clauses are satisfied, including
+  clauses added directly through its SAT interface.
 - **Logic names and comparison.** `LogicInfo` keeps the cached spelling in a
   `RefCell`, because cvc5 computes it through a const getter. Logic inclusion
   implements `PartialOrd`, with incomparable logics yielding `None`.
