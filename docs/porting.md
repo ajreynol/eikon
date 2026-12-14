@@ -291,6 +291,10 @@ how the comparisons treat them:
 - A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
   keeps queued lemmas across a user pop"). No input is known to reach the
   difference in the safe build.
+- `ProofNodeUpdater::preSimplify` merges the premise of a one-child
+  `AND_INTRO` into an `AND_ELIM` only if it proves the same fact ("Pre-
+  simplification loops on AND_ELIM over a one-child AND_INTRO"). cvc5 loops.
+  No input is known to reach it.
 - A SyGuS assertion `(= x t)` over a `declare-var` is refused for its free
   variable outside incremental mode too ("A SyGuS assertion of an equality
   skips the free-variable check"). cvc5 solves for `x` as for a constant

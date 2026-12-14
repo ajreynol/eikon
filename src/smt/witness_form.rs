@@ -1,5 +1,6 @@
-//! Port of src/smt/witness_form.{h,cpp}. The unused rewriter pointer and
-//! purification proof store are omitted (docs/cvc5-changes.md).
+//! Port of src/smt/witness_form.{h,cpp}. The unused rewriter pointer,
+//! purification proof store and set of skolem equalities
+//! (`getWitnessFormEqs`) are omitted (docs/cvc5-changes.md).
 
 use std::cell::RefCell;
 use std::fmt;
@@ -36,7 +37,6 @@ impl fmt::Display for WitnessReq {
 pub struct WitnessFormGenerator {
     base: EnvObj,
     d_wintroPf: Rc<LazyCDProof>,
-    d_eqs: RefCell<HashSet<Node>>,
     d_visited: RefCell<HashSet<Node>>,
     d_tcpg: TConvProofGenerator,
     d_true: Node,
@@ -60,7 +60,6 @@ impl WitnessFormGenerator {
                 Some(true),
             ),
             d_visited: RefCell::default(),
-            d_eqs: RefCell::default(),
             d_wintroPf: Rc::new(LazyCDProof::new(
                 &pnm,
                 None,
@@ -107,7 +106,6 @@ impl WitnessFormGenerator {
             if cur.isVar() {
                 let curw = SkolemManager::getUnpurifiedForm(&cur);
                 let eq = cur.eqNode(&curw);
-                self.d_eqs.borrow_mut().insert(eq.clone());
                 self.d_wintroPf.addStep(
                     &eq,
                     ProofRule::SKOLEM_INTRO,
@@ -157,10 +155,5 @@ impl WitnessFormGenerator {
     /// Classify the steps needed to prove `MACRO_SR_PRED_INTRO` for `t`.
     pub fn requiresWitnessFormIntro(&self, t: &Node, idr: MethodId) -> WitnessReq {
         self.requiresWitnessFormTransform(t, &self.d_true, idr)
-    }
-
-    /// Return the immediate skolem equalities recorded over the generator's lifetime.
-    pub fn getWitnessFormEqs(&self) -> HashSet<Node> {
-        self.d_eqs.borrow().clone()
     }
 }

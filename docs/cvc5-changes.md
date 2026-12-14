@@ -1372,6 +1372,23 @@ equalities above and what they are rewritten to under the same values.
   a declaration. `d_resourceManager` is unused and `d_name` is read only by
   tracing. eikon omits these paths and members.
   [Policies](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.h#L46-L54) · [Main solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L89-L95) · [BV solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L375-L383) · [DIMACS forwarding](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L848-L859)
+- `ProofNodeUpdater`'s free-assumption debugging. Only
+  `smt::ProofPostprocess::setAssertions` sets `doDebug`, and its one caller
+  passes false. So `d_debugFreeAssumps` is always false, and the checks of
+  closed proofs in `process`, `updateProofNode` and `runFinalize` never run.
+  eikon drops the flag and the checks, and `setFreeAssumptions` takes only
+  the assumptions.
+  [Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.cpp#L243-L246) · [`setAssertions`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L1168-L1173) · [Checks](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L83-L102) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L390-L412) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L515-L523)
+- `WitnessFormGenerator::getWitnessFormEqs` has no caller, so `d_eqs`, which
+  only it reads, is unused. The comments of `getProofFor` and of
+  `smt::ProofPostprocessCallback::addProofForWitnessForm` still promise the
+  set. eikon omits both.
+  [Insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L104) · [Getter](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L162-L165) · [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.h#L61-L68) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.h#L142-L150)
+- In `ProofNodeUpdater::preSimplify`, the lookahead looks things up in
+  `processed` and never adds to it, so its test never skips a node. The
+  test `depthLimit > 0` always holds: `--proof-pre-simp-lookahead` is
+  expert and stays at 2. eikon omits the map and the test.
+  [Lookahead](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L314-L355)
 - MiniSat's `Solver::theoryConflict` is set by `propagate` and
   `updateLemmas` and never read. The static `Solver::TCRef_Lazy` is defined
   and never used. eikon omits both.
@@ -1396,8 +1413,9 @@ options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
 and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
 `computeNodeHash`, `clear`, `size` and `getCurrentNode` of `TCtxStack`,
 the default context of `TConvSeqProofGenerator`, which it requires,
-the two unused `RemoveTermFormulas` members, and MiniSat's
-`theoryConflict` and `TCRef_Lazy`.
+the two unused `RemoveTermFormulas` members, MiniSat's
+`theoryConflict` and `TCRef_Lazy`, `ProofNodeUpdater`'s free-assumption
+debugging and lookahead map, and `getWitnessFormEqs`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -2297,6 +2315,14 @@ Block the updated SAT node as well as the imported proof whenever the callback
 installs a step. eikon does this in the active user context. The
 `--proof-database` comparison exercises the two passes and checks both outcomes.
 
+The pinned build does not reach this. `PropPfManager::getProof`, the only
+caller of `ProofPostprocess::process`, clones the SAT proof before each run.
+With `isBlocked` instrumented, 107 incremental and proof-producing inputs
+never found a blocked node.
+[Clone before processing](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L274-L280)
+The defect appears once a caller processes the same proof twice. eikon has
+not ported `PropPfManager`. When it does, it will clone as cvc5 does.
+
 ## Illegal assertions can pass a second check
 
 In the pinned safe build, create an `Assertions` store in `QF_AUFLIA`, assert
@@ -2702,3 +2728,32 @@ the kind of `RNE`.
 
 Collect the component types of every term's type, not only of variables.
 eikon has deleted these sorts, so it refuses them when it reads them.
+
+## Pre-simplification loops on AND_ELIM over a one-child AND_INTRO
+
+`AND_INTRO` with one premise concludes that premise. Take `p` proving
+`(and a b)`, `(AND_INTRO p)` proving `(and a b)`, and `(AND_ELIM 0)` over it,
+which proves `a`. Run the pinned build's `ProofNodeUpdater` with
+`mergeSubproofs` on that proof, through a driver that links libcvc5. With
+merging off it ends with `AND_ELIM a`. With merging on it never ends; we
+stopped it after 10 seconds. A `smt::ProofPostprocess` with
+`--proof-pp-merge` (expert, true by default) and the trust-rule elaboration
+in `ProofPostprocessDsl` both merge.
+
+`preSimplify` takes the `i`-th premise of the `AND_INTRO` as `toMerge`
+without checking that it proves the `AND_ELIM`'s conclusion. In this case it
+proves `(and a b)`, not `a`. `ProofNodeManager::updateNode` refuses to
+change a node's conclusion and returns false. The loop ignores that and
+repeats while `toMerge` is not null, so it takes the same premise again.
+`toMerge == cur` would loop in the same way.
+[AND_ELIM case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L256-L280) · [Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L356-L361) · [Refusal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L303-L318)
+
+We did not find an input that makes such a proof. cvc5 builds `AND_INTRO`
+with one premise in no place we found, and the `AND` of its conclusion needs
+two children.
+
+**Suggested change**
+
+Take `cc[i]` only if it proves `cur`'s conclusion, and fall through to the
+lookahead otherwise. Stop the loop if `updateNode` returns false. eikon
+checks the conclusion and treats a failed update as unreachable.

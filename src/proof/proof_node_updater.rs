@@ -5,12 +5,9 @@ use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use crate::proof::proof::CDProof;
-use crate::proof::proof_ensure_closed::pfnEnsureClosedWrt;
 use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::proof_node::Pf;
-use crate::proof::proof_node_algorithm::{
-    AssumptionCache, containsAssumption_cached, getFreeAssumptions,
-};
+use crate::proof::proof_node_algorithm::{AssumptionCache, containsAssumption_cached};
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_rule_checker::ProofRuleChecker;
 use crate::smt::env::Env;
@@ -79,7 +76,6 @@ enum Visit {
 pub struct ProofNodeUpdater<'a> {
     base: EnvObj,
     d_cb: &'a mut dyn ProofNodeUpdaterCallback,
-    d_debugFreeAssumps: bool,
     d_freeAssumps: Vec<Node>,
     d_mergeSubproofs: bool,
     d_autoSym: bool,
@@ -95,7 +91,6 @@ impl<'a> ProofNodeUpdater<'a> {
         Self {
             base: EnvObj::new(env),
             d_cb: cb,
-            d_debugFreeAssumps: false,
             d_freeAssumps: Vec::new(),
             d_mergeSubproofs: mergeSubproofs.unwrap_or(false),
             d_autoSym: autoSym.unwrap_or(true),
@@ -185,7 +180,15 @@ impl<'a> ProofNodeUpdater<'a> {
                     if children[0].getRule() == ProofRule::AND_INTRO
                         && <dyn ProofRuleChecker>::getUInt32(&cur.getArguments()[0], &mut i)
                     {
-                        children[0].getChildren().get(i as usize).cloned()
+                        // cvc5 takes the child whatever it proves, and loops
+                        // when a one-child AND_INTRO concludes the conjunction
+                        // (docs/cvc5-changes.md, "Pre-simplification loops on
+                        // AND_ELIM over a one-child AND_INTRO").
+                        children[0]
+                            .getChildren()
+                            .get(i as usize)
+                            .filter(|cc| cc.getResult() == cur.getResult())
+                            .cloned()
                     } else {
                         None
                     }
@@ -200,18 +203,17 @@ impl<'a> ProofNodeUpdater<'a> {
             };
             let toMerge = toMerge.or_else(|| self.findMatchingSubproof(cur, depthLimit));
             let Some(toMerge) = toMerge else { return };
+            // Every candidate proves cur's conclusion, so the update succeeds;
+            // cvc5 loops if it does not, or if cur is its own descendant.
             if Rc::ptr_eq(cur, &toMerge) || !self.proofNodeManager().updateNode_proof(cur, &toMerge)
             {
-                return;
+                Unhandled!("ProofNodeUpdater::preSimplify: cannot merge a subproof");
             }
         }
     }
 
     /// Look for the same conclusion without crossing a SCOPE.
     fn findMatchingSubproof(&self, cur: &Pf, depthLimit: u64) -> Option<Pf> {
-        if depthLimit == 0 {
-            return None;
-        }
         let res = cur.getResult();
         let mut toProcess = vec![(0, cur.clone())];
         let mut processed = HashMap::default();
@@ -234,13 +236,9 @@ impl<'a> ProofNodeUpdater<'a> {
         None
     }
 
-    fn updateProofNode(
-        &mut self,
-        cur: &Pf,
-        fa: &[Node],
-        continueUpdate: &mut bool,
-        preVisit: bool,
-    ) -> bool {
+    /// cvc5 also takes the free assumptions, which only its closure checks
+    /// for `doDebug` read.
+    fn updateProofNode(&mut self, cur: &Pf, continueUpdate: &mut bool, preVisit: bool) -> bool {
         let pnm = self.proofNodeManager();
         let cpf = CDProof::new(&pnm, None, "ProofNodeUpdater::CDProof", self.d_autoSym);
         let children = cur.getChildren();
@@ -262,21 +260,7 @@ impl<'a> ProofNodeUpdater<'a> {
             return false;
         }
         let npn = cpf.getProofFor(&res);
-        let mut fullFa = Vec::new();
-        if self.d_debugFreeAssumps {
-            getFreeAssumptions(cur, &mut fullFa);
-        }
         pnm.updateNode_proof(cur, &npn);
-        if self.d_debugFreeAssumps {
-            fullFa.extend_from_slice(fa);
-            pfnEnsureClosedWrt(
-                &self.base.options().borrow(),
-                Some(&npn),
-                &fullFa,
-                "pfnu-debug",
-                "ProofNodeUpdater:postupdate",
-            );
-        }
         self.preSimplify(cur);
         true
     }
@@ -293,7 +277,7 @@ impl<'a> ProofNodeUpdater<'a> {
         } else {
             self.d_cb.shouldUpdatePost(cur, fa)
         };
-        shouldUpdate && self.updateProofNode(cur, fa, continueUpdate, preVisit)
+        shouldUpdate && self.updateProofNode(cur, continueUpdate, preVisit)
     }
 
     fn runFinalize(&mut self, cur: &Pf, fa: &[Node], cache: &mut MergeCache) {
@@ -340,15 +324,6 @@ impl<'a> ProofNodeUpdater<'a> {
                 );
             }
         }
-        if self.d_debugFreeAssumps {
-            pfnEnsureClosedWrt(
-                &self.base.options().borrow(),
-                Some(cur),
-                fa,
-                "pfnu-debug",
-                "ProofNodeUpdater:finalize",
-            );
-        }
     }
 
     fn checkMergeProof(&self, cur: &Pf, cache: &mut MergeCache) -> bool {
@@ -366,11 +341,11 @@ impl<'a> ProofNodeUpdater<'a> {
     }
 
     /// Within one run, a proof with only these free assumptions can be shared
-    /// across scopes. `doDebug` enables eager closure checks on the updates.
-    pub fn setFreeAssumptions(&mut self, freeAssumps: &[Node], doDebug: bool) {
+    /// across scopes. cvc5's `doDebug`, for closure checks on the updates, is
+    /// always false (docs/cvc5-changes.md, "Code that nothing reaches").
+    pub fn setFreeAssumptions(&mut self, freeAssumps: &[Node]) {
         self.d_freeAssumps.clear();
         self.d_freeAssumps.extend_from_slice(freeAssumps);
-        self.d_debugFreeAssumps = doDebug;
     }
 
     fn proofNodeManager(&self) -> Rc<ProofNodeManager> {

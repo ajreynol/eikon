@@ -271,7 +271,7 @@ fn proof_updater_tracks_scope_and_skips_children_on_request() {
         finalized: Vec::new(),
     };
     let mut updater = ProofNodeUpdater::new(&env, &mut callback, None, None);
-    updater.setFreeAssumptions(std::slice::from_ref(&q), true);
+    updater.setFreeAssumptions(std::slice::from_ref(&q));
     updater.process(&and);
 
     assert_eq!(
@@ -343,6 +343,37 @@ fn proof_updater_merges_open_proofs_into_closed_proofs_and_preserves_annotations
 }
 
 #[test]
+fn proof_updater_keeps_an_and_elim_whose_selected_child_proves_another_fact() {
+    // docs/cvc5-changes.md, "Pre-simplification loops on AND_ELIM over a
+    // one-child AND_INTRO": cvc5 does not return here.
+    struct NoUpdates;
+    impl ProofNodeUpdaterCallback for NoUpdates {}
+
+    let nm = NodeManager::new();
+    let (env, pnm) = eager_proof_environment(&nm);
+    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let ab = nm.mkNode(Kind::AND, (&a, &b));
+    let assume = pnm.mkAssume(&ab);
+    let intro = pnm
+        .mkNode(ProofRule::AND_INTRO, &[assume], &[], &Node::null())
+        .unwrap();
+    assert_eq!(intro.getResult(), ab);
+    let elim = pnm
+        .mkNode(
+            ProofRule::AND_ELIM,
+            &[intro],
+            &[nm.mkConstInt(&Rational::from(0))],
+            &Node::null(),
+        )
+        .unwrap();
+    let mut callback = NoUpdates;
+    let mut updater = ProofNodeUpdater::new(&env, &mut callback, Some(true), None);
+    updater.process(&elim);
+    assert_eq!(elim.getRule(), ProofRule::AND_ELIM);
+    assert_eq!(elim.getResult(), a);
+}
+
+#[test]
 fn proof_updater_post_replacement_keeps_its_same_conclusion_child() {
     struct ReplacePost(Option<Pf>);
     impl ProofNodeUpdaterCallback for ReplacePost {
@@ -403,7 +434,6 @@ fn witness_form_proofs_expand_nested_skolems_and_operators() {
     assert!(wf.getProofFor(&rhs.eqNode(&lhs)).is_none());
     let refl = wf.getProofFor(&p.eqNode(&p)).unwrap();
     assert_eq!(refl.getRule(), ProofRule::REFL);
-    assert!(wf.getWitnessFormEqs().is_empty());
 
     let user = env.getUserContext();
     user.push();
@@ -411,17 +441,19 @@ fn witness_form_proofs_expand_nested_skolems_and_operators() {
     assert_eq!(pf.getResult(), eq);
     assert!(pf.isClosed());
     let expected = [inner.eqNode(&p), outer.eqNode(&innerNot), op.eqNode(&f)];
-    assert_eq!(wf.getWitnessFormEqs(), expected.iter().cloned().collect());
     assert!(wf.getProofFor(&expected[1]).is_none());
-    for step in [&expected[0], &expected[2]] {
-        assert_eq!(
-            wf.getProofFor(step).unwrap().getRule(),
-            ProofRule::SKOLEM_INTRO
-        );
-    }
+    let skolemIntro = |wf: &WitnessFormGenerator| {
+        for step in [&expected[0], &expected[2]] {
+            assert_eq!(
+                wf.getProofFor(step).unwrap().getRule(),
+                ProofRule::SKOLEM_INTRO
+            );
+        }
+    };
+    skolemIntro(&wf);
 
     user.pop();
-    assert_eq!(wf.getWitnessFormEqs(), expected.into_iter().collect());
+    skolemIntro(&wf);
     assert!(wf.getProofFor(&eq).unwrap().isClosed());
 }
 
@@ -461,7 +493,6 @@ fn witness_form_classifies_rewrite_and_conversion_steps() {
         wf.requiresWitnessFormIntro(&not_false, MethodId::RW_REWRITE),
         WitnessReq::NONE
     );
-    assert!(wf.getWitnessFormEqs().is_empty());
 }
 
 #[test]
