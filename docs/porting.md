@@ -255,7 +255,9 @@ pathos), statistics, timing, and trace and debug output.
 Same models means the same search, so the SAT solver has to make the same
 decisions. CaDiCaL is ported as well (the version cvc5 pins), not replaced.
 The maintainer expects to take it from a port made outside eikon (2026-12-10,
-not settled yet), so nothing here ports it for now. cvc5 can also search with
+not settled yet), so nothing here ports it for now: the SAT solver factory
+([src/prop/sat_solver_factory.rs](../src/prop/sat_solver_factory.rs)) stops
+with an error for `--sat-solver=cadical`, the default. cvc5 can also search with
 its copy of MiniSat (`src/prop/minisat`): it does so by default with
 `--incremental`
 ([set_defaults.cpp:442-447](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L442-L447)),

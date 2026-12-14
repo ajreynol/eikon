@@ -4,6 +4,7 @@ use std::slice::from_ref;
 
 use eikon::expr::node_algorithm::hasSubterm;
 use eikon::expr::skolem_manager::SkolemManager;
+use eikon::include::cvc5::cvc5_types::UnknownExplanation;
 use eikon::include::cvc5::cvc5_types::modes::LearnedLitType::{
     self, CONSTANT_PROP, INPUT, INTERNAL, PREPROCESS, SOLVABLE,
 };
@@ -11,22 +12,23 @@ use eikon::include::cvc5::cvc5_types::modes::ProofComponent;
 use eikon::options::base_options::OutputTag;
 use eikon::options::decision_options::DecisionMode;
 use eikon::options::proof_options::ProofCheckMode;
-use eikon::options::prop_options::PreRegisterMode;
+use eikon::options::prop_options::{PreRegisterMode, SatSolverMode};
+use eikon::options::smt_options::UnsatCoresMode;
 use eikon::proof::proof_checker::ProofChecker;
 use eikon::proof::proof_node::Pf;
 use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
-use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
-use eikon::prop::minisat::minisat::MinisatSatSolver;
+use eikon::prop::cnf_stream::CnfStream;
+use eikon::prop::prop_engine::PropEngine;
 use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::Registrar;
 use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
-    SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, undefSatLiteral,
+    SAT_VALUE_FALSE, SAT_VALUE_TRUE, SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue,
+    undefSatLiteral,
 };
-use eikon::prop::skolem_def_manager::SkolemDefManager;
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
 use eikon::theory::arith::arith_rewriter::ArithRewriter;
@@ -34,7 +36,9 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::incomplete_id::IncompleteId;
 use eikon::theory::inference_id::InferenceId;
+use eikon::theory::lemma_property::LemmaProperty;
 use eikon::theory::skolem_lemma::SkolemLemma;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
@@ -45,6 +49,7 @@ use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::util::hash::{HashMap, HashSet};
 use eikon::util::rational::Rational;
 use eikon::util::resource_manager::Resource;
+use eikon::util::result::Status;
 use eikon::{Kind, Node, NodeManager, ProofRule, TNode};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +60,8 @@ enum TheoryEvent {
     Check(Effort),
     Explain(Node),
     Restart,
+    Presolve,
+    Postsolve(SatValue),
 }
 
 type CheckHook = Box<dyn FnMut(&TheoryRecorder, Effort)>;
@@ -68,6 +75,9 @@ struct TheoryRecorder {
     registerHook: RefCell<Option<Box<dyn FnMut(&Node)>>>,
     needCheck: Cell<bool>,
     explanations: RefCell<HashMap<Node, Node>>,
+    /// Why the model, or the refutation, is unsound, or NONE.
+    modelUnsound: Cell<IncompleteId>,
+    refutationUnsound: Cell<IncompleteId>,
 }
 
 impl Registrar for TheoryRecorder {
@@ -148,13 +158,40 @@ impl TheoryEngine for TheoryRecorder {
     fn notifyRestart(&self) {
         self.events.borrow_mut().push(TheoryEvent::Restart);
     }
+
+    fn presolve(&self) -> bool {
+        self.events.borrow_mut().push(TheoryEvent::Presolve);
+        false
+    }
+
+    fn postsolve(&self, result: SatValue) {
+        self.events
+            .borrow_mut()
+            .push(TheoryEvent::Postsolve(result));
+    }
+
+    fn isModelUnsound(&self) -> bool {
+        self.modelUnsound.get() != IncompleteId::NONE
+    }
+
+    fn isRefutationUnsound(&self) -> bool {
+        self.refutationUnsound.get() != IncompleteId::NONE
+    }
+
+    fn getModelUnsoundId(&self) -> IncompleteId {
+        self.modelUnsound.get()
+    }
+
+    fn getRefutationUnsoundId(&self) -> IncompleteId {
+        self.refutationUnsound.get()
+    }
 }
 
 struct Fixture {
     proxy: Rc<TheoryProxy>,
     cnf: Rc<CnfStream>,
-    sat: Rc<MinisatSatSolver>,
-    _skdm: Rc<SkolemDefManager>,
+    sat: Rc<dyn CDCLTSatSolver>,
+    propEngine: Rc<PropEngine>,
     recorder: Rc<TheoryRecorder>,
     env: Rc<Env>,
     /// With proofs: the prop proof manager, which clausifies with proofs,
@@ -195,9 +232,10 @@ impl Fixture {
         // ids for `-o unsat-core-lemmas`.
         options.borrow_mut().write_base().outputTagHolder[OutputTag::UNSAT_CORE_LEMMAS as usize] =
             produceProofs;
-        if produceLearnedLiterals || produceProofs {
-            // The learner rewrites the literals it learns, and clausification
-            // with proofs normalizes the clauses.
+        {
+            // The prop engine rewrites the lemmas it preprocesses, the
+            // learner the literals it learns, and clausification with proofs
+            // normalizes the clauses.
             let rew = env.getRewriter();
             rew.registerTheoryRewriter(
                 THEORY_BUILTIN,
@@ -221,38 +259,22 @@ impl Fixture {
             env.finishInit(Some(&pnm));
             pnm
         });
-        let sat = Rc::new(MinisatSatSolver::new(&env));
-        let backend: Rc<dyn SatSolver> = sat.clone();
         let recorder = Rc::new(TheoryRecorder::default());
         let engine: Rc<dyn TheoryEngine> = recorder.clone();
-        let skdm = Rc::new(SkolemDefManager::new(
-            &env.getContext(),
-            &env.getUserContext(),
-        ));
-        let proxy = TheoryProxy::new(&env, &engine, &skdm);
-        let registrar: Rc<dyn Registrar> = proxy.clone();
-        let cnf = Rc::new(CnfStream::new(
-            &env,
-            &backend,
-            &registrar,
-            &env.getUserContext(),
-            Some(FormulaLitPolicy::TRACK),
-            None,
-        ));
-        proxy.finishInit(&backend, &cnf);
-        sat.initialize_proxy(&proxy);
-        // As PropEngine's constructor does when producing SAT proofs.
-        let proofs = pnm.map(|pnm| {
-            let satSolver: Rc<dyn CDCLTSatSolver> = sat.clone();
-            let ppm = PropPfManager::new(&env, &satSolver, &cnf);
-            sat.attachProofManager(&ppm);
-            (ppm, pnm)
-        });
+        // The prop engine makes the theory proxy, the CNF stream, MiniSat and,
+        // when producing SAT proofs, the prop proof manager.
+        options.borrow_mut().write_prop().satSolver = SatSolverMode::MINISAT;
+        let propEngine = PropEngine::new(&env, &engine);
+        propEngine.finishInit();
+        let proxy = propEngine.getTheoryProxy().clone();
+        let cnf = propEngine.getCnfStream().clone();
+        let sat = propEngine.getSatSolver().clone();
+        let proofs = pnm.map(|pnm| (propEngine.getPropPfManager().unwrap().clone(), pnm));
         Self {
             proxy,
             cnf,
             sat,
-            _skdm: skdm,
+            propEngine,
             recorder,
             env,
             proofs,
@@ -1152,13 +1174,14 @@ fn mini_sat_proves_false_again_after_a_user_pop() {
         assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
         let pf = fixture.sat.getProof().unwrap();
         assert_eq!(pf.getResult(), nm.mkConst(&false));
+        // With true and not false, which PropEngine::finishInit asserts.
         let inputs = ppm.getInputClauses();
-        assert_eq!(inputs.len(), clauses.len());
+        assert_eq!(inputs.len(), clauses.len() + 2);
         checkClosedBy(&fixture, &pf, &inputs);
         fixture.sat.resetTrail();
         fixture.sat.pop();
         user.pop();
-        assert_eq!(ppm.getInputClauses().len(), 3);
+        assert_eq!(ppm.getInputClauses().len(), 3 + 2);
     }
     assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
     ctx.pop();
@@ -1171,4 +1194,149 @@ fn unsatAssumptions(sat: &dyn SatSolver) -> Vec<SatLiteral> {
     let mut assumptions = Vec::new();
     sat.getUnsatAssumptions(&mut assumptions);
     assumptions
+}
+
+/// PropEngine::checkSat over MiniSat: presolve and postsolve around the
+/// search, lemmas and assumptions in user scopes, the unsat core of the
+/// assumptions, and "unknown" when a theory marks the model or the
+/// refutation unsound, or with `--preprocess-only`.
+#[test]
+fn the_prop_engine_checks_satisfiability() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);
+    let pe = &fixture.propEngine;
+    let user = fixture.env.getUserContext();
+    let ctx = fixture.env.getContext();
+    let options = fixture.env.getOptions();
+    // The global push of `ContextManager::setup`.
+    user.push();
+    ctx.push();
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let tt = nm.mkConst(&true);
+    let ff = nm.mkConst(&false);
+    let assertions = [nm.mkNode(Kind::OR, (&p, &q)), p.notNode()];
+    pe.assertInputFormulas(&assertions, &mut HashMap::default(), None);
+    fixture.recorder.events.take();
+
+    let result = pe.checkSat();
+    assert_eq!(result.getStatus(), Status::SAT);
+    assert!(!pe.isRunning());
+    let events = fixture.recorder.events.take();
+    assert_eq!(events.first(), Some(&TheoryEvent::Presolve));
+    assert_eq!(events.last(), Some(&TheoryEvent::Postsolve(SAT_VALUE_TRUE)));
+    assert_eq!(pe.getValue(&p), ff);
+    assert_eq!(pe.getValue(&q), tt);
+    let mut value = false;
+    assert!(pe.hasValue(&q, &mut value) && value);
+    assert!(pe.isSatLiteral(&p) && !pe.isSatLiteral(&nm.mkNode(Kind::AND, (&p, &q))));
+    pe.resetTrail();
+
+    // A lemma in a user scope refutes the assertions until it is popped.
+    user.push();
+    pe.push();
+    let lemma = TrustNode::mkTrustLemma(&q.notNode(), None);
+    pe.assertLemma(
+        InferenceId::EQ_CONSTANT_MERGE,
+        &lemma,
+        LemmaProperty::NONE,
+        THEORY_UF,
+    );
+    assert_eq!(pe.checkSat().getStatus(), Status::UNSAT);
+    assert_eq!(
+        fixture.recorder.events.take().last(),
+        Some(&TheoryEvent::Postsolve(SAT_VALUE_FALSE))
+    );
+    // ... unless a theory marks the refutation unsound.
+    fixture
+        .recorder
+        .refutationUnsound
+        .set(IncompleteId::QUANTIFIERS);
+    let result = pe.checkSat();
+    assert_eq!(result.getStatus(), Status::UNKNOWN);
+    assert_eq!(
+        result.getUnknownExplanation(),
+        UnknownExplanation::INCOMPLETE
+    );
+    fixture.recorder.refutationUnsound.set(IncompleteId::NONE);
+    pe.resetTrail();
+    pe.pop();
+    user.pop();
+
+    // A model that a theory marks unsound is "unknown".
+    fixture.recorder.modelUnsound.set(IncompleteId::ARITH_NL);
+    let result = pe.checkSat();
+    assert_eq!(result.getStatus(), Status::UNKNOWN);
+    assert_eq!(
+        result.getUnknownExplanation(),
+        UnknownExplanation::INCOMPLETE
+    );
+    fixture.recorder.modelUnsound.set(IncompleteId::NONE);
+    assert_eq!(pe.checkSat().getStatus(), Status::SAT);
+    pe.resetTrail();
+
+    // The assumptions of a check-sat-assuming call are passed to MiniSat as
+    // assumptions, and the core is those it used.
+    options.borrow_mut().write_smt().unsatCoresMode = UnsatCoresMode::ASSUMPTIONS;
+    user.push();
+    pe.push();
+    let assumption = q.notNode();
+    pe.assertInputFormulas(from_ref(&assumption), &mut HashMap::default(), Some(true));
+    assert_eq!(pe.checkSat().getStatus(), Status::UNSAT);
+    let mut core = Vec::new();
+    pe.getUnsatCore(&mut core);
+    assert_eq!(core, [assumption]);
+    pe.resetTrail();
+    pe.pop();
+    user.pop();
+    assert_eq!(pe.checkSat().getStatus(), Status::SAT);
+    pe.resetTrail();
+
+    // With --preprocess-only, nothing is solved.
+    options.borrow_mut().write_base().preprocessOnly = true;
+    fixture.recorder.events.take();
+    let result = pe.checkSat();
+    assert_eq!(result.getStatus(), Status::UNKNOWN);
+    assert_eq!(
+        result.getUnknownExplanation(),
+        UnknownExplanation::REQUIRES_FULL_CHECK
+    );
+    assert!(fixture.recorder.events.take().is_empty());
+    ctx.pop();
+    user.pop();
+}
+
+/// PropEngine::getPreprocessedTerm removes term formulas, asserts the
+/// skolems' definitions as lemmas, and gives the skolems and their
+/// preprocessed definitions recursively.
+#[test]
+fn the_prop_engine_preprocesses_terms_and_asserts_skolem_definitions() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::newLearning(&nm, DecisionMode::JUSTIFICATION);
+    let pe = &fixture.propEngine;
+    let user = fixture.env.getUserContext();
+    let ctx = fixture.env.getContext();
+    user.push();
+    ctx.push();
+    let [c, d] = ["c", "d"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let [a, b] = ["a", "b"].map(|name| NodeManager::mkDummySkolem(name, &nm.integerType(), None));
+    // (= (ite c (ite d a b) b) a)
+    let inner = nm.mkNode(Kind::ITE, (&d, &a, &b));
+    let outer = nm.mkNode(Kind::ITE, (&c, &inner, &b));
+    let atom = nm.mkNode(Kind::EQUAL, (&outer, &a));
+    let (mut skAsserts, mut sks) = (Vec::new(), Vec::new());
+    let pre = pe.getPreprocessedTerm(&atom, Some(&mut skAsserts), Some(&mut sks));
+    assert!(!hasSubterm(&pre, &outer, None));
+    assert_eq!(sks.len(), 2);
+    assert_eq!(skAsserts.len(), 2);
+    for (k, def) in sks.iter().zip(&skAsserts) {
+        assert!(hasSubterm(def, k, None));
+    }
+    // The same term again gives the same form.
+    assert_eq!(pe.getPreprocessedTerm(&atom, None, None), pre);
+    // ensureLiteral gives a literal to the preprocessed form.
+    let lit = pe.ensureLiteral(&atom);
+    assert_eq!(lit, pre);
+    assert!(pe.isSatLiteral(&lit));
+    ctx.pop();
+    user.pop();
 }

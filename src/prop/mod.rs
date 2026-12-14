@@ -6,6 +6,7 @@ pub mod minisat;
 pub mod opt_clauses_manager;
 pub mod proof_cnf_stream;
 pub mod proof_post_processor;
+pub mod prop_engine;
 pub mod prop_proof_manager;
 pub mod registrar;
 pub mod sat_solver;

@@ -19,6 +19,7 @@ use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::prop::proof_post_processor::ProofPostprocess;
 use eikon::prop::registrar::Registrar;
+use eikon::prop::sat_solver_types::SatValue;
 use eikon::smt::assertions::Assertions;
 use eikon::smt::env::Env;
 use eikon::smt::env_obj::EnvObj;
@@ -30,6 +31,7 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::incomplete_id::IncompleteId;
 use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use eikon::theory::skolem_lemma::SkolemLemma;
 use eikon::theory::theory::Effort;
@@ -777,6 +779,24 @@ impl TheoryEngine for NoPpRewrite {
         unimplemented!()
     }
     fn notifyRestart(&self) {
+        unimplemented!()
+    }
+    fn presolve(&self) -> bool {
+        unimplemented!()
+    }
+    fn postsolve(&self, _result: SatValue) {
+        unimplemented!()
+    }
+    fn isModelUnsound(&self) -> bool {
+        unimplemented!()
+    }
+    fn isRefutationUnsound(&self) -> bool {
+        unimplemented!()
+    }
+    fn getModelUnsoundId(&self) -> IncompleteId {
+        unimplemented!()
+    }
+    fn getRefutationUnsoundId(&self) -> IncompleteId {
         unimplemented!()
     }
 }

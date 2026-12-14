@@ -5,6 +5,8 @@
 
 use crate::proof::trust_node::TrustNode;
 use crate::prop::registrar::Registrar;
+use crate::prop::sat_solver_types::SatValue;
+use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory::Effort;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
@@ -39,4 +41,23 @@ pub trait TheoryEngine: Registrar {
 
     /// Called by the SAT solver after it restarts its search.
     fn notifyRestart(&self);
+
+    /// Calls presolve() on all theories and returns true
+    /// if one of the theories discovers a conflict.
+    fn presolve(&self) -> bool;
+
+    /// Calls postsolve() on all theories.
+    fn postsolve(&self, result: SatValue);
+
+    /// Is the model unsound?
+    fn isModelUnsound(&self) -> bool;
+
+    /// Is the refutation unsound?
+    fn isRefutationUnsound(&self) -> bool;
+
+    /// Get incomplete id, valid when isModelUnsound is true.
+    fn getModelUnsoundId(&self) -> IncompleteId;
+
+    /// Get unsound id, valid when isRefutationUnsound is true.
+    fn getRefutationUnsoundId(&self) -> IncompleteId;
 }

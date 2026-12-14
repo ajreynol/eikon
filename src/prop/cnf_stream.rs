@@ -35,7 +35,7 @@ pub type NodeToLiteralMap = CDInsertHashMap<Node, SatLiteral>;
 /// at the caller's context level. The solver and registrar are non-owning links.
 pub struct CnfStream {
     base: EnvObj,
-    d_stats: Statistics,
+    pub(in crate::prop) d_stats: Statistics,
     pub(super) d_removable: Cell<bool>,
     d_registrar: Weak<dyn Registrar>,
     d_flitPolicy: FormulaLitPolicy,
@@ -424,9 +424,9 @@ impl CnfStream {
     }
 }
 
-struct Statistics {
+pub(in crate::prop) struct Statistics {
     d_cnfConversionTime: TimerStat,
-    d_numAtoms: IntStat,
+    pub(in crate::prop) d_numAtoms: IntStat,
 }
 
 impl Statistics {

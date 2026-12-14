@@ -1,7 +1,5 @@
-//! Partial port of src/prop/theory_proxy.{h,cpp}. Connects the CNF stream,
-//! decision engine and theory callbacks. Proof registration for propagation
-//! explanations, the `-o lemmas` output of an explained propagation and
-//! preprocessing await their ports.
+//! Port of src/prop/theory_proxy.{h,cpp}. Connects the CNF stream, decision
+//! engine and theory callbacks.
 //!
 //! eikon: safe mode leaves out the deep restart (`--deep-restart`), the
 //! partition generator (`--compute-partitions`) and lemma inprocessing
@@ -9,41 +7,58 @@
 //! learner is made only for `-o learned-lits` and
 //! `--produce-learned-literals`, and it never asks the search to stop:
 //! `d_stopSearch`, which only the learner sets, and
-//! `getLearnedZeroLevelLiteralsForRestart` are not ported.
+//! `getLearnedZeroLevelLiteralsForRestart` are not ported, nor are
+//! `inprocessLemma` and `d_lemip`. The notification of SAT clauses to
+//! plugins (`notifySatClause`, with `d_inSolve`) is not ported yet. MiniSat
+//! calls `getNode` only in traces, and spends its resources through the
+//! resource manager itself, as `TheoryEngine::spendResource` does, so
+//! neither is ported. The proxy points at the PropEngine that owns it with a
+//! `Weak` (docs/porting.md, "Where Rust forces a difference").
 
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
 
+use crate::base::ostream::endl;
 use crate::context::cdqueue::CDQueue;
 use crate::decision::decision_engine::{DecisionEngine, DecisionEngineEmpty};
 use crate::decision::justification_strategy::JustificationStrategy;
+use crate::expr::skolem_manager::SkolemManager;
 use crate::include::cvc5::cvc5_types::modes::LearnedLitType;
 use crate::options::base_options::OutputTag;
 use crate::options::decision_options::DecisionMode;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::prop::cnf_stream::CnfStream;
+use crate::prop::prop_engine::PropEngine;
 use crate::prop::registrar::Registrar;
-use crate::prop::sat_solver::SatSolver;
-use crate::prop::sat_solver_types::{SatClause, SatLiteral};
+use crate::prop::sat_solver::{CDCLTSatSolver, SatSolver};
+use crate::prop::sat_solver_types::{SatClause, SatLiteral, SatValue};
 use crate::prop::skolem_def_manager::SkolemDefManager;
 use crate::prop::theory_preregistrar::TheoryPreregistrar;
 use crate::prop::zero_level_learner::ZeroLevelLearner;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
+use crate::theory::incomplete_id::IncompleteId;
+use crate::theory::inference_id::InferenceId;
+use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory::Effort;
 use crate::theory::theory_engine::TheoryEngine;
+use crate::theory::theory_preprocessor::TheoryPreprocessor;
 use crate::util::hash::{HashMap, HashSet};
 use crate::util::resource_manager::Resource;
-use crate::{Assert, Kind, Node, TNode};
+use crate::{Assert, Kind, Node, TNode, stream};
 
 pub struct TheoryProxy {
     base: EnvObj,
+    /// The prop engine we are using.
+    d_propEngine: Weak<PropEngine>,
     d_cnfStream: OnceCell<Weak<CnfStream>>,
     d_decisionEngine: OnceCell<Rc<dyn DecisionEngine>>,
     d_dmTrackActiveSkDefs: Cell<bool>,
     d_theoryEngine: Weak<dyn TheoryEngine>,
     /// Queue of asserted facts and their decision level.
     d_queue: CDQueue<(Node, i32)>,
+    /// The theory preprocessor
+    d_tpp: TheoryPreprocessor,
     d_skdm: Weak<SkolemDefManager>,
     /// The zero level learner
     d_zll: Option<ZeroLevelLearner>,
@@ -54,6 +69,7 @@ pub struct TheoryProxy {
 impl TheoryProxy {
     pub fn new(
         env: &Rc<Env>,
+        propEngine: &Weak<PropEngine>,
         theoryEngine: &Rc<dyn TheoryEngine>,
         skdm: &Rc<SkolemDefManager>,
     ) -> Rc<Self> {
@@ -67,11 +83,13 @@ impl TheoryProxy {
         let d_zll = trackZeroLevel.then(|| ZeroLevelLearner::new(env, &d_theoryEngine));
         Rc::new(Self {
             base,
+            d_propEngine: propEngine.clone(),
             d_cnfStream: OnceCell::new(),
             d_decisionEngine: OnceCell::new(),
             d_dmTrackActiveSkDefs: Cell::new(false),
-            d_theoryEngine,
             d_queue: CDQueue::new(&env.getContext(), None, None),
+            d_tpp: TheoryPreprocessor::new(env, &d_theoryEngine),
+            d_theoryEngine,
             d_skdm: Rc::downgrade(skdm),
             d_zll,
             d_prr: TheoryPreregistrar::new(env, &registrar),
@@ -79,13 +97,14 @@ impl TheoryProxy {
         })
     }
 
-    pub fn finishInit(&self, ss: &Rc<dyn SatSolver>, cs: &Rc<CnfStream>) {
+    pub fn finishInit(&self, ss: &Rc<dyn CDCLTSatSolver>, cs: &Rc<CnfStream>) {
         let env = self.base.env();
         let mode = env.getOptions().borrow().decision().decisionMode;
         let engine: Rc<dyn DecisionEngine> = match mode {
             DecisionMode::INTERNAL => Rc::new(DecisionEngineEmpty::new(&env)),
             DecisionMode::JUSTIFICATION | DecisionMode::STOPONLY => {
-                Rc::new(JustificationStrategy::new(&env, ss, cs))
+                let ss: Rc<dyn SatSolver> = ss.clone();
+                Rc::new(JustificationStrategy::new(&env, &ss, cs))
             }
         };
         assert!(self.d_decisionEngine.set(engine).is_ok());
@@ -94,6 +113,18 @@ impl TheoryProxy {
         self.d_dmTrackActiveSkDefs
             .set(mode != DecisionMode::INTERNAL);
         assert!(self.d_cnfStream.set(Rc::downgrade(cs)).is_ok());
+    }
+
+    /// Presolve, which calls presolve for the modules managed by this class.
+    pub fn presolve(&self) {
+        self.getDecisionEngine().presolve();
+        self.theoryEngine().presolve();
+    }
+
+    /// Postsolve, which calls postsolve for the modules managed by this
+    /// class.
+    pub fn postsolve(&self, result: SatValue) {
+        self.theoryEngine().postsolve(result);
     }
 
     pub fn notifyTopLevelSubstitution(&self, lhs: &Node, rhs: &Node) {
@@ -178,6 +209,24 @@ impl TheoryProxy {
         let trust = self.theoryEngine().getExplanation(&literal);
         Assert!(trust.getKind() == TrustNodeKind::PROP_EXP && trust.getProven()[1] == literal);
         Assert!(!self.base.env().isTheoryProofProducing() || trust.getGenerator().is_some());
+        if self.base.isOutputOn(OutputTag::LEMMAS) {
+            let out = self.base.output(OutputTag::LEMMAS);
+            let out = &mut *out.borrow_mut();
+            // use original form of the lemma here
+            stream!(
+                out,
+                "(lemma ",
+                SkolemManager::getOriginalForm(&trust.getProven()),
+                " :source ",
+                InferenceId::EXPLAINED_PROPAGATION,
+                ")",
+                endl
+            );
+        }
+        // notify the prop engine of the explanation, which is only relevant
+        // if we are proof producing for the purposes of storing the CNF of
+        // the explanation.
+        self.propEngine().notifyExplainedPropagation(&trust);
         let premises = trust.getNode();
         explanation.push(lit);
         if premises.getKind() == Kind::AND {
@@ -186,6 +235,13 @@ impl TheoryProxy {
             explanation.push(!cnf.getLiteral(&premises));
         }
         trust
+    }
+
+    /// Notify that the SAT solver inserted a clause below the current
+    /// assertion level. Only CaDiCaL calls this.
+    pub fn notifyClauseInsertedAtLevel(&self, clauseNode: &Node, assertionLevel: u32) {
+        self.propEngine()
+            .notifyClauseInsertedAtLevel(clauseNode, assertionLevel);
     }
 
     pub fn enqueueTheoryLiteral(&self, lit: &SatLiteral) {
@@ -220,12 +276,28 @@ impl TheoryProxy {
         self.d_activatedSkDefs.get() || self.theoryEngine().needCheck()
     }
 
+    /// Is the model unsound?
+    pub fn isModelUnsound(&self) -> bool {
+        self.theoryEngine().isModelUnsound()
+    }
+
+    /// Is the refutation unsound?
+    pub fn isRefutationUnsound(&self) -> bool {
+        self.theoryEngine().isRefutationUnsound()
+    }
+
+    /// Get model unsound identifier
+    pub fn getModelUnsoundId(&self) -> IncompleteId {
+        self.theoryEngine().getModelUnsoundId()
+    }
+
+    /// Get refutation unsound identifier
+    pub fn getRefutationUnsoundId(&self) -> IncompleteId {
+        self.theoryEngine().getRefutationUnsoundId()
+    }
+
     pub fn notifyRestart(&self) {
-        // PropEngine::spendResource
-        self.base
-            .env()
-            .getResourceManager()
-            .spendResource(Resource::RestartStep);
+        self.propEngine().spendResource(Resource::RestartStep);
         self.theoryEngine().notifyRestart();
     }
 
@@ -240,6 +312,24 @@ impl TheoryProxy {
             .get()
             .and_then(Weak::upgrade)
             .expect("TheoryProxy requires its initialized CNF stream")
+    }
+
+    /// Call the preprocessor on node, return trust node corresponding to the
+    /// rewrite.
+    pub fn preprocessLemma(&self, trn: &TrustNode, newLemmas: &mut Vec<SkolemLemma>) -> TrustNode {
+        self.d_tpp.preprocessLemma(trn, newLemmas)
+    }
+
+    /// Call the preprocessor on node, return trust node corresponding to the
+    /// rewrite.
+    pub fn preprocess(&self, node: &TNode, newLemmas: &mut Vec<SkolemLemma>) -> TrustNode {
+        self.d_tpp.preprocess(node, newLemmas)
+    }
+
+    /// Remove ITEs from the node.
+    pub fn removeItes(&self, node: &TNode, newLemmas: &mut Vec<SkolemLemma>) -> TrustNode {
+        let rtf = self.d_tpp.getRemoveTermFormulas();
+        rtf.run(node, newLemmas, Some(true))
     }
 
     pub fn getSkolems(&self, node: &TNode, skAsserts: &mut Vec<Node>, sks: &mut Vec<Node>) {
@@ -274,6 +364,12 @@ impl TheoryProxy {
         self.d_decisionEngine
             .get()
             .expect("TheoryProxy::finishInit must set the decision engine")
+    }
+
+    fn propEngine(&self) -> Rc<PropEngine> {
+        self.d_propEngine
+            .upgrade()
+            .expect("the prop engine must outlive its theory proxy")
     }
 
     fn theoryEngine(&self) -> Rc<dyn TheoryEngine> {
