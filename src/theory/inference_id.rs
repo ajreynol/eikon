@@ -33,9 +33,10 @@ use crate::util::rational::Rational;
 /// LEN_SPLIT translates to ProofRule::SPLIT. The use of stats on inferences
 /// allows us to know that we performed N splits (ProofRule::SPLIT) because we
 /// wanted to split on lengths for string equalities (Inference::LEN_SPLIT).
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(u32)]
 pub enum InferenceId {
+    #[default]
     NONE,
     // ---------------------------------- core
     // formulas coming from input

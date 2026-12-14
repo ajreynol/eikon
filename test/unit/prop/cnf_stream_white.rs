@@ -8,22 +8,24 @@ use eikon::context::context::Context;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::proof::clause_id::{ClauseId, ClauseIdUndef};
 use eikon::proof::proof_checker::ProofChecker;
+use eikon::proof::proof_node::Pf;
 use eikon::proof::proof_node_algorithm::getFreeAssumptions;
 use eikon::proof::proof_node_manager::ProofNodeManager;
 use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
-use eikon::prop::proof_cnf_stream::ProofCnfStream;
 use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::{NullRegistrar, Registrar};
-use eikon::prop::sat_solver::SatSolver;
+use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
 use eikon::prop::sat_solver_types::{
     SAT_VALUE_UNKNOWN, SatClause, SatLiteral, SatValue, SatVariable,
 };
+use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
 use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::inference_id::InferenceId;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
@@ -94,6 +96,36 @@ impl SatSolver for FakeSatSolver {
     fn getUnsatAssumptions(&self, _unsat_assumptions: &mut Vec<SatLiteral>) {}
 
     fn initialize(&self) {}
+}
+
+impl CDCLTSatSolver for FakeSatSolver {
+    fn attachProofManager(&self, _ppm: &Rc<PropPfManager>) {}
+
+    fn getAssertionLevel(&self) -> u32 {
+        0
+    }
+
+    fn push(&self) {}
+
+    fn pop(&self) {}
+
+    fn resetTrail(&self) {}
+
+    fn preferPhase(&self, _lit: SatLiteral) {}
+
+    fn isDecision(&self, _decn: SatVariable) -> bool {
+        false
+    }
+
+    fn isFixed(&self, _var: SatVariable) -> bool {
+        false
+    }
+
+    fn getProof(&self) -> Option<Pf> {
+        None
+    }
+
+    fn initialize_proxy(&self, _theoryProxy: &Rc<TheoryProxy>) {}
 }
 
 #[test]
@@ -195,8 +227,7 @@ struct ProofStream {
     env: Rc<Env>,
     sat: Rc<FakeSatSolver>,
     ppm: Rc<PropPfManager>,
-    stream: ProofCnfStream,
-    _cnf: Rc<CnfStream>,
+    cnf: Rc<CnfStream>,
     _pnm: Rc<ProofNodeManager>,
 }
 
@@ -228,14 +259,13 @@ fn proof_stream(nm: &NodeManager) -> ProofStream {
     let cnf = Rc::new(CnfStream::new(
         &env, &backend, &registrar, &user, None, None,
     ));
-    let ppm = PropPfManager::new(&env);
-    let stream = ProofCnfStream::new(&env, &cnf, &ppm);
+    let satSolver: Rc<dyn CDCLTSatSolver> = sat.clone();
+    let ppm = PropPfManager::new(&env, &satSolver, &cnf);
     ProofStream {
         env,
         sat,
         ppm,
-        stream,
-        _cnf: cnf,
+        cnf,
         _pnm: pnm,
     }
 }
@@ -247,8 +277,7 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
         env,
         sat,
         ppm,
-        stream,
-        _cnf,
+        cnf,
         _pnm,
     } = proof_stream(&nm);
     let user = env.getUserContext();
@@ -267,11 +296,11 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
             user.push();
             let assumptions: Vec<_> = match polarity {
                 None => {
-                    stream.ensureLiteral(&formula.notNode(), false);
+                    ppm.ensureLiteral(&formula.notNode(), false);
                     Vec::new()
                 }
                 Some(negated) => {
-                    stream.convertAndAssert(&formula, negated, false, true, None);
+                    ppm.convertAndAssert(InferenceId::INPUT, &formula, negated, false, true, None);
                     vec![if negated {
                         formula.notNode()
                     } else {
@@ -300,12 +329,9 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
                 getFreeAssumptions(&proof, &mut free);
                 assert_eq!(free, assumptions, "{formula:?}, polarity {polarity:?}");
                 let lits = if clause.getKind() == Kind::OR {
-                    clause
-                        .begin()
-                        .map(|n| stream.getLiteral(n).toInt())
-                        .collect()
+                    clause.begin().map(|n| cnf.getLiteral(n).toInt()).collect()
                 } else {
-                    BTreeSet::from([stream.getLiteral(&clause).toInt()])
+                    BTreeSet::from([cnf.getLiteral(&clause).toInt()])
                 };
                 proved.insert(lits);
             }
@@ -320,16 +346,16 @@ fn proof_clausification_justifies_the_emitted_sat_clauses() {
 fn proof_clausification_builds_each_clause_before_its_index_and_premise() {
     let nm = NodeManager::new();
     let proof = proof_stream(&nm);
-    let stream = &proof.stream;
+    let ppm = &proof.ppm;
     let children: Vec<Node> = (0..12)
         .map(|i| NodeManager::mkDummySkolem(&format!("c{i}"), &nm.booleanType(), None))
         .collect();
     let and = nm.mkNode(Kind::AND, children.as_slice());
     let or = nm.mkNode(Kind::OR, children.as_slice());
     let xor = nm.mkNode(Kind::XOR, (&children[0], &children[1]));
-    stream.ensureLiteral(&and, false);
-    stream.ensureLiteral(&or, false);
-    stream.convertAndAssert(&xor, true, false, true, None);
+    ppm.ensureLiteral(&and, false);
+    ppm.ensureLiteral(&or, false);
+    ppm.convertAndAssert(InferenceId::INPUT, &xor, true, false, true, None);
     let last = nm.mkConstInt(&Rational::from(11));
     let andClause = nm.mkNode(Kind::OR, (&and.notNode(), &children[11]));
     let orClause = nm.mkNode(Kind::OR, (&or, &children[11].notNode()));

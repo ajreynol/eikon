@@ -7,6 +7,8 @@ use eikon::expr::skolem_manager::SkolemManager;
 use eikon::include::cvc5::cvc5_types::modes::LearnedLitType::{
     self, CONSTANT_PROP, INPUT, INTERNAL, PREPROCESS, SOLVABLE,
 };
+use eikon::include::cvc5::cvc5_types::modes::ProofComponent;
+use eikon::options::base_options::OutputTag;
 use eikon::options::decision_options::DecisionMode;
 use eikon::options::proof_options::ProofCheckMode;
 use eikon::options::prop_options::PreRegisterMode;
@@ -18,7 +20,6 @@ use eikon::proof::proof_rule_checker::ProofRuleChecker;
 use eikon::proof::trust_node::TrustNode;
 use eikon::prop::cnf_stream::{CnfStream, FormulaLitPolicy};
 use eikon::prop::minisat::minisat::MinisatSatSolver;
-use eikon::prop::proof_cnf_stream::ProofCnfStream;
 use eikon::prop::prop_proof_manager::PropPfManager;
 use eikon::prop::registrar::Registrar;
 use eikon::prop::sat_solver::{CDCLTSatSolver, SatSolver};
@@ -33,6 +34,7 @@ use eikon::theory::booleans::proof_checker::BoolProofRuleChecker;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
+use eikon::theory::inference_id::InferenceId;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
 use eikon::theory::theory_id::{THEORY_ARITH, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
@@ -150,9 +152,9 @@ struct Fixture {
     _skdm: Rc<SkolemDefManager>,
     recorder: Rc<TheoryRecorder>,
     env: Rc<Env>,
-    /// With proofs: the prop proof manager, the stream that clausifies with
-    /// proofs, and the proof node manager.
-    proofs: Option<(Rc<PropPfManager>, ProofCnfStream, Rc<ProofNodeManager>)>,
+    /// With proofs: the prop proof manager, which clausifies with proofs,
+    /// and the proof node manager.
+    proofs: Option<(Rc<PropPfManager>, Rc<ProofNodeManager>)>,
 }
 
 impl Fixture {
@@ -184,6 +186,10 @@ impl Fixture {
         options.borrow_mut().write_prop().preRegisterMode = preregister;
         options.borrow_mut().write_smt().produceLearnedLiterals = produceLearnedLiterals;
         options.borrow_mut().write_smt().produceProofs = produceProofs;
+        // With proofs, the prop proof manager tracks the lemmas' inference
+        // ids for `-o unsat-core-lemmas`.
+        options.borrow_mut().write_base().outputTagHolder[OutputTag::UNSAT_CORE_LEMMAS as usize] =
+            produceProofs;
         if produceLearnedLiterals || produceProofs {
             // The learner rewrites the literals it learns, and clausification
             // with proofs normalizes the clauses.
@@ -232,10 +238,10 @@ impl Fixture {
         sat.initialize_proxy(&proxy);
         // As PropEngine's constructor does when producing SAT proofs.
         let proofs = pnm.map(|pnm| {
-            let ppm = PropPfManager::new(&env);
+            let satSolver: Rc<dyn CDCLTSatSolver> = sat.clone();
+            let ppm = PropPfManager::new(&env, &satSolver, &cnf);
             sat.attachProofManager(&ppm);
-            let stream = ProofCnfStream::new(&env, &cnf, &ppm);
-            (ppm, stream, pnm)
+            (ppm, pnm)
         });
         Self {
             proxy,
@@ -1013,7 +1019,7 @@ fn pigeonhole(nm: &NodeManager) -> Vec<Node> {
 /// Check every step of `pf` again, and that what it assumes is among
 /// `clauses`.
 fn checkClosedBy(fixture: &Fixture, pf: &Pf, clauses: &[Node]) {
-    let (_, _, pnm) = fixture.proofs.as_ref().unwrap();
+    let (_, pnm) = fixture.proofs.as_ref().unwrap();
     let pc = pnm.getChecker();
     let mut visit: Vec<Pf> = vec![pf.clone()];
     let mut seen = HashSet::default();
@@ -1037,10 +1043,10 @@ fn checkClosedBy(fixture: &Fixture, pf: &Pf, clauses: &[Node]) {
 fn mini_sat_proves_false_from_its_input_clauses() {
     let nm = NodeManager::new();
     let fixture = Fixture::newProving(&nm, DecisionMode::INTERNAL);
-    let (ppm, stream, _) = fixture.proofs.as_ref().unwrap();
+    let (ppm, _) = fixture.proofs.as_ref().unwrap();
     let clauses = pigeonhole(&nm);
     for clause in &clauses {
-        stream.convertAndAssert(clause, false, false, true, None);
+        ppm.convertAndAssert(InferenceId::INPUT, clause, false, false, true, None);
     }
     assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
     let pf = fixture.sat.getProof().unwrap();
@@ -1056,10 +1062,65 @@ fn mini_sat_proves_false_from_its_input_clauses() {
 }
 
 #[test]
+fn the_prop_proof_connects_the_cnf_and_finds_the_lemmas_used() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::newProving(&nm, DecisionMode::INTERNAL);
+    let (ppm, _) = fixture.proofs.as_ref().unwrap();
+    let clauses = pigeonhole(&nm);
+    // The pigeons' clauses are input, the holes' are lemmas (without proofs
+    // of their own).
+    let (inputs, lemmas) = clauses.split_at(3);
+    for clause in inputs {
+        ppm.convertAndAssert(InferenceId::INPUT, clause, false, false, true, None);
+    }
+    for clause in lemmas {
+        ppm.convertAndAssert(
+            InferenceId::EQ_CONSTANT_MERGE,
+            clause,
+            false,
+            false,
+            false,
+            None,
+        );
+    }
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
+    // Each proof is computed once in a user context.
+    let satPf = ppm.getProof(false);
+    assert!(Rc::ptr_eq(&satPf, &ppm.getProof(false)));
+    let connected = ppm.getProof(true);
+    assert!(Rc::ptr_eq(&connected, &ppm.getProof(true)));
+    assert!(!Rc::ptr_eq(&satPf, &connected));
+    checkClosedBy(&fixture, &connected, &clauses);
+    // The proof is closed by the input and, given them, the lemmas.
+    ppm.checkProof(lemmas);
+    // The pigeonhole clauses are minimally unsatisfiable, so all are used.
+    let used = ppm.getUnsatCoreLemmas();
+    assert_eq!(used.len(), lemmas.len());
+    for lemma in &used {
+        let mut timestamp = u64::MAX;
+        assert_eq!(
+            ppm.getInferenceIdFor(lemma, &mut timestamp),
+            InferenceId::EQ_CONSTANT_MERGE
+        );
+        assert_eq!(timestamp, 0);
+    }
+    let mut timestamp = u64::MAX;
+    assert_eq!(
+        ppm.getInferenceIdFor(&inputs[0], &mut timestamp),
+        InferenceId::NONE
+    );
+    assert_eq!(timestamp, u64::MAX);
+    let lemmaLeaves = ppm.getProofLeaves(ProofComponent::THEORY_LEMMAS);
+    assert_eq!(lemmaLeaves.len(), lemmas.len());
+    let inputLeaves = ppm.getProofLeaves(ProofComponent::PREPROCESS);
+    assert_eq!(inputLeaves.len(), inputs.len());
+}
+
+#[test]
 fn mini_sat_proves_false_again_after_a_user_pop() {
     let nm = NodeManager::new();
     let fixture = Fixture::newProving(&nm, DecisionMode::JUSTIFICATION);
-    let (ppm, stream, _) = fixture.proofs.as_ref().unwrap();
+    let (ppm, _) = fixture.proofs.as_ref().unwrap();
     let user = fixture.env.getUserContext();
     let ctx = fixture.env.getContext();
     // The global push of `ContextManager::setup`.
@@ -1072,7 +1133,7 @@ fn mini_sat_proves_false_again_after_a_user_pop() {
         .proxy
         .notifyInputFormulas(&clauses[..3], &HashMap::default());
     for clause in &clauses[..3] {
-        stream.convertAndAssert(clause, false, false, true, None);
+        ppm.convertAndAssert(InferenceId::INPUT, clause, false, false, true, None);
     }
     for _ in 0..2 {
         user.push();
@@ -1081,7 +1142,7 @@ fn mini_sat_proves_false_again_after_a_user_pop() {
             .proxy
             .notifyInputFormulas(&clauses[3..], &HashMap::default());
         for clause in &clauses[3..] {
-            stream.convertAndAssert(clause, false, false, true, None);
+            ppm.convertAndAssert(InferenceId::INPUT, clause, false, false, true, None);
         }
         assert_eq!(fixture.sat.solve(), SAT_VALUE_FALSE);
         let pf = fixture.sat.getProof().unwrap();

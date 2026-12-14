@@ -24,12 +24,14 @@ pub struct ProofCnfStream {
 }
 
 impl ProofCnfStream {
-    pub fn new(env: &Rc<Env>, cnfStream: &Rc<CnfStream>, ppm: &Rc<PropPfManager>) -> Self {
+    /// The PropPfManager makes its proof CNF stream while it is being made,
+    /// so it passes a `Weak` to itself.
+    pub fn new(env: &Rc<Env>, cnfStream: &Rc<CnfStream>, ppm: &Weak<PropPfManager>) -> Self {
         Self {
             base: EnvObj::new(env),
             d_cnfStream: Rc::downgrade(cnfStream),
             d_input: Cell::new(false),
-            d_ppm: Rc::downgrade(ppm),
+            d_ppm: ppm.clone(),
         }
     }
 
