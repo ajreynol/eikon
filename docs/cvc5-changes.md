@@ -1477,6 +1477,19 @@ equalities above and what they are rewritten to under the same values.
   other constructors and never read; nothing in `src/` derives from the
   class. eikon leaves out all three.
   [Constructors](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L48-L59) · [`Statistics()`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L171) · [`d_name`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L179-L180) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.cpp#L35-L53)
+- `RepSet::toStream` is never called. eikon leaves it out.
+  [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.h#L104-L105) · [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.cpp#L205-L229)
+- UfModelTree's only user is `TheoryModel::assignFunctionDefault`, which
+  calls `UfModelTree(op)`, `setValue` with `ground` defaulted to true,
+  `setDefaultValue`, `simplify` and `getFunctionValue(argPrefix, r)`. Nothing
+  reaches the default constructor, the constructor with an index order,
+  `clear`, `update`, `isTotal`, `isEmpty` and `debugPrint` of the tree, or
+  `clear`, `update` and `debugPrint` of `UfModelTreeNode` (with the free
+  function `indent`). `ground` is false only from `setDefaultValue`, whose
+  node is null, so `UfModelTreeNode::setValue` never calls
+  `FirstOrderModel::isModelBasis`, and the comment on `setValue` about
+  `ModelBasisAttribute` describes no caller. eikon leaves all of these out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.h#L80-L135) · [`setValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L35-L63) · [`update`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L111-L127) · [`debugPrint`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L210-L248) · [The caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L793-L840)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1503,8 +1516,9 @@ debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
 `hasValue`, `TheoryPreregistrar`'s hooks, the double negation branch of
 `ProofCnfStream::convertAndAssert`, MiniSat's removal of satisfied
 original clauses, SimpSolver's asymmetric branching, implication check,
-substitution, overloads and counters, `Theory::d_decManager`, and
-OutputChannel's default constructors and `d_name`.
+substitution, overloads and counters, `Theory::d_decManager`,
+OutputChannel's default constructors and `d_name`, `RepSet::toStream`, and
+the parts of UfModelTree above.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,

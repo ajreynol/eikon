@@ -10,6 +10,7 @@ pub mod equality_engine_types;
 pub mod function_const;
 pub mod proof_checker;
 pub mod proof_equality_engine;
+pub mod theory_uf_model;
 pub mod theory_uf_rewriter;
 pub mod theory_uf_type_rules;
 pub mod type_enumerator;
