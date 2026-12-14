@@ -1371,6 +1371,10 @@ equalities above and what they are rewritten to under the same values.
   a declaration. `d_resourceManager` is unused and `d_name` is read only by
   tracing. eikon omits these paths and members.
   [Policies](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.h#L46-L54) · [Main solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L89-L95) · [BV solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L375-L383) · [DIMACS forwarding](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L848-L859)
+- MiniSat's `Solver::theoryConflict` is set by `propagate` and
+  `updateLemmas` and never read. The static `Solver::TCRef_Lazy` is defined
+  and never used. eikon omits both.
+  [`TCRef_Lazy`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L68) · [`theoryConflict`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L519) · [Writes](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1154) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L2137-L2139)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1391,7 +1395,8 @@ options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
 and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
 `computeNodeHash`, `clear`, `size` and `getCurrentNode` of `TCtxStack`,
 the default context of `TConvSeqProofGenerator`, which it requires,
-and the two unused `RemoveTermFormulas` members.
+the two unused `RemoveTermFormulas` members, and MiniSat's
+`theoryConflict` and `TCRef_Lazy`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
@@ -2342,3 +2347,103 @@ clears the assignment and trail index but retains the old decision level.
 checks the retained level and reason. Require a live assignment in
 `isDecision`. Eikon clears the assignment level and reason on backtrack,
 so the query returns false for a variable removed from the trail.
+
+## A theory explanation keeps the literals it means to drop
+
+Run the pinned safe build, with `--incremental --sat-solver=minisat
+--decision=internal --simplification=none`, on
+
+```
+(set-logic QF_UF)
+(declare-sort U 0)
+(declare-const a U)
+(declare-const b U)
+(declare-const c U)
+(declare-const y Bool)
+(declare-const s0 Bool) (declare-const s1 Bool) (declare-const s2 Bool)
+(declare-const s3 Bool) (declare-const s4 Bool) (declare-const s5 Bool)
+(declare-const s6 Bool) (declare-const s7 Bool)
+(assert (or (= a c) (= b c) (not y)))
+(assert (= a b))
+(assert (or (= b c) y))
+(assert (or s0 s1 s2 s3 s4 s5 s6 s7))
+(check-sat)
+```
+
+The answer is `sat`. MiniSat first decides `(not (= a c))`, and UF
+propagates `(not (= b c))` from `(= a b)`, which is fixed at level 0 and
+user level 0. The third assertion then propagates `y`, and the first
+becomes false. Conflict analysis needs
+the reason for `(not (= b c))`, so `Solver::reason` makes a clause from UF's
+explanation. We read MiniSat's clauses after `check-sat`, through a driver
+that links the safe build's objects. The padding clause keeps `simplify`
+from deleting the reason, which is satisfied by then. The only removable
+clause is the reason:
+
+```
+(not (= b c)) (= a c) (not (= a b))
+```
+
+The loop that builds it means to leave out literals fixed at the root
+("Ignore zero level literals"). A misplaced parenthesis makes the test
+`user_level(var(explanation[i]) == 0)`, the user level of variable 0 or
+1. These are `varTrue` and `varFalse`, whose user level is always 0, so the
+test never holds and every root literal stays.
+[The test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L358-L363) · [The same filter in `addClause_`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L428-L441)
+
+The answers are right either way. The clause is only longer than meant. But
+correcting the parenthesis alone would drop these literals with proofs and
+unsat cores too. `addClause_` drops root-false literals only when neither is
+on. With proofs, `PropPfManager::notifyExplainedPropagation` registers the
+explanation's clause with every premise, "as it will be saved in the SAT
+solver".
+[Registered clause](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L497-L531)
+
+**Suggested change**
+
+Delete the test, which keeps today's behaviour. If dropping the literals
+is wanted, write `user_level(var(explanation[i])) == 0` and add the guard of
+`addClause_`, `!options().smt.produceUnsatCores && !needProof()`. That
+changes the search, and so the models, on some inputs. eikon keeps the
+literals, as the binary does (`Solver::resolveReason`).
+
+## MiniSat writes its progress table to standard output
+
+Run the pinned safe build with `--incremental -v` on
+
+```
+(set-logic QF_UF)
+(declare-const p Bool)
+(assert p)
+(check-sat)
+(push 1)
+(assert (not p))
+(check-sat)
+(pop 1)
+```
+
+Standard output, with standard error discarded, is
+
+```
+============================[ Search Statistics ]==============================
+| Conflicts |          ORIGINAL         |          LEARNT          | Progress |
+|           |    Vars  Clauses Literals |    Limit  Clauses Lit/Cl |          |
+===============================================================================
+===============================================================================
+sat
+unsat
+```
+
+The same happens with `--sat-solver=minisat` without `--incremental`.
+`MinisatSatSolver::setupOptions` sets MiniSat's verbosity to 1 for any
+`--verbosity` above 0. `Solver::solve_` and `Solver::search` then print with
+`printf`, to standard output, where the responses go. cvc5's own verbose
+messages go to `Env::verbose`, which writes to the error stream. A client
+that reads the responses gets the table first.
+[Verbosity](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L148-L153) · [Header and footer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1752-L1774) · [Progress lines](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1568-L1586) · [`Env::verbose`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/env.cpp#L187-L194)
+
+**Suggested change**
+
+Write the table to `verbose(1)`, or leave it out. `SimpSolver` prints in
+the same way. eikon does not print it. Verbose output is not compared,
+and eikon writes nothing of MiniSat's to standard output.
