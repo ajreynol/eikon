@@ -69,13 +69,13 @@ impl Preprocessor {
         pppg: Option<&Rc<PreprocessProofGenerator>>,
     ) {
         // set up the preprocess proof generator, if necessary
-        if self.d_pppg.borrow().is_none() {
-            if let Some(pppg) = pppg {
-                *self.d_pppg.borrow_mut() = Some(Rc::downgrade(pppg));
-                let pg: Rc<dyn ProofGenerator> = pppg.clone();
-                self.d_propagator
-                    .enableProofs(&self.base.userContext(), Some(&pg));
-            }
+        if self.d_pppg.borrow().is_none()
+            && let Some(pppg) = pppg
+        {
+            *self.d_pppg.borrow_mut() = Some(Rc::downgrade(pppg));
+            let pg: Rc<dyn ProofGenerator> = pppg.clone();
+            self.d_propagator
+                .enableProofs(&self.base.userContext(), Some(&pg));
         }
 
         let ppContext = Rc::new(PreprocessingPassContext::new(

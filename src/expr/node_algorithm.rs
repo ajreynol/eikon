@@ -14,8 +14,8 @@
 //! getSubtermsKind(s), used by theory/quantifiers/term_util; hasClosure and
 //! hasBoundVar(n, fvs) (hasBoundVar_fvs), used by quantifier rewriting;
 //! isBooleanConnective, used by the zero-level learner.
+//! hasFreeOrShadowedVar, used by the API's `Solver::getValue`.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `hasFreeOrShadowedVar`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `match`,
 //! `getConversionConditions`, `hasAbstractSubterm`).
 //!
@@ -355,6 +355,22 @@ pub fn hasFreeVar(n: &TNode) -> bool {
     let mut fvs = HashSet::default();
     let mut scope = HashSet::default();
     getVariablesInternal(n, &mut fvs, &mut scope, Some(false))
+}
+
+/// Returns true iff the node n contains a free variable, that is, a node
+/// of kind BOUND_VARIABLE that is not bound in n, or a BOUND_VARIABLE that
+/// is shadowed (e.g. it is bound twice in the same context).
+/// @param n The node under investigation
+/// @param wasShadow Set to true if n had a shadowed variable.
+/// @return true iff this node contains a free or shadowed variable.
+pub fn hasFreeOrShadowedVar(n: &TNode, wasShadow: &mut bool) -> bool {
+    // optimization for variables and constants
+    if n.getNumChildren() == 0 {
+        return n.getKind() == Kind::BOUND_VARIABLE;
+    }
+    let mut fvs = HashSet::default();
+    let mut scope = HashSet::default();
+    checkVariablesInternal(n, &mut fvs, &mut scope, wasShadow, Some(false), Some(true))
 }
 
 struct HasClosureTag;

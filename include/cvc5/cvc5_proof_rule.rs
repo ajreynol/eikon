@@ -24,6 +24,7 @@ pub enum ProofRule {
     MACRO_SR_PRED_INTRO,
     MACRO_SR_PRED_ELIM,
     MACRO_SR_PRED_TRANSFORM,
+    DSL_REWRITE,
     THEORY_REWRITE,
     ITE_EQ,
     TRUST,

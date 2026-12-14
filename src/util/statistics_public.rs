@@ -1,9 +1,6 @@
 //! Port of src/util/statistics_public.{h,cpp}.
 //!
 //! Registration and documentation for all public statistics.
-//!
-//! Not yet ported: "cvc5::TERM", a histogram of the API's `cvc5::Kind`, which
-//! waits for the API.
 
 use crate::expr::kind::TypeConstant;
 use crate::theory::inference_id::InferenceId;
@@ -15,6 +12,7 @@ pub fn registerPublicStatistics(reg: &StatisticsRegistry) {
     let public = Some(false);
     reg.registerHistogram::<TypeConstant>("cvc5::CONSTANT", public);
     reg.registerHistogram::<TypeConstant>("cvc5::VARIABLE", public);
+    reg.registerHistogram::<crate::include::cvc5::cvc5_kind::Kind>("cvc5::TERM", public);
 
     reg.registerValue::<String>("driver::filename", None, public);
     reg.registerTimer("global::totalTime", public);

@@ -44,9 +44,9 @@
 //! `computeCardinalityRecSingleton` and the caches `d_cardRecSingleton` and
 //! `d_cardUAssume`).
 //!
-//! Not yet ported: `std::hash<DType>`, which hashes the name with the C++
-//! standard library's `std::hash<std::string>`, and which only the API's
-//! hash functions use.
+//! `std::hash<DType>` is `DTypeHashFunction::hash`, which hashes the name
+//! with Rust's default hasher where cvc5 uses the C++ standard library's
+//! `std::hash<std::string>`, as nothing depends on the value.
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1314,5 +1314,17 @@ impl DType {
 impl StreamOut for DType {
     fn stream_out(&self, out: &mut dyn ostream) {
         self.toStream(out);
+    }
+}
+
+/// `std::hash<DType>`
+pub struct DTypeHashFunction;
+
+impl DTypeHashFunction {
+    pub fn hash(dt: &DType) -> usize {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        dt.getName().hash(&mut h);
+        h.finish() as usize
     }
 }

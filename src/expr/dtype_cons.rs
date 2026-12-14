@@ -11,10 +11,10 @@
 //! fields, which are `pub(crate)`. Of the overloads of `addArg`, the one
 //! that takes a selector is `addArg_selector`. Trace output is not ported.
 //!
-//! Not yet ported:
-//! - `std::hash<DTypeConstructor>`, which hashes the name with the C++
-//!   standard library's `std::hash<std::string>`, and which only the API's
-//!   hash functions use.
+//! `std::hash<DTypeConstructor>` is `DTypeConstructorHashFunction::hash`,
+//! which hashes the name with Rust's default hasher where cvc5 uses the C++
+//! standard library's `std::hash<std::string>`, as nothing depends on the
+//! value.
 //!
 //! Left out: `d_testerName`, which cvc5 declares but never sets or reads.
 
@@ -48,6 +48,11 @@ attribute!(
 /// The Node-level representation of a constructor for a datatype, which
 /// currently resides in the Expr-level DatatypeConstructor class
 /// (expr/datatype.h).
+///
+/// eikon: the implicit copy constructor is `Clone`, which shares the
+/// selectors, as copying their `shared_ptr`s does (the API copies
+/// constructors, src/api/cpp/cvc5.rs).
+#[derive(Clone)]
 pub struct DTypeConstructor {
     /// the name of the constructor
     pub(crate) d_name: std::string::String,
@@ -895,5 +900,17 @@ impl DTypeConstructor {
 impl StreamOut for DTypeConstructor {
     fn stream_out(&self, out: &mut dyn ostream) {
         self.toStream(out);
+    }
+}
+
+/// `std::hash<DTypeConstructor>`
+pub struct DTypeConstructorHashFunction;
+
+impl DTypeConstructorHashFunction {
+    pub fn hash(cons: &DTypeConstructor) -> usize {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        cons.getName().hash(&mut h);
+        h.finish() as usize
     }
 }

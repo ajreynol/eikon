@@ -1577,6 +1577,19 @@ equalities above and what they are rewritten to under the same values.
   [checkInterpol](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L970-L979) ·
   [d_solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L1105)
 
+- `TermManager` declares `mkBVFromStrHelper(const std::string& s, uint32_t
+  base)` and `mkCharFromStrHelper`, and defines neither; only the overload
+  of `mkBVFromStrHelper` that takes a size is defined and called. eikon
+  leaves them out.
+  [Declarations](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5.h#L4562-L4602) ·
+  [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5505-L5530)
+
+- `DTypeSelector` and `DatatypeSelector` declare a friend
+  `DatatypeConstructorArg`, a class that cvc5 does not define. eikon leaves
+  the friend out.
+  [dtype_selector.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_selector.h#L25-L34) ·
+  [cvc5.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5.h#L2189)
+
 We checked each by searching `src/` and `include/` for its name.
 
 **Suggested change:** delete them, and the mentions of `CDTrailHashMap`;
@@ -1614,12 +1627,40 @@ the two unused vectors of `TheoryEngine::conflict`,
 `StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`,
 `SolverEngineState::notifyFullyInited`, `ContextManager::pop`, and
 `SolverEngine`'s `getStatusOfLastCommand`, `getValues`, `getPfManager`,
-`setSolver`, `d_solver` and `checkInterpol`; it prints `ctnp`.
+`setSolver`, `d_solver` and `checkInterpol`, the undefined
+`mkBVFromStrHelper` and `mkCharFromStrHelper`, and the friend
+`DatatypeConstructorArg`; it prints `ctnp`.
 The others are in files it has not ported yet. It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,
 and passes it the file name.
+
+## A misspelt argument name in an error message
+
+`Solver::declareDatatype` checks each constructor declaration with
+`CVC5_API_SOLVER_CHECK_DTCTORDECL_AT_INDEX(ctors[i], ctorsr, i)`. The macro
+only stringifies its second argument, so the misspelling compiles, and the
+message names an argument `ctorsr` that does not exist. With the safe
+build's library:
+
+```cpp
+cvc5::TermManager tm;
+cvc5::Solver slv(tm);
+std::vector<cvc5::DatatypeConstructorDecl> ctors(1);  // a null declaration
+slv.declareDatatype("D", ctors);
+```
+
+throws `CVC5ApiException`:
+
+```
+invalid null datatype constructor declaration in 'ctorsr' at index 0
+```
+
+[cvc5.cpp:7031](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7031) ·
+[the macro](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5_checks.h#L934-L946)
+
+**Suggested change:** pass `ctors`. eikon does; its message names `ctors`.
 
 ## The comment on `RemoveTermFormulas::run` describes an older interface
 

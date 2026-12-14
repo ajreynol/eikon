@@ -22,6 +22,7 @@ impl ProofRule {
             Self::MACRO_SR_PRED_INTRO => "MACRO_SR_PRED_INTRO",
             Self::MACRO_SR_PRED_ELIM => "MACRO_SR_PRED_ELIM",
             Self::MACRO_SR_PRED_TRANSFORM => "MACRO_SR_PRED_TRANSFORM",
+            Self::DSL_REWRITE => "DSL_REWRITE",
             Self::THEORY_REWRITE => "THEORY_REWRITE",
             Self::ITE_EQ => "ITE_EQ",
             Self::TRUST => "TRUST",

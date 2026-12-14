@@ -726,7 +726,7 @@ impl SolverEngine {
     /// to the set of assertions in the current context.
     /// This method expects input such that for each i:
     /// - func[i] : a variable of function type that expects the arguments in
-    ///             formals[i], and
+    ///   formals[i], and
     /// - formals[i] : a list of BOUND_VARIABLE expressions.
     ///
     /// @param global True if this definition is global (i.e. should persist
@@ -1429,9 +1429,6 @@ impl SolverEngine {
     ///
     /// @param n The node to check
     /// @return true if n is a well formed term.
-    ///
-    /// eikon: only the API calls it, which is not yet ported.
-    #[allow(dead_code)]
     pub(crate) fn isWellFormedTerm(&self, n: &Node) -> bool {
         // Well formed if it does not have free variables. Note that n may have
         // variable shadowing.
@@ -1474,8 +1471,8 @@ impl SolverEngine {
     /// Print a proof in the given format, with the given names of the
     /// assertions.
     ///
-    /// eikon: only the API calls it, which is not yet ported.
-    #[allow(dead_code)]
+    /// eikon: its parameters wait for the proof manager, as its body does.
+    #[allow(clippy::only_used_in_recursion)]
     pub(crate) fn printProof(
         &self,
         out: &mut dyn ostream,

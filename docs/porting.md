@@ -73,7 +73,10 @@ developer finds everything else where cvc5 has it. In detail:
   and code that only the libraries the safe build lacks reach (libpoly:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
   normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
-  (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`) go too.
+  (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`) go too. The API's kinds, sort kinds
+  and methods for what is deleted go with it; the headers of
+  [include/cvc5/cvc5_kind.rs](../include/cvc5/cvc5_kind.rs) and
+  [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs) list them.
 - **Not built:** tracing. The safe build is configured as the unrestricted
   one, with `ENABLE_TRACING` off
   ([ConfigUnrestricted.cmake](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/cmake/ConfigUnrestricted.cmake)),
@@ -518,6 +521,10 @@ how the comparisons treat them:
   ("The context manager notifies a push as a pop, and a pop as a push").
   Only the messages of errors that the API's own checks pre-empt differ,
   so no input shows it.
+- `Solver::declareDatatype` names its argument `ctors` in the error for a
+  null or foreign constructor declaration, where cvc5 names it `ctorsr`
+  ("A misspelt argument name in an error message"). Only a program that
+  calls the API reaches it; the parser never passes such a declaration.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -2477,6 +2484,39 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   taken when it is made, which are the values cvc5's subsolver reads; the
   parent's resource manager is a `Weak` (decided by Claude, 2026-12-14;
   [src/theory/smt_engine_subsolver.rs](../src/theory/smt_engine_subsolver.rs)).
+- **The API's objects** (decided by Claude, 2026-12-14;
+  [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs),
+  [src/api/cpp/cvc5.rs](../src/api/cpp/cvc5.rs),
+  [src/api/cpp/cvc5_checks.rs](../src/api/cpp/cvc5_checks.rs)).
+  - What an API object wraps through a `std::shared_ptr` (a sort's
+    `TypeNode`, a term's or operator's `Node`, a datatype's `DType`, a
+    grammar, a proof node) it holds in an `Rc`, or an `Option<Rc<_>>` where
+    the object may be null; a `NodeManagerSharedPtr` is an
+    `Option<Rc<NodeManager>>`, `None` for null. A copy shares, and the
+    wrapped node lives exactly as long as in cvc5, so ids stay the same.
+    Comparisons of shared pointers are `Rc::ptr_eq`. A grammar, which its
+    methods change through the shared pointer, is in a `RefCell`.
+  - `Solver`'s methods take `&self`, as cvc5's are `const`; what
+    `resetInternal` replaces (the engine, the random generator) and what
+    `setInfo(":filename")` writes (the original options) are in
+    `RefCell`s. A call into the engine first clones its `Rc` (`slv()`), so
+    no borrow is held across it. The terminator is an `Rc<dyn Terminator>`
+    that the solver shares, where cvc5 keeps the caller's pointer.
+  - The check macros take the message's items as arguments where cvc5
+    streams them (`CVC5_API_CHECK!(cond, "a", b)`); a macro that reads a
+    member of the object takes `self` first; `CVC5_API_TRY_CATCH!({ body })`
+    replaces the pair `CVC5_API_TRY_CATCH_BEGIN`/`END` around a body.
+  - A nested class sits beside its class; where two classes nest one of the
+    same name, it takes its class's name as a prefix
+    (`Term_const_iterator`, `Datatype_const_iterator`,
+    `Statistics_iterator`). An iterator's `operator==` is `PartialEq` (an
+    inherent `eq` would lose to `Iterator::eq`), and each iterator is also a
+    Rust `Iterator`. `Statistics_iterator`'s position is an index in the
+    map's order.
+  - The members that friends read are `pub(crate)`. The parser's commands
+    and the driver's command executor, friends of `Solver`, `Term` and
+    `Sort` in cvc5, are in other packages (above, "Where a cvc5 file is in
+    eikon"), which `pub(crate)` does not reach; that waits for the parser.
 
 **Mutual references** (decided by an agent with the maintainer's leave,
 2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's

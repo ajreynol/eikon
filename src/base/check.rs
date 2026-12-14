@@ -69,6 +69,15 @@ macro_rules! Assert {
     };
 }
 
+/// `CVC5_EQUAL(lhs, rhs)`: `lhs == rhs`, evaluating `lhs` first, as Rust
+/// evaluates `==` (cvc5's lambda forces the order that C++ leaves open).
+#[macro_export]
+macro_rules! CVC5_EQUAL {
+    ($lhs:expr, $rhs:expr) => {
+        ($lhs) == ($rhs)
+    };
+}
+
 /// `AssertEqual(lhs, rhs)`
 #[macro_export]
 macro_rules! AssertEqual {
