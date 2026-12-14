@@ -1178,6 +1178,20 @@ equalities above and what they are rewritten to under the same values.
   ([rewriter.h:160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rewriter.h#L160)):
   declared, never defined or called. The core calls the registered theory's
   equality rewriter in `rewriteEqualityExt` instead. eikon leaves it out.
+- The `--preprocess-only` branch of `PropEngine::checkSat`
+  ([prop_engine.cpp:507-511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L507-L511)),
+  in safe mode. `SmtDriverSingleCall::checkSatNext` answers `unknown` after
+  preprocessing, before it asserts anything or calls the prop engine
+  ([smt_driver.cpp:241-244](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L241-L244)).
+  Only `SmtDriverDeepRestarts`, under the expert `--deep-restart`, goes on
+  to the prop engine
+  ([smt_driver_deep_restarts.cpp:32-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver_deep_restarts.cpp#L32-L37)).
+  The branch prints `(incomplete REQUIRES_FULL_CHECK)` under
+  `-o incomplete`, so that output differs between the two drivers: the safe
+  build, with `--preprocess-only -o incomplete` on `(assert (or p q))
+  (check-sat)` in QF_UF, prints only `unknown`. Either the single-call
+  driver should print the reason too, or the branch can go. eikon keeps the
+  branch (`PropEngine::checkSat`), as harmless.
 - `theory::datatypes::utils::getEliminateKind`
   ([sygus_datatype_utils.h:82-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.h#L82-L86)):
   declared, never defined or called.
