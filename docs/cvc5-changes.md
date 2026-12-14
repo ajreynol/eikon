@@ -2935,3 +2935,23 @@ activities so that its comparisons stay within bounds (docs/porting.md,
 
 Correct the message, the trace and the comments. eikon's messages name its
 own functions.
+
+## Comments in `Assertions` describe an older interface
+
+- `assertFormula` is said to return false when the formula is
+  inconsistent. It returns `void`.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L68-L76)
+- `getAssumptions` is said to return the assumptions registered "on
+  initializeCheckSat". No such function exists; `setAssumptions` registers
+  them.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L104-L108)
+- `addFormula` is said to take `isInput` and `isAssumption` for unsat
+  cores. It takes `isFunDef` and `maybeHasFv`. Its comment also says the
+  formula may be preprocessed or pushed to the propositional layer, but
+  it only records it or turns it into a substitution.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L118-L132)
+
+**Suggested change**
+
+Bring the comments up to date. eikon's comments describe what its port
+does.
