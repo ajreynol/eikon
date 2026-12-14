@@ -1,0 +1,39 @@
+# cvc5's `cvc5-bin` executable (src/main/CMakeLists.txt): the driver, the
+# files of src/main/, and main/options.cpp, which mkoptions.py generates
+# (build.rs). It is linked against the solver and the parser libraries, the
+# packages eikon and eikon-parser. Its executable is `eikon`, as cvc5's is
+# `cvc5`.
+[package]
+name = "eikon-bin"
+description = "The port of cvc5's driver, the eikon executable"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "eikon"
+path = "main.rs"
+# The library of the root package is also `eikon`; its documentation is
+# what `cargo doc` should write under that name.
+doc = false
+
+[features]
+default = []
+# eikon's features of the same names.
+assertions = ["eikon/assertions", "eikon-parser/assertions"]
+debug = ["eikon/debug", "eikon-parser/debug"]
+
+[lints]
+workspace = true
+
+[dependencies]
+eikon = { path = "../.." }
+eikon-parser = { path = "../parser" }

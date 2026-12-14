@@ -55,12 +55,12 @@ const OPTIONS_TOML_FILES: &[&str] = &[
     "src/options/uf_options.toml",
 ];
 
-fn python() -> String {
+pub(crate) fn python() -> String {
     println!("cargo:rerun-if-env-changed=PYTHON");
     env::var("PYTHON").unwrap_or_else(|_| "python3".to_string())
 }
 
-fn check_python(python: &str) {
+pub(crate) fn check_python(python: &str) {
     let ok = Command::new(python)
         .args([
             "-c",
@@ -102,9 +102,12 @@ fn generate(python: &str, root: &Path, out: &Path, script: &str, template: &str,
 /// The `add_custom_command` of src/CMakeLists.txt that runs mkoptions.py:
 /// `mkoptions.py <src> <build> <dst> <toml>+`, with OUT_DIR as the build
 /// directory (it has no docs directory, so no documentation is written).
-fn generate_options(python: &str, root: &Path, out: &Path) {
+/// It writes main/options.rs too, which the package in src/main includes;
+/// that package's build script runs this function with its own OUT_DIR.
+pub(crate) fn generate_options(python: &str, root: &Path, out: &Path) {
     let dst = out.join("src");
     std::fs::create_dir_all(dst.join("options")).unwrap();
+    std::fs::create_dir_all(dst.join("main")).unwrap();
     let script = "src/options/mkoptions.py";
     let status = Command::new(python)
         .current_dir(root)
@@ -122,11 +125,12 @@ fn generate_options(python: &str, root: &Path, out: &Path) {
         "src/options/options_template.rs",
         "src/options/io_utils_template.rs",
         "src/options/options_public_template.rs",
+        "src/main/options_template.rs",
     ]
     .iter()
     .chain(OPTIONS_TOML_FILES)
     {
-        println!("cargo:rerun-if-changed={input}");
+        println!("cargo:rerun-if-changed={}", root.join(input).display());
     }
 }
 

@@ -52,6 +52,9 @@ run cargo clippy --locked --workspace --all-targets --features assertions -- -D 
 run scripts/check-pin
 run scripts/compare-generated
 run scripts/compare-arith --count "$COUNT" --seed "$SEED"
+if run cargo build --locked --release -p eikon-bin; then
+  run scripts/compare-regress --eikon target/release/eikon regress0
+fi
 
 # Keep feature builds grouped: all release comparisons, then assertions.
 MODES=(evaluator rewriter uf-rewriter bv-rules bv-rewriter poly-norm

@@ -41,10 +41,16 @@ proof-producing equality, preprocessing proof generators, the SMT assertion
 store, and the propositional engine: clausification, MiniSat's CDCL(T) search
 and its proofs, and the decision engine. A refutation built by hand passes
 Pathos's structured API, with its assumptions tied to the active input
-([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). eikon gives
-no verdicts yet. The next milestone is the first one on QF_UF: the theory
-engine and its UF, Boolean and builtin theories, then SMT control and the
-parser, compared with cvc5 on its regressions.
+([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). The theory
+engine with its UF, Boolean and builtin theories, SMT control, the API, the
+SMT-LIB parser and the driver are ported, so the `eikon` executable answers
+QF_UF problems. It does so as cvc5 does with proofs off and MiniSat
+searching (`--no-check-proofs --sat-solver=minisat`): on cvc5's QF_UF
+regressions, 94 of 99 runs print the same as cvc5, and the others stop
+where code is not ported yet. The default, which checks proofs with pathos,
+waits for the proof manager, and cvc5's default SAT solver, CaDiCaL, is not
+ported yet. The next milestones are the first `unsat` checked by pathos,
+then arithmetic and the other theories.
 
 The December 11 [progress assessment](docs/porting.md#progress-assessment-2026-12-11)
 estimated about 20% of the work for the full safe-mode port.
@@ -55,7 +61,9 @@ Building requires Rust 1.100 or later and Python 3.11 or later (or an older
 Python with `tomli`). `rust-toolchain.toml` pins the toolchain that the daily
 validation uses, and that rustup selects here; moving it is a commit of its
 own, with the fixes that new Clippy lints ask for. Build the library with `cargo build --locked` and run
-its unit tests with `cargo test --locked`.
+its unit tests with `cargo test --locked`. Build the executable with
+`cargo build --locked --release -p eikon-bin`, and run it as cvc5 is run:
+`target/release/eikon --no-check-proofs --sat-solver=minisat input.smt2`.
 
 Differential tests compare ported components with the reference cvc5 build.
 The [porting guide](docs/porting.md#how-it-is-checked) describes the checks.

@@ -18,6 +18,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eikon-bin"
+version = "0.1.0"
+dependencies = [
+ "eikon",
+ "eikon-parser",
+]
+
+[[package]]
 name = "eikon-parser"
 version = "0.1.0"
 dependencies = [

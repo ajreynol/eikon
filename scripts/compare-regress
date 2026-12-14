@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""compare-regress -- run eikon and cvc5 on cvc5's regressions and compare.
+
+Each regression (an .smt2 file under deps/cvc5/test/regress/cli) is run by
+both executables with the same arguments: each `; COMMAND-LINE:` of the
+file in turn (or none), followed by `--no-check-proofs --sat-solver=minisat`,
+which run eikon as cvc5 runs without proofs and on the SAT solver eikon has
+(docs/porting.md, "What must match"). A run is
+
+  SAME      when the standard output and the exit status are the same;
+  UNPORTED  when eikon stops at code it has not ported yet (its message says
+            "Unimplemented code encountered" or "not yet ported");
+  SLOW      when eikon runs out of time and cvc5 does not;
+  DIFF      otherwise.
+
+Standard error is not compared: it holds warnings, which the parser prints
+as cvc5's does, but also statistics and timings. Only DIFF fails the check.
+
+  scripts/compare-regress [--eikon PATH] [--timeout SECONDS] [--verbose]
+                          [PATH...]
+
+PATH is a regression or a directory of them, relative to the regressions'
+directory; the default is regress0. --eikon names eikon's executable (the
+default is target/release/eikon if it exists, else target/debug/eikon), and
+--timeout the time each executable has for one run (default 30 seconds).
+It needs the reference build (scripts/fetch-cvc5). It exits 0 when no run
+differs, 1 when some does, and 2 when there is nothing to run.
+"""
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REGRESS = os.path.join(ROOT, "deps", "cvc5", "test", "regress", "cli")
+CVC5 = os.path.join(ROOT, "deps", "cvc5", "build", "bin", "cvc5")
+EXTRA = ["--no-check-proofs", "--sat-solver=minisat"]
+UNPORTED = ("Unimplemented code encountered", "not yet ported")
+
+
+def default_eikon():
+    for profile in ("release", "debug"):
+        path = os.path.join(ROOT, "target", profile, "eikon")
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def regressions(paths):
+    found = []
+    for p in paths:
+        full = os.path.join(REGRESS, p)
+        if os.path.isdir(full):
+            for d, _, files in os.walk(full):
+                found += [os.path.join(d, f) for f in files if f.endswith(".smt2")]
+        elif os.path.isfile(full):
+            found.append(full)
+        else:
+            print(f"compare-regress: no regression {p}")
+            sys.exit(2)
+    return sorted(found)
+
+
+def run(binary, args, path, timeout):
+    try:
+        p = subprocess.run([binary] + args + [path], capture_output=True, timeout=timeout,
+                           cwd=os.path.dirname(path), stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return "timeout", "", ""
+
+
+def one_line(s, n=300):
+    return s[:n].replace("\n", "|")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Compare eikon with cvc5 on cvc5's regressions.")
+    ap.add_argument("--eikon", default=default_eikon())
+    ap.add_argument("--timeout", type=float, default=30)
+    ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("paths", nargs="*", default=["regress0"])
+    a = ap.parse_args()
+    if not a.eikon or not os.path.exists(a.eikon):
+        print("compare-regress: no eikon executable; build it with "
+              "`cargo build --locked --release -p eikon-bin`")
+        return 2
+    if not os.path.exists(CVC5):
+        print("compare-regress: no reference build; run scripts/fetch-cvc5")
+        return 2
+    files = regressions(a.paths)
+    if not files:
+        print("compare-regress: nothing to run")
+        return 2
+    counts = {"SAME": 0, "UNPORTED": 0, "SLOW": 0, "DIFF": 0}
+    for path in files:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        lines = re.findall(r"^; COMMAND-LINE:(.*)$", text, re.M) or [""]
+        name = os.path.relpath(path, REGRESS)
+        for line in lines:
+            args = shlex.split(line) + EXTRA
+            er, eo, ee = run(a.eikon, args, path, a.timeout)
+            cr, co, _ = run(CVC5, args, path, a.timeout)
+            if er == cr and eo == co:
+                kind = "SAME"
+            elif any(u in ee for u in UNPORTED):
+                kind = "UNPORTED"
+            elif er == "timeout" and cr != "timeout":
+                kind = "SLOW"
+            else:
+                kind = "DIFF"
+            counts[kind] += 1
+            if kind == "SAME" and not a.verbose:
+                continue
+            why = ee.strip().splitlines()[-1][:200] if kind == "UNPORTED" else ""
+            print(f"{kind:9} {name} [{line.strip()}] exit {er}/{cr} {why}".rstrip())
+            if kind == "DIFF":
+                print("   eikon:", one_line(eo), "||", one_line(ee, 200))
+                print("   cvc5 :", one_line(co))
+    print("compare-regress: " + ", ".join(f"{k} {v}" for k, v in counts.items())
+          + f" ({a.eikon}, {len(files)} files)")
+    return 1 if counts["DIFF"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

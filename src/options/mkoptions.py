@@ -22,11 +22,13 @@
 # the option modules whole (`generate_public_includes` and
 # `generate_module_headers` are left out). In `set`, an option whose handler
 # or predicate is not ported, as safe mode reaches it only through expert
-# options (`UNPORTED_SETTERS`), is `Unreachable!`. Left out:
-# main/options_template.cpp (the command line, `generate_parsing`,
-# `generate_cli_help`), as eikon has no src/main, and the Sphinx
-# documentation (`generate_sphinx_*`), which cvc5 writes only when its build
-# has a docs directory.
+# options (`UNPORTED_SETTERS`), is `Unreachable!`.
+# main/options_template.cpp, the command line, is main/options_template.rs,
+# which writes <dst>/main/options.rs for the package in src/main;
+# `generate_parsing` emits the arms of a Rust `match` for its `case`s, and
+# `generate_cli_help` raw string literals. Left out: the Sphinx documentation
+# (`generate_sphinx_*`), which cvc5 writes only when its build has a docs
+# directory.
 ##
 """
     Generate option handling code and documentation in one pass. The generated
@@ -48,6 +50,7 @@
       - <src>/options/options_template.rs
       - <src>/options/io_utils_template.rs
       - <src>/options/options_public_template.rs
+      - <src>/main/options_template.rs
 
     <toml>+ must be the list of all *.toml option configuration files.
 
@@ -57,6 +60,7 @@
       - <dst>/options/options.rs
       - <dst>/options/io_utils.rs
       - <dst>/options/options_public.rs
+      - <dst>/main/options.rs
 """
 
 import os
@@ -795,6 +799,170 @@ def generate_module_mode_impl(module):
 
 
 ################################################################################
+# for main/options.cpp
+
+
+def _add_cmdoption(option, name, opts, next_id):
+    fmt = {
+        'name': name,
+        'arg': 'no' if option.type == 'bool' else 'required',
+        'next_id': next_id
+    }
+    opts.append(
+        'option {{ name: "{name}", has_arg: {arg}_argument, val: {next_id} }},'.format(**fmt))
+
+
+def generate_parsing(modules):
+    """Generates the implementation for main::parseInternal() and matching
+    options definitions suitable for getopt_long(). Returns a tuple with:
+    - short options description (passed as third argument to getopt_long)
+    - long options description (passed as fourth argument to getopt_long)
+    - handler code that turns getopt_long return value to a setOption call
+
+    eikon: the handler code is the arms of a `match` on the value, an i32,
+    each preceded by comments naming the options it handles, as cvc5's
+    `case` labels do; a short option's value is its character's code."""
+    short = ""
+    opts = []
+    code = []
+    next_id = 256
+    for _, option in all_options(modules, False):
+        needs_impl = False
+        labels = []
+        values = []
+        if option.short:  # short option
+            needs_impl = True
+            labels.append('// -{}'.format(option.short))
+            values.append(str(ord(option.short)))
+            short += option.short
+            if option.type != 'bool':
+                short += ':'
+        if option.long:  # long option
+            needs_impl = True
+            _add_cmdoption(option, option.long_name, opts, next_id)
+            labels.append('// --{}'.format(option.long_name))
+            values.append(str(next_id))
+            next_id += 1
+        if option.alias:  # long option aliases
+            needs_impl = True
+            for alias in option.alias:
+                _add_cmdoption(option, alias, opts, next_id)
+                labels.append('// --{}'.format(alias))
+                values.append(str(next_id))
+                next_id += 1
+
+        if needs_impl:
+            # there is some way to call it, add call to solver.setOption()
+            code.extend(labels)
+            if option.type == 'bool':
+                code.append('{} => solver.setOption("{}", "true"),'.format(
+                    ' | '.join(values), option.long_name))
+            else:
+                code.append('{} => solver.setOption("{}", &optionarg),'.format(
+                    ' | '.join(values), option.long_name))
+
+        if option.alternate:
+            assert option.type == 'bool'
+            # bool option that wants a --no-*
+            needs_impl = False
+            labels = []
+            values = []
+            if option.long:  # long option
+                needs_impl = True
+                _add_cmdoption(option, 'no-' + option.long_name, opts, next_id)
+                labels.append('// --no-{}'.format(option.long_name))
+                values.append(str(next_id))
+                next_id += 1
+            if option.alias:  # long option aliases
+                needs_impl = True
+                for alias in option.alias:
+                    _add_cmdoption(option, 'no-' + alias, opts, next_id)
+                    labels.append('// --no-{}'.format(alias))
+                    values.append(str(next_id))
+                    next_id += 1
+            code.extend(labels)
+            code.append('{} => solver.setOption("{}", "false"),'.format(
+                ' | '.join(values), option.long_name))
+
+    return short, '\n    '.join(opts), '\n            '.join(code)
+
+
+def _cli_help_format_options(option):
+    """
+    Format short and long options for the cmdline documentation
+    (--long | --alias | -short).
+    """
+    opts = []
+    if option.long:
+        if option.long_opt:
+            opts.append('--{}={}'.format(option.long_name, option.long_opt))
+        else:
+            opts.append('--{}'.format(option.long_name))
+
+    if option.alias:
+        if option.long_opt:
+            opts.extend(
+                ['--{}={}'.format(a, option.long_opt) for a in option.alias])
+        else:
+            opts.extend(['--{}'.format(a) for a in option.alias])
+
+    if option.short:
+        if option.long_opt:
+            opts.append('-{} {}'.format(option.short, option.long_opt))
+        else:
+            opts.append('-{}'.format(option.short))
+
+    return ' | '.join(opts)
+
+
+def _cli_help_wrap(help_msg, opts):
+    """Format cmdline documentation (--help) to be 80 chars wide."""
+    width_opt = 25
+    text = textwrap.wrap(help_msg, 80 - width_opt, break_on_hyphens=False)
+    if len(opts) > width_opt - 3:
+        lines = ['  {}'.format(opts), ' ' * width_opt + text[0]]
+    else:
+        lines = ['  {}{}'.format(opts.ljust(width_opt - 2), text[0])]
+    lines.extend([' ' * width_opt + l for l in text[1:]])
+    return lines
+
+
+def generate_cli_help(modules):
+    """Generate the output for --help.
+
+    eikon: each part is a Rust raw string literal, for C++'s
+    R"FOOBAR(...)FOOBAR" around the template's placeholder."""
+    common = []
+    regular = []
+    others = []
+    for module in modules:
+        if not module.options:
+            continue
+        others.append('')
+        others.append('From the {} module:'.format(module.name))
+        for option in module.options:
+            if option.category == 'undocumented':
+                continue
+            msg = option.help
+            if option.category == 'expert':
+                msg += ' (EXPERTS only)'
+            opts = _cli_help_format_options(option)
+            if opts:
+                if option.alternate:
+                    msg += ' [*]'
+                res = _cli_help_wrap(msg, opts)
+
+                if option.category == 'common':
+                    common.extend(res)
+                else:
+                    others.extend(res)
+                    if option.category == 'regular':
+                        regular.extend(res)
+    return (rust_raw_str('\n'.join(common)), rust_raw_str('\n'.join(others)),
+            rust_raw_str('\n'.join(regular)))
+
+
+################################################################################
 # for io_utils.h and io_utils.cpp
 
 
@@ -902,6 +1070,9 @@ def codegen_module(module, dst_dir, tpls):
 
 def codegen_all_modules(modules, src_dir, build_dir, dst_dir, tpls):
     """Generate code for all option modules."""
+    short, cmdline_opts, parseinternal = generate_parsing(modules)
+    help_common, help_others, help_regular = generate_cli_help(modules)
+
     data = {
         # options/io_utils.h
         'ioscope_members': generate_ioscope_members(modules),
@@ -925,6 +1096,13 @@ def codegen_all_modules(modules, src_dir, build_dir, dst_dir, tpls):
         'get_impl': generate_get_impl(modules),
         'set_impl': generate_set_impl(modules),
         'getinfo_impl': generate_getinfo_impl(modules),
+        # main/options.cpp
+        'help_common': help_common,
+        'help_others': help_others,
+        'help_regular': help_regular,
+        'cmdoptions_long': cmdline_opts,
+        'cmdoptions_short': short,
+        'parseinternal_impl': parseinternal,
     }
     for tpl in tpls:
         write_file(dst_dir, tpl['output'], tpl['content'].format(**data))
@@ -1081,6 +1259,7 @@ def mkoptions_main():
         {'input': 'options/io_utils_template.rs'},
         {'input': 'options/options_template.rs'},
         {'input': 'options/options_public_template.rs'},
+        {'input': 'main/options_template.rs'},
     ]
 
     # Load all template files

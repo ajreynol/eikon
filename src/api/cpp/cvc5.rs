@@ -4563,8 +4563,10 @@ impl<'a> DriverOptions<'a> {
         DriverOptions { d_solver: solver }
     }
 
-    // eikon: `in()` waits for input streams, which the parser brings
-    // (src/options/managed_streams.rs).
+    /// Get the input stream to use.
+    pub fn r#in(&self) -> Rc<RefCell<internal::base::istream::stdinstream>> {
+        self.d_solver.slv().getOptions().borrow().base().r#in.star()
+    }
 
     /// Get the error output stream to use.
     pub fn err(&self) -> Rc<RefCell<internal::base::ostream::stdstream>> {

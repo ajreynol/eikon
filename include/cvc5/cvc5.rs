@@ -34,8 +34,7 @@
 //! every datatype eikon makes, and `Datatype::isCodatatype`). Not ported
 //! yet: `Plugin` and `Solver::addPlugin` (they wait for the theory engine's
 //! plugins), `printStatisticsSafe`, which writes to a file descriptor from a
-//! signal handler, and `DriverOptions::in`, which waits for the input
-//! streams that the parser brings. `Solver::getInstantiations` and
+//! signal handler, which eikon does not install (src/main/signal_handlers.rs). `Solver::getInstantiations` and
 //! `Proof::getArgumentToString` stop with `Unimplemented!`: they wait for
 //! `SolverEngine::printInstantiations` and `ProofNodeToSExpr`.
 

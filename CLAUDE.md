@@ -55,6 +55,9 @@ reviewed informally; it is not a required check before each commit or merge.
 - `scripts/pin-diff <commit>`: read-only report of what moving the pin touches.
 - `scripts/compare-generated`: compare generated tables and incremental enums.
 - `scripts/compare-arith --count N --seed N`: numeric/utilities comparison.
+- `scripts/compare-regress [PATH...]`: run the `eikon` executable and the
+  reference binary on cvc5's regressions (default regress0) with
+  `--no-check-proofs --sat-solver=minisat`, and compare their output.
 - `scripts/compare-nodes [MODE] --count N --seed N`: differential comparison;
   supported modes and their source files are described in docs/porting.md.
   Rewriting/proof/resource modes also support

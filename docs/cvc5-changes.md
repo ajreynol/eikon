@@ -945,10 +945,56 @@ Perhaps an exception was thrown during stack unwinding.
 
 while `--tlimit=100000000000` runs normally.
 
+Two input files reach `std::terminate` the same way: `runCvc5` throws an
+`internal::Exception` for them
+([driver_unified.cpp:102-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L102-L106)).
+`cvc5 a.smt2 b.smt2` prints
+
+```
+cvc5 was terminated by the C++ runtime.
+Perhaps an exception was thrown during stack unwinding.
+libc++abi: terminating due to uncaught exception of type cvc5::internal::Exception: Too many input files specified.
+```
+
+and aborts (exit status 134).
+
 **Suggested change:** treat a limit longer than the timer accepts as no
 limit (or cap it), and catch `internal::Exception` in `main` with the
-others. eikon has not ported the driver yet; when it does, it makes this
-change.
+others. eikon makes the second change: `main` prints such an exception as
+it prints a `CVC5ApiException`, `(error "Too many input files
+specified.")`, and exits with 1. The first does not arise in eikon, whose
+time limit is a thread that waits on a channel, and a wait too long for
+the clock never ends (src/main/time_limit.rs).
+
+## The interactive shell drops a last line without a line break
+
+With `--interactive` and its input from a file or a pipe, the shell drops
+the last line of the input when it does not end with a line break. When the
+read of a line meets the end of the input with something read, the shell
+prints a line break, empties what it has read, clears the end-of-file flag
+and starts over
+([interactive_shell.cpp:257-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.cpp#L257-L279)),
+and the next read finds the end again and stops. On a terminal this makes
+Ctrl-D after a partial line cancel it and prompt again, which may be meant;
+from a file or a pipe nothing more comes, and the command is lost:
+
+```
+$ printf '(set-logic QF_UF)\n(check-sat)' | cvc5 --interactive
+
+$ printf '(set-logic QF_UF)\n(check-sat)' | cvc5
+sat
+```
+
+The first prints an empty line and exits with 0; the second, without
+`--interactive`, answers. `--interactive` with a pipe is what the driver's
+comment recommends to avoid memory issues with tokens that span lines
+([driver_unified.cpp:183-185](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L183-L185)).
+
+**Suggested change:** when the shell is not interactive (`d_isInteractive`
+is false, as it is when the input is not a terminal), leave the input loop
+with what was read, so that it is parsed, without printing the line break;
+the next call finds the end of the input and returns false. eikon does this
+(src/main/interactive_shell.rs), and keeps cvc5's behaviour on a terminal.
 
 ## A bit-blasting error suggests a SAT solver that cvc5 does not have
 
@@ -1688,6 +1734,22 @@ and passes it the file name.
   ([commands.cpp:1069-1085](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1069-L1085)).
 
 eikon leaves these out of its parser.
+
+- In the driver: no command is ever interrupted, as nothing sets the status
+  `CommandInterrupted` (commands.cpp only tests for it,
+  [commands.cpp:108-112](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L108-L112)), so the
+  branches on `interrupted()`
+  ([portfolio_driver.cpp:67-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L67-L72),
+  [:142-147](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L142-L147),
+  [:205-210](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L205-L210),
+  [interactive_shell.cpp:353-357](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.cpp#L353-L357))
+  never run. `CommandExecutor::getResult`
+  ([command_executor.h:78](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/command_executor.h#L78)), and so the
+  member `d_result` it reads, and `InteractiveShell::getParser`
+  ([interactive_shell.h:63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.h#L63)) are never
+  called, and `progPath` is set
+  ([driver_unified.cpp:62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L62)) and never
+  read. eikon leaves them out of its driver.
 
 ## A misspelt argument name in an error message
 

@@ -14,10 +14,14 @@ fn read(path: &str) -> String {
 }
 
 /// The packages of Cargo.lock other than eikon's own, with their versions.
+/// eikon's own, the packages of its workspace, have no `source`.
 fn locked_packages() -> Vec<(String, String)> {
     let lock = read("Cargo.lock");
     let mut packages = Vec::new();
     for package in lock.split("[[package]]").skip(1) {
+        if !package.lines().any(|l| l.starts_with("source = ")) {
+            continue;
+        }
         let field = |key: &str| {
             package
                 .lines()
@@ -26,10 +30,7 @@ fn locked_packages() -> Vec<(String, String)> {
                 .unwrap_or_else(|| panic!("a package without {key} in Cargo.lock"))
                 .to_string()
         };
-        let name = field("name");
-        if name != "eikon" {
-            packages.push((name, field("version")));
-        }
+        packages.push((field("name"), field("version")));
     }
     packages
 }

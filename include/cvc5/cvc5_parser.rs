@@ -51,7 +51,10 @@ pub struct SymbolManager {
 #[derive(Clone, Default)]
 pub struct Command {
     /// The implementation of the symbol manager
-    pub(crate) d_cmd: Option<Rc<dyn Cmd>>,
+    /// eikon: `pub` for its friends `main::CommandExecutor` and
+    /// `InteractiveShell`, in another package.
+    #[doc(hidden)]
+    pub d_cmd: Option<Rc<dyn Cmd>>,
 }
 
 /// This class is the main interface for retrieving commands and expressions

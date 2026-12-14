@@ -534,6 +534,16 @@ how the comparisons treat them:
   `GET_MODEL_DOMAIN_ELEMENTS_TOK` prints its name, where cvc5 prints
   `Unknown Token (57)` ("A token without a name"; no error shows that
   token). Only messages differ.
+- The driver prints an `internal::Exception` that reaches `main` as it does
+  an API exception, `(error "...")`, and exits with 1, where cvc5
+  terminates and aborts ("A large `--tlimit` terminates cvc5 on macOS").
+  Two input files show it (`Too many input files specified.`); a limit too
+  long for `setitimer` does not arise in eikon, whose time limit is a
+  thread.
+- With `--interactive` and input from a pipe or a file, the shell parses a
+  last line that has no line break, where cvc5 drops it ("The interactive
+  shell drops a last line without a line break"): eikon answers the
+  command on that line.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -645,8 +655,18 @@ Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 
 ## How it is checked
 
-Until eikon can run an SMT-LIB script end to end, there are no verdicts to
-compare. Meanwhile:
+- **Whole runs against cvc5's, on its regressions.**
+  [scripts/compare-regress](../scripts/compare-regress) runs the `eikon`
+  executable and the reference binary on cvc5's regressions (regress0 by
+  default), each with the file's `COMMAND-LINE` options followed by
+  `--no-check-proofs --sat-solver=minisat`, and compares the standard
+  output and the exit status. A run that stops at code eikon has not ported
+  yet counts apart, as does one where only eikon runs out of time; any other
+  difference fails the check. Standard error is not compared (it holds
+  statistics and timings). Until proofs are checked by pathos and CaDiCaL is
+  ported, these are the only whole runs compared.
+
+Below whole runs, the components are compared one by one:
 
 - **cvc5's unit tests, ported.** `test/unit/X/y.cpp` becomes
   `test/unit/X/y.rs`, all built into one test executable
@@ -1622,11 +1642,17 @@ uses a raw identifier: `src/theory/bv/abstract/` is `mod r#abstract;`.
 | --- | --- | --- |
 | `cvc5` (library) | `src/` but `parser/` and `main/` | `eikon`, crate root `src/lib.rs` |
 | `cvc5parser` (library) | `src/parser/` | `eikon-parser` (library `eikon_parser`), crate root `src/parser/lib.rs` |
-| `cvc5-bin` (executable) | `src/main/` | its own package in `src/main/`, once ported |
+| `cvc5-bin` (executable) | `src/main/` | `eikon-bin` (executable `eikon`), crate root `src/main/main.rs` |
 
 As in cvc5, the parser reaches the solver only through its public API, and
 the separate package enforces it. `src/lib.rs` and `src/parser/lib.rs` are
-the files with no cvc5 counterpart, because every Rust crate needs a root.
+the files with no cvc5 counterpart, because every Rust crate needs a root;
+the executable's root is main.rs, the port of main.cpp, which also declares
+the modules of src/main. The driver uses some of the libraries' internals,
+as cvc5's does: the parser's commands (`eikon_parser::commands`) and the
+members of the API that cvc5 makes it a friend of, which are `pub` and
+hidden from the documentation (`Solver::d_slv`, `Command::d_cmd`,
+`SymbolManager::toSymManager`).
 The parser's API keeps its paths (`include/cvc5/cvc5_parser.rs`,
 `src/api/cpp/cvc5_parser.rs`), outside `src/parser/`, and the parser's crate
 root mounts them as its modules `include` and `api`, as `src/lib.rs` mounts
@@ -1709,7 +1735,12 @@ options of TPTP models, above); compare-generated compares each module's
 long names, modes and holder, and the holders of `Options`, with cvc5's. A
 C++ template pair (`kind_template.h`, `kind_template.cpp`) becomes one Rust
 template (`kind_template.rs`), and mkoptions.py's pair of module templates
-one file for each module (`arith_options.rs`). The kinds files carry C++
+one file for each module (`arith_options.rs`). mkoptions.py also writes
+main/options.rs, the command line, from
+[src/main/options_template.rs](../src/main/options_template.rs); the
+driver's package runs it again in its own build script
+([src/main/build.rs](../src/main/build.rs)), with the root package's
+inputs. The kinds files carry C++
 expressions, which [src/expr/rust_expr.py](../src/expr/rust_expr.py)
 translates by the conventions below.
 
@@ -1863,7 +1894,9 @@ Input streams are a trait `istream` in
 [src/base/istream.rs](../src/base/istream.rs), with `read` and `get` and a
 failure flag that stays set, as C++'s does; `ifstream`, the standard input
 `cin()` and `stringstream` implement it (decided by Claude, 2026-12-14). The
-parser reads its input through it.
+parser reads its input through it. `cin()` also keeps the end-of-file flag
+apart and reads a line as `get(std::streambuf&)` does, for the driver's
+interactive shell, which reads only it.
 
 A pointer to a stream that may be changed (the warning channel's `d_os`)
 is an `Rc<RefCell<dyn ostream>>`, and two are the same stream when they
@@ -2645,6 +2678,38 @@ for each pointer followed. cvc5 needs one change for this, which eikon makes:
 `Theory::d_careGraph` stands for an argument, pointing to a local of its
 caller only during `getCareGraph` (cvc5-changes.md, "A theory's care graph
 points to a local of its caller").
+
+**The driver's use of the operating system** (decided by Claude,
+2026-12-14; [src/main/](../src/main/)). cvc5's driver calls the C library
+for five things, which eikon, calling no C, does otherwise:
+
+- The command line: `getopt_long` is reimplemented in
+  [src/main/getopt.rs](../src/main/getopt.rs), as the safe build's behaves
+  on cvc5's option string (abbreviations of long options, `--name=value`
+  and `--name value`, clusters of short options, `-` and `--`). The
+  generated parser of the command line (main/options.cpp, from
+  [src/main/options_template.rs](../src/main/options_template.rs)) calls it
+  as cvc5's calls the C library's.
+- The time limit (`--tlimit`): a thread that waits on a channel, cvc5's own
+  variant for systems without `setitimer`, where cvc5 uses `setitimer` and
+  `SIGALRM`. It prints cvc5's message and aborts as cvc5 does, without the
+  statistics, which the thread cannot reach.
+- Signal handlers: none. SIGINT, SIGTERM, SIGXCPU, SIGILL and SIGSEGV end
+  eikon as they end any process, without cvc5's message and statistics; a
+  CPU limit (`ulimit -t`) ends it by SIGXCPU where cvc5 aborts. An exception
+  that no `catch` takes gets cvc5's message from `main`, which then aborts,
+  as `std::set_terminate` makes cvc5 do.
+- The stack: cvc5 raises the soft limit of its stack to the hard limit,
+  which is often unlimited. eikon runs cvc5's `main` on a thread with a
+  stack of 1 GiB, which is reserved and used only as it is needed.
+- Whether standard input is a terminal (`isatty`): Rust's `IsTerminal`.
+
+The reason: these need `unsafe` code or a dependency that binds C, which
+eikon allows neither of, and the alternatives change nothing that an answer
+depends on. The globals of main.h are not globals: `pExecutor` holds the
+command executor, which borrows the solver that `main` owns, so it is a
+local of `main` that `runCvc5` is lent; `progName` is a local of `runCvc5`
+(its other reader is the SIGSEGV handler); `progPath` is never read.
 
 **Not yet decided**, and code that depends on one waits:
 

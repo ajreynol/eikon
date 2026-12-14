@@ -87,9 +87,11 @@ impl istream for ifstream {
     }
 }
 
-/// `std::cin`.
+/// `std::cin`. It keeps `eofbit` and `failbit` apart, which the driver's
+/// interactive shell reads.
 #[allow(non_camel_case_types)]
 pub struct stdinstream {
+    d_eof: bool,
     d_fail: bool,
 }
 
@@ -100,6 +102,7 @@ impl istream for stdinstream {
         }
         let n = read_full(&mut std::io::stdin().lock(), s);
         if n < s.len() {
+            self.d_eof = true;
             self.d_fail = true;
         }
         n
@@ -115,9 +118,77 @@ impl istream for stdinstream {
     }
 }
 
+impl stdinstream {
+    /// `stringbuf sb; get(sb); sb.str()`: the characters up to the next line
+    /// break, which stays in the stream, or up to the end of the input. It
+    /// sets `eofbit` at the end of the input, and `failbit` if it read
+    /// nothing. Bytes that are not UTF-8 are replaced.
+    pub fn get_streambuf(&mut self) -> String {
+        use std::io::BufRead;
+        if !self.good() {
+            self.d_fail = true;
+            return String::new();
+        }
+        let mut line = Vec::new();
+        let mut input = std::io::stdin().lock();
+        loop {
+            let (n, done) = match input.fill_buf() {
+                Ok([]) => {
+                    self.d_eof = true;
+                    break;
+                }
+                Ok(buf) => match buf.iter().position(|&b| b == b'\n') {
+                    Some(i) => {
+                        line.extend_from_slice(&buf[..i]);
+                        (i, true)
+                    }
+                    None => {
+                        line.extend_from_slice(buf);
+                        (buf.len(), false)
+                    }
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (0, false),
+                Err(_) => {
+                    self.d_eof = true;
+                    break;
+                }
+            };
+            input.consume(n);
+            if done {
+                break;
+            }
+        }
+        if line.is_empty() {
+            self.d_fail = true;
+        }
+        String::from_utf8_lossy(&line).into_owned()
+    }
+
+    /// `eof()`
+    pub fn eof(&self) -> bool {
+        self.d_eof
+    }
+
+    /// `fail()`
+    pub fn fail(&self) -> bool {
+        self.d_fail
+    }
+
+    /// `good()`
+    pub fn good(&self) -> bool {
+        !self.d_eof && !self.d_fail
+    }
+
+    /// `clear()`
+    pub fn clear(&mut self) {
+        self.d_eof = false;
+        self.d_fail = false;
+    }
+}
+
 thread_local! {
     static s_cin: Rc<RefCell<stdinstream>> =
-        Rc::new(RefCell::new(stdinstream { d_fail: false }));
+        Rc::new(RefCell::new(stdinstream { d_eof: false, d_fail: false }));
 }
 
 /// `std::cin`, borrowed while it is read from.

@@ -15,13 +15,14 @@
 //! `detail::openIStream` and `cvc5_errno_failreason`. `d_nonowned` is the
 //! stream's description, which names the standard stream it is.
 //! `operator*`, `operator->`, `getPtr()` and the conversions to the stream
-//! are `star()`, which returns the standard stream (src/base/ostream.rs);
-//! `ManagedIn`'s waits for input streams, which only the parser needs.
+//! are `star()`, which returns the standard stream (src/base/ostream.rs,
+//! src/base/istream.rs).
 
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
+use crate::base::istream::{cin, stdinstream};
 use crate::base::ostream::{cerr, cout, stdstream};
 
 /// Implements memory management for streams, both input and output. It is
@@ -106,6 +107,13 @@ impl ManagedErr {
     /// `operator*()`: `std::cerr`, the only stream it has in safe mode.
     pub fn star(&self) -> Rc<RefCell<stdstream>> {
         cerr()
+    }
+}
+
+impl ManagedIn {
+    /// `operator*()`: `std::cin`, the only stream it has in safe mode.
+    pub fn star(&self) -> Rc<RefCell<stdinstream>> {
+        cin()
     }
 }
 

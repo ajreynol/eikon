@@ -1,9 +1,9 @@
 # The root package is cvc5's `cvc5` library. cvc5's other two build targets,
-# `cvc5parser` and `cvc5-bin`, are the packages in src/parser/ and, once it
-# is ported, src/main/ (docs/porting.md, "Where a cvc5 file is in eikon").
+# `cvc5parser` and `cvc5-bin`, are the packages in src/parser/ and src/main/
+# (docs/porting.md, "Where a cvc5 file is in eikon").
 [workspace]
 resolver = "3"
-members = ["src/parser"]
+members = ["src/main", "src/parser"]
 
 [workspace.package]
 version = "0.1.0"

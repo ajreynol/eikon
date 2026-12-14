@@ -138,7 +138,10 @@ impl SymbolManager {
     }
 
     /// Get the underlying implementation
-    pub(crate) fn toSymManager(&self) -> &Rc<SymManager> {
+    /// eikon: `pub` for its friends `main::CommandExecutor`,
+    /// `InteractiveShell` and `main::ExecutionContext`, in another package.
+    #[doc(hidden)]
+    pub fn toSymManager(&self) -> &Rc<SymManager> {
         &self.d_sm
     }
 }
@@ -418,7 +421,9 @@ impl<'a> InputParser<'a> {
 
     /// Set the input to the given concrete input string, without allocating a new
     /// parser.
-    fn setStringInputInternal(&self, input: &str, name: &str) {
+    /// eikon: `pub` for its friend `InteractiveShell`, in another package.
+    #[doc(hidden)]
+    pub fn setStringInputInternal(&self, input: &str, name: &str) {
         self.parser().setStringInput(input, name);
     }
 
