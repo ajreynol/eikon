@@ -3008,3 +3008,45 @@ operand, and no resolvent is removable.
 Read `ca[neg[j]]`, or pass `false`, since no clause in an occurrence list is
 removable. eikon reads `ca[neg[j]]` (src/prop/minisat/simp/simp_solver.rs,
 `eliminateVar`), which gives the same resolvents.
+
+## `--prop-proof-mode` changes nothing
+
+Run the pinned safe build with `--prop-proof-mode=proof`, and then with
+`--prop-proof-mode=sat-external-prove`, on
+
+```
+(set-logic QF_UF)
+(set-option :produce-proofs true)
+(declare-const x Bool)
+(declare-const y Bool)
+(declare-const z Bool)
+(assert (or x y z))
+(assert (or y (not z)))
+(assert (or z (not y)))
+(assert (or (not y) (not z)))
+(assert (not x))
+(check-sat)
+(get-proof)
+```
+
+Both print `unsat` and the same proof, byte for byte, with
+`--sat-solver=minisat` and with `--sat-solver=cadical`. Neither proof has
+a `SAT_EXTERNAL_PROVE` step, although the help of `sat-external-prove`
+promises "a proof containing a step that will be proven externally".
+
+Nothing in cvc5 reads `propProofMode`, a regular option, nor
+`satProofMinDimacs` (`--sat-proof-min-dimacs`, expert), whose help refers
+to that mode: a search of the source for the option names, the
+`PropProofMode` type and `prop-proof-mode` finds only the options file, a
+comment on `SatSolver::getProof`, and a regression,
+`issue13273-pop-check-proof-in-place.smt2`, which runs with and without
+`--prop-proof-mode=sat-external-prove` and so checks the same thing twice.
+[Options](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/proof_options.toml#L231-L253) · [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver.h#L166-L170) · [Regression](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/proofs/issue13273-pop-check-proof-in-place.smt2#L1-L2)
+
+**Suggested change**
+
+Either restore what the mode is meant to do, or remove both options (with
+the comment and the regression's second command line). Until then, a user
+who asks for an external SAT step is not told that the option is ignored.
+eikon keeps both options, so that the safe build's command line is
+accepted and refused as cvc5's is, and ignores them as cvc5 does.
