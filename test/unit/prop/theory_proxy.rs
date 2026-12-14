@@ -2,7 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::slice::from_ref;
 
+use eikon::expr::node_algorithm::hasSubterm;
 use eikon::expr::skolem_manager::SkolemManager;
+use eikon::include::cvc5::cvc5_types::modes::LearnedLitType::{
+    self, CONSTANT_PROP, INPUT, INTERNAL, PREPROCESS, SOLVABLE,
+};
 use eikon::options::decision_options::DecisionMode;
 use eikon::options::prop_options::PreRegisterMode;
 use eikon::proof::trust_node::TrustNode;
@@ -16,9 +20,16 @@ use eikon::prop::sat_solver_types::{
 use eikon::prop::skolem_def_manager::SkolemDefManager;
 use eikon::prop::theory_proxy::TheoryProxy;
 use eikon::smt::env::Env;
+use eikon::theory::arith::arith_rewriter::ArithRewriter;
+use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory_engine::TheoryEngine;
-use eikon::util::hash::HashMap;
+use eikon::theory::theory_id::{THEORY_ARITH, THEORY_BOOL, THEORY_BUILTIN, THEORY_UF};
+use eikon::theory::trust_substitutions::TrustSubstitutionMap;
+use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
+use eikon::util::hash::{HashMap, HashSet};
+use eikon::util::rational::Rational;
 use eikon::util::resource_manager::Resource;
 use eikon::{Kind, Node, NodeManager, TNode};
 
@@ -61,6 +72,22 @@ impl TheoryEngine for TheoryRecorder {
         self.events
             .borrow_mut()
             .push(TheoryEvent::Input(assertions.to_vec()));
+    }
+
+    /// Solve an equality for a variable that the other side does not
+    /// contain, as `TheoryUF::ppAssert` does.
+    fn solve(&self, tliteral: &TrustNode, substitutionOut: &TrustSubstitutionMap) -> bool {
+        let literal = tliteral.getNode();
+        if literal.getKind() != Kind::EQUAL {
+            return false;
+        }
+        for i in 0..2 {
+            if literal[i].isVar() && !hasSubterm(&literal[1 - i], &literal[i], None) {
+                substitutionOut.addSubstitution(&literal[i], &literal[1 - i], None);
+                return true;
+            }
+        }
+        false
     }
 
     fn assertFact(&self, literal: &TNode) {
@@ -116,10 +143,36 @@ struct Fixture {
 
 impl Fixture {
     fn new(nm: &NodeManager, mode: DecisionMode, preregister: PreRegisterMode) -> Self {
+        Self::newWith(nm, mode, preregister, false)
+    }
+
+    /// With `--produce-learned-literals`, which makes the zero-level learner.
+    fn newLearning(nm: &NodeManager, mode: DecisionMode) -> Self {
+        Self::newWith(nm, mode, PreRegisterMode::EAGER, true)
+    }
+
+    fn newWith(
+        nm: &NodeManager,
+        mode: DecisionMode,
+        preregister: PreRegisterMode,
+        produceLearnedLiterals: bool,
+    ) -> Self {
         let env = Env::new(nm, None);
         let options = env.getOptions();
         options.borrow_mut().write_decision().decisionMode = mode;
         options.borrow_mut().write_prop().preRegisterMode = preregister;
+        options.borrow_mut().write_smt().produceLearnedLiterals = produceLearnedLiterals;
+        if produceLearnedLiterals {
+            // The learner rewrites the literals it learns.
+            let rew = env.getRewriter();
+            rew.registerTheoryRewriter(
+                THEORY_BUILTIN,
+                Some(Rc::new(TheoryBuiltinRewriter::new(nm))),
+            );
+            rew.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
+            rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
+            rew.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(nm))));
+        }
         let sat = Rc::new(MinisatSatSolver::newWithEnv(&env));
         let backend: Rc<dyn SatSolver> = sat.clone();
         let recorder = Rc::new(TheoryRecorder::default());
@@ -155,6 +208,19 @@ impl Fixture {
         let mut stop = true;
         let lit = self.proxy.getNextDecisionRequest(&mut phase, &mut stop);
         (lit, phase, stop)
+    }
+
+    /// Enqueue a literal for the theories, as the SAT solver does when it
+    /// assigns it, at the current level of the SAT context.
+    fn enqueue(&self, atom: &Node, negated: bool) {
+        self.cnf.ensureLiteral(atom);
+        let lit = self.cnf.getLiteral(atom);
+        self.proxy
+            .enqueueTheoryLiteral(&if negated { !lit } else { lit });
+    }
+
+    fn learned(&self, ltype: LearnedLitType) -> HashSet<Node> {
+        HashSet::from_iter(self.proxy.getLearnedZeroLevelLiterals(ltype))
     }
 
     fn propagateFrom(&self, a: &Node, b: &Node) -> (SatLiteral, SatLiteral) {
@@ -753,4 +819,128 @@ fn mini_sat_notifies_the_theories_of_a_restart() {
     fixture.sat.resetTrail();
     assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
     assert_eq!(fixture.sat.modelValue(a), SAT_VALUE_FALSE);
+}
+
+#[test]
+fn theory_proxy_learns_and_types_the_literals_asserted_at_level_zero() {
+    let nm = NodeManager::new();
+    let fixture = Fixture::newLearning(&nm, DecisionMode::JUSTIFICATION);
+    let ctx = fixture.env.getContext();
+    let u = nm.mkSort();
+    let [x, y, z, v] = ["x", "y", "z", "v"].map(|name| NodeManager::mkDummySkolem(name, &u, None));
+    let f = NodeManager::mkDummySkolem("f", &nm.mkFunctionType(&u, &nm.integerType()), None);
+    let [p, q, r, w, t] = ["p", "q", "r", "w", "t"]
+        .map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let fv = nm.mkNode(Kind::APPLY_UF, (&f, &v));
+    let xy = x.eqNode(&y);
+    let yz = y.eqNode(&z);
+    let fv3 = fv.eqNode(&nm.mkConstInt(&Rational::from(3)));
+    let assertions = [
+        nm.mkNode(Kind::OR, (&xy, &p)),
+        q.clone(),
+        nm.mkNode(Kind::AND, (&r.notNode(), &nm.mkNode(Kind::OR, (&yz, &fv3)))),
+    ];
+    fixture
+        .proxy
+        .notifyInputFormulas(&assertions, &HashMap::default());
+    // The top-level literals, including the conjuncts of a top-level AND,
+    // are learned from preprocessing.
+    assert_eq!(
+        fixture.learned(PREPROCESS),
+        HashSet::from_iter([q.clone(), r.notNode()])
+    );
+
+    // An input atom is learned as such; solving it substitutes y for x.
+    fixture.enqueue(&xy, false);
+    // An internal atom that is solved for an input symbol, once x is y.
+    let xz = x.eqNode(&z);
+    fixture.enqueue(&xz, false);
+    // An internal atom that gives a constant to a term of the input.
+    let fv5 = fv.eqNode(&nm.mkConstInt(&Rational::from(5)));
+    fixture.enqueue(&fv5, false);
+    // Any other internal literal.
+    fixture.enqueue(&w, true);
+    // A literal that preprocessing learned is not learned again.
+    fixture.enqueue(&q, false);
+    fixture.proxy.theoryCheck(EFFORT_STANDARD);
+    assert_eq!(fixture.learned(INPUT), HashSet::from_iter([xy.clone()]));
+    assert_eq!(fixture.learned(SOLVABLE), HashSet::from_iter([xz]));
+    assert_eq!(fixture.learned(CONSTANT_PROP), HashSet::from_iter([fv5]));
+    assert_eq!(fixture.learned(INTERNAL), HashSet::from_iter([w.notNode()]));
+    assert_eq!(
+        fixture.learned(PREPROCESS),
+        HashSet::from_iter([q.clone(), r.notNode()])
+    );
+
+    // Nothing asserted after a decision is learned, until the search
+    // backtracks to level zero.
+    ctx.push();
+    fixture.enqueue(&p, false);
+    ctx.push();
+    fixture.enqueue(&t, false);
+    fixture.proxy.theoryCheck(EFFORT_STANDARD);
+    ctx.pop();
+    ctx.pop();
+    fixture.enqueue(&t, true);
+    fixture.proxy.theoryCheck(EFFORT_STANDARD);
+    assert_eq!(fixture.learned(INPUT), HashSet::from_iter([xy]));
+    assert_eq!(
+        fixture.learned(INTERNAL),
+        HashSet::from_iter([w.notNode(), t.notNode()])
+    );
+
+    assert_eq!(fixture.proxy.getLiteralType(&yz), INPUT);
+    let fresh = NodeManager::mkDummySkolem("s", &nm.booleanType(), None);
+    assert_eq!(fixture.proxy.getLiteralType(&fresh), INTERNAL);
+
+    let quiet = Fixture::new(&nm, DecisionMode::JUSTIFICATION, PreRegisterMode::EAGER);
+    quiet
+        .proxy
+        .notifyInputFormulas(&assertions, &HashMap::default());
+    assert!(quiet.learned(PREPROCESS).is_empty());
+    assert_eq!(quiet.proxy.getLiteralType(&yz), LearnedLitType::UNKNOWN);
+}
+
+#[test]
+fn mini_sat_learns_literals_propagated_at_level_zero_after_a_user_push() {
+    // cvc5 passes the SAT context level minus 1 as the decision level, and
+    // after a user push learns nothing ("The zero-level learner learns
+    // nothing after a user push", docs/cvc5-changes.md).
+    let nm = NodeManager::new();
+    let fixture = Fixture::newLearning(&nm, DecisionMode::JUSTIFICATION);
+    let user = fixture.env.getUserContext();
+    let ctx = fixture.env.getContext();
+    // The global push of `ContextManager::setup`, then a user push.
+    user.push();
+    ctx.push();
+    user.push();
+    fixture.sat.push();
+
+    let u = nm.mkSort();
+    let [x, y] = ["x", "y"].map(|name| NodeManager::mkDummySkolem(name, &u, None));
+    let [p, q] = ["p", "q"].map(|name| NodeManager::mkDummySkolem(name, &nm.booleanType(), None));
+    let xy = x.eqNode(&y);
+    let assertions = [
+        q.clone(),
+        nm.mkNode(Kind::OR, (&q.notNode(), &xy)),
+        nm.mkNode(Kind::OR, (&xy, &p)),
+    ];
+    fixture
+        .proxy
+        .notifyInputFormulas(&assertions, &HashMap::default());
+    for assertion in &assertions {
+        fixture.cnf.convertAndAssert(assertion, false, false);
+    }
+    assert_eq!(fixture.sat.solve(), SAT_VALUE_TRUE);
+    assert_eq!(fixture.learned(PREPROCESS), HashSet::from_iter([q]));
+    assert_eq!(fixture.learned(INPUT), HashSet::from_iter([xy]));
+
+    // What was learned in the user scope goes with it.
+    fixture.sat.resetTrail();
+    fixture.sat.pop();
+    user.pop();
+    assert!(fixture.learned(PREPROCESS).is_empty());
+    assert!(fixture.learned(INPUT).is_empty());
+    ctx.pop();
+    user.pop();
 }

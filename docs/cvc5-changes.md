@@ -1449,6 +1449,11 @@ equalities above and what they are rewritten to under the same values.
   `updateLemmas` and never read. The static `Solver::TCRef_Lazy` is defined
   and never used. eikon omits both.
   [`TCRef_Lazy`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L68) · [`theoryConflict`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L519) · [Writes](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1154) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L2137-L2139)
+- `ZeroLevelLearner::d_trackSimplifications` is set to true in the
+  constructor and never changed, so the six tests of it always pass the
+  same way. eikon keeps the flag, so that `computeLearnedLiteralType` reads
+  as cvc5's.
+  [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L60) · [Tests](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L247-L311)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -2847,23 +2852,38 @@ Run the pinned safe build with `--incremental` on
 ```
 
 It prints `sat` and `( (= x z) (= y z) (= x y) )`. With `(push 1)` before
-`(check-sat)`, which changes nothing else, it prints `sat` and `( )`.
+`(check-sat)`, which changes nothing else, it prints `sat` and `( )`. So
+does `(check-sat-assuming (true))` in place of `(check-sat)`, without the
+push.
 
 `TheoryProxy::enqueueTheoryLiteral` passes `context()->getLevel() - 1` as
 the decision level, with the comment "Decision level = SAT context level - 1
-due to global push()". A user push also pushes the SAT context, in
-`ContextManager::push` and in MiniSat's `Solver::push`. After any push, a
-literal asserted at decision level 0 arrives with a nonzero level.
+due to global push()". That global push is `ContextManager::push`, which
+pushes both the user context and the SAT context. In incremental mode, a
+user push, and a `check-sat-assuming`, go through
+`ContextManager::internalPush`: it pushes the user context, and
+`SmtSolver::pushPropContext` then reaches MiniSat's `Solver::push`, which
+pushes the SAT context too. After such a push, a literal asserted at
+decision level 0 arrives with a nonzero level.
 `ZeroLevelLearner::notifyAsserted` then sets `d_nonZeroAssert` and learns
 nothing more.
-[Level](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L385-L394) · [Learner](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L186-L198) · [User push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L122-L126) · [MiniSat push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1930-L1940)
+[Level](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L385-L394) · [Learner](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L186-L198) · [Global push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L122-L126) · [User push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L142-L154) · [Prop push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_solver.cpp#L231-L236) · [MiniSat push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1930-L1940)
 
 **Suggested change**
 
 Pass the SAT solver's decision level, or subtract the number of user pushes.
-eikon has not ported the zero-level learner yet. Its `enqueueTheoryLiteral`
-computes the level as cvc5 does, and it will follow the corrected level
-when the learner is ported.
+Every push of the user context comes with one push of the SAT context, so
+`context()->getLevel() - userContext()->getLevel()` is the decision level;
+`PropPfManager::notifyClauseInsertedAtLevel` relies on the same coupling
+([prop_proof_manager.cpp:536-545](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L536-L545)).
+
+eikon computes the level that way
+([src/prop/theory_proxy.rs](../src/prop/theory_proxy.rs),
+`enqueueTheoryLiteral`). The unit test
+`mini_sat_learns_literals_propagated_at_level_zero_after_a_user_push` in
+[test/unit/prop/theory_proxy.rs](../test/unit/prop/theory_proxy.rs)
+learns a literal that MiniSat propagates at level 0 after a user push. With
+cvc5's level, it learns nothing.
 
 ## Proof-producing clausification spends no resources
 

@@ -306,6 +306,13 @@ how the comparisons treat them:
 - A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
   keeps queued lemmas across a user pop"). No input is known to reach the
   difference in the safe build.
+- The theory proxy gives the zero-level learner a literal's decision level,
+  the SAT context's level minus the user context's ("The zero-level learner
+  learns nothing after a user push"). After a user push or a
+  `check-sat-assuming` in incremental mode, cvc5 learns nothing, so
+  `get-learned-literals` and `-o learned-lits` print less than eikon's. A
+  unit test learns a literal MiniSat propagates at level 0 after a user
+  push. No comparison runs whole solves yet.
 - `ProofNodeUpdater::preSimplify` merges the premise of a one-child
   `AND_INTRO` into an `AND_ELIM` only if it proves the same fact ("Pre-
   simplification loops on AND_ELIM over a one-child AND_INTRO"). cvc5 loops.
@@ -587,6 +594,9 @@ one found that does is recorded here:
   and others), that is the order of `addLocalAssertions`, and so of the
   next decisions: an asserted `(= (ite c1 x y) (ite c2 u v))` activates two
   definitions at once. Found by reading, not yet shown on an input.
+- `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
+  of a `CDHashSet`, so `get-learned-literals` can print them in another
+  order than cvc5. Found by reading; it changes no answer.
 
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 …) must match word for word.

@@ -1,7 +1,15 @@
 //! Partial port of src/prop/theory_proxy.{h,cpp}. Connects the CNF stream,
 //! decision engine and theory callbacks. Proof registration for propagation
-//! explanations, the `-o lemmas` output of an explained propagation,
-//! zero-level learning and preprocessing await their ports.
+//! explanations, the `-o lemmas` output of an explained propagation and
+//! preprocessing await their ports.
+//!
+//! eikon: safe mode leaves out the deep restart (`--deep-restart`), the
+//! partition generator (`--compute-partitions`) and lemma inprocessing
+//! (`--lemma-inprocess`), whose options are expert. So the zero-level
+//! learner is made only for `-o learned-lits` and
+//! `--produce-learned-literals`, and it never asks the search to stop:
+//! `d_stopSearch`, which only the learner sets, and
+//! `getLearnedZeroLevelLiteralsForRestart` are not ported.
 
 use std::cell::{Cell, OnceCell};
 use std::rc::{Rc, Weak};
@@ -9,6 +17,8 @@ use std::rc::{Rc, Weak};
 use crate::context::cdqueue::CDQueue;
 use crate::decision::decision_engine::{DecisionEngine, DecisionEngineEmpty};
 use crate::decision::justification_strategy::JustificationStrategy;
+use crate::include::cvc5::cvc5_types::modes::LearnedLitType;
+use crate::options::base_options::OutputTag;
 use crate::options::decision_options::DecisionMode;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::prop::cnf_stream::CnfStream;
@@ -17,6 +27,7 @@ use crate::prop::sat_solver::SatSolver;
 use crate::prop::sat_solver_types::{SatClause, SatLiteral};
 use crate::prop::skolem_def_manager::SkolemDefManager;
 use crate::prop::theory_preregistrar::TheoryPreregistrar;
+use crate::prop::zero_level_learner::ZeroLevelLearner;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::theory::Effort;
@@ -31,8 +42,11 @@ pub struct TheoryProxy {
     d_decisionEngine: OnceCell<Rc<dyn DecisionEngine>>,
     d_dmTrackActiveSkDefs: Cell<bool>,
     d_theoryEngine: Weak<dyn TheoryEngine>,
-    d_queue: CDQueue<Node>,
+    /// Queue of asserted facts and their decision level.
+    d_queue: CDQueue<(Node, i32)>,
     d_skdm: Weak<SkolemDefManager>,
+    /// The zero level learner
+    d_zll: Option<ZeroLevelLearner>,
     d_prr: Rc<TheoryPreregistrar>,
     d_activatedSkDefs: Cell<bool>,
 }
@@ -44,14 +58,22 @@ impl TheoryProxy {
         skdm: &Rc<SkolemDefManager>,
     ) -> Rc<Self> {
         let registrar: Rc<dyn Registrar> = theoryEngine.clone();
+        let base = EnvObj::new(env);
+        // The deep restart, partitions and lemma inprocessing, which also
+        // track the zero level, are expert.
+        let trackZeroLevel = base.isOutputOn(OutputTag::LEARNED_LITS)
+            || base.options().borrow().smt().produceLearnedLiterals;
+        let d_theoryEngine = Rc::downgrade(theoryEngine);
+        let d_zll = trackZeroLevel.then(|| ZeroLevelLearner::new(env, &d_theoryEngine));
         Rc::new(Self {
-            base: EnvObj::new(env),
+            base,
             d_cnfStream: OnceCell::new(),
             d_decisionEngine: OnceCell::new(),
             d_dmTrackActiveSkDefs: Cell::new(false),
-            d_theoryEngine: Rc::downgrade(theoryEngine),
+            d_theoryEngine,
             d_queue: CDQueue::new(&env.getContext(), None, None),
             d_skdm: Rc::downgrade(skdm),
+            d_zll,
             d_prr: TheoryPreregistrar::new(env, &registrar),
             d_activatedSkDefs: Cell::new(false),
         })
@@ -74,6 +96,12 @@ impl TheoryProxy {
         assert!(self.d_cnfStream.set(Rc::downgrade(cs)).is_ok());
     }
 
+    pub fn notifyTopLevelSubstitution(&self, lhs: &Node, rhs: &Node) {
+        if let Some(zll) = &self.d_zll {
+            zll.notifyTopLevelSubstitution(lhs, rhs);
+        }
+    }
+
     /// Notify the proxy before clausification can trigger preregistration lemmas.
     pub fn notifyInputFormulas(&self, assertions: &[Node], skolemMap: &HashMap<usize, Node>) {
         self.theoryEngine().notifyPreprocessedAssertions(assertions);
@@ -83,6 +111,11 @@ impl TheoryProxy {
                 self.notifySkolemDefinition(assertion, skolem);
             }
             self.notifyAssertion(assertion, skolem, false);
+        }
+        // the zero-level learner needs to be notified of the input
+        // assertions, to determine what is learnable
+        if let Some(zll) = &self.d_zll {
+            zll.notifyInputFormulas(assertions);
         }
     }
 
@@ -108,8 +141,11 @@ impl TheoryProxy {
         self.d_activatedSkDefs.set(false);
         let theoryEngine = self.theoryEngine();
         while !self.d_queue.empty() {
-            let assertion = self.d_queue.front().clone();
+            let (assertion, alevel) = self.d_queue.front().clone();
             self.d_queue.pop();
+            if let Some(zll) = &self.d_zll {
+                zll.notifyAsserted(&assertion, alevel);
+            }
             self.d_prr.notifyAsserted(&assertion);
             theoryEngine.assertFact(&assertion);
             if self.d_dmTrackActiveSkDefs.get() {
@@ -153,9 +189,16 @@ impl TheoryProxy {
     }
 
     pub fn enqueueTheoryLiteral(&self, lit: &SatLiteral) {
-        // Only the zero-level learner consumes the additional level in cvc5's queue.
-        let literal = self.getCnfStream().getNode(lit);
-        self.d_queue.push(&Node::from(&literal));
+        let literalNode = self.getCnfStream().getNode(lit);
+        Assert!(!literalNode.isNull());
+        // cvc5 takes the SAT context level minus 1 for the global push. A
+        // user push pushes the SAT context too, and each push of the user
+        // context comes with one of the SAT context, so the difference is
+        // the decision level ("The zero-level learner learns nothing after a
+        // user push", docs/cvc5-changes.md).
+        let alevel =
+            self.base.context().getLevel() as i32 - self.base.userContext().getLevel() as i32;
+        self.d_queue.push(&(Node::from(&literalNode), alevel));
     }
 
     pub fn getNextDecisionRequest(
@@ -186,8 +229,8 @@ impl TheoryProxy {
         self.theoryEngine().notifyRestart();
     }
 
-    /// cvc5 also stops when the zero-level learner, not yet ported, finds
-    /// that the search should stop.
+    /// cvc5 also stops when the zero-level learner requests a deep restart,
+    /// which safe mode never does.
     pub fn isDecisionEngineDone(&self) -> bool {
         self.getDecisionEngine().isDone()
     }
@@ -211,6 +254,20 @@ impl TheoryProxy {
 
     pub fn notifyBacktrack(&self) {
         self.d_prr.notifyBacktrack();
+    }
+
+    pub fn getLearnedZeroLevelLiterals(&self, ltype: LearnedLitType) -> Vec<Node> {
+        if let Some(zll) = &self.d_zll {
+            return zll.getLearnedZeroLevelLiterals(ltype);
+        }
+        Vec::new()
+    }
+
+    pub fn getLiteralType(&self, lit: &Node) -> LearnedLitType {
+        if let Some(zll) = &self.d_zll {
+            return zll.computeLearnedLiteralType(lit);
+        }
+        LearnedLitType::UNKNOWN
     }
 
     pub fn getDecisionEngine(&self) -> &Rc<dyn DecisionEngine> {

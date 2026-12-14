@@ -12,12 +12,12 @@
 //! and hasFreeVar, used by the builtin and UF rewriters; hasSubtermKind(s)
 //! (with hasSubtermKinds_visited), used by arithmetic string entailment;
 //! getSubtermsKind(s), used by theory/quantifiers/term_util; hasClosure and
-//! hasBoundVar(n, fvs) (hasBoundVar_fvs), used by quantifier rewriting.
+//! hasBoundVar(n, fvs) (hasBoundVar_fvs), used by quantifier rewriting;
+//! isBooleanConnective, used by the zero-level learner.
 //! Not yet ported: the other functions (`hasSubtermMulti`,
 //! `hasFreeOrShadowedVar`,
 //! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getKindSubterms`, `getOperatorsMap`, `getTypes`, `match`,
-//! `getConversionConditions`, `isBooleanConnective`,
-//! `hasAbstractSubterm`).
+//! `getConversionConditions`, `hasAbstractSubterm`).
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
@@ -479,6 +479,18 @@ pub fn getComponentTypes(t: &TypeNode, types: &mut HashSet<TypeNode>) {
             }
         }
     }
+}
+
+/// Is the top symbol of cur a Boolean connective?
+pub fn isBooleanConnective(cur: &TNode) -> bool {
+    let k = cur.getKind();
+    k == Kind::NOT
+        || k == Kind::IMPLIES
+        || k == Kind::AND
+        || k == Kind::OR
+        || (k == Kind::ITE && cur.getType(None).isBoolean())
+        || k == Kind::XOR
+        || (k == Kind::EQUAL && cur[0].getType(None).isBoolean())
 }
 
 /// Whether a non-negated Boolean formula is treated as an atom by the

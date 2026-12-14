@@ -1,9 +1,10 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: clause insertion,
 //! watched propagation, conflict learning, CDCL(T) search with theory checks,
 //! propagations and lemmas, and user scopes. Not yet ported: SAT proofs,
-//! clause levels for unsat cores without proofs (assertionLevelOnly), the
-//! notification of learned clauses to plugins, and the zero-level learner's
-//! request to stop. A unit clause added outside search propagates only on
+//! clause levels for unsat cores without proofs (assertionLevelOnly) and the
+//! notification of learned clauses to plugins. (The zero-level learner asks
+//! the search to stop only for a deep restart, which safe mode leaves out.)
+//! A unit clause added outside search propagates only on
 //! the clauses: cvc5 calls `propagate(CHECK_WITHOUT_THEORY)`, which first adds
 //! the lemmas a stopped search left queued. eikon adds those at the next
 //! search, so the two differ only after an interrupted check.
