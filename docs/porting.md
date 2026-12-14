@@ -17,6 +17,20 @@ as [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 The current reference is cvc5 1.5.0, released on 2026-12-09 at
 [`2a078f06`](https://github.com/cvc5/cvc5/tree/2a078f06930b52bdfaa46e31d8443504b2a98c63).
 
+**pathos is pinned the same way.** scripts/deps.lock also pins
+[pathos](https://github.com/daniel-larraz/pathos), whose verified checker
+gives eikon's `unsat` ("The rule for `unsat`"), at `main` (decided by the
+maintainer, 2026-12-14: the latest `main` when the pin moves), now
+[`3782c7fc`](https://github.com/daniel-larraz/pathos/tree/3782c7fca75e6bf50e72963061a2d3d76321fffa)
+of 2026-12-11. [scripts/fetch-pathos](../scripts/fetch-pathos) restores it
+into `deps/pathos`, before eikon is built: Cargo.toml takes the checker,
+the crate `pathos-compiled-checker`, from `deps/pathos/generated/cpc-checker`,
+by path rather than from git, because pathos's repository has a second
+package of that name (CpcMini's checker). fetch-pathos also builds the
+`pathos` binary, which [scripts/check-pathos](../scripts/check-pathos) uses
+to cross-check a proof's CPC text. check-pin checks that `deps/pathos` is at
+the pin. Never edit `deps/pathos`.
+
 **What is wrong in cvc5 is written down for cvc5.** Porting cvc5 file by file
 is a close reading of it, and it finds things that are wrong: a bug, a check
 that lets through what safe mode means to exclude, a message that suggests
@@ -1846,8 +1860,10 @@ multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
 `either`. None binds C or C++. Accepted by the maintainer for now
 (2026-12-09), on the terms pathos accepted it, which uses malachite in the
 same way: eikon requires exactly the version pathos requires (`=0.14.0` of
-the three crates, as pathos at `b0c45276`), and its `Cargo.lock` holds the
-same twelve crates as pathos's, at the same versions and checksums. So a
+the three crates, as pathos at `b0c45276` and at the pin, `3782c7fc`), and
+its `Cargo.lock` holds the same twelve crates as the lockfile of pathos's
+checker, at the same versions and checksums (checked again at the pin;
+pathos's checker, now a dependency, brings no other crate). So a
 binary that links pathos has one malachite, and pathos's account of its
 `unsafe` code,
 [Pathos's dependency account](https://github.com/daniel-larraz/pathos/blob/b0c45276fd7c916f06e7b67978bc57ea99dbd846/docs/dependencies.md),
@@ -2829,7 +2845,8 @@ Open, each to be settled before eikon first answers `unsat`:
   argument inside one module;
 - what eikon answers when pathos does not return `correct` (cvc5 with
   `--check-proofs` fails with an internal error);
-- the pathos pin and CPC compatibility across safe mode. A smoke check with
+- CPC compatibility across safe mode (the pin is settled: "The reference",
+  above). A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5
   safe build with MiniSat: a Boolean resolution proof, UF congruence, and a
   UF conflict explained by theory propagation. The pathos CPC front end

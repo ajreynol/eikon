@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Check an eikon proof through a local Pathos checkout and its CPC reader."""
+"""Check an eikon proof through Pathos's structured API and its CPC reader.
+
+The checkout defaults to deps/pathos, at the commit scripts/deps.lock pins
+(scripts/fetch-pathos restores it and builds the pathos binary)."""
 
 import argparse
 import json
@@ -29,9 +32,10 @@ def registry_packages(lockfile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path, help="Pathos checkout with a built release CLI")
-    args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
+    parser.add_argument("checkout", type=Path, nargs="?", default=root / "deps/pathos",
+                        help="Pathos checkout with a built release CLI (default: deps/pathos)")
+    args = parser.parse_args()
     pathos = args.checkout.resolve()
     checker = pathos / "generated/cpc-checker"
     cli = pathos / "target/release/pathos"

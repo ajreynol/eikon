@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# fetch-pathos -- restore deps/pathos at the commit in scripts/deps.lock, and
+# build the pathos binary, deps/pathos/target/release/pathos, as
+# scripts/deps.json says. scripts/check-pathos uses it to cross-check the CPC
+# text of a proof. eikon's build does not need this checkout: Cargo fetches
+# pathos's checker at the same commit (Cargo.toml).
+#
+#   scripts/fetch-pathos            fetch if needed, then build
+#   scripts/fetch-pathos --source   fetch only
+#
+# JOBS sets the build's parallelism. Never edit deps/pathos.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+field() {
+  python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["pathos"][sys.argv[2]])' \
+    "$ROOT/scripts/$1" "$2"
+}
+REPO=$(field deps.json repo)
+COMMIT=$(field deps.lock commit)
+DIR="$ROOT/$(field deps.json checkout)"
+
+if [ ! -d "$DIR/.git" ]; then
+  mkdir -p "$DIR"
+  git -C "$DIR" init -q
+  git -C "$DIR" remote add origin "$REPO"
+fi
+if [ "$(git -C "$DIR" rev-parse -q --verify HEAD || true)" != "$COMMIT" ]; then
+  git -C "$DIR" fetch -q --depth 1 origin "$COMMIT"
+  git -C "$DIR" checkout -q --detach FETCH_HEAD
+fi
+if [ "$(git -C "$DIR" rev-parse HEAD)" != "$COMMIT" ]; then
+  echo "fetch-pathos: $DIR is not at $COMMIT" >&2
+  exit 1
+fi
+if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+  echo "fetch-pathos: $DIR has local changes; it must be the pinned source" >&2
+  exit 1
+fi
+echo "fetch-pathos: source at $COMMIT in $DIR"
+[ "${1:-}" = --source ] && exit 0
+
+JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
+cargo build --release --locked -j "$JOBS" --manifest-path "$DIR/Cargo.toml" -p pathos
+echo "fetch-pathos: built $DIR/target/release/pathos"

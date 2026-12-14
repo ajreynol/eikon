@@ -13,7 +13,10 @@ with it:
   links    every revision-specific GitHub link into cvc5 names the pinned
            commit, and docs/porting.md gives the commit link and date;
   headers  every cvc5 file that the first comment of an eikon file names as
-           ported ("Port of src/expr/node.{h,cpp}") exists at the commit.
+           ported ("Port of src/expr/node.{h,cpp}") exists at the commit;
+  pathos   deps/pathos, from which Cargo.toml takes pathos's checker, is
+           checked out at the commit that scripts/deps.lock pins for pathos
+           (scripts/fetch-pathos restores it).
 
 Usage: scripts/check-pin [--reference]
 
@@ -49,6 +52,34 @@ def pin():
     with open(os.path.join(ROOT, "scripts", "deps.lock")) as f:
         lock = json.load(f)["cvc5"]
     return lock["commit"], lock["date"]
+
+
+def pathos_pin():
+    """The commit that scripts/deps.lock pins for pathos."""
+    with open(os.path.join(ROOT, "scripts", "deps.lock")) as f:
+        return json.load(f)["pathos"]["commit"]
+
+
+def check_pathos():
+    commit = pathos_pin()
+    problems = []
+    manifest = read("Cargo.toml") or ""
+    if not re.search(r'^pathos-compiled-checker = \{ path = "deps/pathos/generated/cpc-checker" \}$',
+                     manifest, re.M):
+        problems.append("Cargo.toml does not take pathos-compiled-checker from deps/pathos")
+    checkout = os.path.join(ROOT, "deps", "pathos")
+    if not os.path.isdir(os.path.join(checkout, ".git")):
+        problems.append("deps/pathos is missing; run scripts/fetch-pathos")
+    else:
+        r = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True)
+        if r.stdout.strip() != commit:
+            problems.append(f"deps/pathos is at {r.stdout.strip() or 'nothing'}, not at the pathos "
+                            f"pin {commit}; run scripts/fetch-pathos")
+        r = subprocess.run(["git", "-C", checkout, "status", "--porcelain", "--untracked-files=no"],
+                           capture_output=True, text=True)
+        if r.stdout.strip():
+            problems.append("deps/pathos has local changes; it must be the pinned source")
+    return problems
 
 
 def git(*args):
@@ -195,12 +226,13 @@ def main():
         problems += check_links(commit, date)
         if not check_source(commit):
             problems += check_headers()
+        problems += check_pathos()
     for p in problems:
         print(f"check-pin: {p}", file=sys.stderr)
     if problems:
         sys.exit(1)
     what = "deps/cvc5 and its build" if reference_only else \
-        "deps/cvc5, its build, the links into cvc5 and the files' headers"
+        "deps/cvc5, its build, the links into cvc5, the files' headers and pathos's pin"
     print(f"check-pin: {what} agree with the pin, cvc5 {commit[:8]} of {date}")
 
 

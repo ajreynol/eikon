@@ -1,9 +1,10 @@
 {
   "_comment": [
-    "What eikon fetches into deps/, and why. scripts/fetch-cvc5 restores it at",
-    "the commit in deps.lock and builds it. deps/ is never committed. Changing",
-    "this file or deps.lock changes what eikon is held to, so neither changes",
-    "without the maintainer: see docs/porting.md, \"The reference\"."
+    "What eikon fetches into deps/, and why. scripts/fetch-cvc5 and",
+    "scripts/fetch-pathos restore it at the commits in deps.lock and build it.",
+    "deps/ is never committed. Changing this file or deps.lock changes what",
+    "eikon is held to, so neither changes without the maintainer: see",
+    "docs/porting.md, \"The reference\" and \"The rule for `unsat`\"."
   ],
   "cvc5": {
     "repo": "https://github.com/cvc5/cvc5",
@@ -11,5 +12,11 @@
     "checkout": "deps/cvc5",
     "why": "the ground truth: eikon ports this source, and is compared with the binary of its safe build (configure.sh safe), which defines CVC5_SAFE_MODE and so runs with --safe-mode=safe by default",
     "configure": "safe --auto-download"
+  },
+  "pathos": {
+    "repo": "https://github.com/daniel-larraz/pathos",
+    "ref": "main",
+    "checkout": "deps/pathos",
+    "why": "the verified checker for CPC: eikon answers unsat only when its compiled checker (generated/cpc-checker, the crate pathos-compiled-checker, a Cargo dependency at the same commit) returns correct; the pathos binary, built from this checkout, cross-checks the CPC text of a proof"
   }
 }

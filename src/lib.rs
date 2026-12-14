@@ -26,6 +26,11 @@ pub mod smt;
 pub mod theory;
 pub mod util;
 
+// pathos's verified checker, which is to give eikon's `unsat` (docs/porting.md,
+// "The rule for `unsat`"); not yet called, as the proof manager is not yet
+// ported.
+use pathos_compiled_checker as _;
+
 pub use crate::expr::array_store_all::{ArrayStoreAll, ArrayStoreAllHashFunction};
 pub use crate::expr::ascription_type::{AscriptionType, AscriptionTypeHashFunction};
 pub use crate::expr::cardinality_constraint::{

@@ -43,9 +43,12 @@ jobs:
         with:
           path: |
             deps/cvc5
+            deps/pathos
             target
           key: daily-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.image }}-${{ hashFiles('scripts/deps.lock', 'scripts/deps.json', 'Cargo.lock', 'rust-toolchain.toml') }}
       - name: Build pinned cvc5 safe reference
         run: scripts/fetch-cvc5
+      - name: Fetch pinned pathos
+        run: scripts/fetch-pathos --source
       - name: Run daily validation
         run: scripts/check-daily

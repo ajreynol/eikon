@@ -51,6 +51,9 @@ reviewed informally; it is not a required check before each commit or merge.
   Add new comparison modes to this daily plan when introducing them.
 - `scripts/fetch-cvc5`: restore and build the pinned safe reference;
   `--source` fetches only. Never edit `deps/cvc5`.
+- `scripts/fetch-pathos`: restore pinned pathos into `deps/pathos`, which the
+  build needs (Cargo takes its checker from there), and build its binary;
+  `--source` fetches only. Never edit `deps/pathos`.
 - `scripts/check-pin`: check the reference, its build, source links and port
   headers. Comparison scripts check the reference themselves.
 - `scripts/pin-diff <commit>`: read-only report of what moving the pin touches.

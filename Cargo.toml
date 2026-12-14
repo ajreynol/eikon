@@ -4,6 +4,9 @@
 [workspace]
 resolver = "3"
 members = ["src/main", "src/parser"]
+# What scripts/fetch-cvc5 and scripts/fetch-pathos check out (pathos's
+# checker, a dependency, is a workspace of its own).
+exclude = ["deps"]
 
 [workspace.package]
 version = "0.1.0"
@@ -63,7 +66,22 @@ path = "test/unit/main.rs"
 [lints]
 workspace = true
 
+# As in pathos's own Cargo.toml: pathos's checker is built with overflow
+# checks in release builds too, as the Lean program that pathos's proofs are
+# about fails where Rust would wrap. Profiles are read only here, at the
+# workspace's root.
+[profile.release.package.pathos-compiled-checker]
+overflow-checks = true
+
 [dependencies]
+# pathos's verified checker for CPC (the crate pathos-compiled-checker), from
+# the checkout of pathos at the commit that scripts/deps.lock pins
+# (scripts/fetch-pathos): eikon answers `unsat` only when it returns
+# `correct` (docs/porting.md, "The rule for `unsat`"). A path, not a git
+# dependency, because pathos's repository has two packages of this name (the
+# checker of CpcMini is the other), between which Cargo would choose.
+# Changed only with the maintainer, with the pin.
+pathos-compiled-checker = { path = "deps/pathos/generated/cpc-checker" }
 # Exactly the version pathos requires, so that one malachite is linked and
 # pathos's account of its unsafe code holds (docs/porting.md,
 # "Arbitrary-precision numbers"). Changed only with the maintainer.
