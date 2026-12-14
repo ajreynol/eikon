@@ -645,7 +645,11 @@ impl ProofCircuitPropagatorForward {
         }
         let children: Vec<Node> = self.d_parent.begin().map(Node::from).collect();
         self.mkCResolution(
-            self.mkProof(ProofRule::CNF_OR_POS, &[], &[self.d_parent.clone()]),
+            self.mkProof(
+                ProofRule::CNF_OR_POS,
+                &[],
+                std::slice::from_ref(&self.d_parent),
+            ),
             &children,
             true,
         )
@@ -664,7 +668,7 @@ impl ProofCircuitPropagatorForward {
                     ProofRule::CNF_ITE_POS1
                 },
                 &[],
-                &[self.d_parent.clone()],
+                std::slice::from_ref(&self.d_parent),
             ),
             &[Node::from(&self.d_parent[0]), Node::from(&self.d_parent[1])],
             &[false, !x],
@@ -684,7 +688,7 @@ impl ProofCircuitPropagatorForward {
                     ProofRule::CNF_ITE_POS2
                 },
                 &[],
-                &[self.d_parent.clone()],
+                std::slice::from_ref(&self.d_parent),
             ),
             &[Node::from(&self.d_parent[0]), Node::from(&self.d_parent[2])],
             &[true, !y],
@@ -708,7 +712,7 @@ impl ProofCircuitPropagatorForward {
             ProofRule::CNF_EQUIV_POS2
         };
         self.mkCResolution_pols(
-            self.mkProof(rule, &[], &[self.d_parent.clone()]),
+            self.mkProof(rule, &[], std::slice::from_ref(&self.d_parent)),
             &[Node::from(&self.d_parent[0]), Node::from(&self.d_parent[1])],
             &[!x, !y],
         )
@@ -721,20 +725,32 @@ impl ProofCircuitPropagatorForward {
         }
         if !premise {
             return self.mkResolution(
-                self.mkProof(ProofRule::CNF_IMPLIES_NEG1, &[], &[self.d_parent.clone()]),
+                self.mkProof(
+                    ProofRule::CNF_IMPLIES_NEG1,
+                    &[],
+                    std::slice::from_ref(&self.d_parent),
+                ),
                 &Node::from(&self.d_parent[0]),
                 true,
             );
         }
         if conclusion {
             return self.mkResolution(
-                self.mkProof(ProofRule::CNF_IMPLIES_NEG2, &[], &[self.d_parent.clone()]),
+                self.mkProof(
+                    ProofRule::CNF_IMPLIES_NEG2,
+                    &[],
+                    std::slice::from_ref(&self.d_parent),
+                ),
                 &Node::from(&self.d_parent[1]),
                 false,
             );
         }
         self.mkCResolution_pols(
-            self.mkProof(ProofRule::CNF_IMPLIES_POS, &[], &[self.d_parent.clone()]),
+            self.mkProof(
+                ProofRule::CNF_IMPLIES_POS,
+                &[],
+                std::slice::from_ref(&self.d_parent),
+            ),
             &[Node::from(&self.d_parent[0]), Node::from(&self.d_parent[1])],
             &[false, true],
         )
@@ -756,7 +772,7 @@ impl ProofCircuitPropagatorForward {
             (ProofRule::CNF_XOR_POS1, [true, true])
         };
         self.mkCResolution_pols(
-            self.mkProof(rule, &[], &[self.d_parent.clone()]),
+            self.mkProof(rule, &[], std::slice::from_ref(&self.d_parent)),
             &[Node::from(&self.d_parent[0]), Node::from(&self.d_parent[1])],
             &polarity,
         )

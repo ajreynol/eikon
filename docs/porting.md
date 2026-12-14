@@ -2448,6 +2448,17 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   constructor returns. The value is the same, as the theory never changes
   its output channel (decided by Claude, 2026-12-14;
   [src/theory/theory_inference_manager.rs](../src/theory/theory_inference_manager.rs)).
+- **SetDefaults changes a copy of the options.** cvc5's
+  `SolverEngine::finishInit` passes `SetDefaults::setDefaults` the
+  environment's own options, which SetDefaults also reads through the
+  environment while it changes them (`options().base.safeMode`, the output
+  tags, the verbosity). In eikon the environment's options are in a
+  `RefCell`, which cannot be borrowed for writing and reading at once. So
+  the caller copies them (`Options::copyValues`), SetDefaults changes the
+  copy, and the caller copies it back. What SetDefaults reads through the
+  environment it never changes, so it reads the same values as cvc5's
+  (decided by Claude, 2026-12-14;
+  [src/smt/set_defaults.rs](../src/smt/set_defaults.rs)).
 
 **Mutual references** (decided by an agent with the maintainer's leave,
 2026-12-12; [src/base/pointer.rs](../src/base/pointer.rs)). The solver's
