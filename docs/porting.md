@@ -659,6 +659,12 @@ how the comparisons treat them:
   negation there ("A failed nested quantifier elimination negates the
   formula"). It takes a nested query that fails, as under a per-query
   limit; no regression shows it.
+- With proofs, `get-instantiations` and `--dump-instantiations` after an
+  `unsat` list the skolemizations of the refutation, as cvc5 lists them
+  without proofs, where cvc5 with proofs lists none ("Instantiations dumped
+  from a proof leave out the skolemizations"). regress1/quantifiers/
+  dump-inst.smt2 and dump-inst-i.smt2 show it with proofs checked, and
+  compare-regress expects the difference.
 - `get-qe` and `get-qe-disjunct` count as queries: without
   `--incremental`, eikon refuses them after a query and refuses any query
   after them, as it refuses a second `check-sat`, where cvc5 answers, under
@@ -2070,6 +2076,12 @@ proofs checked as without them; without `-i` it refuses their second
 query, and a nested elimination that fails differs (both above, "What
 must match"). Inputs in nonlinear integer arithmetic stop at the SyGuS
 term database.
+With the instantiation lists (2026-12-15: `theory/quantifiers/
+instantiation_list`, `toStream` of its lists in `printer/printer`,
+`UnsatCoreManager::getRelevantQuantTermVectors`, and SolverEngine's
+`printInstantiations` and the methods that ask the quantifiers engine),
+the four regressions that dump or print instantiations give cvc5's
+output; with proofs checked, two of them differ as expected (above).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

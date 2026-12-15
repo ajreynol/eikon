@@ -4,13 +4,14 @@
 //!
 //! eikon: `getRelevantQuantTermVectors`, which reads the instantiations and
 //! skolemizations of a refutation (for `get-instantiations` and
-//! `--dump-instantiations`), waits for the quantifiers theory, whose
-//! `InstantiationList` and `Skolemize` it fills; SolverEngine's method of
-//! that name, which calls it, waits likewise. cvc5's never reports a
-//! skolemization; eikon's will, as docs/cvc5-changes.md suggests
-//! ("Instantiations dumped from a proof leave out the skolemizations").
+//! `--dump-instantiations`), reports the skolemizations, which cvc5's never
+//! does, as docs/cvc5-changes.md suggests ("Instantiations dumped from a
+//! proof leave out the skolemizations"). Its parameter `getDebugInfo`, true
+//! only with `--dump-instantiations-debug`, which is expert, so safe mode
+//! never sets it, is left out, with the inference ids and proof arguments
+//! it reads (docs/porting.md, "Safe mode decides the scope").
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::base::ostream::{endl, stringstream};
@@ -18,7 +19,7 @@ use crate::options::base_options::OutputTag;
 use crate::printer::printer::Printer;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_generator::CDPOverwrite;
-use crate::proof::proof_node::Pf;
+use crate::proof::proof_node::{Pf, ProofNode};
 use crate::proof::proof_node_algorithm as expr;
 use crate::smt::assertions::Assertions;
 use crate::smt::env::Env;
@@ -27,10 +28,12 @@ use crate::smt::print_benchmark::PrintBenchmark;
 use crate::smt::proof_manager::{PfManager, ProofScopeMode};
 use crate::smt::set_defaults::SetDefaults;
 use crate::smt::smt_solver::SmtSolver;
+use crate::theory::quantifiers::instantiation_list::{InstantiationList, InstantiationVec};
+use crate::theory::quantifiers::skolemize::Skolemize;
 use crate::theory::smt_engine_subsolver::{assertToSubsolver, initializeSubsolver_env};
 use crate::util::hash::HashSet;
 use crate::util::result::Status;
-use crate::{Assert, Node, ProofRule, stream};
+use crate::{Assert, Kind, Node, ProofRule, stream};
 
 /// This class is responsible for managing the proof output of SolverEngine, as
 /// well as setting up the global proof checker and proof node manager.
@@ -200,6 +203,64 @@ impl UnsatCoreManager {
             stream!(out, ";; unsat core", endl);
             stream!(out, ss.str());
             stream!(out, ";; end unsat core", endl);
+        }
+    }
+
+    /// Get relevant quantifier term vectors. Should be called only when in
+    /// UNSAT mode. This returns the instantiations and skolemizations used in
+    /// the refutation, as given by the proof of the prop engine.
+    ///
+    /// @param insts The instantiations of each quantified formula used in the
+    /// refutation
+    /// @param sks The skolems of each quantified formula skolemized in the
+    /// refutation
+    pub fn getRelevantQuantTermVectors(
+        &self,
+        insts: &mut BTreeMap<Node, InstantiationList>,
+        sks: &mut BTreeMap<Node, Vec<Node>>,
+    ) {
+        // note that we don't have to connect the SAT proof to the input
+        // assertions, and preprocessing proofs don't impact what
+        // instantiations are used
+        let pe = self.d_slv.getPropEngine();
+        let pfn = pe
+            .getProof(None)
+            .expect("the prop engine has a proof after unsat");
+        let mut visited: HashSet<*const ProofNode> = HashSet::default();
+        let mut visit: Vec<Pf> = vec![pfn];
+        while let Some(cur) = visit.pop() {
+            if !visited.insert(Rc::as_ptr(&cur)) {
+                continue;
+            }
+            let cs = cur.getChildren();
+            let r = cur.getRule();
+            if r == ProofRule::INSTANTIATE {
+                let tlist = cur.getArguments()[0].clone();
+                Assert!(cs.len() == 1);
+                let q = cs[0].getResult();
+                let instTerms: Vec<Node> = tlist.begin().map(Node::from).collect();
+                Assert!(instTerms.len() == q[0].getNumChildren());
+                // the instantiation is a prefix of the arguments up to the
+                // number of variables
+                let ilq = insts.entry(q.clone()).or_insert_with(|| {
+                    let mut ilq = InstantiationList::default();
+                    ilq.initialize(&q);
+                    ilq
+                });
+                ilq.d_inst.push(InstantiationVec::new(&instTerms));
+            } else if r == ProofRule::SKOLEMIZE {
+                // eikon: cvc5 tests `q.getKind() == Kind::NOT && q.getKind()
+                // == Kind::FORALL`, which is never true, and then whether q is
+                // an EXISTS, which the premise of SKOLEMIZE never is, so it
+                // reports no skolemization (docs/cvc5-changes.md,
+                // "Instantiations dumped from a proof leave out the
+                // skolemizations").
+                let q = cs[0].getResult();
+                Assert!(q.getKind() == Kind::NOT && q[0].getKind() == Kind::FORALL);
+                let fq = Node::from(&q[0]);
+                sks.insert(fq.clone(), Skolemize::getSkolemConstants(&fq));
+            }
+            visit.extend(cs);
         }
     }
 

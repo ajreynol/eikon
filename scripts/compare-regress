@@ -71,6 +71,14 @@ EXPECTED = {
         "a second get-qe without --incremental is refused, as a second "
         "check-sat is (cvc5-changes.md, \"A get-qe query stays asserted "
         "without `--incremental`\")",
+    "regress1/quantifiers/dump-inst.smt2":
+        "with proofs, eikon dumps the skolemizations, as cvc5 does without "
+        "them (cvc5-changes.md, \"Instantiations dumped from a proof leave "
+        "out the skolemizations\")",
+    "regress1/quantifiers/dump-inst-i.smt2":
+        "with proofs, eikon dumps the skolemizations, as cvc5 does without "
+        "them (cvc5-changes.md, \"Instantiations dumped from a proof leave "
+        "out the skolemizations\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "

@@ -7634,9 +7634,9 @@ impl Solver {
                 "cannot get instantiations unless after a UNSAT, SAT or UNKNOWN ",
                 "response."
             );
-            // eikon: waits for SolverEngine::printInstantiations
-            // (src/smt/solver_engine.rs).
-            Unimplemented!("Solver::getInstantiations waits for SolverEngine::printInstantiations")
+            let mut ss = internal::base::ostream::stringstream::new();
+            self.slv().printInstantiations(&mut ss);
+            ss.str()
         })
     }
 

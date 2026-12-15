@@ -18,6 +18,7 @@ pub mod inst_match_trie;
 pub mod inst_strategy_enumerative;
 pub mod inst_strategy_pool;
 pub mod instantiate;
+pub mod instantiation_list;
 pub mod master_eq_notify;
 pub mod proof_checker;
 pub mod quant_bound_inference;

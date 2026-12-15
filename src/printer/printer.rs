@@ -15,11 +15,14 @@
 //! Not ported: the printers of the commands that safe mode rejects
 //! (`toStreamCmdDeclarePool`, `toStreamCmdDeclareOracleFun`, both
 //! `toStreamCmdDefineFunctionRec`, `toStreamCmdDeclareHeap`; docs/porting.md,
-//! "Safe mode decides the scope"). Not yet ported: `toStream` of an
-//! `InstantiationList` and a `SkolemList`, which wait for those classes (and
-//! `theory::InferenceId`). `toStream` of a `smt::Model` is `toStream_model`
-//! and of an `UnsatCore` `toStream_core`; the body of the first, which the
-//! printers' overrides call, is the function `Printer_toStream_model`.
+//! "Safe mode decides the scope"), and in `toStream` of an
+//! `InstantiationList`, the `:source` of an instantiation, which only
+//! `--dump-instantiations-debug` sets, and safe mode refuses that expert
+//! option. `toStream` of a `smt::Model` is `toStream_model`, of an
+//! `UnsatCore` `toStream_core`, of an `InstantiationList`
+//! `toStream_instantiationList` and of a `SkolemList`
+//! `toStream_skolemList`; the body of the first, which the printers'
+//! overrides call, is the function `Printer_toStream_model`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -36,6 +39,7 @@ use crate::printer::let_binding::LetBinding;
 use crate::printer::smt2::smt2_printer::Smt2Printer;
 use crate::proof::unsat_core::UnsatCore;
 use crate::smt::model::Model;
+use crate::theory::quantifiers::instantiation_list::{InstantiationList, SkolemList};
 use crate::theory::uf::function_const::FunctionConst;
 use crate::{Assert, Unhandled, stream};
 
@@ -88,6 +92,32 @@ pub trait Printer {
             stream!(out, endl);
         }
     } /* Printer::toStream(UnsatCore) */
+
+    /// Write an instantiation list out to a stream with this Printer.
+    fn toStream_instantiationList(&self, out: &mut dyn ostream, is: &InstantiationList) {
+        stream!(out, "(instantiations ", &is.d_quant, endl);
+        for i in &is.d_inst {
+            stream!(out, "  ");
+            stream!(out, "( ");
+            for n in &i.d_vec {
+                stream!(out, n, " ");
+            }
+            stream!(out, ")");
+            stream!(out, endl);
+        }
+        stream!(out, ")", endl);
+    }
+
+    /// Write a skolem list out to a stream with this Printer.
+    fn toStream_skolemList(&self, out: &mut dyn ostream, sks: &SkolemList) {
+        stream!(out, "(skolem ", &sks.d_quant, endl);
+        stream!(out, "  ( ");
+        for n in &sks.d_sks {
+            stream!(out, n, " ");
+        }
+        stream!(out, ")", endl);
+        stream!(out, ")", endl);
+    }
 
     /// Print command success status
     fn toStreamCmdSuccess(&self, out: &mut dyn ostream) {

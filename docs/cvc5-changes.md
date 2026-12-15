@@ -4574,9 +4574,11 @@ the premise, where the path without proofs keys it by the `forall`
 +      sks[q[0]] = theory::quantifiers::Skolemize::getSkolemConstants(q[0]);
 ```
 
-eikon has not yet ported `getRelevantQuantTermVectors`, which waits for the
-quantifiers theory (src/smt/unsat_core_manager.rs); it will make this change
-when it does.
+eikon makes this change (src/smt/unsat_core_manager.rs). With proofs, it
+prints `(skolem nq ( @quantifiers_skolemize_1 ))` on the input above, as
+cvc5 does without them, and on regress1/quantifiers/dump-inst.smt2 and
+dump-inst-i.smt2 it prints with proofs checked what cvc5 prints without
+proofs, where cvc5 with `--check-proofs` leaves out their `skolem` lists.
 
 ## Signed overflow in the binary heap's unit test
 

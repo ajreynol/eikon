@@ -31,6 +31,7 @@ use crate::smt::preprocess_proof_generator::PreprocessProofGenerator;
 use crate::smt::preprocessor::Preprocessor;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
 use crate::theory::incomplete_id::IncompleteId;
+use crate::theory::quantifiers_engine::QuantifiersEngine;
 use crate::theory::theory_engine::TheoryEngine;
 use crate::theory::theory_id::{THEORY_FIRST, THEORY_LAST, TheoryId};
 use crate::theory::theory_traits::TheoryConstructor;
@@ -279,6 +280,12 @@ impl SmtSolver {
             .borrow()
             .clone()
             .expect("SmtSolver::finishInit was called")
+    }
+
+    /// Get a pointer to the QuantifiersEngine owned by this solver.
+    pub fn getQuantifiersEngine(&self) -> Option<Rc<QuantifiersEngine>> {
+        Assert!(self.d_theoryEngine.borrow().is_some());
+        self.getTheoryEngine().getQuantifiersEngine()
     }
 
     /// Get a pointer to the preprocessor

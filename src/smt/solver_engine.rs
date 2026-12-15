@@ -54,11 +54,14 @@
 //! src/smt/proof_manager.rs); the theory engine's difficulty map; the model
 //! core builder (`--model-cores`); the SyGuS, find-synth, abduction and
 //! interpolation solvers; the timeout core manager; the model blocker; and
-//! the difficulty map. `addPlugin` waits for the plugins of `Env`, and the
-//! methods that ask the quantifiers engine (`getAvailableQuantifiersEngine`,
-//! `printInstantiations`, `getInstantiationTermVectors`,
-//! `getInstantiatedQuantifiedFormulas`, `getRelevantQuantTermVectors`) wait
-//! for it.
+//! the difficulty map. `addPlugin` waits for the plugins of `Env`.
+//!
+//! The overload of `getInstantiationTermVectors` for all quantified formulas
+//! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
+//! `getDebugInfo`, which only the expert `--dump-instantiations-debug` sets
+//! (src/smt/unsat_core_manager.rs). `getQuantifierElimination` counts its
+//! query as a query (docs/cvc5-changes.md, "A get-qe query stays asserted
+//! without `--incremental`").
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -107,6 +110,10 @@ use crate::smt::solver_engine_state::SolverEngineState;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
 use crate::smt::unsat_core_manager::UnsatCoreManager;
 use crate::theory::logic_info::LogicInfo;
+use crate::theory::quantifiers::instantiation_list::{
+    InstantiationList, InstantiationVec, SkolemList,
+};
+use crate::theory::quantifiers_engine::QuantifiersEngine;
 use crate::theory::smt_engine_subsolver::{
     SubsolverSetupInfo, assertToSubsolver, initializeSubsolver, initializeSubsolver_env,
 };
@@ -878,6 +885,17 @@ impl SolverEngine {
             let fnode = nm.mkConst(&false);
             pnm.mkTrustedNode(TrustId::SMT_REFUTATION, &ps, &[], &fnode)
         }
+    }
+
+    /// Get the quantifiers engine, throwing a ModalException naming c when
+    /// quantifiers are not present.
+    fn getAvailableQuantifiersEngine(&self, c: &str) -> Rc<QuantifiersEngine> {
+        let Some(qe) = self.d_smtSolver.getQuantifiersEngine() else {
+            let mut ss = stringstream::new();
+            stream!(&mut ss, "Cannot ", c, " when quantifiers are not present.");
+            throw!(ModalException::new(ss.str()));
+        };
+        qe
     }
 
     /// Check satisfiability of the current assertions.
@@ -1832,6 +1850,26 @@ impl SolverEngine {
         self.ucManager().getUnsatCoreLemmas(false)
     }
 
+    /// Get the instantiations and skolemizations that the refutation of the
+    /// last query used, from its proof. Only permitted immediately after an
+    /// UNSAT response, with theory proofs.
+    fn getRelevantQuantTermVectors(
+        &self,
+        insts: &mut BTreeMap<Node, InstantiationList>,
+        sks: &mut BTreeMap<Node, Vec<Node>>,
+    ) {
+        // see if another solver engine was responsible for the last status
+        if let Some(ssolver) = self.d_state.getStatusSolver() {
+            return ssolver.getRelevantQuantTermVectors(insts, sks);
+        }
+        Assert!(self.d_state.getMode() == SmtMode::UNSAT);
+        Assert!(self.d_env.isTheoryProofProducing());
+        // note that we don't have to connect the SAT proof to the input
+        // assertions, and preprocessing proofs don't impact what
+        // instantiations are used
+        self.ucManager().getRelevantQuantTermVectors(insts, sks);
+    }
+
     /// Get a refutation proof (only if immediately preceded by an UNSAT
     /// query). Only permitted if cvc5 was built with proof support and the
     /// proof option is on.
@@ -1927,6 +1965,112 @@ impl SolverEngine {
         );
     }
 
+    /// Print all instantiations made by the quantifiers module.
+    pub fn printInstantiations(&self, out: &mut dyn ostream) {
+        // see if another solver engine was responsible for the last status
+        if let Some(ssolver) = self.d_state.getStatusSolver() {
+            return ssolver.printInstantiations(out);
+        }
+        let qe = self.getAvailableQuantifiersEngine("printInstantiations");
+
+        // First, extract and print the skolemizations
+        let mut printed = false;
+        let (reqNames, printInstMode) = {
+            let opts = self.d_env.getOptions();
+            let opts = opts.borrow();
+            (
+                !opts.quantifiers().printInstFull,
+                opts.quantifiers().printInstMode,
+            )
+        };
+
+        // Extract the skolemizations and instantiations
+        let mut sks: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
+        let mut rinsts: BTreeMap<Node, InstantiationList> = BTreeMap::new();
+        if (self.d_env.getOptions().borrow().smt().produceProofs
+            && self.d_env.isTheoryProofProducing())
+            && self.getSmtMode() == SmtMode::UNSAT
+        {
+            // minimize skolemizations and instantiations based on proof
+            // manager
+            self.getRelevantQuantTermVectors(&mut rinsts, &mut sks);
+        } else {
+            // get all skolem term vectors
+            qe.getSkolemTermVectors(&mut sks);
+            // get all instantiations
+            let mut insts: BTreeMap<Node, Vec<Vec<Node>>> = BTreeMap::new();
+            qe.getInstantiationTermVectors_all(&mut insts);
+            for (q, ivs) in &insts {
+                // convert to instantiation list
+                let ilq = rinsts.entry(q.clone()).or_default();
+                ilq.initialize(q);
+                for ii in ivs {
+                    ilq.d_inst.push(InstantiationVec::new(ii));
+                }
+            }
+        }
+        // only print when in list mode
+        if printInstMode == options::PrintInstMode::LIST {
+            for (q, sk) in &sks {
+                let mut name = Node::null();
+                if !qe.getNameForQuant_out(q, &mut name, Some(reqNames)) {
+                    // did not have a name and we are only printing formulas
+                    // with names
+                    continue;
+                }
+                let slist = SkolemList::new(&name, sk);
+                stream!(out, &slist);
+                printed = true;
+            }
+        }
+        for (q, il) in rinsts.iter_mut() {
+            if il.d_inst.is_empty() {
+                // no instantiations, skip
+                continue;
+            }
+            let mut name = Node::null();
+            if !qe.getNameForQuant_out(q, &mut name, Some(reqNames)) {
+                // did not have a name and we are only printing formulas with
+                // names
+                continue;
+            }
+            // must have a name
+            if printInstMode == options::PrintInstMode::NUM {
+                stream!(
+                    out,
+                    "(num-instantiations ",
+                    &name,
+                    " ",
+                    il.d_inst.len(),
+                    ")",
+                    endl
+                );
+            } else {
+                // take the name
+                il.d_quant = name;
+                Assert!(printInstMode == options::PrintInstMode::LIST);
+                stream!(out, &*il);
+            }
+            printed = true;
+        }
+        // if we did not print anything, we indicate this
+        if !printed {
+            stream!(out, "none", endl);
+        }
+    }
+
+    /// Get instantiation term vectors for each quantified formula, made by
+    /// the quantifiers module.
+    pub fn getInstantiationTermVectors_all(&self, insts: &mut BTreeMap<Node, Vec<Vec<Node>>>) {
+        // see if another solver engine was responsible for the last status
+        if let Some(ssolver) = self.d_state.getStatusSolver() {
+            return ssolver.getInstantiationTermVectors_all(insts);
+        }
+        let qe = self.getAvailableQuantifiersEngine("getInstantiationTermVectors");
+        // get the list of all instantiations
+        qe.getInstantiationTermVectors_all(insts);
+    }
+
     /// Get synth solution.
     ///
     /// This method returns true if we are in a state immediately preceded by
@@ -2014,6 +2158,22 @@ impl SolverEngine {
             ));
         }
         Unimplemented!("SolverEngine::getAbductNext: the abduction solver is not yet ported")
+    }
+
+    /// Get list of quantified formulas that were instantiated on the last
+    /// call to check-sat.
+    pub fn getInstantiatedQuantifiedFormulas(&self, qs: &mut Vec<Node>) {
+        let qe = self.getAvailableQuantifiersEngine("getInstantiatedQuantifiedFormulas");
+        qe.getInstantiatedQuantifiedFormulas(qs);
+    }
+
+    /// Get instantiation term vectors for quantified formula q.
+    ///
+    /// This method is similar to above, but in the example above, we return
+    /// the term vectors instead of the instantiated formulas.
+    pub fn getInstantiationTermVectors(&self, q: &Node, tvecs: &mut Vec<Vec<Node>>) {
+        let qe = self.getAvailableQuantifiersEngine("getInstantiationTermVectors");
+        qe.getInstantiationTermVectors(q, tvecs);
     }
 
     /// Get the current set of assertions.  Only permitted if the
