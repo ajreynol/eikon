@@ -8,6 +8,7 @@ pub mod inference_manager;
 pub mod project_op;
 pub mod proof_checker;
 pub mod sygus_datatype_utils;
+pub mod sygus_simple_sym;
 pub mod theory_datatypes;
 pub mod theory_datatypes_type_rules;
 pub mod theory_datatypes_utils;

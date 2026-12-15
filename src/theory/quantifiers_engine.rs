@@ -21,11 +21,10 @@
 //! - in the constructor, the test for `--fmf-mbqi=trust`: `--fmf-mbqi` is
 //!   expert, and cvc5 sets it only to `none`, so it is `fmc` or `none`.
 //!
-//! Not yet ported: `getTermDatabaseSygus` and
-//! `getSynthSolutions`, which wait for the SyGuS term database and the
-//! synthesis engine, and the case of `--mbqi` in `ppNotifyAssertions`,
-//! which waits for model-based instantiation (stopping with
-//! `Unimplemented!`). Trace output is omitted, as in the safe build.
+//! Not yet ported: `getSynthSolutions`, which waits for the synthesis
+//! engine, and the case of `--mbqi` in `ppNotifyAssertions`, which waits for
+//! model-based instantiation (stopping with `Unimplemented!`). Trace output
+//! is omitted, as in the safe build.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -54,6 +53,7 @@ use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInfere
 use crate::theory::quantifiers::quantifiers_modules::QuantifiersModules;
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
+use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::quantifiers::term_registry::TermRegistry;
 use crate::theory::theory::{EFFORT_FULL, EFFORT_LAST_CALL, EFFORT_STANDARD, Effort};
 use crate::theory::theory_engine::TheoryEngine;
@@ -222,6 +222,14 @@ impl QuantifiersEngine {
         self.d_builder.clone()
     }
     //---------------------- end utilities
+
+    /// !!!!!!!!!!!!!! temporary (project #15)
+
+    /// get the sygus term database, if there is one
+    pub fn getTermDatabaseSygus(&self) -> Option<Rc<TermDbSygus>> {
+        self.treg().getTermDatabaseSygus()
+    }
+    /// !!!!!!!!!!!!!!
 
     /// presolve
     pub fn presolve(&self) {

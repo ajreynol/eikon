@@ -2555,6 +2555,46 @@ eikon leaves these out of its parser.
   and neither is read. Suggested change: delete them. eikon leaves them out
   of `theory/quantifiers/cegqi`.
 
+- Members of the SyGuS term database and its helpers that nothing defines,
+  sets, reads or calls. `TermDbSygus` declares
+  `computeMinTypeDepthInternal`
+  ([term_database_sygus.h:359-362](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L359-L362)),
+  `getSygusNormalized` and `getNormalized`
+  ([term_database_sygus.h:411-414](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L411-L414))
+  and defines none of them. It reads `d_enum_to_using_sym_cons`
+  ([term_database_sygus.cpp:584-591](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.cpp#L584-L591))
+  but nothing writes it
+  ([term_database_sygus.h:326](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L326)),
+  so `usingSymbolicConsForEnumerator` is always false. In
+  `SygusTypeInfo`, `d_sel_weight`
+  ([type_info.h:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/type_info.h#L236)) is never used,
+  and `getMinTypeDepth`
+  ([type_info.cpp:337-346](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/type_info.cpp#L337-L346)),
+  which has no caller, tests the wrong way round: it fails on a type it
+  knows and dereferences the end of the map for one it does not. The
+  overload of `SygusExplain::getExplanationFor` that takes `vnr` and `sz`
+  without `var_count`
+  ([sygus_explain.h:198-203](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_explain.h#L198-L203))
+  has no caller. `SygusEvalUnfold::registerModelValue` builds `antec` and
+  `vars`
+  ([sygus_eval_unfold.cpp:108-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L108-L111),
+  [:131-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L131-L136)) and
+  reads neither. In `SygusExtension`, `getSearchSizeFor`
+  ([sygus_extension.cpp:1508-1514](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1508-L1514))
+  and `getGuardStatus`
+  ([sygus_extension.cpp:1899-1917](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1899-L1917))
+  have no caller, `d_anchor_to_active_guard` is written
+  ([sygus_extension.cpp:1388](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1388)) and
+  never read, and `d_zero` is made
+  ([sygus_extension.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L56)) and
+  never read. Suggested change: delete them (or, for symbolic
+  constructors, set `d_enum_to_using_sym_cons` where the enumerator is
+  registered, if it is still meant to be used). eikon leaves them out of
+  `theory/quantifiers/sygus` and `theory/datatypes`; it computes `antec`
+  and makes `d_zero`, as both make nodes that change the ids of later
+  terms (docs/porting.md, "Nodes that left-out code makes"), and leaves
+  out the rest.
+
 ## A misspelt argument name in an error message
 
 `Solver::declareDatatype` checks each constructor declaration with

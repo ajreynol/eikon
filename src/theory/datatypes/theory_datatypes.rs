@@ -37,10 +37,11 @@
 //!   reads it.
 //!
 //! Not yet ported: the SyGuS extension, which cvc5 makes in `finishInit`
-//! only with a quantifiers engine, and eikon has none yet (src/theory/
-//! theory.rs); so `d_sygusExtension` is always null here, and the calls on
-//! it are left out. `printModelDebug` prints only to trace tags, and is
-//! left out with the Trace statements, as tracing is not built.
+//! when there is a quantifiers engine and `--sygus` or `--sygus-inst` is on;
+//! eikon stops there with `Unimplemented!`, so `d_sygusExtension` is always
+//! null here, and the calls on it are left out. `printModelDebug` prints
+//! only to trace tags, and is left out with the Trace statements, as tracing
+//! is not built.
 //!
 //! cvc5's members `d_conflictNode` and `d_uc_to_fresh_var`, which nothing
 //! uses, the methods `assertFact` and `addCarePairs`, which it declares but
@@ -1226,9 +1227,16 @@ impl Theory for TheoryDatatypes {
         // We could but don't do congruence for DT_SIZE and DT_HEIGHT_BOUND
         // here. It also could make sense in practice to do congruence for
         // APPLY_UF, but this is not done.
-        // eikon: cvc5 enables the sygus extension here if there is a
-        // quantifiers engine and we will introduce sygus datatypes; eikon has
-        // no quantifiers engine yet (see the header).
+        // Enable the sygus extension if we will introduce sygus datatypes.
+        // This is the case for sygus problems and when using sygus-inst.
+        if self.getQuantifiersEngine().is_some() && {
+            let opts = self.base.base.options();
+            let opts = opts.borrow();
+            opts.quantifiers().sygus || opts.quantifiers().sygusInst
+        } {
+            // eikon: not yet ported (see the header)
+            Unimplemented!("the datatypes sygus extension");
+        }
         let valuation = self.getValuation();
         // testers are not relevant for model building
         valuation.setIrrelevantKind(Kind::APPLY_TESTER);

@@ -9,17 +9,15 @@
 //! (HoTermDb; higher-order logic is refused), the oracle checker (oracles are
 //! refused) and the bit-vector inverter (safe mode sets `--cegqi-bv` to
 //! false, and never sets it back), and the case of getTermsForPool for the
-//! universe set (which needs `--sets-exp`, expert). The sygus term
-//! database, which `--sygus`
-//! and `--sygus-inst` need, is not yet ported.
+//! universe set (which needs `--sets-exp`, expert).
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use crate::Unimplemented;
 use crate::base::pointer::Pointer;
 use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
+use crate::options::quantifiers_options::SygusEvalUnfoldMode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::quantifiers::cegqi::vts_term_cache::VtsTermCache;
@@ -31,6 +29,7 @@ use crate::theory::quantifiers::ieval::term_evaluator::TermEvaluatorMode;
 use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInferenceManager;
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
+use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::quantifiers::term_database::TermDb;
 use crate::theory::quantifiers::term_enumeration::TermEnumeration;
 use crate::theory::quantifiers::term_pools::TermPools;
@@ -47,6 +46,8 @@ pub struct TermRegistry {
     d_termDb: Rc<TermDb>,
     /// entailment check
     d_echeck: Rc<EntailmentCheck>,
+    /// sygus term database
+    d_sygusTdb: Option<Rc<TermDbSygus>>,
     /// virtual term substitution term cache for arithmetic instantiation
     d_vtsCache: Rc<VtsTermCache>,
     /// instantiation evaluator manager
@@ -60,27 +61,28 @@ impl TermRegistry {
         let base = EnvObj::new(env);
         let d_termDb = Rc::new(TermDb::new(env, qs, qr));
         let tdb = Rc::downgrade(&d_termDb);
-        let ret = Self {
+        let (sygus, sygusInst) = {
+            let opts = base.options();
+            let opts = opts.borrow();
+            (opts.quantifiers().sygus, opts.quantifiers().sygusInst)
+        };
+        let mut d_sygusTdb = None;
+        if sygus || sygusInst {
+            // must be constructed here since it is required for datatypes
+            // finistInit
+            d_sygusTdb = Some(TermDbSygus::new(env, qs));
+        }
+        Self {
             d_termEnum: Rc::new(TermEnumeration::new(None)),
             d_termPools: Rc::new(TermPools::new(env, qs)),
             d_echeck: Rc::new(EntailmentCheck::new(env, qs, &tdb)),
+            d_sygusTdb,
             d_vtsCache: Rc::new(VtsTermCache::new(env)),
             d_ievalMan: Rc::new(InstEvaluatorManager::new(env, qs, &tdb)),
             d_termDb,
             d_qmodel: RefCell::new(None),
             base,
-        };
-        let (sygus, sygusInst) = {
-            let opts = ret.base.options();
-            let opts = opts.borrow();
-            (opts.quantifiers().sygus, opts.quantifiers().sygusInst)
-        };
-        if sygus || sygusInst {
-            // must be constructed here since it is required for datatypes
-            // finistInit
-            Unimplemented!("the sygus term database is not yet ported");
         }
-        ret
     }
 
     /// Finish init, which sets the inference manager on modules of this
@@ -92,6 +94,9 @@ impl TermRegistry {
     ) {
         *self.d_qmodel.borrow_mut() = Some(fm.clone());
         self.d_termDb.finishInit(qim);
+        if let Some(sygusTdb) = &self.d_sygusTdb {
+            sygusTdb.finishInit(qim);
+        }
     }
 
     /// Add term n, which notifies the term database that the ground term n
@@ -146,6 +151,11 @@ impl TermRegistry {
     /// get term database
     pub fn getTermDatabase(&self) -> Rc<TermDb> {
         self.d_termDb.clone()
+    }
+
+    /// get term database sygus
+    pub fn getTermDatabaseSygus(&self) -> Option<Rc<TermDbSygus>> {
+        self.d_sygusTdb.clone()
     }
 
     /// get entailment check utility
@@ -205,5 +215,17 @@ impl TermRegistry {
             return;
         }
         self.d_termDb.addTerm(&Node::from(n));
+        if let Some(sygusTdb) = &self.d_sygusTdb {
+            if self
+                .base
+                .options()
+                .borrow()
+                .quantifiers()
+                .sygusEvalUnfoldMode
+                != SygusEvalUnfoldMode::NONE
+            {
+                sygusTdb.getEvalUnfold().registerEvalTerm(&Node::from(n));
+            }
+        }
     }
 }

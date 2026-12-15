@@ -2,13 +2,11 @@
 //!
 //! Term utilities class.
 //!
-//! Not yet ported: `mkTypeValueOffset`, `isIdempotentArg`, `isSingularArg`
-//! and `hasOffsetArg`, which only the symmetry breaking of SyGuS
-//! (theory/datatypes/sygus_simple_sym, theory/subs_minimize) uses. Look at
-//! the tables of the second and third before copying them: they take
-//! `(mod x 1)` for `x`, and `(bvurem #b01 x)`, `(bvsdiv x #b00)` and
-//! `(str.indexof x "" n)` for constants. We found no input on which that
-//! changes what cvc5 synthesizes.
+//! The tables of `isIdempotentArg` and `isSingularArg`, which only the
+//! symmetry breaking of SyGuS reads, are cvc5's, with entries that look
+//! wrong: they take `(mod x 1)` for `x`, and `(bvurem #b01 x)`,
+//! `(bvsdiv x #b00)` and `(str.indexof x "" n)` for constants. We found no
+//! input on which that changes what cvc5 synthesizes, so they are kept.
 //!
 //! `isAntisymmetric` has no caller in cvc5 (docs/cvc5-changes.md, "Code that
 //! nothing reaches"). Left out with their theories: the operators of relations
@@ -367,6 +365,27 @@ impl TermUtil {
         Node::null()
     }
 
+    /// Make value, returns value v of type tn plus offset. The output status
+    /// is 0 if the value is successfully made and -1 otherwise. A
+    /// bit-vector's is made but its status stays -1, as in cvc5.
+    pub fn mkTypeValueOffset(tn: &TypeNode, val: &Node, offset: i32, status: &mut i32) -> Node {
+        Assert!(val.isConst() && val.getType(None) == *tn);
+        let val_o = Node::null();
+        *status = -1;
+        if tn.isRealOrInt() {
+            let vval = val.getConst::<Rational>().clone();
+            let oval = Rational::from(offset);
+            *status = 0;
+            return NodeManager::mkConstRealOrInt_type(tn, &(&vval + &oval));
+        } else if tn.isBitVector() {
+            let vval = val.getConst::<BitVector>().clone();
+            let uv = offset as u32;
+            let oval = BitVector::new(tn.getBitVectorSize(), uv);
+            return tn.getNodeManager().mkConst(&(&vval + &oval));
+        }
+        val_o
+    }
+
     /// Make const, returns pol ? mkTypeMaxValue(tn) : mkTypeValue(tn,0).
     /// In other words, this returns either the maximum element of tn if pol is
     /// true, and the minimum element if pol is false. The type tn should have
@@ -377,6 +396,158 @@ impl TermUtil {
         } else {
             Self::mkTypeValue(tn, 0)
         }
+    }
+
+    /// is idempotent arg
+    /// Returns true if
+    ///   n is an idempotent element of ik at argument position arg, that is,
+    ///   ik( ... n ... ) = the other argument, for n at position arg.
+    ///
+    /// eikon: as in cvc5, including its entry for `1` at argument 1 of
+    /// `INTS_MODULUS` and `INTS_MODULUS_TOTAL`, although `(mod x 1)` is 0.
+    /// Only SyGuS's symmetry breaking reads it, to leave out terms; we found
+    /// no input on which it changes what cvc5 synthesizes.
+    pub fn isIdempotentArg(n: &Node, ik: Kind, arg: i32) -> bool {
+        // these should all be binary operators
+        // Assert( ik!=DIVISION && ik!=INTS_DIVISION && ik!=INTS_MODULUS &&
+        // ik!=BITVECTOR_UDIV );
+        let tn = n.getType(None);
+        if *n == Self::mkTypeValue(&tn, 0) {
+            if ik == Kind::ADD
+                || ik == Kind::OR
+                || ik == Kind::XOR
+                || ik == Kind::BITVECTOR_ADD
+                || ik == Kind::BITVECTOR_OR
+                || ik == Kind::BITVECTOR_XOR
+                || ik == Kind::STRING_CONCAT
+            {
+                return true;
+            } else if ik == Kind::SUB
+                || ik == Kind::BITVECTOR_SHL
+                || ik == Kind::BITVECTOR_LSHR
+                || ik == Kind::BITVECTOR_ASHR
+                || ik == Kind::BITVECTOR_SUB
+                || ik == Kind::BITVECTOR_UREM
+            {
+                return arg == 1;
+            }
+        } else if *n == Self::mkTypeValue(&tn, 1) {
+            if ik == Kind::MULT || ik == Kind::BITVECTOR_MULT {
+                return true;
+            } else if ik == Kind::DIVISION
+                || ik == Kind::DIVISION_TOTAL
+                || ik == Kind::INTS_DIVISION
+                || ik == Kind::INTS_DIVISION_TOTAL
+                || ik == Kind::INTS_MODULUS
+                || ik == Kind::INTS_MODULUS_TOTAL
+                || ik == Kind::BITVECTOR_UDIV
+                || ik == Kind::BITVECTOR_SDIV
+            {
+                return arg == 1;
+            }
+        } else if *n == Self::mkTypeMaxValue(&tn)
+            && (ik == Kind::EQUAL || ik == Kind::BITVECTOR_AND || ik == Kind::BITVECTOR_XNOR)
+        {
+            return true;
+        }
+        false
+    }
+
+    /// is singular arg
+    /// Returns a value v such that
+    ///   n is a singular element of ik at argument position arg, that is,
+    ///   ik( ... n ... ) = v, for n at position arg, if one exists, or the null
+    ///   node otherwise.
+    ///
+    /// eikon: as in cvc5, including its entries for `(bvurem #b01 x)`, which
+    /// it takes for 0 at either argument, `(bvsdiv x #b00)`, which it takes
+    /// for all ones, and `(str.indexof x "" n)`, which it takes for -1. See
+    /// `isIdempotentArg`.
+    pub fn isSingularArg(n: &Node, ik: Kind, arg: u32) -> Node {
+        let tn = n.getType(None);
+        if *n == Self::mkTypeValue(&tn, 0) {
+            if ik == Kind::AND
+                || ik == Kind::MULT
+                || ik == Kind::BITVECTOR_AND
+                || ik == Kind::BITVECTOR_MULT
+            {
+                return n.clone();
+            } else if ik == Kind::BITVECTOR_SHL
+                || ik == Kind::BITVECTOR_LSHR
+                || ik == Kind::BITVECTOR_ASHR
+                || ik == Kind::BITVECTOR_UREM
+            {
+                if arg == 0 {
+                    return n.clone();
+                }
+            } else if ik == Kind::BITVECTOR_UDIV || ik == Kind::BITVECTOR_SDIV {
+                if arg == 0 {
+                    return n.clone();
+                } else if arg == 1 {
+                    return Self::mkTypeMaxValue(&tn);
+                }
+            } else if ik == Kind::DIVISION
+                || ik == Kind::DIVISION_TOTAL
+                || ik == Kind::INTS_DIVISION
+                || ik == Kind::INTS_DIVISION_TOTAL
+                || ik == Kind::INTS_MODULUS
+                || ik == Kind::INTS_MODULUS_TOTAL
+            {
+                if arg == 0 {
+                    return n.clone();
+                }
+            } else if ik == Kind::STRING_SUBSTR {
+                if arg == 0 {
+                    return n.clone();
+                } else if arg == 2 {
+                    return Self::mkTypeValue(&n.getNodeManager().stringType(), 0);
+                }
+            } else if ik == Kind::STRING_INDEXOF && (arg == 0 || arg == 1) {
+                return Self::mkTypeValue(&n.getNodeManager().integerType(), -1);
+            }
+        } else if *n == Self::mkTypeValue(&tn, 1) {
+            if ik == Kind::BITVECTOR_UREM {
+                return Self::mkTypeValue(&tn, 0);
+            }
+        } else if *n == Self::mkTypeMaxValue(&tn) {
+            if ik == Kind::OR || ik == Kind::BITVECTOR_OR {
+                return n.clone();
+            }
+        } else if n.getType(None).isInteger() && n.getConst::<Rational>().sgn() < 0 {
+            // negative arguments
+            if ik == Kind::STRING_SUBSTR || ik == Kind::STRING_CHARAT {
+                return Self::mkTypeValue(&n.getNodeManager().stringType(), 0);
+            } else if ik == Kind::STRING_INDEXOF {
+                Assert!(arg == 2);
+                return Self::mkTypeValue(&n.getNodeManager().integerType(), -1);
+            }
+        }
+        Node::null()
+    }
+
+    /// has offset arg
+    /// Returns true if there is a kind ok and offset
+    /// such that
+    ///   ik( ... n ... ) = ok( ... n + offset ... ),
+    /// where n is at argument position arg.
+    pub fn hasOffsetArg(ik: Kind, arg: i32, offset: &mut i32, ok: &mut Kind) -> bool {
+        if ik == Kind::LT {
+            Assert!(arg == 0 || arg == 1);
+            *offset = if arg == 0 { 1 } else { -1 };
+            *ok = Kind::LEQ;
+            return true;
+        } else if ik == Kind::BITVECTOR_ULT {
+            Assert!(arg == 0 || arg == 1);
+            *offset = if arg == 0 { 1 } else { -1 };
+            *ok = Kind::BITVECTOR_ULE;
+            return true;
+        } else if ik == Kind::BITVECTOR_SLT {
+            Assert!(arg == 0 || arg == 1);
+            *offset = if arg == 0 { 1 } else { -1 };
+            *ok = Kind::BITVECTOR_SLE;
+            return true;
+        }
+        false
     }
 
     /// Ensure that n has type tn, return a term equivalent to it for that type

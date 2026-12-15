@@ -19,6 +19,7 @@ pub mod dtype_cons;
 pub mod dtype_selector;
 pub mod elim_shadow_converter;
 pub mod emptyset;
+pub mod free_var_cache;
 pub mod function_array_const;
 pub mod internal_skolem_id;
 
