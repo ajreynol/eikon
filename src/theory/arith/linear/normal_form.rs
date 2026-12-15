@@ -862,7 +862,7 @@ impl Polynomial {
         p
     }
 
-    pub fn mkPolynomial_c(c: &Constant) -> Polynomial {
+    pub fn mkPolynomial(c: &Constant) -> Polynomial {
         Polynomial::from_monomial(&Monomial::mkMonomial_c(c))
     }
 
@@ -870,7 +870,7 @@ impl Polynomial {
         Polynomial::from_monomial(&Monomial::mkMonomial_v(v))
     }
 
-    pub fn mkPolynomial(nm: &NodeManager, m: &[Monomial]) -> Polynomial {
+    pub fn mkPolynomial_m(nm: &NodeManager, m: &[Monomial]) -> Polynomial {
         if m.is_empty() {
             Polynomial::from_monomial(&Monomial::mkZero(nm))
         } else if m.len() == 1 {
@@ -925,7 +925,7 @@ impl Polynomial {
         Assert!(!self.singleton());
 
         let subrange: Vec<Monomial> = self.iter().skip(1).collect();
-        Polynomial::mkPolynomial(&self.getNode().getNodeManager(), &subrange)
+        Polynomial::mkPolynomial_m(&self.getNode().getNodeManager(), &subrange)
     }
 
     pub fn minimumVariableMonomial(&self) -> Monomial {
@@ -1174,7 +1174,7 @@ impl Add<&Polynomial> for &Polynomial {
 
         Monomial::combineAdjacentMonomials(&nm, &mut sortedMonos);
 
-        Polynomial::mkPolynomial(&nm, &sortedMonos)
+        Polynomial::mkPolynomial_m(&nm, &sortedMonos)
     }
 }
 
@@ -1207,7 +1207,7 @@ impl Mul<&Rational> for &Polynomial {
             let newMonos: Vec<Monomial> = self.iter().map(|i| &i * q).collect();
 
             Assert!(Monomial::isStrictlySorted(&newMonos));
-            Polynomial::mkPolynomial(&nm, &newMonos)
+            Polynomial::mkPolynomial_m(&nm, &newMonos)
         }
     }
 }
@@ -1394,7 +1394,7 @@ impl Comparison {
             // assignments
             let negM = Polynomial::from_monomial(&-&m);
             let sumVar = &varPartMult + &negM;
-            let constPoly = Polynomial::mkPolynomial_c(&constMult);
+            let constPoly = Polynomial::mkPolynomial(&constMult);
             let noM = &sumVar + &constPoly;
 
             // m + noM = 0
@@ -1539,7 +1539,7 @@ impl Comparison {
     /// - (NOT (GEQ left right))   -> LT
     ///
     /// If none of these match, it returns UNDEFINED_KIND.
-    pub fn comparisonKind_lit(literal: &TNode) -> Kind {
+    pub fn comparisonKind(literal: &TNode) -> Kind {
         match literal.getKind() {
             Kind::CONST_BOOLEAN | Kind::GT | Kind::GEQ | Kind::EQUAL => literal.getKind(),
             Kind::NOT => {
@@ -1557,8 +1557,8 @@ impl Comparison {
         }
     }
 
-    pub fn comparisonKind(&self) -> Kind {
-        Comparison::comparisonKind_lit(self.getNode())
+    pub fn comparisonKind_self(&self) -> Kind {
+        Comparison::comparisonKind(self.getNode())
     }
 
     pub fn mkComparison(nm: &NodeManager, k: Kind, l: &Polynomial, r: &Polynomial) -> Comparison {
@@ -1646,7 +1646,7 @@ impl Comparison {
     /// in integer normal form or mixed normal form.
     pub fn isNormalForm(&self) -> bool {
         let n = self.getNode();
-        let cmpKind = Comparison::comparisonKind_lit(n);
+        let cmpKind = Comparison::comparisonKind(n);
         match cmpKind {
             Kind::CONST_BOOLEAN => true,
             Kind::GT => self.isNormalGT(),
@@ -1821,7 +1821,7 @@ impl Comparison {
     }
 
     pub fn getLeft(&self) -> Polynomial {
-        let k = self.comparisonKind();
+        let k = self.comparisonKind_self();
         let n = self.getNode();
         let left: &TNode = match k {
             Kind::LT | Kind::LEQ => {
@@ -1856,7 +1856,7 @@ impl Comparison {
     }
 
     pub fn getRight(&self) -> Polynomial {
-        let k = self.comparisonKind();
+        let k = self.comparisonKind_self();
         let n = self.getNode();
         let right: &TNode = match k {
             Kind::LT | Kind::LEQ => {
@@ -1911,7 +1911,7 @@ impl Comparison {
 
     pub fn toSumPair(&self) -> SumPair {
         let nm = self.getNode().getNodeManager();
-        let cmpKind = self.comparisonKind();
+        let cmpKind = self.comparisonKind_self();
         match cmpKind {
             Kind::LT | Kind::LEQ | Kind::GT | Kind::GEQ => {
                 let lit = self.getNode();
@@ -1951,7 +1951,7 @@ impl Comparison {
     }
 
     pub fn normalizedVariablePart(&self) -> Polynomial {
-        let cmpKind = self.comparisonKind();
+        let cmpKind = self.comparisonKind_self();
         match cmpKind {
             Kind::LT | Kind::LEQ | Kind::GT | Kind::GEQ => {
                 let lit = self.getNode();
@@ -1991,7 +1991,7 @@ impl Comparison {
     }
 
     pub fn normalizedDeltaRational(&self) -> DeltaRational {
-        let cmpKind = self.comparisonKind();
+        let cmpKind = self.comparisonKind_self();
         let delta = Rational::from(deltaCoeff(cmpKind));
         match cmpKind {
             Kind::LT | Kind::LEQ | Kind::GT | Kind::GEQ => {
@@ -2084,7 +2084,7 @@ impl Comparison {
         let mut right = Constant::mkZero(&nm);
         if poly.containsConstant() {
             right = -poly.getHead().getConstant();
-            poly = &poly + &Polynomial::mkPolynomial_c(&right);
+            poly = &poly + &Polynomial::mkPolynomial(&right);
         }
 
         let lcoeff = poly.getHead().getConstant().clone();
@@ -2347,7 +2347,7 @@ impl<T: DioCoeff> DioLinearForm<T> {
             Monomial::isStrictlySorted(&monos),
             "distinct ids must map to distinct VarLists"
         );
-        let polys = Polynomial::mkPolynomial(nm, &monos);
+        let polys = Polynomial::mkPolynomial_m(nm, &monos);
         let c = Constant::mkConstant_rat(nm, &self.d_constant.toRational());
         SumPair::new(&polys, Some(&c))
     }

@@ -97,7 +97,7 @@ fn comparisons_and_delta_rationals() {
         let int = nm.integerType();
         let x = NodeManager::mkBoundVar("x", &int);
         let px = Polynomial::mkPolynomial_v(&Variable::new(x.clone()));
-        let five = Polynomial::mkPolynomial_c(&Constant::mkConstant_rat(nm, &Rational::from(5)));
+        let five = Polynomial::mkPolynomial(&Constant::mkConstant_rat(nm, &Rational::from(5)));
         // x > 5 over the integers is x >= 6.
         let gt = Comparison::mkComparison(nm, Kind::GT, &px, &five);
         assert_eq!(gt.getNode().getKind(), Kind::GEQ);
@@ -108,7 +108,7 @@ fn comparisons_and_delta_rationals() {
         );
         // x < 5 is (not (x >= 5)): 5 - delta.
         let lt = Comparison::mkComparison(nm, Kind::LT, &px, &five);
-        assert_eq!(lt.comparisonKind(), Kind::LT);
+        assert_eq!(lt.comparisonKind_self(), Kind::LT);
         assert_eq!(
             lt.normalizedDeltaRational(),
             DeltaRational::new(&Rational::from(5), &Rational::from(-1))
