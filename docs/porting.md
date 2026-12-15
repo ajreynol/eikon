@@ -84,6 +84,9 @@ developer finds everything else where cvc5 has it. In detail:
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
   codatatypes, likewise (`--datatypes-exp` is expert;
   [cvc5-changes.md](cvc5-changes.md#codatatypes-get-past-safe-mode));
+  nested-recursive datatypes, likewise (`--dt-nested-rec` is expert), which
+  eikon refuses when their sort is made
+  ([cvc5-changes.md](cvc5-changes.md#nested-recursive-datatypes-get-past-safe-mode));
   set cardinality (`set.card` and the sets solver's cardinality extension),
   likewise (`--sets-card-exp` is expert), which cvc5's bounded integers
   build all the same
@@ -3109,11 +3112,6 @@ since sets, `Set`, the empty set as `set.empty` with its type, and the set
 operators, `set.insert` folded from the right). An
 arithmetic application whose arguments differ in type (cvc5's
 mixed arithmetic) is refused, since the front end would type it otherwise.
-pathos answers `incorrect` on cvc5's own proof of an input whose datatype
-has a field of an array of itself (`(declare-datatypes ((DD 0)) (((c (f
-(Array Int DD))) (e))))` with `((_ is c) a)`, `(= (select (f a) 0) a)` and
-its negation), and so on eikon's: an error where cvc5 answers `unsat`, to
-be looked at in pathos.
 A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.

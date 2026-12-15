@@ -166,6 +166,79 @@ codatatype, in `Solver::mkDatatypeSorts` and the other API calls that make
 datatype sorts, with a `SafeLogicException`, so that safe mode rejects every
 input with a codatatype in the same place.
 
+## Nested-recursive datatypes get past safe mode
+
+A datatype is nested-recursive when it occurs in the type of one of its
+fields under a type constructor that is not one of its own datatypes, as in
+`(Array Int DD)` for `DD`. cvc5 handles such a datatype only with
+`--dt-nested-rec`, an expert option and false by default
+([datatypes_options.toml:52-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/datatypes_options.toml#L52-L58)),
+so never in safe mode. But the only check is in
+`TheoryDatatypes::preRegisterTerm`
+([theory_datatypes.cpp:364-372](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L364-L372)),
+whereas a datatype that is not well-founded or not regular is refused when
+its sort is made
+([cvc5.cpp:5766-5769](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5766-L5769),
+[5792-5795](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5792-L5795)). So an input with a
+nested-recursive datatype is refused only if a term of it reaches the
+datatypes solver:
+
+```smt2
+(set-logic ALL)
+(declare-datatypes ((DD 0)) (((c (f (Array Int DD))) (e))))
+(declare-const a DD)
+(assert ((_ is c) a))
+(check-sat)
+```
+
+```
+(error "Cannot handle nested-recursive datatype DD")
+```
+
+But a constant of one that no assertion uses gets a model value:
+
+```smt2
+(set-logic ALL)
+(set-option :produce-models true)
+(declare-datatypes ((DD 0)) (((c (f (Array Int DD))) (e))))
+(declare-const a DD)
+(check-sat)
+(get-value (a))
+```
+
+```
+sat
+((a e))
+```
+
+And an input that preprocessing closes before any term reaches the solver
+is answered, also with `--check-proofs`:
+
+```smt2
+(set-logic QF_AUFDTLIA)
+(declare-datatypes ((DD 0)) (((c (f (Array Int DD))) (e))))
+(declare-const a DD)
+(assert ((_ is c) a))
+(assert (= (select (f a) 0) a))
+(assert (not (= (select (f a) 0) a)))
+(check-sat)
+```
+
+```
+unsat
+```
+
+**Suggested change:** when `--dt-nested-rec` is off, refuse a
+nested-recursive datatype when its sort is made, as one that is not
+well-founded is refused. The `TermManager` does not see a solver's options,
+so the check belongs where the solver first takes the sort, such as the
+parser's `ParserState::mkMutualDatatypeTypes`. eikon, whose
+`--dt-nested-rec` is always false, refuses it in
+`TermManager::mkDatatypeSort` and `mkDatatypeSorts`, where it refuses a
+datatype that is not well-founded; the check in `preRegisterTerm` stays,
+unreached. No regression of cvc5's changes answer: each one with a
+nested-recursive datatype is refused by cvc5 too, or needs `--dt-nested-rec`.
+
 ## Bounded integers build `set.card` in safe mode
 
 Safe mode turns off set cardinality: `setDefaultsPre` sets

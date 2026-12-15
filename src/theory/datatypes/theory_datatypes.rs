@@ -1351,7 +1351,9 @@ impl Theory for TheoryDatatypes {
                     dt.getName()
                 )));
             }
-            // eikon: dtNestedRec is false (see the header)
+            // eikon: dtNestedRec is false (see the header); and eikon refuses
+            // a nested-recursive datatype when its sort is made
+            // (TermManager::mkDatatypeSorts), so this is not reached.
             if dt.hasNestedRecursion() {
                 throw!(LogicException::new(format!(
                     "Cannot handle nested-recursive datatype {}",

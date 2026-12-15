@@ -5472,6 +5472,15 @@ impl TermManager {
                 "Datatype sort ",
                 dt.dtype().getName() + " is not regular"
             );
+            // eikon: refuses a nested-recursive datatype here, where cvc5
+            // refuses one only when a term of it reaches the datatypes solver
+            // (docs/cvc5-changes.md, "Nested-recursive datatypes get past safe
+            // mode"); `--dt-nested-rec` is expert, so false in safe mode.
+            CVC5_API_CHECK!(
+                !dt.dtype().hasNestedRecursion(),
+                "Cannot handle nested-recursive datatype ",
+                dt.dtype().getName()
+            );
             res
         })
     }
@@ -5496,6 +5505,12 @@ impl TermManager {
                     dt.dtype().isRegular(),
                     "Datatype sort ",
                     dt.dtype().getName() + " is not regular"
+                );
+                // eikon: as in mkDatatypeSort.
+                CVC5_API_CHECK!(
+                    !dt.dtype().hasNestedRecursion(),
+                    "Cannot handle nested-recursive datatype ",
+                    dt.dtype().getName()
                 );
             }
             res
