@@ -46,10 +46,11 @@
 //! `d_solver`, and `checkInterpol`, which is declared and never defined.
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! proof manager (finishInit, when proofs are produced, which they are by
-//! default: run with `--no-check-proofs`), and with it the unsat core
-//! manager, the proofs and unsat cores asked for, and the final check of a
-//! proof by pathos (docs/porting.md, "The rule for `unsat`"); the model
+//! final check of a proof by pathos (docs/porting.md, "The rule for
+//! `unsat`"), which `checkProof` reaches after the proof manager has
+//! connected and checked the proof as cvc5's does; printing a proof (the
+//! printers of src/smt/proof_manager.rs); the unsat core manager, and the
+//! unsat cores asked for; the theory engine's difficulty map; the model
 //! core builder (`--model-cores`); the SyGuS, find-synth, abduction,
 //! interpolation and quantifier elimination solvers; the timeout core
 //! manager; the model blocker; and the difficulty map. `addPlugin` waits for
@@ -83,10 +84,11 @@ use crate::options::base_options::OutputTag;
 use crate::options::option_exception::FatalOptionException;
 use crate::options::options::Options;
 use crate::options::{
-    self, Category, ModelCoresMode, ProofCheckMode, ProofGranularityMode, SafeMode,
-    SimplificationMode, UnsatCoresMode,
+    self, Category, ModelCoresMode, ProofCheckMode, ProofFormatMode, ProofGranularityMode,
+    SafeMode, SimplificationMode, UnsatCoresMode,
 };
 use crate::proof::proof_node::Pf;
+use crate::proof::trust_id::TrustId;
 use crate::proof::unsat_core::UnsatCore;
 use crate::smt::check_models::CheckModels;
 use crate::smt::context_manager::ContextManager;
@@ -95,6 +97,7 @@ use crate::smt::expand_definitions::ExpandDefs;
 use crate::smt::listeners::ResourceOutListener;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::smt::model::Model;
+use crate::smt::proof_manager::{PfManager, ProofScopeMode};
 use crate::smt::set_defaults::SetDefaults;
 use crate::smt::smt_driver::{SmtDriver, SmtDriverSingleCall};
 use crate::smt::smt_mode::SmtMode;
@@ -144,6 +147,9 @@ impl Drop for ResourceLimitedCall<'_> {
 }
 
 pub struct SolverEngine {
+    /// The proof manager, which manages all things related to checking and
+    /// printing proofs; made by finishInit when proofs are produced.
+    d_pfManager: RefCell<Option<Rc<PfManager>>>,
     /// The SMT solver driver, which makes calls to the SMT solver; set by
     /// finishInit.
     d_smtDriver: RefCell<Option<Rc<dyn SmtDriver>>>,
@@ -215,6 +221,7 @@ impl SolverEngine {
             // eikon: the SyGuS solver and the quantifier elimination solver
             // are not yet ported
             SolverEngine {
+                d_pfManager: RefCell::new(None),
                 d_smtDriver: RefCell::new(None),
                 d_smtSolver,
                 d_stats,
@@ -303,10 +310,9 @@ impl SolverEngine {
 
         if self.d_env.getOptions().borrow().smt().produceProofs {
             // make the proof manager
-            Unimplemented!(
-                "SolverEngine::finishInit: the proof manager is not yet ported \
-                 (proofs are produced unless --no-check-proofs is given)"
-            );
+            *self.d_pfManager.borrow_mut() = Some(PfManager::new(&self.d_env));
+            // eikon: cvc5 starts the unsat core manager here, which is not
+            // yet ported (above).
         }
         if self.d_env.isOutputOn(OutputTag::RARE_DB)
             || self.d_env.isOutputOn(OutputTag::RARE_DB_EXPERT)
@@ -323,7 +329,7 @@ impl SolverEngine {
             }
         }
         // enable proof support in the environment/rewriter
-        self.d_env.finishInit(None);
+        self.d_env.finishInit(self.d_pfManager.borrow().as_ref());
 
         self.d_smtSolver.finishInit();
 
@@ -841,9 +847,21 @@ impl SolverEngine {
             Assert!(pePfn.is_some());
             pePfn
         } else {
-            Unimplemented!(
-                "SolverEngine::getAvailableSatProof: the proof manager is not yet ported"
-            )
+            let assertions = self.d_smtSolver.getPreprocessedAssertions();
+            // if not SAT proof producing, we construct a trusted step here
+            let mut ps = Vec::new();
+            let pnm = self.pfManager().getProofNodeManager();
+            for a in assertions {
+                // skip true assertions
+                if !a.isConst() || !*a.getConst::<bool>() {
+                    ps.push(pnm.mkAssume(&a));
+                }
+            }
+            // since we do not have the theory lemmas, this is an SMT refutation
+            // trust step, not a SAT refutation.
+            let nm = self.d_env.getNodeManager();
+            let fnode = nm.mkConst(&false);
+            pnm.mkTrustedNode(TrustId::SMT_REFUTATION, &ps, &[], &fnode)
         }
     }
 
@@ -1484,7 +1502,24 @@ impl SolverEngine {
         if let Some(ssolver) = self.d_state.getStatusSolver() {
             return ssolver.printProof(out, fp, proofFormat, assertionNames);
         }
-        Unimplemented!("SolverEngine::printProof: the proof manager is not yet ported")
+        stream!(out, "(", endl);
+        // we print in the format based on the proof mode
+        let mode = match proofFormat {
+            ProofFormat::DEFAULT => self.d_env.getOptions().borrow().proof().proofFormatMode,
+            ProofFormat::NONE => ProofFormatMode::NONE,
+            ProofFormat::DOT => ProofFormatMode::DOT,
+            ProofFormat::ALETHE => ProofFormatMode::ALETHE,
+            ProofFormat::CPC => ProofFormatMode::CPC,
+        };
+
+        self.pfManager().printProof(
+            out,
+            fp,
+            mode,
+            ProofScopeMode::DEFINITIONS_AND_ASSERTIONS,
+            assertionNames,
+        );
+        stream!(out, ")", endl);
     }
 
     /// Get substituted assertions.
@@ -1502,6 +1537,15 @@ impl SolverEngine {
     /// Get the environment from this solver engine.
     pub fn getEnv(&self) -> Rc<Env> {
         Rc::clone(&self.d_env)
+    }
+
+    /// eikon: the proof manager, which finishInit makes when proofs are
+    /// produced (cvc5 dereferences `d_pfManager`).
+    fn pfManager(&self) -> Rc<PfManager> {
+        self.d_pfManager
+            .borrow()
+            .clone()
+            .expect("the proof manager, made when proofs are produced")
     }
 
     /// Get the learned literals of the given type.
@@ -1544,12 +1588,21 @@ impl SolverEngine {
                 pe.checkProof(&assertions);
             }
         }
-        let _pePfn = self.getAvailableSatProof();
+        let pePfn = self
+            .getAvailableSatProof()
+            .expect("a proof of the last unsat response");
         if self.d_env.getOptions().borrow().smt().checkProofs {
+            let pfm = self.pfManager();
             // connect proof to assertions, which will fail if the proof is malformed
-            Unimplemented!(
-                "SolverEngine::checkProof: the proof manager and pathos are not yet ported"
+            let _pfn = pfm.connectProofToAssertions(
+                &pePfn,
+                &self.d_smtSolver.getAssertions(),
+                Some(ProofScopeMode::UNIFIED),
             );
+            // now check the proof
+            pfm.checkFinalProof(&pePfn);
+            // eikon: then pathos checks the proof, which is not yet connected
+            Unimplemented!("SolverEngine::checkProof: the check by pathos is not yet connected");
         }
     }
 
@@ -1780,12 +1833,69 @@ impl SolverEngine {
                 "Cannot get a proof unless immediately preceded by UNSAT response."
             ));
         }
-        Unimplemented!("SolverEngine::getProof: the proof manager is not yet ported")
+        // determine if we should get the full proof from the SAT solver
+        let pe = self.d_smtSolver.getPropEngine();
+        let mut ps: Vec<Pf> = Vec::new();
+        let mut connectToPreprocess = false;
+        let mut connectMkOuterScope = false;
+        let pfm = self.pfManager();
+        if c == ProofComponent::RAW_PREPROCESS {
+            // use all preprocessed assertions
+            let assertions = self.d_smtSolver.getPreprocessedAssertions();
+            connectToPreprocess = true;
+            // We start with (ASSUME a) for each preprocessed assertion a. This
+            // proof will be connected to the proof of preprocessing for a.
+            let pnm = pfm.getProofNodeManager();
+            for a in assertions {
+                ps.push(pnm.mkAssume(&a));
+            }
+        } else if c == ProofComponent::SAT {
+            ps.push(pe.getProof(Some(false)).expect("the SAT proof"));
+        } else if c == ProofComponent::THEORY_LEMMAS || c == ProofComponent::PREPROCESS {
+            ps = pe.getProofLeaves(c);
+            // connect to preprocess proofs for preprocess mode
+            connectToPreprocess = c == ProofComponent::PREPROCESS;
+        } else if c == ProofComponent::FULL {
+            ps.push(
+                self.getAvailableSatProof()
+                    .expect("a proof of the last unsat response"),
+            );
+            connectToPreprocess = true;
+            connectMkOuterScope = true;
+        } else {
+            let mut ss = stringstream::new();
+            stream!(&mut ss, "Unknown proof component ", c, endl);
+            throw!(RecoverableModalException::new(ss.str()));
+        }
+
+        // connect proofs to preprocessing, if specified
+        if connectToPreprocess {
+            let scopeMode = if connectMkOuterScope {
+                ProofScopeMode::DEFINITIONS_AND_ASSERTIONS
+            } else {
+                ProofScopeMode::NONE
+            };
+            for p in ps.iter_mut() {
+                *p = pfm.connectProofToAssertions(
+                    p,
+                    &self.d_smtSolver.getAssertions(),
+                    Some(scopeMode),
+                );
+            }
+        }
+        ps
     }
 
     /// Print the proof fp to the output stream, in the format of the options.
-    pub fn proofToString(&self, _out: &mut dyn ostream, _fp: &Pf) {
-        Unimplemented!("SolverEngine::proofToString: the proof manager is not yet ported")
+    pub fn proofToString(&self, out: &mut dyn ostream, fp: &Pf) {
+        let format_mode = self.d_env.getOptions().borrow().proof().proofFormatMode;
+        self.pfManager().printProof(
+            out,
+            fp,
+            format_mode,
+            ProofScopeMode::DEFINITIONS_AND_ASSERTIONS,
+            &BTreeMap::new(),
+        );
     }
 
     /// Get synth solution.
@@ -1892,7 +2002,12 @@ impl SolverEngine {
             ));
         }
         // the prop engine has the proof of false
-        Unimplemented!("SolverEngine::getDifficultyMap: the proof manager is not yet ported")
+        // get difficulty map from theory engine first, which is not yet
+        // ported; then the proof manager translates it in terms of the input
+        // (PfManager::translateDifficultyMap)
+        Unimplemented!(
+            "SolverEngine::getDifficultyMap: the theory engine's difficulty map is not yet ported"
+        )
     }
 
     /// Push a user-level context.

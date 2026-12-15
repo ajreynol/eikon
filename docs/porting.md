@@ -2502,6 +2502,19 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   keeps nothing else from one run to the next (decided by Claude,
   2026-12-14; [src/smt/proof_post_processor.rs](../src/smt/proof_post_processor.rs),
   [src/prop/proof_post_processor.rs](../src/prop/proof_post_processor.rs)).
+- **The proof manager and the environment.** cvc5's `PfManager` makes its
+  proof postprocessor in its constructor, before `Env::finishInit` is given
+  the manager; eikon's generators take the proof node manager when they
+  are made ("Proof assembly", above), which the environment has only after
+  `finishInit`. So `PfManager` makes the postprocessor on its first use,
+  with what cvc5's constructor gives it, and makes its finalizer when
+  `checkFinalProof` runs it (above). `Env::finishInit` takes the proof
+  manager, as cvc5's does; `Env::finishInit_pnm` takes a proof node manager
+  alone, for the unit tests and the comparison driver, which make their own
+  as cvc5's drivers do by setting `d_proofNodeManager` as friends (decided
+  by Claude, 2026-12-14; [src/smt/proof_manager.rs](../src/smt/proof_manager.rs),
+  [src/smt/env.rs](../src/smt/env.rs)). Statistics are registered in a
+  different order, which is not compared.
 - **Trust nodes and eager generators.** `TrustNode` copies its formula and a
   weak generator link, following the lazy-generator convention. Its factories
   retain cvc5's assertion-only availability checks. Eager methods that return
@@ -2884,6 +2897,15 @@ refutation whose assumptions come from the active input and a case in which
 one input assertion changes so the same proof cannot authorize `unsat`.
 Cross-check the accepted proof through Pathos's CPC text reader, then use the
 same verdict gate for the first solver case.
+
+**Status (2026-12-14).** `SolverEngine::checkProof` now does what cvc5's
+does with `--check-proofs`: the proof manager (src/smt/proof_manager.rs)
+connects the SAT proof to the input assertions, postprocesses it at
+`dsl-rewrite` granularity, closes it with a scope, and runs the final
+callback, which with safe mode's `check-proofs-complete` fails on any step
+that CPC cannot print. It then stops at the pathos gate, which is not yet
+connected. On cvc5's regress0 run without their options and with MiniSat,
+54 `unsat` answers reach the gate and none fails before it.
 
 Open, each to be settled before eikon first answers `unsat`:
 

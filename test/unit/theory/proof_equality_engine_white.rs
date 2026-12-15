@@ -52,7 +52,7 @@ impl Fixture {
         );
         rew.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(&nm))));
         let manager = Rc::new(ProofNodeManager::new(&nm, &opts, &rew, &pc));
-        env.finishInit(Some(&manager));
+        env.finishInit_pnm(Some(&manager));
         let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
         ee.addFunctionKind(Kind::APPLY_UF, false, false);
         let pfee = ProofEqEngine::new(&env, &ee);

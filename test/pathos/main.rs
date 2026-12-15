@@ -34,7 +34,7 @@ fn main() -> std::io::Result<()> {
         &env.getRewriter(),
         &pc,
     ));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
 
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
     let q = NodeManager::mkDummySkolem("q", &nm.booleanType(), None);

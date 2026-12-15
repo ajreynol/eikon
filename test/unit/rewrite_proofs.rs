@@ -71,7 +71,7 @@ fn fixture() -> Fixture {
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
     Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &env.getRewriter(), &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
     Fixture {
         nm,
         env,

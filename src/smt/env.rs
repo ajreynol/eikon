@@ -2,8 +2,7 @@
 //!
 //! The solver environment owns the contexts and shared rewriting, evaluation,
 //! options, and resource state. The solver registers the theory rewriters.
-//! Proof-manager setup, proof-producing rewriting, shutdown, and plugin
-//! support wait for their respective ports. The oracle checker and
+//! Shutdown and plugin support wait for their respective ports. The oracle checker and
 //! separation-logic heap are excluded by safe mode.
 
 use std::cell::{Cell, RefCell};
@@ -18,6 +17,7 @@ use crate::options::base_options::{OutputTag, stringToOutputTag};
 use crate::options::smt_options::ProofMode;
 use crate::proof::method_id::MethodId;
 use crate::proof::proof_node_manager::ProofNodeManager;
+use crate::smt::proof_manager::PfManager;
 use crate::theory::evaluator::Evaluator;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::theory::Theory;
@@ -40,6 +40,8 @@ pub struct Env {
     d_context: Rc<Context>,
     d_userContext: Rc<UserContext>,
     d_proofNodeManager: RefCell<Weak<ProofNodeManager>>,
+    /// The proof manager, which the solver engine owns
+    d_pfManager: RefCell<Weak<PfManager>>,
     d_rewriter: Rc<Rewriter>,
     d_evalRew: Evaluator,
     d_eval: Evaluator,
@@ -81,6 +83,7 @@ impl Env {
             d_context,
             d_userContext,
             d_proofNodeManager: RefCell::default(),
+            d_pfManager: RefCell::default(),
             d_rewriter,
             d_evalRew,
             d_eval,
@@ -96,9 +99,21 @@ impl Env {
         Rc::clone(&self.d_nm)
     }
 
-    /// The setup steps whose dependencies are available. The solver owns its
-    /// proof node manager and supplies it after configuring its options.
-    pub fn finishInit(self: &Rc<Self>, pnm: Option<&Rc<ProofNodeManager>>) {
+    /// Finish initializing this, with the proof manager when proofs are
+    /// produced. The solver engine owns the proof manager and makes it after
+    /// configuring its options.
+    pub fn finishInit(self: &Rc<Self>, pm: Option<&Rc<PfManager>>) {
+        if let Some(pm) = pm {
+            *self.d_pfManager.borrow_mut() = Rc::downgrade(pm);
+        }
+        self.finishInit_pnm(pm.map(|pm| pm.getProofNodeManager()).as_ref());
+    }
+
+    /// eikon: `finishInit` given a proof node manager without a proof
+    /// manager, for the unit tests and the comparison driver, which make
+    /// their own as cvc5's test drivers do (by setting `d_proofNodeManager`
+    /// as a friend).
+    pub fn finishInit_pnm(self: &Rc<Self>, pnm: Option<&Rc<ProofNodeManager>>) {
         if let Some(pnm) = pnm {
             Assert!(self.getProofNodeManager().is_none());
             *self.d_proofNodeManager.borrow_mut() = Rc::downgrade(pnm);
@@ -119,6 +134,11 @@ impl Env {
 
     pub fn getUserContext(&self) -> Rc<UserContext> {
         Rc::clone(&self.d_userContext)
+    }
+
+    /// Get the proof manager, if proofs are produced
+    pub fn getProofManager(&self) -> Option<Rc<PfManager>> {
+        self.d_pfManager.borrow().upgrade()
     }
 
     pub fn getProofNodeManager(&self) -> Option<Rc<ProofNodeManager>> {

@@ -252,7 +252,7 @@ impl Cases {
         // the environment of the generators made from one, as cvc5's driver
         // has it: its proof node manager is the one above
         let env = Env::new(nm, None);
-        env.finishInit(Some(&pnm));
+        env.finishInit_pnm(Some(&pnm));
         let normal = Rc::new(Fixture {
             base: ProofRuleChecker_data::new(nm),
             rr: rr.clone(),

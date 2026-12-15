@@ -7,6 +7,7 @@ pub mod clause_id;
 pub mod conv_proof_generator;
 pub mod conv_seq_proof_generator;
 pub mod eager_proof_generator;
+pub mod eo;
 pub mod lazy_proof;
 pub mod lazy_proof_chain;
 pub mod method_id;

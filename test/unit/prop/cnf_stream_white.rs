@@ -251,7 +251,7 @@ fn proof_stream(nm: &NodeManager) -> ProofStream {
     Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&pc);
     Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(nm, &opts, &rew, &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
 
     let user = env.getUserContext();
     let sat = Rc::new(FakeSatSolver::default());

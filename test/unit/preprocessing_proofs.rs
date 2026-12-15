@@ -42,7 +42,7 @@ fn assertion_pipeline_reconstructs_preprocessing_proofs_from_input() {
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
     Rc::new(UfProofRuleChecker::new(&nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &rew, &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
     let user = env.getUserContext();
     let pppg = Rc::new(PreprocessProofGenerator::new(&pnm, Some(&user), None));
     let mut pipeline = AssertionPipeline::new(&env);

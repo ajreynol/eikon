@@ -207,7 +207,13 @@ histogram_integral!(
     crate::util::resource_manager::Resource,
     crate::ProofRule,
     crate::ProofRewriteRule,
+    crate::proof::trust_id::TrustId,
 );
+impl Integral for crate::theory::theory_id::TheoryId {
+    fn toInt64(self) -> i64 {
+        i64::from(self.0)
+    }
+}
 
 /// Holds the data for a histogram. We assume the type to be (convertible to)
 /// integral, and we can thus use a vector for fast storage.

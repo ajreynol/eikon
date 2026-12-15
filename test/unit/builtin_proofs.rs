@@ -29,7 +29,7 @@ fn boolean_refutation_checks_and_scopes_through_registered_rules() {
     Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &env.getRewriter(), &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
 
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);
     let q = NodeManager::mkDummySkolem("q", &nm.booleanType(), None);
@@ -176,7 +176,7 @@ fn subtype_elimination_converts_the_formulas_of_a_proof() {
     Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
     Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &env.getRewriter(), &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
 
     let r = NodeManager::mkDummySkolem("r", &nm.realType(), None);
     let i = NodeManager::mkDummySkolem("i", &nm.integerType(), None);

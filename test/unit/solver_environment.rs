@@ -95,7 +95,7 @@ fn proof_mode_uses_the_shared_solver_options_and_a_nonowning_manager() {
         &env.getRewriter(),
         &pc,
     ));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
     assert!(env.isProofProducing() && env.isSatProofProducing() && env.isTheoryProofProducing());
 
     options.borrow_mut().write_smt().proofMode = ProofMode::PP_ONLY;
@@ -128,7 +128,7 @@ fn eager_proof_environment(nm: &NodeManager) -> (Rc<Env>, Rc<ProofNodeManager>) 
     Rc::new(UfProofRuleChecker::new(nm)).registerTo(&pc);
     Rc::new(QuantifiersProofRuleChecker::new(nm)).registerTo(&pc);
     let pnm = Rc::new(ProofNodeManager::new(nm, &env.getOptions(), &rew, &pc));
-    env.finishInit(Some(&pnm));
+    env.finishInit_pnm(Some(&pnm));
     (env, pnm)
 }
 

@@ -1332,6 +1332,12 @@ equalities above and what they are rewritten to under the same values.
   local that nothing uses
   ([proof_post_processor.cpp:192-193](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L192-L193)).
   eikon leaves out both.
+- `smt::PfManager::d_false`
+  ([proof_manager.h:182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.h#L182)),
+  documented as the false node: the constructor sets it
+  ([proof_manager.cpp:170](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.cpp#L170))
+  and nothing reads it; `translateDifficultyMap` makes its own. eikon
+  leaves it out.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly

@@ -10,10 +10,6 @@
 //! (src/preprocessing/assertion_pipeline.rs), and `getQuantifiersEngine`,
 //! which waits for the quantifiers engine (src/theory/theory_engine.rs).
 //!
-//! Not yet ported: the proof manager (src/smt/proof_manager), so the
-//! preprocessor gets no preprocess proof generator; SolverEngine makes no
-//! SmtSolver with proofs until it is ported.
-//!
 //! The theory engine and prop engine are `Rc`s, which the other components
 //! point to with `Weak`s; the statistics, which cvc5's solver refers to
 //! without owning, are a `Weak`. The assertions are in a `RefCell`, as their
@@ -305,11 +301,13 @@ impl SmtSolver {
     /// Finish initialize the preprocessor
     fn finishInitPreprocessor(&self) {
         // determine if we are assigning a preprocess proof generator here
-        // eikon: the proof manager, which gives it, is not ported yet; no
-        // SmtSolver runs with proofs until it is (src/smt/solver_engine.rs).
-        Assert!(!self.base.env().isProofProducing());
-        let pppg: Option<&Rc<PreprocessProofGenerator>> = None;
-        self.d_pp
-            .finishInit(&self.getTheoryEngine(), &self.getPropEngine(), pppg);
+        let pm = self.base.env().getProofManager();
+        let pppg: Option<Rc<PreprocessProofGenerator>> =
+            pm.map(|pm| pm.getPreprocessProofGenerator());
+        self.d_pp.finishInit(
+            &self.getTheoryEngine(),
+            &self.getPropEngine(),
+            pppg.as_ref(),
+        );
     }
 }

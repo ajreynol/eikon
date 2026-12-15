@@ -324,7 +324,7 @@ impl Cases {
             None,
         ));
         let pnm = Rc::new(ProofNodeManager::new(nm, &opts, &rr, &checker));
-        env.finishInit(Some(&pnm));
+        env.finishInit_pnm(Some(&pnm));
         Rc::new(BuiltinProofRuleChecker::new(nm, &env.getRewriter(), &env)).registerTo(&checker);
         Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(UfProofRuleChecker::new(nm)).registerTo(&checker);
