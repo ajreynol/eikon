@@ -45,9 +45,12 @@ use eikon::theory::theory::Effort::{self, EFFORT_FULL, EFFORT_STANDARD};
 use eikon::theory::theory::{Theory, Theory_data};
 use eikon::theory::theory_engine::{TheoryClass, TheoryEngine};
 use eikon::theory::theory_engine_module::{TheoryEngineModule, TheoryEngineModule_data};
-use eikon::theory::theory_id::{THEORY_BOOL, THEORY_BUILTIN, THEORY_UF, TheoryId};
+use eikon::theory::theory_id::{
+    THEORY_BOOL, THEORY_BUILTIN, THEORY_FIRST, THEORY_LAST, THEORY_UF, TheoryId,
+};
 use eikon::theory::theory_rewriter::TheoryRewriter;
 use eikon::theory::theory_state::{TheoryState, TheoryState_data};
+use eikon::theory::theory_traits::TheoryConstructor;
 use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::valuation::Valuation;
@@ -343,6 +346,15 @@ impl Fixture {
         engine.addTheory::<TheoryBuiltin>(THEORY_BUILTIN);
         engine.addTheory::<DummyTheory<{ THEORY_BOOL.0 }>>(THEORY_BOOL);
         engine.addTheory::<DummyTheory<{ THEORY_UF.0 }>>(THEORY_UF);
+        // The engine has every other theory, as SmtSolver::finishInit gives
+        // it: the engine visits each ported theory (presolve, check,
+        // notifyInConflict).
+        for id in THEORY_FIRST.0..THEORY_LAST.0 {
+            let id = TheoryId(id);
+            if id != THEORY_BUILTIN && id != THEORY_BOOL && id != THEORY_UF {
+                TheoryConstructor::addTheory(&engine, id);
+            }
+        }
         // The prop engine makes the theory proxy, the CNF stream, MiniSat and,
         // when producing SAT proofs, the prop proof manager.
         options.borrow_mut().write_prop().satSolver = SatSolverMode::MINISAT;
