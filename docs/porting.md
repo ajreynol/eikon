@@ -752,12 +752,12 @@ one found that does is recorded here:
   order of a hash set and solves the equality for the others, so it can
   fix another variable than cvc5, and the check can succeed in one and fail
   in the other. Shown on regress0/nl/proj-issue-451-ran-combination-1.smt2:
-  for `(= (* _x0 @purify_4) c)` cvc5 (libc++, which iterates a set of two in
-  the reverse order of insertion, and hashes a node by its id) fixes
-  `@purify_4`, eikon `_x0`. Without proofs, cvc5's model check succeeds
+  for `(= (* _x0 @purify_4) c)` cvc5 fixes `@purify_4` (libc++ and
+  libstdc++ alike iterate a set of two in the reverse order of insertion),
+  eikon `_x0`. Without proofs, cvc5's model check succeeds
   after 66 lemmas, the same in both, and answers `sat` at once, while eikon
   goes on with tangent planes and runs out of time; with proofs, which make
-  other nodes, it is the other way round. Iterating that set in libc++'s
+  other nodes, it is the other way round. Iterating that set in that
   order (tried, not kept) makes eikon do what cvc5 does in both modes.
   compare-regress lists the regression as expected, as it counts a
   timeout of cvc5 as a difference.
