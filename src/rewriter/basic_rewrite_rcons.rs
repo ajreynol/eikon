@@ -5,13 +5,15 @@
 //! Ported: the reconstruction itself (prove, postProve, tryRule), the
 //! encoding transform, and the elaboration of the macro theory rewrites
 //! MACRO_BOOL_NNF_NORM, MACRO_BOOL_EQ_CONST_EQ, MACRO_BV_EQ_SOLVE,
-//! MACRO_LAMBDA_CAPTURE_AVOID, MACRO_QUANT_ELIM_SHADOW and
-//! MACRO_ARRAYS_NORMALIZE_OP, with the helpers they use
+//! MACRO_LAMBDA_CAPTURE_AVOID, MACRO_QUANT_ELIM_SHADOW,
+//! MACRO_ARRAYS_NORMALIZE_OP and the integer relation macros
+//! (MACRO_ARITH_INT_EQ_CONFLICT, MACRO_ARITH_INT_GEQ_TIGHTEN), with the
+//! helpers they use
 //! (ensureProofArithPolyNormRel, proveCong).
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when reached: the
 //! elaboration of the other macro rewrites, of Booleans (BV invert solve),
-//! arithmetic, datatypes and quantifiers, which wait for proof
+//! datatypes and quantifiers, which wait for proof
 //! production in the utilities they call; proveTransIneq and proveIneqWeaken,
 //! which only the quantifier elimination of inequalities uses; and the BV and
 //! strings macro rewrite elaborators (theory/bv/macro_rewrite_elaborator,
@@ -39,6 +41,8 @@ use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::arith::arith_poly_norm::PolyNorm;
+use crate::theory::arith::rewriter::addition::{Sum, addToSumNoMixed, collectSum};
+use crate::theory::arith::rewriter::rewrite_atom::decomposeRelation;
 use crate::theory::arrays::theory_arrays_rewriter::TheoryArraysRewriter;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use crate::theory::bv::theory_bv_utils::utils as bv_utils;
@@ -509,10 +513,97 @@ impl BasicRewriteRCons {
     /// Elaborate a rewrite eq that was proven by
     /// ProofRewriteRule::MACRO_ARITH_INT_EQ_CONFLICT or
     /// ProofRewriteRule::MACRO_ARITH_INT_GEQ_TIGHTEN.
-    fn ensureProofMacroArithIntRelation(&self, _cdp: &CDProof, _eq: &Node) -> bool {
-        Unimplemented!(
-            "BasicRewriteRCons: the elaboration of the integer relation macros is not yet ported"
-        )
+    fn ensureProofMacroArithIntRelation(&self, cdp: &CDProof, eq: &Node) -> bool {
+        Assert!(eq.getKind() == Kind::EQUAL);
+        let nm = self.base.nodeManager();
+        let rk = eq[0].getKind();
+        Assert!(rk == Kind::EQUAL || rk == Kind::GEQ);
+        let mut rewRel = Node::from(&eq[0]);
+        let mut transEq: Vec<Node> = Vec::new();
+        if rewRel[0].getType(None).isInteger() && rk == Kind::EQUAL {
+            // if we are starting from an integer equality, we should convert
+            // to a real equality first to ensure the ARITH_POLY_NORM_REL step
+            // will work below.
+            let rer = nm.mkNode(
+                rk,
+                (
+                    &nm.mkNode(Kind::TO_REAL, &rewRel[0]),
+                    &nm.mkNode(Kind::TO_REAL, &rewRel[1]),
+                ),
+            );
+            let eqq = rewRel.eqNode(&rer);
+            cdp.addTrustedStep(
+                &eqq,
+                TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            transEq.push(eqq);
+            rewRel = rer;
+        }
+        // construct the setup equality
+        let p = decomposeRelation(&nm, &Node::from(&rewRel[0]), &Node::from(&rewRel[1]));
+        Assert!(p.1.isConst());
+        Assert!(!p.1.getConst::<Rational>().isIntegral());
+        let mut iterm = p.0.clone();
+        if p.0.getType(None).isReal() {
+            let mut sum = Sum::default();
+            addToSumNoMixed(&mut sum, &TNode::from(&p.0), Some(false));
+            iterm = collectSum(&nm, &sum);
+        }
+        let rewLhs = nm.mkNode(Kind::TO_REAL, &iterm);
+        let rew = nm.mkNode(rk, (&rewLhs, &p.1));
+        let eqq = rewRel.eqNode(&rew);
+        transEq.push(eqq.clone());
+        // should be able to show the equivalence by ARITH_POLY_NORM_REL
+        if !self.ensureProofArithPolyNormRel(cdp, &eqq) {
+            return false;
+        }
+        let mut tgt = Node::from(&eq[1]);
+        // if GEQ, we rewrite the right hand side to match the RARE rule
+        // arith-int-geq-tighten verbatim
+        if rk == Kind::GEQ {
+            // Use the integer term to match arith-int-geq-tighten and avoid
+            // reintroducing mixed arithmetic after subtype elimination.
+            let cceil = nm.mkConstInt(&Rational::from(p.1.getConst::<Rational>().ceiling()));
+            tgt = nm.mkNode(rk, (&iterm, &cceil));
+        }
+        // the last step can be shown by the RARE rules
+        // arith-int-eq-conflict or arith-int-geq-tighten
+        let eqq = rew.eqNode(&tgt);
+        cdp.addTrustedStep(
+            &eqq,
+            TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+            &[],
+            &[],
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        transEq.push(eqq);
+        if tgt != eq[1] {
+            let eqq = tgt.eqNode(&eq[1]);
+            cdp.addTrustedStep(
+                &eqq,
+                TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            transEq.push(eqq);
+        }
+        // connect with transitive
+        cdp.addStep(
+            eq,
+            ProofRule::TRANS,
+            &transEq,
+            &[],
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        true
     }
 
     /// Elaborate a rewrite eq that was proven by
