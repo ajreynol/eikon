@@ -1,6 +1,6 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
-//! isRelationOperator, evaluateConstantPredicate, deltaCoeff,
-//! mkAndFromBuilder, castToReal and
+//! isRelationOperator, evaluateConstantPredicate, deltaCoeff, flattenAnd,
+//! mkAndFromBuilder, castToReal, mkSameType and
 //! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
 //! predicate, mkInRange and ubvToIntRange. Other utilities wait.
 
@@ -43,6 +43,24 @@ pub fn deltaCoeff(k: Kind) -> i32 {
     }
 }
 
+pub fn flattenAnd(n: &Node, out: &mut Vec<TNode>) {
+    Assert!(n.getKind() == Kind::AND);
+    for curr in n.begin() {
+        if curr.getKind() == Kind::AND {
+            flattenAnd(&Node::from(curr), out);
+        } else {
+            out.push(curr.clone());
+        }
+    }
+}
+
+/// The overload `flattenAnd(Node n)`.
+pub fn flattenAnd_node(n: &Node) -> Node {
+    let mut out: Vec<TNode> = Vec::new();
+    flattenAnd(n, &mut out);
+    n.getNodeManager().mkNode(Kind::AND, &out[..])
+}
+
 pub fn mkAndFromBuilder(nm: &NodeManager, nb: &mut NodeBuilder) -> Node {
     Assert!(nb.getKind() == Kind::AND);
     match nb.getNumChildren() {
@@ -58,6 +76,21 @@ pub fn castToReal(nm: &NodeManager, n: &Node) -> Node {
     } else {
         nm.mkNode(Kind::TO_REAL, n)
     }
+}
+
+/// Make two nodes of the same type, casting the integer one to real if
+/// they differ.
+pub fn mkSameType(a: &Node, b: &Node) -> (Node, Node) {
+    let at = a.getType(None);
+    let bt = b.getType(None);
+    if at == bt {
+        return (a.clone(), b.clone());
+    }
+    if at.isInteger() && bt.isReal() {
+        return (a.getNodeManager().mkNode(Kind::TO_REAL, a), b.clone());
+    }
+    Assert!(at.isReal() && bt.isInteger());
+    (a.clone(), b.getNodeManager().mkNode(Kind::TO_REAL, b))
 }
 
 /// Return a constraint for membership in [start, end).

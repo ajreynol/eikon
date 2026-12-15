@@ -1,5 +1,6 @@
 //! cvc5's `src/util/`.
 
+pub mod bin_heap;
 pub mod bitvector;
 pub mod bool;
 pub mod cardinality;

@@ -12,7 +12,6 @@ use eikon::theory::arith::linear::arithvar::ArithVar;
 use eikon::theory::arith::linear::bound_counts::{BoundCounts, BoundsInfo};
 use eikon::theory::arith::linear::matrix::{CoefficientChangeCallback, RowIndex};
 use eikon::theory::arith::linear::tableau::Tableau;
-use eikon::theory::arith::linear::tableau_sizes::TableauSizes;
 
 /// Records each call, as `(row, var, old, new)` or `(row, MULT, sgn, 0)`.
 #[derive(Default)]
@@ -82,9 +81,7 @@ fn add_rows_and_pivot() {
     assert_eq!(row(&t, 2), vec![(1, q(-1)), (2, q(-1)), (3, q(1))]);
     assert_eq!(t.base.getColLength(0), 1);
     assert_eq!(t.basicRowLength(2), 3);
-    let sizes = TableauSizes::new(&t);
-    assert_eq!(sizes.getRowLength(2), 3);
-    assert_eq!(sizes.getColumnLength(1), 2);
+    assert_eq!(t.base.getColLength(1), 2);
 
     // Pivot x1 in for x2: every other row with x1 gets x1's new row.
     // x1 = x3 - x2; x0's row (-x0 - 2 x1 + x3) becomes -x0 + 2 x2 - x3.

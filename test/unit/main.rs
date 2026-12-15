@@ -105,6 +105,7 @@ mod theory {
 
 mod util {
     mod assert_white;
+    mod binary_heap_black;
     mod bitvector_black;
     mod cardinality_black;
     mod check_white;

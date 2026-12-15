@@ -2013,7 +2013,35 @@ eikon leaves these out of its parser.
   ([callbacks.h:64-69](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/callbacks.h#L64-L69)) has no implementation and
   no use. Suggested change: delete them, and the constructor parameter
   that sets `d_congruenceManager`. eikon leaves them out of
-  `theory/arith/linear/constraint` and `callbacks`.
+  `theory/arith/linear/constraint` and `callbacks`. Likewise,
+  `ArithCongruenceManager` declares
+  `watchedVariableCannotBeZero(ConstraintCP, ConstraintCP)`,
+  `enableSharedTerms` and `dequeueLiterals` and never defines them
+  ([congruence_manager.h:90](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/congruence_manager.h#L90),
+  [:230-231](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/congruence_manager.h#L230-L231)); eikon leaves them out
+  of `congruence_manager`.
+- In the linear solver's simplex, members that nothing calls, sets or
+  increments. Nothing calls `ErrorInformation::setRelaxed`
+  ([error_set.h:153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L153)), so the
+  relaxed state (`d_relaxed`, `isRelaxed`, `setUnrelaxed`, [:122](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L122),
+  [:152-162](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L152-L162)) is always false, and the branch of
+  `ErrorSet::transitionVariableOutOfError` that undoes it
+  ([error_set.cpp:313-326](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.cpp#L313-L326)) never runs. Nothing calls
+  `ErrorSet::signalIfInconsistent` [error_set.h:324](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L324), the only
+  caller of `signalUnderCnd` [:312](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L312);
+  `ComparatorPivotRule()` [:72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L72) is declared and never
+  defined; and the six statistics `theory::arith::pqueue::enqueues*`
+  [:409-415](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L409-L415) are registered and never incremented, as are
+  `theory::arith::dual::UpdateConflicts` and `dual::simplexConflicts`
+  ([dual_simplex.h:104-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.h#L104-L106)), whose increments are commented
+  out ([dual_simplex.cpp:202-204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.cpp#L202-L204), [:222-224](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.cpp#L222-L224)).
+  Nothing calls `SimplexDecisionProcedure::maybeGenerateConflictForBasic`
+  ([simplex.cpp:133](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/simplex.cpp#L133)), `LinearEqualityModule::noPreference`
+  ([linear_equality.h:524](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/linear_equality.h#L524)) or `BinaryHeap::swapPointers`
+  ([util/bin_heap.h:313](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/bin_heap.h#L313)). Suggested change: delete them, and the
+  statistics. eikon leaves out the members, and keeps the statistics,
+  which cvc5 reports with `--stats`, in `theory/arith/linear/error_set`,
+  `simplex`, `dual_simplex`, `linear_equality` and `util/bin_heap`.
 
 ## A misspelt argument name in an error message
 
@@ -3949,3 +3977,37 @@ the premise, where the path without proofs keys it by the `forall`
 eikon has not yet ported `getRelevantQuantTermVectors`, which waits for the
 quantifiers theory (src/smt/unsat_core_manager.rs); it will make this change
 when it does.
+
+## Signed overflow in the binary heap's unit test
+
+`large_heap` in cvc5's unit test of `BinaryHeap` multiplies the values of
+its elements by 4 and by 6 again and again
+([binary_heap_black.cpp:210-212](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/unit/util/binary_heap_black.cpp#L210-L212)),
+in `int32_t`, which overflows. Signed overflow is undefined in C++; the
+compiled test passes only as the machine wraps, and a compiler may assume it
+does not happen. The values do not depend on the heap, so this replays them:
+
+```c++
+#include <cstdint>
+#include <vector>
+int main()
+{
+  std::vector<int32_t> h;
+  for (int32_t x = 0; x < 10000; ++x)
+  {
+    h.push_back(4 * ((x % 3 == 0) ? -x : x));
+    if (x % 10 == 6) h.push_back(x / 10);
+    h[x / 10] = 4 * h[x / 10];
+    h[x / 105] = h[x / 4] - 294;
+    h[x / 33] = 6 * h[x / 82] / 5 - 1;
+  }
+}
+```
+
+Built with `g++ -fsanitize=signed-integer-overflow`, it stops at
+`runtime error: signed integer overflow: 536870912 * 4 cannot be
+represented in type 'int'`. Suggested change: compute the new values in
+`int64_t` and reduce them into a range, or update with values that do not
+grow (`(4 * x) % 100003`). eikon's port of the test
+(`test/unit/util/binary_heap_black.rs`) wraps explicitly, as the compiled
+test does in practice, since Rust's debug builds stop on overflow.

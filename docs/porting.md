@@ -138,6 +138,21 @@ developer finds everything else where cvc5 has it. In detail:
   the lenient parsing mode (`--parsing-mode=lenient`) and the skolem
   symbols (`--parse-skolem-definitions`) go, as both options are expert;
   `--strict-parsing`, a common option, keeps the strict mode.
+  In the linear arithmetic solver (decided by Claude, 2026-12-15, to
+  confirm), only the dual simplex runs. The FC and SOI simplex procedures
+  need `--use-fcsimplex` or `--use-soi`, and the approximate simplex
+  `--use-approx` and GLPK, all expert; the attempt-solution simplex only
+  imports the approximate simplex's solutions. At full effort,
+  `solveRealRelaxation` runs the dual simplex with no pivot limit, which
+  returns SAT or UNSAT, so `solveRelaxationOrPanic` never asks
+  `selectSimplex(false)`, whose default is the SOI simplex, and
+  `selectSimplex(true)` yields the dual simplex.
+  So `fc_simplex`, `soi_simplex`, `attempt_solution_simplex`,
+  `approx_simplex`, `simplex_update` and `tableau_sizes` are not ported,
+  nor what only they use in the files that are (listed in each file's
+  header), and the error set's selection rules are the minimum amount (the
+  expert option's default) and the variable order. Their statistics are
+  not registered, which changes only `--stats` (not compared).
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
   `varEntEqElimQuant` off, and eikon has neither option
   ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
@@ -2558,6 +2573,13 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   returns `Self`, as for the other proof generators; callers share it with
   `Rc`. A propagation obligation proves `exp => lit`, and its `getNode` returns
   the explanation `exp`, matching the theory interface.
+  As an eager generator takes the proof node manager, a class that cvc5
+  gives one whatever the options, and uses it only when proofs are enabled
+  (the linear arithmetic solver's `TheoryArithPrivate`,
+  `ArithCongruenceManager` and `ConstraintDatabase`), has an
+  `Option<Rc<EagerProofGenerator>>`, made when there is a proof node
+  manager (decided by Claude, 2026-12-15;
+  [src/theory/arith/linear/congruence_manager.rs](../src/theory/arith/linear/congruence_manager.rs)).
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as
@@ -2828,6 +2850,20 @@ and the equality engine already follow (above):
   length again at each step, as cvc5's index loops do. Where cvc5 iterates
   with iterators across such a call, a change to the container would be
   undefined behaviour. That place goes into cvc5-changes.md.
+- An iterator that an object keeps into another object's map (a
+  constraint's `d_variablePosition`, into its variable's `std::map` of
+  values) is not kept: its key is, and is looked up where cvc5 follows the
+  iterator. A loop over such a map steps from key to key, looking the next
+  one up at each step, as a `std::map` iterator, which insertions do not
+  invalidate, steps (decided by Claude, 2026-12-15, to confirm;
+  [src/theory/arith/linear/constraint.rs](../src/theory/arith/linear/constraint.rs)).
+- A context-dependent list's cleanup that calls the list's owner (the
+  partial model's `LowerBoundCleanUp`, which restores a bound) does nothing
+  when the owner is gone. cvc5 runs the cleanups when the list is
+  destroyed, inside its owner's destructor, where they restore state that
+  is being destroyed; in eikon the owner's `Weak` no longer upgrades there
+  (decided by Claude, 2026-12-15, to confirm;
+  [src/theory/arith/linear/partial_model.rs](../src/theory/arith/linear/partial_model.rs)).
 
 The reason: a `Weak` breaks each cycle where cvc5's pointer does not own, and
 objects die where cvc5's do, which keeps node ids the same (above, "Order of

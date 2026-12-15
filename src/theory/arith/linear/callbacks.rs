@@ -5,7 +5,11 @@
 //! classes are traits, whose `operator()` is `call`.
 //!
 //! Left out: NodeCallBack, which no class implements and nothing uses
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
+//! (docs/cvc5-changes.md, "Code that nothing reaches"); ArithVarMalloc and
+//! TempVarMalloc, which give the FC and SOI simplex procedures their
+//! temporary variables, and BoundCountingLookup, which serves the error
+//! set's sum metric, as only those procedures use them, which safe mode
+//! never runs (error_set.rs, simplex.rs).
 
 use std::rc::Weak;
 
@@ -16,7 +20,6 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::proof::proof_node::Pf;
 use crate::theory::arith::linear::arithvar::ArithVar;
-use crate::theory::arith::linear::bound_counts::{BoundCounts, BoundsInfo};
 use crate::theory::arith::linear::constraint_forward::{
     ConstraintCP, ConstraintCPVec, ConstraintP, NullConstraint, RationalVector,
 };
@@ -28,13 +31,6 @@ use crate::util::rational::Rational;
 /// breaking mutual recursion inclusion order problems.
 pub trait ArithVarCallBack {
     fn call(&self, x: ArithVar);
-}
-
-/// Requests arithmetic variables for internal use,
-/// and releases arithmetic variables that are no longer being used.
-pub trait ArithVarMalloc {
-    fn request(&self) -> ArithVar;
-    fn release(&self, v: ArithVar);
 }
 
 pub trait TNodeCallBack {
@@ -103,29 +99,6 @@ impl BasicVarModelUpdateCallBack {
 impl ArithVarCallBack for BasicVarModelUpdateCallBack {
     fn call(&self, x: ArithVar) {
         self.d_ta.get().signal(x);
-    }
-}
-
-#[derive(Clone)]
-pub struct TempVarMalloc {
-    d_ta: Weak<TheoryArithPrivate>,
-}
-
-impl TempVarMalloc {
-    pub fn new(ta: &Weak<TheoryArithPrivate>) -> TempVarMalloc {
-        TempVarMalloc { d_ta: ta.clone() }
-    }
-}
-
-impl ArithVarMalloc for TempVarMalloc {
-    fn request(&self) -> ArithVar {
-        let d_ta = self.d_ta.get();
-        let nm = d_ta.base.nodeManager();
-        let skolem = NodeManager::mkDummySkolem("tmpVar", &nm.realType(), None);
-        d_ta.requestArithVar(&skolem, false, true)
-    }
-    fn release(&self, v: ArithVar) {
-        self.d_ta.get().releaseArithVar(v);
     }
 }
 
@@ -312,26 +285,5 @@ impl RaiseEqualityEngineConflict {
     /// The proof should prove that `n` is a conflict.
     pub fn raiseEEConflict(&self, n: &Node, pf: Option<Pf>) {
         self.d_ta.get().raiseBlackBoxConflict(n, pf);
-    }
-}
-
-#[derive(Clone)]
-pub struct BoundCountingLookup {
-    d_ta: Weak<TheoryArithPrivate>,
-}
-
-impl BoundCountingLookup {
-    pub fn new(ta: &Weak<TheoryArithPrivate>) -> BoundCountingLookup {
-        BoundCountingLookup { d_ta: ta.clone() }
-    }
-
-    pub fn boundsInfo(&self, basic: ArithVar) -> BoundsInfo {
-        self.d_ta.get().boundsInfo(basic)
-    }
-    pub fn atBounds(&self, basic: ArithVar) -> BoundCounts {
-        self.boundsInfo(basic).atBounds()
-    }
-    pub fn hasBounds(&self, basic: ArithVar) -> BoundCounts {
-        self.boundsInfo(basic).hasBounds()
     }
 }

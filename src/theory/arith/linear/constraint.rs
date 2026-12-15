@@ -750,7 +750,7 @@ impl Constraint {
             let orNotNotPf =
                 nonNull(pnm.mkNode(ProofRule::NOT_AND, &[notAndNotPf], &[], &Node::null()));
             let orPf = ensurePredTransform(&pnm, &orNotNotPf, &lemma);
-            db.d_pfGen.get().mkTrustNode(&lemma, orPf.as_ref(), false)
+            db.pfGen().mkTrustNode(&lemma, orPf.as_ref(), false)
         } else {
             TrustNode::mkTrustLemma(&lemma, None)
         };
@@ -1029,8 +1029,7 @@ impl Constraint {
                 false,
                 &Node::null(),
             );
-            db.d_pfGen
-                .get()
+            db.pfGen()
                 .mkTrustedPropagation(&lit, &nm.mkAnd(&assumptions), pf.as_ref())
         } else {
             TrustNode::mkTrustPropExp(&Node::from(lit), &n, None)
@@ -1064,8 +1063,7 @@ impl Constraint {
                 pnm.mkNode(ProofRule::CONTRA, &[pfNot2, pf2], &[], &Node::null())
             };
             let confPf = pnm.mkScope(&nonNull(bot), &mut lits, true, false, &Node::null());
-            db.d_pfGen
-                .get()
+            db.pfGen()
                 .mkTrustNode(&nm.mkAnd(&lits), confPf.as_ref(), true)
         } else {
             TrustNode::mkTrustConflict(&n, None)
@@ -1977,7 +1975,9 @@ pub struct ConstraintDatabase {
 
     pub(crate) d_avariables: Weak<ArithVariables>,
 
-    pub(crate) d_pfGen: Weak<EagerProofGenerator>,
+    /// eikon: there is one only with a proof node manager (see
+    /// congruence_manager.rs), which is what proofs need.
+    pub(crate) d_pfGen: Option<Weak<EagerProofGenerator>>,
     pub(crate) d_pnm: Option<Weak<ProofNodeManager>>,
 
     /// Callback that is used to raise a conflict.
@@ -1993,7 +1993,7 @@ impl ConstraintDatabase {
         env: &Rc<Env>,
         avars: &Rc<ArithVariables>,
         raiseConflict: RaiseConflict,
-        pfGen: &Rc<EagerProofGenerator>,
+        pfGen: Option<&Rc<EagerProofGenerator>>,
     ) -> Rc<ConstraintDatabase> {
         let base = EnvObj::new(env);
         let context = base.context();
@@ -2008,7 +2008,7 @@ impl ConstraintDatabase {
             d_antecedents: CDConstraintList::new(&context, Some(false), None),
             d_watches: Some(Watches::new(&context, &userContext)),
             d_avariables: Rc::downgrade(avars),
-            d_pfGen: Rc::downgrade(pfGen),
+            d_pfGen: pfGen.map(Rc::downgrade),
             d_pnm: if env.isTheoryProofProducing() {
                 env.getProofNodeManager().map(|p| Rc::downgrade(&p))
             } else {
@@ -2024,6 +2024,11 @@ impl ConstraintDatabase {
             },
             base,
         })
+    }
+
+    /// eikon: `d_pfGen`, followed.
+    fn pfGen(&self) -> Rc<EagerProofGenerator> {
+        self.d_pfGen.as_ref().expect("no proof generator").get()
     }
 
     fn getVariableSCM(&self, v: ArithVar) -> RefMut<'_, SortedConstraintMap> {
@@ -2709,7 +2714,7 @@ impl ConstraintDatabase {
             let scope = nonNull(pnm.mkScope(&bot_pf, &mut as_, true, false, &Node::null()));
             let pf = nonNull(pnm.mkNode(ProofRule::NOT_AND, &[scope], &[], &Node::null()));
             let pf = ensurePredTransform(&pnm, &pf, &orN);
-            out.push(self.d_pfGen.get().mkTrustNode(&orN, pf.as_ref(), false));
+            out.push(self.pfGen().mkTrustNode(&orN, pf.as_ref(), false));
         } else {
             out.push(TrustNode::mkTrustLemma(&orN, None));
         }
