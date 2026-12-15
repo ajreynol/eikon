@@ -2444,6 +2444,19 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   implementation overrides, and the function is generic over `?Sized` so
   that the provided method, whose `Self` may be unsized, can pass `self`.
   Only versions that some override calls get one.
+- A class between a trait's class and the classes derived from it, whose
+  methods call virtual methods that those classes override, is itself a
+  trait over the first, with its members in `<Class>_data` and an accessor
+  of that name, so that its methods, provided methods, reach the overrides
+  (`DecisionStrategyFmf` over `DecisionStrategy`, in
+  [src/theory/decision_strategy.rs](../src/theory/decision_strategy.rs);
+  `InferenceManagerBuffered` over `TheoryInferenceManager`, whose
+  `addPendingLemma` calls `hasCachedLemma`, which arithmetic's manager
+  overrides, in
+  [src/theory/inference_manager_buffered.rs](../src/theory/inference_manager_buffered.rs)).
+  Its overrides of the first trait's methods are functions named for the
+  class and the method (`InferenceManagerBuffered_notifyInConflict`), which
+  the classes derived from it call in theirs.
 - An accessor that returns a `const` reference into a `RefCell`
   (`CDO::get`, `CDList::operator[]`) returns a `Ref`; an iterator over such
   a container yields `Ref`s, or the `Rc` of each element where elements are

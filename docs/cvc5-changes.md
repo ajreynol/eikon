@@ -2042,6 +2042,20 @@ eikon leaves these out of its parser.
   statistics. eikon leaves out the members, and keeps the statistics,
   which cvc5 reports with `--stats`, in `theory/arith/linear/error_set`,
   `simplex`, `dual_simplex`, `linear_equality` and `util/bin_heap`.
+- In the linear solver's Diophantine solver, `DioSolver`, members that
+  nothing calls, advances or reads. Nothing calls
+  `hasMorePureSubstitutions` or `nextPureSubstitution`
+  ([dio_solver.h:193-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L193-L198)), and there would be none to
+  return: nothing but the constructor sets `d_lastPureSubstitution`
+  [:180](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L180), so `d_pureSubstitionIter` [:181](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L181) never
+  moves. `decomposeIndex` sets `d_usedDecomposeIndex` [:178](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L178), which
+  nothing reads, and nothing calls `pushToQueueFront` [:353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L353).
+  Suggested change: delete them. eikon leaves them out of
+  `theory/arith/linear/dio_solver`.
+- `listToSet` in the linear solver's static learner
+  ([arith_static_learner.cpp:309](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/arith_static_learner.cpp#L309)), a free function that the
+  header does not declare and that nothing calls. Suggested change: delete
+  it. eikon leaves it out of `theory/arith/linear/arith_static_learner`.
 
 ## A misspelt argument name in an error message
 

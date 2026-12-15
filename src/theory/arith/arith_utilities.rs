@@ -1,5 +1,6 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
-//! isRelationOperator, evaluateConstantPredicate, deltaCoeff, flattenAnd,
+//! isRelationOperator, reverseRelationKind, evaluateConstantPredicate,
+//! deltaCoeff, oldSimplifiedKind, negateKind, flattenAnd,
 //! mkAndFromBuilder, castToReal, mkSameType and
 //! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
 //! predicate, mkInRange and ubvToIntRange. Other utilities wait.
@@ -17,6 +18,23 @@ pub fn mkBoolNode(nm: &NodeManager, b: bool) -> Node {
 /// k in {LT, LEQ, EQ, GEQ, GT}
 pub fn isRelationOperator(k: Kind) -> bool {
     matches!(k, Kind::LT | Kind::LEQ | Kind::EQUAL | Kind::GEQ | Kind::GT)
+}
+
+/// Given a relational kind, k, return the kind k' s.t.
+/// swapping the lefthand and righthand side is equivalent.
+///
+/// The following equivalence should hold,
+///   (k l r) <=> (k' r l)
+pub fn reverseRelationKind(k: Kind) -> Kind {
+    match k {
+        Kind::LT => Kind::GT,
+        Kind::LEQ => Kind::GEQ,
+        Kind::EQUAL => Kind::EQUAL,
+        Kind::GEQ => Kind::LEQ,
+        Kind::GT => Kind::LT,
+
+        _ => Unreachable!(),
+    }
 }
 
 pub fn evaluateConstantPredicate(k: Kind, left: &Rational, right: &Rational) -> bool {
@@ -40,6 +58,51 @@ pub fn deltaCoeff(k: Kind) -> i32 {
         Kind::LT => -1,
         Kind::GT => 1,
         _ => 0,
+    }
+}
+
+/// Given a literal to TheoryArith return a single kind to
+/// to indicate its underlying structure.
+/// The function returns the following in each case:
+/// - (K left right) -> K where is a wildcard for EQUAL, LT, GT, LEQ, or GEQ:
+/// - (NOT (EQUAL left right)) -> DISTINCT
+/// - (NOT (LEQ left right))   -> GT
+/// - (NOT (GEQ left right))   -> LT
+/// - (NOT (LT left right))    -> GEQ
+/// - (NOT (GT left right))    -> LEQ
+///
+/// If none of these match, it returns UNDEFINED_KIND.
+pub fn oldSimplifiedKind(literal: &TNode) -> Kind {
+    match literal.getKind() {
+        Kind::LT | Kind::GT | Kind::LEQ | Kind::GEQ | Kind::EQUAL => literal.getKind(),
+        Kind::NOT => {
+            let atom = &literal[0];
+            match atom.getKind() {
+                //(not (LEQ x c)) <=> (GT x c)
+                Kind::LEQ => Kind::GT,
+                //(not (GEQ x c)) <=> (LT x c)
+                Kind::GEQ => Kind::LT,
+                //(not (LT x c)) <=> (GEQ x c)
+                Kind::LT => Kind::GEQ,
+                //(not (GT x c) <=> (LEQ x c)
+                Kind::GT => Kind::LEQ,
+                Kind::EQUAL => Kind::DISTINCT,
+                _ => Unreachable!(),
+            }
+        }
+        _ => Unreachable!(),
+    }
+}
+
+pub fn negateKind(k: Kind) -> Kind {
+    match k {
+        Kind::LT => Kind::GEQ,
+        Kind::GT => Kind::LEQ,
+        Kind::LEQ => Kind::GT,
+        Kind::GEQ => Kind::LT,
+        Kind::EQUAL => Kind::DISTINCT,
+        Kind::DISTINCT => Kind::EQUAL,
+        _ => Kind::UNDEFINED_KIND,
     }
 }
 

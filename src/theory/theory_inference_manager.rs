@@ -141,18 +141,7 @@ pub trait TheoryInferenceManager {
     /// EqualityEngineNotify::eqNotifyTriggerPredicate and
     /// EqualityEngineNotify::eqNotifyTriggerTermEquality.
     fn propagateLit(&self, lit: &TNode) -> bool {
-        let d = self.TheoryInferenceManager_data();
-        let state = d.theoryState();
-        // If already in conflict, no more propagation
-        if state.isInConflict() {
-            return false;
-        }
-        // Propagate out
-        let ok = d.d_out().propagate(lit);
-        if !ok {
-            state.notifyInConflict();
-        }
-        ok
+        TheoryInferenceManager_propagateLit(self, lit)
     }
 
     /// Return an explanation for the literal represented by parameter lit
@@ -437,10 +426,8 @@ pub trait TheoryInferenceManager {
     /// this returns true if lem is in the cache d_lemmasSent maintained by this
     /// class. Notice that the default cache in this base class is not dependent
     /// on the lemma property.
-    fn hasCachedLemma(&self, lem: &TNode, _p: LemmaProperty) -> bool {
-        let d = self.TheoryInferenceManager_data();
-        let rewritten = d.base.rewrite(lem);
-        d.d_lemmasSent.contains(&rewritten)
+    fn hasCachedLemma(&self, lem: &TNode, p: LemmaProperty) -> bool {
+        TheoryInferenceManager_hasCachedLemma(self, lem, p)
     }
 
     /// The number of lemmas we have sent since the last call to reset
@@ -776,15 +763,55 @@ pub trait TheoryInferenceManager {
     /// by this class, which notice is not dependent on lemma property. If
     /// the lemma property should be taken into account, the manager should
     /// override this method to take the lemma property into account as needed.
-    fn cacheLemma(&self, lem: &TNode, _p: LemmaProperty) -> bool {
-        let d = self.TheoryInferenceManager_data();
-        let rewritten = d.base.rewrite(lem);
-        if d.d_lemmasSent.contains(&rewritten) {
-            return false;
-        }
-        d.d_lemmasSent.insert(&rewritten);
-        true
+    fn cacheLemma(&self, lem: &TNode, p: LemmaProperty) -> bool {
+        TheoryInferenceManager_cacheLemma(self, lem, p)
     }
+}
+
+/// TheoryInferenceManager's version of `propagateLit`, which overrides call.
+pub fn TheoryInferenceManager_propagateLit<T: TheoryInferenceManager + ?Sized>(
+    this: &T,
+    lit: &TNode,
+) -> bool {
+    let d = this.TheoryInferenceManager_data();
+    let state = d.theoryState();
+    // If already in conflict, no more propagation
+    if state.isInConflict() {
+        return false;
+    }
+    // Propagate out
+    let ok = d.d_out().propagate(lit);
+    if !ok {
+        state.notifyInConflict();
+    }
+    ok
+}
+
+/// TheoryInferenceManager's version of `hasCachedLemma`, which overrides
+/// call.
+pub fn TheoryInferenceManager_hasCachedLemma<T: TheoryInferenceManager + ?Sized>(
+    this: &T,
+    lem: &TNode,
+    _p: LemmaProperty,
+) -> bool {
+    let d = this.TheoryInferenceManager_data();
+    let rewritten = d.base.rewrite(lem);
+    d.d_lemmasSent.contains(&rewritten)
+}
+
+/// TheoryInferenceManager's version of `cacheLemma`, which overrides call.
+pub fn TheoryInferenceManager_cacheLemma<T: TheoryInferenceManager + ?Sized>(
+    this: &T,
+    lem: &TNode,
+    _p: LemmaProperty,
+) -> bool {
+    let d = this.TheoryInferenceManager_data();
+    let rewritten = d.base.rewrite(lem);
+    if d.d_lemmasSent.contains(&rewritten) {
+        return false;
+    }
+    d.d_lemmasSent.insert(&rewritten);
+    true
 }
 
 pub struct TheoryInferenceManager_data {

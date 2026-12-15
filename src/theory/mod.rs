@@ -20,6 +20,7 @@ pub mod ee_setup_info;
 pub mod evaluator;
 pub mod incomplete_id;
 pub mod inference_id;
+pub mod inference_manager_buffered;
 pub mod interrupted;
 pub mod lemma_property;
 pub mod logic_info;
