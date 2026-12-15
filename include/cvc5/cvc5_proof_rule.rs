@@ -118,6 +118,8 @@ pub enum ProofRule {
     BV_EAGER_ATOM,
     BV_POLY_NORM,
     BV_POLY_NORM_EQ,
+    DT_SPLIT,
+    DT_INST,
     SKOLEM_INTRO,
     INSTANTIATE,
     ALPHA_EQUIV,

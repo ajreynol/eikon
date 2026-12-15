@@ -1775,10 +1775,12 @@ UF, arrays, arithmetic (TheoryArith with the linear solver and the
 nonlinear extension's incremental linearization; the nonlinear solvers
 that safe mode turns off are left out) and bit vectors (TheoryBV with the
 internal bit-blaster, the only BV solver safe mode allows, its proofs and
-the adapter's bit-vector fragment); proofs from the SAT solver to the input (postprocessing, RARE
+the adapter's bit-vector fragment) and datatypes (TheoryDatatypes without
+codatatypes, which safe mode refuses, and without the SyGuS extension,
+which needs quantifiers); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
-(quantifiers about 40,000 lines of cvc5; datatypes, strings and sets)
+(quantifiers about 40,000 lines of cvc5; strings and sets)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
 
@@ -1803,6 +1805,13 @@ of them, regress0/uf/iso_icl_repgen004.smtv1.smt2, takes 29 seconds before
 bit vectors too, against cvc5's 14), none differs, and 1169 stop: datatypes
 574, quantifiers 82, the unconstrained-simplifier pass 60 (ported since,
 and the 60 now the same), strings 26 and 15 others.
+
+With the datatypes theory, of the 853 inputs of regress0 that stopped at
+datatypes without proofs, 15 are the same as cvc5's, none differs, and 847
+stop at another theory: sets 827 (an input without a logic, or with `ALL`,
+builds every theory), quantifiers 19 and strings 1. regress0/datatypes
+(113 files) without proofs: 10 the same, 15 refused, 3 expected, none
+differs, 86 stop at sets.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

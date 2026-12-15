@@ -2176,6 +2176,25 @@ eikon leaves these out of its parser.
   `UndefinedTermBBStrategy`, as the rewriter eliminates them. Suggested
   change: delete them. eikon leaves them out of
   `theory/bv/bitblast/bitblaster` and `bitblast_strategies_template`.
+- Code of the datatypes theory that nothing reaches. `TheoryDatatypes`
+  declares the members `d_conflictNode` and `d_uc_to_fresh_var`, which
+  nothing sets or reads
+  ([theory_datatypes.h:149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L149),
+  [theory_datatypes.h:158](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L158)), and the methods
+  `assertFact` and `addCarePairs`, which it never defines or calls
+  ([theory_datatypes.h:168](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L168),
+  [theory_datatypes.h:180-184](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L180-L184)):
+  `computeCareGraph` uses `nodeTriePathPairProcess`. In
+  `collectModelValues`, the locals `typ_enum_map` and `typ_enum` are
+  declared and never used
+  ([theory_datatypes.cpp:1170-1171](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L1170-L1171)),
+  and in `checkSplit`, `fconsIndex` is set and never read
+  ([theory_datatypes.cpp:1936-1968](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L1936-L1968)).
+  In `InferProofCons::convert`, the case `DATATYPES_COLLAPSE_SEL` makes
+  the node `asn` and never uses it
+  ([infer_proof_cons.cpp:216](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/infer_proof_cons.cpp#L216)). Suggested
+  change: delete them. eikon leaves them out of
+  `theory/datatypes/theory_datatypes` and `infer_proof_cons`.
 
 ## A misspelt argument name in an error message
 

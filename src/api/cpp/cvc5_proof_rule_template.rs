@@ -107,6 +107,8 @@ impl ProofRule {
             Self::BV_EAGER_ATOM => "BV_EAGER_ATOM",
             Self::BV_POLY_NORM => "BV_POLY_NORM",
             Self::BV_POLY_NORM_EQ => "BV_POLY_NORM_EQ",
+            Self::DT_SPLIT => "DT_SPLIT",
+            Self::DT_INST => "DT_INST",
             Self::SKOLEM_INTRO => "SKOLEM_INTRO",
             Self::INSTANTIATE => "INSTANTIATE",
             Self::ALPHA_EQUIV => "ALPHA_EQUIV",

@@ -245,6 +245,8 @@ impl EoPrinter {
             | ProofRule::CONCAT_CPROP
             | ProofRule::CONCAT_SPLIT
             | ProofRule::CONCAT_LPROP
+            | ProofRule::DT_SPLIT
+            | ProofRule::DT_INST
             | ProofRule::ITE_EQ
             | ProofRule::INSTANTIATE
             | ProofRule::ALPHA_EQUIV

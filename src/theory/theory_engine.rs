@@ -71,9 +71,7 @@ use crate::theory::atom_requests::AtomRequests;
 use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use crate::theory::combination_care_graph::CombinationCareGraph;
 use crate::theory::combination_engine::CombinationEngine;
-use crate::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
 use crate::theory::decision_manager::DecisionManager;
-use crate::theory::evaluator::Evaluator;
 use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::inference_id::InferenceId;
 use crate::theory::interrupted::Interrupted;
@@ -116,8 +114,8 @@ use crate::{
 ///            Do not change this order.
 ///
 /// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_DATATYPES, THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS
-/// would come after THEORY_ARRAYS);
+/// (THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS would come after
+/// THEORY_DATATYPES);
 /// their slot in the table is empty. Add a theory here, in this order, when
 /// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
@@ -128,6 +126,7 @@ macro_rules! CVC5_FOR_EACH_THEORY {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARITH);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BV);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_DATATYPES);
     };
 }
 
@@ -516,13 +515,7 @@ impl TheoryEngine {
         let env = self.base.env();
         let nm = self.base.nodeManager();
         let rr = env.getRewriter();
-        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_DATATYPES {
-            // cvc5 passes the environment's evaluator, which uses the
-            // rewriter; an evaluator made as Env makes it stands for it.
-            let alphaCard = env.getOptions().borrow().strings().stringsAlphaCard as u32;
-            let eval = Rc::new(Evaluator::new(Some(&rr), Some(alphaCard)));
-            Rc::new(DatatypesRewriter::new(&nm, Some(&eval), &env.getOptions()))
-        } else if theoryId == THEORY_SETS {
+        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_SETS {
             Rc::new(TheorySetsRewriter::new(&nm))
         } else if theoryId == THEORY_STRINGS {
             // as TheoryStrings makes it: --strings-rec-arith-approx is

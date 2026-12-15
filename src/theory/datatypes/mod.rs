@@ -2,8 +2,13 @@
 //! `cvc5::internal::theory::datatypes`.
 
 pub mod datatypes_rewriter;
+pub mod infer_proof_cons;
+pub mod inference;
+pub mod inference_manager;
 pub mod project_op;
+pub mod proof_checker;
 pub mod sygus_datatype_utils;
+pub mod theory_datatypes;
 pub mod theory_datatypes_type_rules;
 pub mod theory_datatypes_utils;
 pub mod tuple_utils;
