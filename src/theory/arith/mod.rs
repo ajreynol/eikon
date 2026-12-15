@@ -7,6 +7,8 @@ pub mod arith_proof_utilities;
 pub mod arith_rewriter;
 pub mod arith_subs;
 pub mod arith_utilities;
+pub mod delta_rational;
+pub mod linear;
 pub mod rewriter;
 pub mod theory_arith_type_rules;
 pub mod type_enumerator;

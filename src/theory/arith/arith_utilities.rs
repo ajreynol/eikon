@@ -1,16 +1,45 @@
-//! Port of src/theory/arith/arith_utilities.{h,cpp}: castToReal and the
-//! BV/integer conversion eliminations, isRelationOperator and the safe
-//! isExtendedNonLinearKind predicate, mkInRange and ubvToIntRange. Other
-//! utilities wait.
+//! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
+//! isRelationOperator, evaluateConstantPredicate, deltaCoeff, castToReal and
+//! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
+//! predicate, mkInRange and ubvToIntRange. Other utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::theory::bv::utils;
-use crate::{BitVectorExtract, IntToBitVector, Integer, Kind, Rational};
+use crate::{BitVectorExtract, IntToBitVector, Integer, Kind, Rational, Unreachable};
 
+pub fn mkBoolNode(nm: &NodeManager, b: bool) -> Node {
+    nm.mkConst(&b)
+}
+
+/// k in {LT, LEQ, EQ, GEQ, GT}
 pub fn isRelationOperator(k: Kind) -> bool {
     matches!(k, Kind::LT | Kind::LEQ | Kind::EQUAL | Kind::GEQ | Kind::GT)
+}
+
+pub fn evaluateConstantPredicate(k: Kind, left: &Rational, right: &Rational) -> bool {
+    match k {
+        Kind::LT => left < right,
+        Kind::LEQ => left <= right,
+        Kind::EQUAL => left == right,
+        Kind::GEQ => left >= right,
+        Kind::GT => left > right,
+        _ => Unreachable!(),
+    }
+}
+
+/// Returns the appropriate coefficient for the infinitesimal given the kind
+/// for an arithmetic atom inorder to represent strict inequalities as
+/// inequalities. x < c  becomes  x <= c + (-1) * delta x > c  becomes
+/// x >= x + ( 1) * delta Non-strict inequalities have a coefficient of
+/// zero.
+pub fn deltaCoeff(k: Kind) -> i32 {
+    match k {
+        Kind::LT => -1,
+        Kind::GT => 1,
+        _ => 0,
+    }
 }
 
 pub fn castToReal(nm: &NodeManager, n: &Node) -> Node {

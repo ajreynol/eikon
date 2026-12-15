@@ -1960,6 +1960,25 @@ eikon leaves these out of its parser.
   `theory/arrays/theory_arrays` and `theory/arrays/array_info`, and
   registers the five statistics, so that `--stats-all` prints what cvc5
   prints.
+- In the arithmetic normal form, members that nothing calls, most of them
+  left behind when the Diophantine solver moved from `SumPair` to
+  `DioLinearForm`: `SumPair::computeQR`, `gcd`, `maxLength`, `size`,
+  `isIntegral`, its operators `+`, `*` and `-`, `mkSumPair(const
+  Variable&)` and `parseSumPair`
+  ([normal_form.h:1270-1337](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1270-L1337)); `Polynomial::exactDivide`,
+  `computeQR`, `maxLength`, `sumPolynomials` and both `makeAbsCondition`
+  ([normal_form.h:1039](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1039), [:1095-1129](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1095-L1129),
+  [:1189-1195](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1189-L1195)); `Monomial::coefficientLength`,
+  `parseVarListOf` and the constructor `Monomial(Node, const Constant&,
+  const VarList&)` ([:640](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L640), [:707](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L707),
+  [:805](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L805)); `Constant::length` and `Constant::absCmp`, which is
+  declared and never defined ([:404](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L404), [:467](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L467));
+  `Variable::isDivLike`, `areChildrenPolynomialMembers` and
+  `isMetaKindVariable` ([:279-290](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L279-L290)); and
+  `DioLinearForm::minAbsTermIndex` and `minAbsTerm`
+  ([:1590-1592](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1590-L1592),
+  [normal_form.cpp:1667](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.cpp#L1667)). Suggested change: delete them.
+  eikon leaves them out of `theory/arith/linear/normal_form`.
 
 ## A misspelt argument name in an error message
 
