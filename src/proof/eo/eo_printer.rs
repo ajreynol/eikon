@@ -252,6 +252,7 @@ impl EoPrinter {
             | ProofRule::DT_INST
             | ProofRule::ITE_EQ
             | ProofRule::INSTANTIATE
+            | ProofRule::SKOLEMIZE
             | ProofRule::ALPHA_EQUIV
             | ProofRule::QUANT_VAR_REORDERING
             | ProofRule::ENCODE_EQ_INTRO
