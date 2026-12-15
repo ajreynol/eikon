@@ -1,6 +1,8 @@
 //! Port of src/expr/term_context.{h,cpp}: TermContext's interface, default
 //! operator propagation, RtfTermContext, which the term conversion proof
-//! generator is made with by its users, TheoryLeafTermContext, which the
+//! generator is made with by its users, PolarityTermContext, which the
+//! relevant domain uses (theory/quantifiers/relevant_domain),
+//! TheoryLeafTermContext, which the
 //! proof bit-blaster uses (theory/bv/bitblast/proof_bitblaster),
 //! BoolSkeletonTermContext, which proof
 //! reconstruction uses (rewriter/basic_rewrite_rcons), and
@@ -71,6 +73,101 @@ impl TermContext for RtfTermContext {
             return tval + 2;
         }
         tval
+    }
+}
+
+/// Polarity term context.
+///
+/// This class computes the polarity of a term-context-sensitive term, which is
+/// one of {true, false, none}. This corresponds to the value that can be
+/// assigned to that term while preservering satisfiability of the overall
+/// formula, or none if such a value does not exist. If not "none", this
+/// typically corresponds to whether the number of NOT the formula is beneath is
+/// even, although special cases exist (e.g. the first child of IMPLIES).
+///
+/// For example, given the formula:
+///   (and P (not (= (f x) 0)))
+/// assuming the root of this formula has true polarity, we have that:
+///   P @ [0] -> true
+///   (not (= (f x) 0)) @ [1] -> true
+///   (= (f x) 0) @ [1,0] -> false
+///   (f x) @ [1,0,0]), x @ [1,0,0,0]), 0 @ [1,0,1] -> none
+///
+/// Notice that a term-context-sensitive Node is not one-to-one with Node.
+/// In particular, given the formula:
+///   (and P (not P))
+/// We have that the P at path [0] has polarity true and the P at path [1,0] has
+/// polarity false.
+///
+/// Finally, notice that polarity does not correspond to a value that the
+/// formula entails. Thus, for the formula:
+///   (or P Q)
+/// we have that
+///   P @ [0] -> true
+///   Q @ [1] -> true
+/// although neither is entailed.
+///
+/// Notice that the hash of a child can be computed from the parent's hash only.
+///
+/// eikon: `getValue`, which nothing calls, is left out (see "Code that
+/// nothing reaches" in docs/cvc5-changes.md).
+#[derive(Default)]
+pub struct PolarityTermContext;
+
+impl PolarityTermContext {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// get flags from the hash value. If we have no polarity, both hasPol and pol
+    /// are set to false.
+    pub fn getFlags(val: u32, hasPol: &mut bool, pol: &mut bool) {
+        *hasPol = val != 0;
+        *pol = val == 2;
+    }
+}
+
+impl TermContext for PolarityTermContext {
+    /// The initial value: true polarity.
+    fn initialValue(&self) -> u32 {
+        // by default, we have true polarity
+        2
+    }
+
+    /// Compute the value of the index^th child of t whose hash is tval
+    fn computeValue(&self, t: &TNode, tval: u32, index: usize) -> u32 {
+        match t.getKind() {
+            // cvc5 also preserves the polarity of SEP_STAR, whose theory safe
+            // mode excludes.
+            Kind::AND | Kind::OR => {
+                // polarity preserved
+                return tval;
+            }
+            Kind::IMPLIES => {
+                // first child reverses, otherwise we preserve
+                return if index == 0 {
+                    if tval == 0 { 0 } else { 3 - tval }
+                } else {
+                    tval
+                };
+            }
+            Kind::NOT => {
+                // polarity reversed
+                return if tval == 0 { 0 } else { 3 - tval };
+            }
+            Kind::ITE => {
+                // head has no polarity, branches preserve
+                return if index == 0 { 0 } else { tval };
+            }
+            Kind::FORALL => {
+                // body preserves, others have no polarity.
+                return if index == 1 { tval } else { 0 };
+            }
+            _ => {
+                // no polarity
+            }
+        }
+        0
     }
 }
 

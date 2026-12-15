@@ -1730,6 +1730,11 @@ equalities above and what they are rewritten to under the same values.
   ([term_context.h:94-110](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.h#L94-L110),
   [term_context.cpp:73-84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.cpp#L73-L84)):
   nothing constructs it, in `src/` or in `test/`.
+- `PolarityTermContext::getValue`
+  ([term_context.h:153-157](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.h#L153-L157),
+  [term_context.cpp:122-125](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.cpp#L122-L125)):
+  the context's two users, the relevance manager and the relevant domain,
+  call only `getFlags`, and nothing in `src/` or `test/` calls it.
 - Of `TCtxNode`
   ([term_context_node.h:30-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_node.h#L30-L73)),
   everything but the static `computeNodeHash`: the term conversion proof

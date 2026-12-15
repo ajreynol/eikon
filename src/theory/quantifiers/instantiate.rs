@@ -313,9 +313,9 @@ impl Instantiate {
         }
         // get the instantiation body
         let idNone = InferenceId::UNKNOWN;
-        let ibody =
+        let mut ibody =
             self.getInstantiation_vars(q, &vars, terms, Some(idNone), None, Some(doVts), None);
-        let ibody = self.base.rewrite(&ibody);
+        ibody = self.base.rewrite(&ibody);
         let instNoEntail = self.base.options().borrow().quantifiers().instNoEntail;
         for i in 0..tsize {
             // process consecutively in reverse order, which is important since
@@ -336,7 +336,7 @@ impl Instantiate {
             }
             // check whether the instantiation rewrites to the same thing
             if !success {
-                let ibodyc = self.getInstantiation_vars(
+                let mut ibodyc = self.getInstantiation_vars(
                     q,
                     &vars,
                     terms,
@@ -345,7 +345,7 @@ impl Instantiate {
                     Some(doVts),
                     None,
                 );
-                let ibodyc = self.base.rewrite(&ibodyc);
+                ibodyc = self.base.rewrite(&ibodyc);
                 success = ibodyc == ibody;
             }
             if success {

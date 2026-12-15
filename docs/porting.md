@@ -2007,6 +2007,42 @@ strings. Of the 31 quantified inputs in the logics listed above on which
 both answer `unsat` with `--finite-model-find` added, pathos accepts
 eikon's proof of 30; the other stops at the adapter's sort constructors
 (below, "The rule for `unsat`", open).
+With the enumerative strategy and the relevant domain (2026-12-15:
+`inst_strategy_enumerative`, `relevant_domain`, the relevant domain's tuple
+enumerator in `term_tuple_enumerator`, and `PolarityTermContext` in
+`expr/term_context`), the 46 regressions of regress0 to regress3 that
+use `--full-saturate-quant`, `--enum-inst` or `--enum-inst-interleave`
+give 34 the same as cvc5's, 6 refused, none differs, and 15 stop at
+strings, with proofs checked as without them; with proofs checked,
+regress0/quantifiers gives 104 the same (101 before), 9 refused, 1
+expected, none differs, and 72 stop, at strings 66 and at the SyGuS term
+database 6. Run with
+`--full-saturate-quant` added, the 738 quantified inputs of regress0 and
+regress1 without strings or sequences give 251 the same, 176 refused, 4
+expected (a logic name with `FP`, two of them not in compare-regress, as
+they require cvc5's non-safe mode), and 306 stop at a module not yet
+ported; one more takes eikon 7.3 s against cvc5's 2.8 s, with or without
+the option. On the regressions written for the strategy and on six
+inputs written for the relevant domain (variables isolated from
+inequalities, `Int` merged with `Real`, `ite` arguments, two variables
+merged), eikon gives cvc5's answers, and its `--stats-internal` counts,
+instances and enumerated instances included, with `--full-saturate-quant`,
+`--enum-inst-interleave`, and `--full-saturate-quant --no-e-matching
+--no-cbqi`, which leaves the instances to the strategy. Of the 191 matching
+inputs that finish within 5 s with the last options, 181 spend cvc5's
+resources step for step; 3 others differ without the strategy too.
+Open: on the other 7, with the strategy, eikon makes the same instances
+but enumerates one more term or spends a few more or fewer rewrite steps.
+On the smallest (`(I 0)`, `(forall ((x Int)) (=> (and (I x) (< x 3)) (I
+(+ x 1))))` in `UFLIA`, with the three options above), cvc5 creates the
+integer `2` before the strategy's first round, and eikon only when it
+rewrites the second instance. The relevant domain orders its terms by the
+ids of their representatives, so cvc5 tries `2` before the term
+`(+ 3 1)` that the domain builds in the first round, and eikon after it:
+with `2` in the input, under another symbol, both agree. Up to that point
+both spend the same resources, rewrite steps included, so cvc5 creates
+`2` in code that does not rewrite; finding which needs a traced build of
+the reference.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

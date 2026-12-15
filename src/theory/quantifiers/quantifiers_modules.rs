@@ -14,8 +14,7 @@
 //! strategy is always made.
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
-//! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`), the synthesis engine (`d_synth_e`), SyGuS instantiation
+//! for them: the synthesis engine (`d_synth_e`), SyGuS instantiation
 //! (`d_sygus_inst`) and model-based instantiation (`d_mbqi`). Their members
 //! are added with them.
 
@@ -31,6 +30,7 @@ use crate::theory::quantifiers::ematching::instantiation_engine::InstantiationEn
 use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
 use crate::theory::quantifiers::fmf::model_engine::ModelEngine;
+use crate::theory::quantifiers::inst_strategy_enumerative::InstStrategyEnum;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
 use crate::theory::quantifiers::quant_conflict_find::QuantConflictFind;
 use crate::theory::quantifiers::quant_module::QuantifiersModule;
@@ -38,6 +38,7 @@ use crate::theory::quantifiers::quant_split::QuantDSplit;
 use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInferenceManager;
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
+use crate::theory::quantifiers::relevant_domain::RelevantDomain;
 use crate::theory::quantifiers::term_registry::TermRegistry;
 
 /// This class is responsible for constructing the vector of modules to be
@@ -45,6 +46,9 @@ use crate::theory::quantifiers::term_registry::TermRegistry;
 /// initialize method, which is based on the options.
 #[derive(Default)]
 pub struct QuantifiersModules {
+    //------------------------------ quantifier utilities
+    /// relevant domain
+    pub(crate) d_rel_dom: Option<Rc<RelevantDomain>>,
     //------------------------------ quantifiers modules
     /// alpha equivalence
     pub(crate) d_alpha_equiv: Option<Rc<AlphaEquivalence>>,
@@ -56,6 +60,8 @@ pub struct QuantifiersModules {
     pub(crate) d_bint: Option<Rc<BoundedIntegers>>,
     /// conflict find mechanism for quantifiers
     d_qcf: Option<Rc<QuantConflictFind>>,
+    /// full saturation
+    d_fs: Option<Rc<InstStrategyEnum>>,
     /// pool-based instantiation
     d_ipool: Option<Rc<InstStrategyPool>>,
     /// counterexample-based quantifier instantiation
@@ -67,11 +73,13 @@ pub struct QuantifiersModules {
 impl QuantifiersModules {
     pub fn new() -> Self {
         Self {
+            d_rel_dom: None,
             d_alpha_equiv: None,
             d_inst_engine: None,
             d_model_engine: None,
             d_bint: None,
             d_qcf: None,
+            d_fs: None,
             d_ipool: None,
             d_i_cbqi: None,
             d_qsplit: None,
@@ -151,7 +159,12 @@ impl QuantifiersModules {
         }
         // full saturation : instantiate from relevant domain, then arbitrary terms
         if options.quantifiers().enumInst || options.quantifiers().enumInstInterleave {
-            Unimplemented!("QuantifiersModules: the enumerative strategy is not yet ported");
+            let rel_dom = Rc::new(RelevantDomain::new(env, qs, qr, tr));
+            let fs = InstStrategyEnum::new(env, qs, qim, qr, tr, &Rc::downgrade(&rel_dom));
+            let m: Rc<dyn QuantifiersModule> = fs.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_rel_dom = Some(rel_dom);
+            self.d_fs = Some(fs);
         }
         // eikon: poolInst is always on (see the header).
         let ipool = InstStrategyPool::new(env, qs, qim, qr, tr);

@@ -15,9 +15,8 @@
 //! `Weak`, and so is the quantifiers state of the term database's
 //! enumerator.
 //!
-//! Not yet ported: the enumerator of the relevant domain
-//! (`TermTupleEnumeratorRD`, `mkTermTupleEnumeratorRd`), which waits for
-//! relevant_domain; only the enumerative strategy (`--enum-inst`) makes it.
+//! The enumerator of the relevant domain keeps a `Weak` to it.
+//!
 //! The operator `<<` on vectors and `traceMaskedVector` only trace, and are
 //! left out.
 
@@ -30,6 +29,7 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::type_node::TypeNode;
 use crate::theory::quantifiers::index_trie::IndexTrie;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
+use crate::theory::quantifiers::relevant_domain::RelevantDomain;
 use crate::theory::quantifiers::term_database::TermDb;
 use crate::theory::quantifiers::term_registry::TermRegistry;
 use crate::theory::quantifiers::term_util::TermUtil;
@@ -488,6 +488,40 @@ impl TermTupleEnumeratorBase for TermTupleEnumeratorBasic {
     }
 }
 
+/// Enumerate ground terms according to the relevant domain class.
+pub struct TermTupleEnumeratorRD {
+    base: TermTupleEnumeratorBase_data,
+    /// The relevant domain
+    d_rd: Weak<RelevantDomain>,
+}
+
+impl TermTupleEnumeratorRD {
+    pub fn new(quantifier: &Node, env: &TermTupleEnumeratorEnv, rd: &Weak<RelevantDomain>) -> Self {
+        Self {
+            base: TermTupleEnumeratorBase_data::new(quantifier, env),
+            d_rd: rd.clone(),
+        }
+    }
+}
+
+impl TermTupleEnumeratorBase for TermTupleEnumeratorRD {
+    fn TermTupleEnumeratorBase_data(&mut self) -> &mut TermTupleEnumeratorBase_data {
+        &mut self.base
+    }
+
+    fn prepareTerms(&mut self, variableIx: usize) -> usize {
+        let rd = self.d_rd.get();
+        let r = rd.getRDomain(&self.base.d_quantifier, variableIx, true);
+        rd.getRDomainTerms(r).len()
+    }
+
+    fn getTerm(&mut self, variableIx: usize, term_index: usize) -> Node {
+        let rd = self.d_rd.get();
+        let r = rd.getRDomain(&self.base.d_quantifier, variableIx, true);
+        rd.getRDomainTerms(r)[term_index].clone()
+    }
+}
+
 /// Enumerate ground terms as they come from a user-provided term pool
 pub struct TermTupleEnumeratorPool {
     base: TermTupleEnumeratorBase_data,
@@ -558,6 +592,15 @@ pub fn mkTermTupleEnumerator(
     qs: &Weak<QuantifiersState>,
 ) -> Box<dyn TermTupleEnumeratorInterface> {
     Box::new(TermTupleEnumeratorBasic::new(q, env, qs))
+}
+
+/// Same as above, but draws terms from the relevant domain utility (rd).
+pub fn mkTermTupleEnumeratorRd(
+    q: &Node,
+    env: &TermTupleEnumeratorEnv,
+    rd: &Weak<RelevantDomain>,
+) -> Box<dyn TermTupleEnumeratorInterface> {
+    Box::new(TermTupleEnumeratorRD::new(q, env, rd))
 }
 
 /// Make term pool enumerator

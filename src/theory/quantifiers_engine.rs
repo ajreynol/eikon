@@ -675,9 +675,15 @@ impl QuantifiersEngine {
         for mdl in self.modules() {
             mdl.finishInit(te);
         }
-        // eikon: the relevant domain (d_rel_dom), which would be added to the
-        // utilities, is not yet ported; initialize stops when an option asks
-        // for it.
+        let rel_dom = self
+            .d_qmodules
+            .borrow()
+            .as_ref()
+            .and_then(|m| m.d_rel_dom.clone());
+        if let Some(rel_dom) = rel_dom {
+            let u: Rc<dyn QuantifiersUtil> = rel_dom;
+            self.d_util.borrow_mut().push(Rc::downgrade(&u));
+        }
 
         // handle any circular dependencies
 
