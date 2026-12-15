@@ -17,10 +17,9 @@
 //!   them what cvc5 sets of them: the cylindrical algebraic coverings
 //!   (`nlCov`, and the libpoly code under it), the conversions between
 //!   Booleans and bit-vectors of width one, solving bit-vectors as integers,
-//!   the symmetry breaker, CEGQI for bit-vectors and the entailed
-//!   equalities of `varEntEqElimQuant`; also `cegqiFullEffort`, which only
-//!   CEGQI for bit-vectors and SyGuS set, and which nothing reads once
-//!   they are gone;
+//!   the symmetry breaker, the word-level inversion of CEGQI for
+//!   bit-vectors (`cegqiBv`) and the entailed equalities of
+//!   `varEntEqElimQuant`;
 //! - the branches of expert options that the user cannot set in safe mode
 //!   and that cvc5 sets, if at all, only to their default:
 //!   `checkProofSteps`, `proofLog`, `proofFormatMode` (Alethe),
@@ -1451,6 +1450,18 @@ impl SetDefaults {
                 true,
                 "logic"
             );
+            // check whether we should apply full cbqi
+            if logic.isPure(THEORY_BV) {
+                SET_AND_NOTIFY_IF_NOT_USER!(
+                    self,
+                    opts,
+                    quantifiers,
+                    cegqiFullEffort,
+                    cegqiFullEffortWasSetByUser,
+                    true,
+                    "pure BV logic"
+                );
+            }
         }
         if opts.quantifiers().cegqi && (logic.isPure(THEORY_ARITH) || logic.isPure(THEORY_BV)) {
             SET_AND_NOTIFY_IF_NOT_USER!(
@@ -1549,6 +1560,16 @@ impl SetDefaults {
             instNoEntail,
             instNoEntailWasSetByUser,
             false,
+            "sygus"
+        );
+        // should use full effort cbqi for single invocation and repair const
+        SET_AND_NOTIFY_IF_NOT_USER!(
+            self,
+            opts,
+            quantifiers,
+            cegqiFullEffort,
+            cegqiFullEffortWasSetByUser,
+            true,
             "sygus"
         );
         // Whether we must use "basic" sygus algorithms. A non-basic sygus

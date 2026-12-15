@@ -191,6 +191,15 @@ developer finds everything else where cvc5 has it. In detail:
 
   to `(P (bvadd b (bvneg a)))`, while cvc5 refuses `--cegqi-bv` and
   `--var-ent-eq-elim-quant` for lacking proof support.
+  Without inversion, CEGQI still instantiates bit-vector variables:
+  `BvInstantiator` still turns a disequality or inequality into the
+  equality at its boundary (which builds terms and draws random numbers),
+  then falls back on model values, at full effort too when cvc5 sets
+  `cegqiFullEffort` for a pure bit-vector logic; and the preprocessing of
+  the counterexample lemma replaces extracts by fresh variables. So
+  `--cegqi-full`, `--cegqi-bv-ineq` and `--cegqi-bv-rm-extract`, which that
+  code reads, are kept; 41816ce had removed them as if only the inversion
+  read them.
 - **Logic names.** `LogicInfo` knows only the theories eikon has: a logic
   name that names a disabled theory or extension (`FP`, `FF`, the prefixes
   `SEP_` and `HO_`, cardinality constraints `C`) is not a logic name in

@@ -136,8 +136,8 @@ OPTIONS_LEFT_OUT = {
     # datatypes
     "datatypesExp", "cdtBisimilar",
     # quantifiers
-    "cegqiBv", "varEntEqElimQuant", "cegqiFullEffort", "cegqiBvInterleaveValue",
-    "cegqiBvIneqMode", "cegqiBvRmExtract", "cegqiBvLinearize", "cegqiBvSolveNl",
+    "cegqiBv", "varEntEqElimQuant", "cegqiBvInterleaveValue",
+    "cegqiBvLinearize", "cegqiBvSolveNl",
     "hoMatching", "hoMergeTermDb", "hoElim", "hoElimStoreAx", "sygusGrammarHoPartial",
     # sets
     "relsExp", "setsCardExp", "setsExp",

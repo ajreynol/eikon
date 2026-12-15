@@ -1605,6 +1605,14 @@ name   = "Quantifiers"
   help       = "turns on counterexample-based quantifier instantiation"
 
 [[option]]
+  name       = "cegqiFullEffort"
+  category   = "expert"
+  long       = "cegqi-full"
+  type       = "bool"
+  default    = "false"
+  help       = "turns on full effort counterexample-based quantifier instantiation, which may resort to model-value instantiation"
+
+[[option]]
   name       = "cegqiAll"
   category   = "expert"
   long       = "cegqi-all"
@@ -1686,6 +1694,32 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "true"
   help       = "non-optimal bounds for counterexample-based quantifier instantiation"
+
+[[option]]
+  name       = "cegqiBvIneqMode"
+  category   = "expert"
+  long       = "cegqi-bv-ineq=MODE"
+  type       = "CegqiBvIneqMode"
+  default    = "EQ_BOUNDARY"
+  help       = "choose mode for handling bit-vector inequalities with counterexample-guided instantiation"
+  help_mode  = "Modes for handling bit-vector inequalities in counterexample-guided instantiation."
+[[option.mode.EQ_SLACK]]
+  name = "eq-slack"
+  help = "Solve for the inequality using the slack value in the model, e.g., t > s becomes t = s + ( t-s )^M."
+[[option.mode.EQ_BOUNDARY]]
+  name = "eq-boundary"
+  help = "Solve for the boundary point of the inequality, e.g., t > s becomes t = s+1."
+[[option.mode.KEEP]]
+  name = "keep"
+  help = "Solve for the inequality directly using side conditions for invertibility."
+
+[[option]]
+  name       = "cegqiBvRmExtract"
+  category   = "expert"
+  long       = "cegqi-bv-rm-extract"
+  type       = "bool"
+  default    = "true"
+  help       = "replaces extract terms with variables for counterexample-guided instantiation for bit-vectors"
 
 ### Reduction options
 
