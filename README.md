@@ -36,24 +36,24 @@ The reference is a pinned revision of cvc5 1.5.0. See the
 
 ## Current state
 
-The library represents, evaluates and simplifies terms. The port now includes
-proof-producing equality, preprocessing proof generators, the SMT assertion
-store, and the propositional engine: clausification, MiniSat's CDCL(T) search
-and its proofs, and the decision engine. A refutation built by hand passes
-Pathos's structured API, with its assumptions tied to the active input
-([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). The theory
-engine with its UF, Boolean and builtin theories, SMT control, the API, the
-SMT-LIB parser and the driver are ported, so the `eikon` executable answers
-QF_UF problems. It does so as cvc5 does with proofs off and MiniSat
-searching (`--no-check-proofs --sat-solver=minisat`): on cvc5's QF_UF
-regressions, 94 of 99 runs print the same as cvc5, and the others stop
-where code is not ported yet. The default, which checks proofs with pathos,
-waits for the proof manager, and cvc5's default SAT solver, CaDiCaL, is not
-ported yet. The next milestones are the first `unsat` checked by pathos,
-then arithmetic and the other theories.
+The library represents, evaluates and simplifies terms. The propositional
+engine (clausification, MiniSat's CDCL(T) search and its proofs, the decision
+engine), the theory engine with its equality engine and the Boolean, builtin,
+UF and array theories, SMT control and preprocessing, the API, the SMT-LIB
+parser and the driver are ported, so the `eikon` executable answers QF_UF
+and QF_AX problems. Proofs are postprocessed and reconstructed as cvc5 does
+them, printed in CPC, and an `unsat` is answered only once pathos's verified
+checker accepts the proof, given to it in process
+([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). On cvc5's
+regress0, with MiniSat (`--sat-solver=minisat`; cvc5's default, CaDiCaL, is
+not ported yet) and with proofs checked, 769 runs print exactly what cvc5
+prints, 490 are inputs cvc5 refuses, 10 differ as documented, none differs
+otherwise, and 1730 stop at a theory not ported yet (arithmetic 1297, bit
+vectors 407, quantifiers 14, datatypes 11). The next milestones are
+arithmetic, then bit vectors, quantifiers and datatypes.
 
-The December 11 [progress assessment](docs/porting.md#progress-assessment-2026-12-11)
-estimated about 20% of the work for the full safe-mode port.
+The December 14 [progress assessment](docs/porting.md#progress-assessment-2026-12-14)
+estimated about 35% of the work for the full safe-mode port.
 
 ## Build and test
 

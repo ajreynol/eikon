@@ -1699,23 +1699,25 @@ production and the checked-`unsat` requirement. This estimates engineering
 effort; it is not a measured percentage of solver functionality.
 
 eikon now answers: on cvc5's regress0 with proofs checked
-(`scripts/compare-regress --check-proofs`, at `fa8431f`), 738 runs print
-exactly what cvc5 prints, every `unsat` among them accepted by pathos; 490
-are inputs cvc5 refuses, 10 are expected differences, none differs
-otherwise, and 1761 stop at a theory not yet ported: arithmetic (1297), bit
-vectors (407), arrays (32), quantifiers (14) and datatypes (11). Inputs
+(`scripts/compare-regress --check-proofs`, at `46428d8`, with the arrays
+theory), 769 runs print exactly what cvc5 prints, every `unsat` among them
+accepted by pathos; 490 are inputs cvc5 refuses, 10 are expected
+differences, none differs otherwise, and 1730 stop at a theory not yet
+ported: arithmetic (1297), bit vectors (407), quantifiers (14) and
+datatypes (11). (At `fa8431f`, before arrays: 738 the same, 1761 stopped,
+32 of them at arrays.) Inputs
 without a logic, or with `ALL`, build every theory, so arithmetic stops many
 that use none of it.
 
 In place: terms and types, contexts, options, printing, evaluation and the
 safe rewriters; the parser, the API and the CLI; SMT control and
 preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
-CNF stream, the SAT proof manager); the theory engine, the equality engine and
-UF; proofs from the SAT solver to the input (postprocessing, RARE
+CNF stream, the SAT proof manager); the theory engine, the equality engine,
+UF and arrays; proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
 (arithmetic, linear and nonlinear, alone over 50,000 lines of cvc5;
-quantifiers about 40,000; bit vectors, datatypes, strings, sets and arrays)
+quantifiers about 40,000; bit vectors, datatypes, strings and sets)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
 
