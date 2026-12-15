@@ -1910,8 +1910,8 @@ model engine (`fmf/full_model_check`, `fmf/first_order_model_fmc`,
 those for arithmetic, datatypes and bit-vectors, with `ceg_utils` and
 `vts_term_cache`; not nested quantifier elimination, which safe mode
 refuses, nor the word-level inversion of bit-vectors, which it turns
-off). Not yet: the dynamic split, which every quantified input in a
-logic with datatypes stops at unless `--quant-dsplit=none` is given.
+off), and the dynamic split (`quant_split`), which cvc5 makes in every
+logic with datatypes.
 `--finite-model-find` also makes UF's cardinality extension
 (`uf/cardinality_extension`, ported): `--uf-ss`, which could turn it off,
 is a regular option, and safe mode allows one. `--fmf-bound` makes bounded
@@ -1977,7 +1977,17 @@ terms, `ite` terms, extracts, nested quantifiers) and in `UFDTLIA` with
 `--quant-dsplit=none`, eikon gives cvc5's answers and models, and every
 count of `--stats-internal` is cvc5's (instances, rounds, lemmas by kind,
 resource steps), apart from MiniSat's `sat::` counts, which eikon does not
-port yet.
+port yet. With the dynamic split too, the 50 quantified inputs of
+regress0 to regress2 in a logic with datatypes (including those that
+stopped at it) give 44 the same as cvc5's (18 answers, 26 errors both),
+2 expected (a logic name with `FP`), none differs, and 4 stop, at strings,
+the SyGuS term database and the enumerative strategy; with proofs
+checked, 40 are the same and 5 more stop at the `MACRO_QUANT_*`
+elaborations. On five inputs written for it, with and without
+`--finite-model-find` and `--quant-dsplit=agg`, eikon gives cvc5's
+answers and models and its `--stats-internal` counts, split lemmas
+included, and pathos accepts eikon's proofs of the two whose `unsat`
+rests on a split (split variable first, and second).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

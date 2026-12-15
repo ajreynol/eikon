@@ -15,9 +15,9 @@
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
 //! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`), the synthesis engine (`d_synth_e`), the dynamic split
-//! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
-//! instantiation (`d_mbqi`). Their members are added with them.
+//! `d_fs`), the synthesis engine (`d_synth_e`), SyGuS instantiation
+//! (`d_sygus_inst`) and model-based instantiation (`d_mbqi`). Their members
+//! are added with them.
 
 use std::rc::{Rc, Weak};
 
@@ -34,6 +34,7 @@ use crate::theory::quantifiers::fmf::model_engine::ModelEngine;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
 use crate::theory::quantifiers::quant_conflict_find::QuantConflictFind;
 use crate::theory::quantifiers::quant_module::QuantifiersModule;
+use crate::theory::quantifiers::quant_split::QuantDSplit;
 use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInferenceManager;
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
@@ -59,6 +60,8 @@ pub struct QuantifiersModules {
     d_ipool: Option<Rc<InstStrategyPool>>,
     /// counterexample-based quantifier instantiation
     d_i_cbqi: Option<Rc<InstStrategyCegqi>>,
+    /// quantifiers splitting
+    d_qsplit: Option<Rc<QuantDSplit>>,
 }
 
 impl QuantifiersModules {
@@ -71,6 +74,7 @@ impl QuantifiersModules {
             d_qcf: None,
             d_ipool: None,
             d_i_cbqi: None,
+            d_qsplit: None,
         }
     }
 
@@ -137,7 +141,10 @@ impl QuantifiersModules {
             self.d_model_engine = Some(me);
         }
         if options.quantifiers().quantDynamicSplit != QuantDSplitMode::NONE {
-            Unimplemented!("QuantifiersModules: the dynamic split is not yet ported");
+            let qsplit = QuantDSplit::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = qsplit.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_qsplit = Some(qsplit);
         }
         if options.quantifiers().quantAlphaEquiv {
             self.d_alpha_equiv = Some(Rc::new(AlphaEquivalence::new(env)));
