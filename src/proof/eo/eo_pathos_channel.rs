@@ -56,6 +56,10 @@
 //!   The printer also applies an operator by name (a symbol of the converter
 //!   named by `smtKindString`), which is built the same way;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
+//! - `forall` and `exists` (`:binder @list`) are applied as any operator,
+//!   to the `@list` of their variables and the body: the front end reads
+//!   a binder's first argument as a list of sorted variables only when it
+//!   begins with `((`, and the printer writes it as the term `(@list ...)`;
 //! - `(@var "x" T)`, the variable that the converter makes of a bound
 //!   variable, is `($emb_Var "x" T)`;
 //! - a skolem prints as its definition, `(@id i1 ... in)`, which is the
@@ -196,6 +200,8 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::POW2 => "int.pow2",
         Kind::INTS_LOG2 => "int.log2",
         Kind::INTS_ISPOW2 => "int.ispow2",
+        Kind::FORALL => "forall",
+        Kind::EXISTS => "exists",
         _ => return None,
     })
 }
@@ -215,6 +221,10 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         "-" => Attr::Minus,
         "<" | "<=" | ">" | ">=" | "/" | "/_total" | "div" | "div_total" => Attr::Binary,
         "distinct" => Attr::ArgList,
+        // `:binder @list`, which changes only how the front end reads a
+        // variable list written `((x T) ...)`; the printer writes the list
+        // as a term, `(@list x ...)`, so the application is an ordinary one
+        "forall" | "exists" => Attr::None,
         _ => return None,
     })
 }
