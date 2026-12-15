@@ -34,7 +34,9 @@
 //! (`--ee-mode=central`), and the theories whose class is not ported yet
 //! (finishInit, when the logic enables one; mktheorytraits.py,
 //! `NOT_YET_PORTED`, leaves their slot in the table empty, and
-//! `CVC5_FOR_EACH_THEORY` does not list them). User plugins wait for the
+//! `CVC5_FOR_EACH_THEORY` does not list them; `addTheoryRewriter`, eikon
+//! only, registers their rewriters, as cvc5 registers every theory's). User
+//! plugins wait for the
 //! API's `addPlugin`, so Env has none.
 
 use std::cell::{Cell, RefCell};
@@ -67,27 +69,38 @@ use crate::smt::env_obj::EnvObj;
 use crate::smt::logic_exception::LogicException;
 use crate::theory::atom_requests::AtomRequests;
 use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+use crate::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use crate::theory::combination_care_graph::CombinationCareGraph;
 use crate::theory::combination_engine::CombinationEngine;
+use crate::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
 use crate::theory::decision_manager::DecisionManager;
+use crate::theory::evaluator::Evaluator;
 use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::inference_id::InferenceId;
 use crate::theory::interrupted::Interrupted;
 use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::output_channel::{OutputChannel, OutputChannel_data};
 use crate::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
+use crate::theory::quantifiers::quantifiers_rewriter::QuantifiersRewriter;
 use crate::theory::rewriter::Rewriter;
+use crate::theory::sets::theory_sets_rewriter::TheorySetsRewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
+use crate::theory::strings::arith_entail::ArithEntail;
+use crate::theory::strings::sequences_stats::SequencesStatistics;
+use crate::theory::strings::strings_entail::StringsEntail;
+use crate::theory::strings::strings_rewriter::StringsRewriter;
 use crate::theory::theory::{EFFORT_LAST_CALL, EFFORT_STANDARD, Effort, Theory};
 use crate::theory::theory_engine_module::TheoryEngineModule;
 use crate::theory::theory_engine_proof_generator::TheoryEngineProofGenerator;
 use crate::theory::theory_engine_statistics::TheoryEngineStatistics;
 use crate::theory::theory_id::{
-    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_FIRST, THEORY_LAST,
-    THEORY_NONE, THEORY_QUANTIFIERS, THEORY_SAT_SOLVER, THEORY_UF, TheoryId,
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_BV, THEORY_DATATYPES,
+    THEORY_FIRST, THEORY_LAST, THEORY_NONE, THEORY_QUANTIFIERS, THEORY_SAT_SOLVER, THEORY_SETS,
+    THEORY_STRINGS, THEORY_UF, TheoryId,
 };
 use crate::theory::theory_model::TheoryModel;
+use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::theory_traits::TheoryTraits;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
 use crate::theory::valuation::{EqualityStatus, Valuation};
@@ -489,6 +502,51 @@ impl TheoryEngine {
         self.d_theoryTable.borrow_mut()[i] = Some(theory.clone());
         self.getRewriter()
             .registerTheoryRewriter(theoryId, theory.getTheoryRewriter());
+    }
+
+    /// eikon: registers the rewriter of a theory whose class is not yet
+    /// ported, made as the theory's constructor makes it. cvc5 makes every
+    /// theory whatever the logic, and with it registers its rewriter, so the
+    /// kinds of a theory the logic does not enable are rewritten all the
+    /// same: the bound variable list of a `lambda` (THEORY_QUANTIFIERS), in a
+    /// quantifier-free logic, when a function definition is rewritten. Until
+    /// the class is ported, its rewriter is registered here in its place
+    /// (TheoryConstructor calls this from the theory's empty slot).
+    pub fn addTheoryRewriter(self: &Rc<Self>, theoryId: TheoryId) {
+        let env = self.base.env();
+        let nm = self.base.nodeManager();
+        let rr = env.getRewriter();
+        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_BV {
+            Rc::new(TheoryBVRewriter::new(&nm))
+        } else if theoryId == THEORY_DATATYPES {
+            // cvc5 passes the environment's evaluator, which uses the
+            // rewriter; an evaluator made as Env makes it stands for it.
+            let alphaCard = env.getOptions().borrow().strings().stringsAlphaCard as u32;
+            let eval = Rc::new(Evaluator::new(Some(&rr), Some(alphaCard)));
+            Rc::new(DatatypesRewriter::new(&nm, Some(&eval), &env.getOptions()))
+        } else if theoryId == THEORY_SETS {
+            Rc::new(TheorySetsRewriter::new(&nm))
+        } else if theoryId == THEORY_STRINGS {
+            // as TheoryStrings makes it: --strings-rec-arith-approx is
+            // expert, so it is off, and the arithmetic entailment has no
+            // rewriter.
+            let alphaCard = env.getOptions().borrow().strings().stringsAlphaCard as u32;
+            let ae = Rc::new(ArithEntail::new(&nm, None, Some(false)));
+            let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
+            let statistics = SequencesStatistics::new(&self.base.statisticsRegistry()).d_rewrites;
+            Rc::new(StringsRewriter::new(
+                &nm,
+                &ae,
+                &se,
+                Some(statistics),
+                Some(alphaCard),
+            ))
+        } else if theoryId == THEORY_QUANTIFIERS {
+            Rc::new(QuantifiersRewriter::new(&nm, &env.getOptions()))
+        } else {
+            Unhandled!("{}", theoryId)
+        };
+        rr.registerTheoryRewriter(theoryId, Some(trew));
     }
 
     pub fn setPropEngine(&self, propEngine: &Rc<PropEngine>) {

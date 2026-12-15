@@ -17,8 +17,9 @@
 #
 # A theory whose class eikon has not yet ported (NOT_YET_PORTED) is still
 # listed in TheoryTraits, but TheoryConstructor leaves its slot in the theory
-# engine empty, with cvc5's call in a comment; the engine stops with
-# Unimplemented! if the logic enables it.
+# engine empty, with cvc5's call in a comment, and registers only its
+# rewriter (TheoryEngine::addTheoryRewriter), as cvc5 registers every
+# theory's; the engine stops with Unimplemented! if the logic enables it.
 ##
 import argparse
 import re
@@ -178,8 +179,10 @@ class CodeGenerator:
         if theory_id in NOT_YET_PORTED:
             self.theory_constructors += f"""
       {theory_id} => {{
-        // eikon: not yet ported, so its slot stays empty:
+        // eikon: not yet ported, so its slot stays empty, and only its
+        // rewriter is registered (TheoryEngine::addTheoryRewriter):
         // engine.addTheory::<{theory_class}>({theory_id});
+        engine.addTheoryRewriter({theory_id});
         return;
       }}
         """
