@@ -1850,10 +1850,9 @@ user-pattern and automatic-trigger strategies, the pattern term selector,
 the trigger, its trie and database, the match generators and the
 candidate generators, with `inst_match` and `quant_relevance`; not the
 higher-order trigger, the variable match generator or the relational
-match generator, which safe mode never makes). Not yet: the other module
-that safe mode turns on by default, conflict-based instantiation, and, by
-logic, cegqi (arithmetic, datatypes, bit-vectors) and the dynamic split
-(datatypes).
+match generator, which safe mode never makes), and conflict-based
+instantiation (`quant_conflict_find`). Not yet, by logic: cegqi
+(arithmetic, datatypes, bit-vectors) and the dynamic split (datatypes).
 Every quantified input stops at the first of them that its options turn
 on. Logic `ALL` and the logics with strings need more: cvc5 sets
 `--strings-exp` for them, which asks for the full model checker (in the
@@ -1865,14 +1864,24 @@ place: 1425 the same as cvc5's, 485 refused, 11 expected, 2 slow, none
 differs, and 1076 stop (the same counts as before it): at the full model
 checker 969 (966 with strings, which stopped at strings before, and 3 with
 `--fmf-bound` or `--finite-model-find`), at a quantifiers module 85, at the
-SyGuS term database 13, and 9 others. With e-matching (2026-12-15), the
-inputs of regress0/quantifiers still stop at conflict-based instantiation
-or before it, and the counts there are unchanged (68 the same, 9 refused,
-1 expected, 108 stop, none differs). Run with `--no-cbqi --no-cegqi`
-added on both sides, which leaves e-matching as the instantiation
-strategy, the regress0/quantifiers inputs without command-line options
-give cvc5's answer on 24 (14 `unsat`, 8 `unknown`, 2 `sat`) and cvc5's
-error on 16, and every other one stops at a module not yet ported.
+SyGuS term database 13, and 9 others. With e-matching and conflict-based
+instantiation (2026-12-15), regress0/quantifiers gives 71 the same as
+cvc5's, 9 refused, 1 expected, none differs, and 105 stop: at the full
+model checker 67 (with strings or finite model finding), at cegqi 32 and
+at the SyGuS term database 6. Run with `--no-cegqi` added on both sides,
+the inputs without command-line options give cvc5's answer on 24 of
+regress0/quantifiers (14 `unsat`, 8 `unknown`, 2 `sat`) and 36 of
+regress1/quantifiers (24 `unsat`, 11 `unknown`, 1 `sat`), and cvc5's
+error on 14 and 16; every other one (56 and 46) stops at a module not yet
+ported or at a difference already known (refused options and logics,
+parse errors). With `--no-cbqi` too, which leaves e-matching alone, the
+answers are the same, but one regress1 input runs out of time on both.
+On the 15
+of these inputs on which conflict-based instantiation makes instances,
+eikon makes as many rounds and as many instances of each kind as cvc5
+(`--stats-internal`); with proofs checked, pathos accepts eikon's proof of
+10, and 5 stop at the elaboration of a quantifier rewrite
+(`MACRO_QUANT_*`), not yet ported.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

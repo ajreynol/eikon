@@ -2349,6 +2349,39 @@ eikon leaves these out of its parser.
   `inst_match_generator_multi_linear`, `inst_match_generator_multi`,
   `inst_strategy_e_matching` and `theory/quantifiers/quant_relevance`,
   and keeps `d_counter`, which a reader of the strategy may look for.
+- Code of conflict-based instantiation that nothing reaches. In
+  `MatchGen`, `isHandled`
+  ([quant_conflict_find.cpp:2495](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L2495))
+  is called only by itself; `d_tgt_orig`, `d_wasSet` and `d_matched_basis`
+  ([quant_conflict_find.h:62-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L62-L63),
+  [quant_conflict_find.h:121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L121))
+  are written and never read; `d_qni_bound_except`
+  ([quant_conflict_find.h:117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L117))
+  is read and never written, so the search in it
+  ([quant_conflict_find.cpp:1880-1882](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1880-L1882))
+  always fails; and `reset_round` stores, for each ground side of an
+  equality, its entailed term in `d_ground_eval`
+  ([quant_conflict_find.cpp:1685-1689](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1685-L1689)),
+  which is read only for a ground formula, at index 0
+  ([quant_conflict_find.cpp:1723](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1723)).
+  In `QuantInfo`, `getInferenceManager`
+  ([quant_conflict_find.cpp:169](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L169))
+  and the overload of `addConstraint` that finds the variable of the term
+  ([quant_conflict_find.cpp:443](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L443))
+  have no caller. In `QuantConflictFind`, `setEffort`
+  ([quant_conflict_find.h:274](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L274))
+  has no caller, `isPropagatingInstance`
+  ([quant_conflict_find.cpp:2999](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L2999))
+  is called only in a debug build, whose result only chooses a trace
+  message
+  ([quant_conflict_find.cpp:849-863](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L849-L863)),
+  and `d_quants` and `d_quant_id`
+  ([quant_conflict_find.h:305-306](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L305-L306))
+  are read only by tracing. Suggested change: delete them (and the stores
+  into `d_ground_eval` for equalities, keeping the calls to
+  `getEntailedTerm`, after which `reset_round` checks for a conflict).
+  eikon leaves them out of `theory/quantifiers/quant_conflict_find`, but
+  keeps the stores into `d_ground_eval`.
 
 ## A misspelt argument name in an error message
 
