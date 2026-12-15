@@ -7,7 +7,7 @@
 //!
 //! eikon: a pass is registered here once it is ported; until then,
 //! `ProcessAssertions::applyPass` on its name is `Unimplemented!`. Not yet
-//! ported: ackermann, bv-eager-atoms, normalize, quantifiers-preprocess,
+//! ported: normalize, quantifiers-preprocess,
 //! unconstrained-simplifier, and synth-rr, whose
 //! `getGrammarsFrom` `find-synth` uses (ProcessAssertions never applies it).
 //!
@@ -23,7 +23,9 @@
 
 use std::rc::Rc;
 
+use crate::preprocessing::passes::ackermann::Ackermann;
 use crate::preprocessing::passes::apply_substs::ApplySubsts;
+use crate::preprocessing::passes::bv_eager_atoms::BvEagerAtoms;
 use crate::preprocessing::passes::non_clausal_simp::NonClausalSimp;
 use crate::preprocessing::passes::real_to_int::RealToInt;
 use crate::preprocessing::passes::rewrite::Rewrite;
@@ -108,7 +110,9 @@ impl PreprocessingPassRegistry {
         reg.registerPassInfo("static-learning", |c| Box::new(StaticLearning::new(c)));
         reg.registerPassInfo("real-to-int", |c| Box::new(RealToInt::new(c)));
         reg.registerPassInfo("rewrite", |c| Box::new(Rewrite::new(c)));
+        reg.registerPassInfo("bv-eager-atoms", |c| Box::new(BvEagerAtoms::new(c)));
         reg.registerPassInfo("non-clausal-simp", |c| Box::new(NonClausalSimp::new(c)));
+        reg.registerPassInfo("ackermann", |c| Box::new(Ackermann::new(c)));
         reg.registerPassInfo("theory-preprocess", |c| Box::new(TheoryPreprocess::new(c)));
         reg.registerPassInfo("static-rewrite", |c| Box::new(StaticRewrite::new(c)));
         reg

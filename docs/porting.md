@@ -1779,9 +1779,7 @@ the adapter's bit-vector fragment); proofs from the SAT solver to the input (pos
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
 (quantifiers about 40,000 lines of cvc5; datatypes, strings and sets)
-with their proofs and the adapter's growing fragment, in what bit vectors
-still lack (the eager bit-blasting passes `bv-eager-atoms` and
-`ackermann`), and in CaDiCaL, whose
+with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
 
 On 2026-12-15, with the bit-vector theory, cvc5's regress0/bv
@@ -1790,8 +1788,9 @@ print exactly what cvc5 prints, every `unsat` among them accepted by
 pathos; 10 are inputs cvc5 refuses, one an expected difference, none
 differs otherwise, and 41 stop at what is not yet ported (datatypes 26,
 the ackermann pass 8, the BV macro rewrite elaborator 4, UF's conversions
-solver 2, quantifiers 1). With the BV macro rewrite elaborator, the 4 are
-the same as cvc5's too.
+solver 2, quantifiers 1). With the BV macro rewrite elaborator and the
+eager bit-blasting passes (`bv-eager-atoms`, `ackermann`), those 12 are the
+same as cvc5's too.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

@@ -26,6 +26,9 @@ pub enum TrustId {
     THEORY_PREPROCESS,
     /// A lemma added during theory-preprocessing without a proof
     THEORY_PREPROCESS_LEMMA,
+    /// Ackermann preprocessing pass
+    PREPROCESS_ACKERMANN,
+    PREPROCESS_ACKERMANN_LEMMA,
     /// StaticLearning preprocessing pass
     PREPROCESS_STATIC_LEARNING_LEMMA,
     /// RealToInt preprocessing pass
@@ -85,6 +88,8 @@ impl TrustId {
         Self::PP_STATIC_REWRITE,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
+        Self::PREPROCESS_ACKERMANN,
+        Self::PREPROCESS_ACKERMANN_LEMMA,
         Self::PREPROCESS_STATIC_LEARNING_LEMMA,
         Self::PREPROCESS_REAL_TO_INT,
         Self::UF_DISTINCT,
@@ -122,6 +127,8 @@ impl TrustId {
             Self::PP_STATIC_REWRITE => "PP_STATIC_REWRITE",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
+            Self::PREPROCESS_ACKERMANN => "PREPROCESS_ACKERMANN",
+            Self::PREPROCESS_ACKERMANN_LEMMA => "PREPROCESS_ACKERMANN_LEMMA",
             Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
             Self::PREPROCESS_REAL_TO_INT => "PREPROCESS_REAL_TO_INT",
             Self::UF_DISTINCT => "UF_DISTINCT",

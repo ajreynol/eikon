@@ -31,9 +31,9 @@
 //! trace tags, is left out with the `Trace` statements.
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! passes ackermann (`--ackermann`, or eager bit-blasting), unconstrained-simplifier (set by SetDefaults for some
-//! logics without proofs), quantifiers-preprocess (quantified logics),
-//! normalize (`-o normalize`) and bv-eager-atoms (eager bit-blasting).
+//! passes unconstrained-simplifier (set by SetDefaults for some logics
+//! without proofs), quantifiers-preprocess (quantified logics) and normalize
+//! (`-o normalize`).
 //!
 //! The statistics, which cvc5's module refers to without owning, are a
 //! `Weak`. The passes are `Rc`s, so that applying one holds no borrow of
