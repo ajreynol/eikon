@@ -8,7 +8,7 @@
 //! eikon: a pass is registered here once it is ported; until then,
 //! `ProcessAssertions::applyPass` on its name is `Unimplemented!`. Not yet
 //! ported: ackermann, bv-eager-atoms, normalize, quantifiers-preprocess,
-//! real-to-int, unconstrained-simplifier, and synth-rr, whose
+//! unconstrained-simplifier, and synth-rr, whose
 //! `getGrammarsFrom` `find-synth` uses (ProcessAssertions never applies it).
 //!
 //! Left out, as safe mode never applies them (docs/porting.md, "Safe mode
@@ -25,6 +25,7 @@ use std::rc::Rc;
 
 use crate::preprocessing::passes::apply_substs::ApplySubsts;
 use crate::preprocessing::passes::non_clausal_simp::NonClausalSimp;
+use crate::preprocessing::passes::real_to_int::RealToInt;
 use crate::preprocessing::passes::rewrite::Rewrite;
 use crate::preprocessing::passes::static_learning::StaticLearning;
 use crate::preprocessing::passes::static_rewrite::StaticRewrite;
@@ -105,6 +106,7 @@ impl PreprocessingPassRegistry {
         };
         reg.registerPassInfo("apply-substs", |c| Box::new(ApplySubsts::new(c)));
         reg.registerPassInfo("static-learning", |c| Box::new(StaticLearning::new(c)));
+        reg.registerPassInfo("real-to-int", |c| Box::new(RealToInt::new(c)));
         reg.registerPassInfo("rewrite", |c| Box::new(Rewrite::new(c)));
         reg.registerPassInfo("non-clausal-simp", |c| Box::new(NonClausalSimp::new(c)));
         reg.registerPassInfo("theory-preprocess", |c| Box::new(TheoryPreprocess::new(c)));

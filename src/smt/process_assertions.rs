@@ -31,8 +31,7 @@
 //! trace tags, is left out with the `Trace` statements.
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! passes real-to-int (`--solve-real-as-int`), ackermann (`--ackermann`, or
-//! eager bit-blasting), unconstrained-simplifier (set by SetDefaults for some
+//! passes ackermann (`--ackermann`, or eager bit-blasting), unconstrained-simplifier (set by SetDefaults for some
 //! logics without proofs), quantifiers-preprocess (quantified logics),
 //! normalize (`-o normalize`) and bv-eager-atoms (eager bit-blasting).
 //!

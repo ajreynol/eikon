@@ -28,6 +28,8 @@ pub enum TrustId {
     THEORY_PREPROCESS_LEMMA,
     /// StaticLearning preprocessing pass
     PREPROCESS_STATIC_LEARNING_LEMMA,
+    /// RealToInt preprocessing pass
+    PREPROCESS_REAL_TO_INT,
     /// A step from the distinct extension
     UF_DISTINCT,
     /// A conversion between a literal used in the inference id lemma
@@ -82,6 +84,7 @@ impl TrustId {
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
         Self::PREPROCESS_STATIC_LEARNING_LEMMA,
+        Self::PREPROCESS_REAL_TO_INT,
         Self::UF_DISTINCT,
         Self::ARITH_NL_COMPARE_LIT_TRANSFORM,
         Self::ARITH_DIO_LEMMA,
@@ -117,6 +120,7 @@ impl TrustId {
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
             Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
+            Self::PREPROCESS_REAL_TO_INT => "PREPROCESS_REAL_TO_INT",
             Self::UF_DISTINCT => "UF_DISTINCT",
             Self::ARITH_NL_COMPARE_LIT_TRANSFORM => "ARITH_NL_COMPARE_LIT_TRANSFORM",
             Self::ARITH_DIO_LEMMA => "ARITH_DIO_LEMMA",

@@ -3,6 +3,7 @@
 
 pub mod apply_substs;
 pub mod non_clausal_simp;
+pub mod real_to_int;
 pub mod rewrite;
 pub mod static_learning;
 pub mod static_rewrite;
