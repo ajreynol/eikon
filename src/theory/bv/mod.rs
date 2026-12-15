@@ -5,6 +5,7 @@ pub mod bitblast;
 pub mod bv_pp_assert;
 pub mod bv_solver;
 pub mod bv_solver_bitblast_internal;
+pub mod macro_rewrite_elaborator;
 pub mod proof_checker;
 pub mod theory_bv;
 pub mod theory_bv_rewrite_rules;

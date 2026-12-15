@@ -15,10 +15,9 @@
 //! elaboration of the other macro rewrites, of Booleans (BV invert solve),
 //! datatypes and quantifiers, which wait for proof
 //! production in the utilities they call; proveTransIneq and proveIneqWeaken,
-//! which only the quantifier elimination of inequalities uses; and the BV and
-//! strings macro rewrite elaborators (theory/bv/macro_rewrite_elaborator,
-//! theory/strings/macro_rewrite_elaborator), so the members d_bvRewElab and
-//! d_strRewElab are absent.
+//! which only the quantifier elimination of inequalities uses; and the
+//! strings macro rewrite elaborator (theory/strings/macro_rewrite_elaborator),
+//! so the member d_strRewElab is absent.
 //!
 //! Left out: proveSymm and proveDualImplication, which nothing calls (see
 //! "Code that nothing reaches" in docs/cvc5-changes.md). Trace output is
@@ -45,6 +44,7 @@ use crate::theory::arith::rewriter::addition::{Sum, addToSumNoMixed, collectSum}
 use crate::theory::arith::rewriter::rewrite_atom::decomposeRelation;
 use crate::theory::arrays::theory_arrays_rewriter::TheoryArraysRewriter;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
+use crate::theory::bv::macro_rewrite_elaborator::MacroRewriteElaborator;
 use crate::theory::bv::theory_bv_utils::utils as bv_utils;
 use crate::theory::theory_rewriter::TheoryRewriteCtx;
 use crate::util::statistics_stats::HistogramStat;
@@ -80,6 +80,8 @@ pub struct BasicRewriteRCons {
     /// Counts number of proof nodes for each kind of THEORY_REWRITE that were
     /// expanded in macro elimination by this class.
     d_theoryRewriteMacroExpand: HistogramStat<ProofRewriteRule>,
+    /// The BV rewrite elaborator
+    d_bvRewElab: MacroRewriteElaborator,
 }
 
 impl BasicRewriteRCons {
@@ -88,9 +90,11 @@ impl BasicRewriteRCons {
         let d_theoryRewriteMacroExpand = base
             .statisticsRegistry()
             .registerHistogram::<ProofRewriteRule>("BasicRewriteRCons::macroExpandCount", None);
+        let d_bvRewElab = MacroRewriteElaborator::new(env);
         Self {
             base,
             d_theoryRewriteMacroExpand,
+            d_bvRewElab,
         }
     }
 
@@ -364,9 +368,7 @@ impl BasicRewriteRCons {
             | P::MACRO_BV_MULT_SLT_MULT
             | P::MACRO_BV_CONCAT_EXTRACT_MERGE
             | P::MACRO_BV_CONCAT_CONSTANT_MERGE => {
-                Unimplemented!(
-                    "BasicRewriteRCons: the BV macro rewrite elaborator (for {id}) is not yet ported"
-                );
+                handledMacro = self.d_bvRewElab.ensureProofFor(cdp, id, eq);
             }
             _ => {}
         }
