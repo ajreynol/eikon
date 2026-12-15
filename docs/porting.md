@@ -1829,6 +1829,23 @@ strings now, but 5 that are the same as cvc5's: their logic, or none,
 enables strings too, which comes after sets in the order in which the
 engine initializes the theories.
 
+The quantifiers theory is in progress (2026-12-15). Ported: its utilities
+(registry, state, term database and registry, instantiation and
+skolemization with their proofs, the instantiation evaluator, the
+first-order model, the equality query, the inference manager) and the
+model builder (`fmf/model_builder`). Not yet: the quantifiers engine
+(`theory/quantifiers_engine`), `QuantifiersModules`, `TheoryQuantifiers`,
+the master equality engine (`master_eq_notify`) and their wiring into the
+theory engine, equality-engine manager, model manager, `Theory` and
+`Valuation`; then the modules that safe mode turns on by default:
+alpha-equivalence, conflict-based instantiation, e-matching, the pool
+strategy, and, by logic, cegqi (arithmetic, datatypes, bit-vectors) and
+the dynamic split (datatypes). cvc5 constructs `TheoryQuantifiers` in every
+logic, so once it is in the table its constructor runs on every input. On
+regress0 without proofs at `6e32719`: 1425 the same as cvc5's, 485 refused,
+11 expected, 2 slow, none differs, and 1076 stop: strings 966, quantifiers
+103 and 7 others.
+
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
 1,675 C++ source/header files in `src/` (222,234 of 524,895 lines), against

@@ -1,6 +1,8 @@
 //! Port of src/proof/proof_node_algorithm.{h,cpp}: proof DAG queries,
-//! congruence rule selection and proveCong. proveEqualityWithRewriteSteps
-//! waits for its callers. Safe mode excludes
+//! congruence rule selection, proveCong and proveEqualityWithRewriteSteps.
+//! The ordering callback (`EqualityNodeLessCallback`, a `std::function`) is
+//! an optional closure; `std::sort` with it is a sort by it, which is the
+//! same for an ordering that is strict and total. Safe mode excludes
 //! floating-point, nullable and star-containment congruence cases. No tracing.
 
 use std::collections::BTreeMap;
@@ -8,12 +10,56 @@ use std::rc::{Rc, Weak};
 
 use crate::expr::node::Node;
 use crate::expr::node_manager::NodeManager;
+use crate::proof::method_id::MethodId;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::proof_node::{Pf, ProofNode, ProofNodeKey};
 use crate::smt::env::Env;
+use crate::theory::arith::arith_poly_norm::PolyNorm;
+use crate::theory::quantifiers::term_util::TermUtil;
 use crate::util::hash::{HashMap, HashSet};
 use crate::{Assert, Kind, ProofRule};
+
+/// An ordering of nodes, a less-than predicate.
+pub type EqualityNodeLessCallback<'a> = Option<&'a dyn Fn(&Node, &Node) -> bool>;
+
+/// Reorder the children of an n-ary AC term using the provided ordering.
+///
+/// This is used by proveEqualityWithRewriteSteps to make its pre-rewrite
+/// normalization align with a desired ordering. If the ordering does not
+/// apply, or the reordered term is not related to the original by ACI
+/// normalization, this returns n unchanged.
+fn getOrderedACITerm(n: &Node, orderChildren: EqualityNodeLessCallback) -> Node {
+    let Some(orderChildren) = orderChildren else {
+        return n.clone();
+    };
+    if n.getNumChildren() < 2
+        || !TermUtil::isAssoc(n.getKind(), Some(true))
+        || !TermUtil::isComm(n.getKind(), Some(true))
+    {
+        return n.clone();
+    }
+    let mut children: Vec<Node> = n.begin().map(Node::from).collect();
+    children.sort_by(|a, b| {
+        if orderChildren(a, b) {
+            std::cmp::Ordering::Less
+        } else if orderChildren(b, a) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    let changed = children.iter().enumerate().any(|(i, c)| *c != n[i]);
+    if !changed {
+        return n.clone();
+    }
+    let sn = n.getNodeManager().mkNode(n.getKind(), &children);
+    if crate::expr::aci_norm::isACINorm(n, &sn) {
+        sn
+    } else {
+        n.clone()
+    }
+}
 
 pub fn getFreeAssumptions(pn: &ProofNode, assump: &mut Vec<Node>) {
     let mut amap = BTreeMap::new();
@@ -205,4 +251,184 @@ pub fn proveCong(env: &Env, cdp: &CDProof, n: &Node, premises: &[Node]) -> Node 
         );
     }
     eq
+}
+
+/// Prove an equality by recursively applying congruence and pre-rewrite
+/// normalization steps: REFL, ACI_NORM, ARITH_POLY_NORM, BV_POLY_NORM, CONG,
+/// and, if allowPredIntro is true, MACRO_SR_PRED_INTRO.
+///
+/// @param env The environment.
+/// @param cdp The proof to extend with the derived steps.
+/// @param a The left-hand side of the equality to prove.
+/// @param b The right-hand side of the equality to prove.
+/// @param allowPredIntro Whether this method may use MACRO_SR_PRED_INTRO when
+/// the equality rewrites directly to true.
+/// @param orderChildren An optional ordering used during pre-rewrite
+/// normalization to reorder commutative terms before recursively proving
+/// equalities between their children.
+/// @return true if a proof of (= a b) was added to cdp.
+pub fn proveEqualityWithRewriteSteps(
+    env: &Env,
+    cdp: &CDProof,
+    a: &Node,
+    b: &Node,
+    allowPredIntro: Option<bool>,
+    orderChildren: EqualityNodeLessCallback,
+) -> bool {
+    let allowPredIntro = allowPredIntro.unwrap_or(true);
+    let add = |eq: &Node, r: ProofRule, children: &[Node], args: &[Node]| -> bool {
+        cdp.addStep(eq, r, children, args, false, CDPOverwrite::ASSUME_ONLY)
+    };
+    // the set of equalities we have visited
+    let mut visited: HashSet<Node> = HashSet::default();
+    // equalities that have a pending pre-rewrite normalization proof
+    let mut visitedNorm: HashSet<Node> = HashSet::default();
+    // the list of equalities to visit
+    let mut visit: Vec<Node> = vec![a.eqNode(b)];
+    while let Some(eq) = visit.pop() {
+        if cdp.hasStep(&eq) {
+            // already proven, skip
+            continue;
+        }
+        let lhs = Node::from(&eq[0]);
+        let rhs = Node::from(&eq[1]);
+        if visited.insert(eq.clone()) {
+            // We first check if lhs == rhs is directly provable by refl, aci
+            // norm, or arith/bv poly norm.
+            if lhs == rhs {
+                add(&eq, ProofRule::REFL, &[], std::slice::from_ref(&lhs));
+                continue;
+            }
+            if crate::expr::aci_norm::isACINorm(&lhs, &rhs) {
+                add(&eq, ProofRule::ACI_NORM, &[], std::slice::from_ref(&eq));
+                continue;
+            }
+            let lhsTn = lhs.getType(None);
+            if lhsTn == rhs.getType(None) {
+                if lhsTn.isBitVector() && PolyNorm::isArithPolyNorm(&lhs, &rhs) {
+                    add(&eq, ProofRule::BV_POLY_NORM, &[], std::slice::from_ref(&eq));
+                    continue;
+                }
+                if lhsTn.isRealOrInt() && PolyNorm::isArithPolyNorm(&lhs, &rhs) {
+                    add(
+                        &eq,
+                        ProofRule::ARITH_POLY_NORM,
+                        &[],
+                        std::slice::from_ref(&eq),
+                    );
+                    continue;
+                }
+            }
+            // otherwise, we normalize based on AC reasoning and optionally
+            // reorder commutative children using the provided ordering, which
+            // may allow us to align children before recursing.
+            let an = getOrderedACITerm(&lhs, orderChildren);
+            let bn = getOrderedACITerm(&rhs, orderChildren);
+            if lhs != an || rhs != bn {
+                visitedNorm.insert(eq.clone());
+                visit.push(eq.clone());
+                if an != bn {
+                    visit.push(an.eqNode(&bn));
+                }
+                continue;
+            }
+            // if AC reasoning is not available, we attempt to recurse on
+            // children and reconstruct via congruence.
+            if lhs.getKind() != rhs.getKind()
+                || lhs.getNumChildren() != rhs.getNumChildren()
+                || lhs.getNumChildren() == 0
+            {
+                let eqr = env.rewriteViaMethod(&eq, MethodId::RW_REWRITE);
+                if allowPredIntro && eqr.isConst() && *eqr.getConst::<bool>() {
+                    add(
+                        &eq,
+                        ProofRule::MACRO_SR_PRED_INTRO,
+                        &[],
+                        std::slice::from_ref(&eq),
+                    );
+                    continue;
+                }
+                return false;
+            }
+            if lhs.isClosure() && lhs[0] != rhs[0] {
+                // closures do not work if their variable lists are different.
+                let eqr = env.rewriteViaMethod(&eq, MethodId::RW_REWRITE);
+                if allowPredIntro && eqr.isConst() && *eqr.getConst::<bool>() {
+                    add(
+                        &eq,
+                        ProofRule::MACRO_SR_PRED_INTRO,
+                        &[],
+                        std::slice::from_ref(&eq),
+                    );
+                    continue;
+                }
+                return false;
+            }
+            visit.push(eq.clone());
+            for index in (0..lhs.getNumChildren()).rev() {
+                if lhs[index] != rhs[index] {
+                    visit.push(lhs[index].eqNode(&rhs[index]));
+                }
+            }
+            continue;
+        }
+        if visitedNorm.contains(&eq) {
+            let an = getOrderedACITerm(&lhs, orderChildren);
+            let bn = getOrderedACITerm(&rhs, orderChildren);
+            // if so, we put together a proof of transitivity
+            // ----------------- ACI_NORM                   ---------------- ACI_NORM
+            // lhs = sorted(lhs)  sorted(lhs) = sorted(rhs) sorted(rhs)=rhs
+            // --------------------------------------------------------------- TRANS
+            //             lhs = rhs
+            let mut transEq: Vec<Node> = Vec::new();
+            if lhs != an {
+                let aeq = lhs.eqNode(&an);
+                add(&aeq, ProofRule::ACI_NORM, &[], std::slice::from_ref(&aeq));
+                transEq.push(aeq);
+            }
+            if an != bn {
+                transEq.push(an.eqNode(&bn));
+            }
+            if rhs != bn {
+                // prove reverse by ACI_NORM, skips need for SYMM
+                let beq = bn.eqNode(&rhs);
+                add(&beq, ProofRule::ACI_NORM, &[], std::slice::from_ref(&beq));
+                transEq.push(beq);
+            }
+            Assert!(!transEq.is_empty());
+            if transEq.len() == 1 {
+                if transEq[0] != eq {
+                    return false;
+                }
+            } else if !add(&eq, ProofRule::TRANS, &transEq, &[]) {
+                return false;
+            }
+            continue;
+        }
+        // otherwise, we are reconstructing a proof of congruence from proven
+        // equalities of children.
+        let mut premises: Vec<Node> = vec![Node::null(); lhs.getNumChildren()];
+        Assert!(lhs.getNumChildren() > 0);
+        for (i, premise) in premises.iter_mut().enumerate() {
+            if lhs[i] == rhs[i] {
+                continue;
+            }
+            *premise = lhs[i].eqNode(&rhs[i]);
+        }
+        let eqc = proveCong(env, cdp, &lhs, &premises);
+        if eqc != eq {
+            let eqr = env.rewriteViaMethod(&eq, MethodId::RW_REWRITE);
+            if allowPredIntro && eqr.isConst() && *eqr.getConst::<bool>() {
+                add(
+                    &eq,
+                    ProofRule::MACRO_SR_PRED_INTRO,
+                    &[],
+                    std::slice::from_ref(&eq),
+                );
+                continue;
+            }
+            return false;
+        }
+    }
+    true
 }
