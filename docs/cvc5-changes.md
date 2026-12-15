@@ -1323,6 +1323,15 @@ equalities above and what they are rewritten to under the same values.
   `SubtypeElimConverterCallback::convert`
   ([subtype_elim_proof_converter.cpp:204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/subtype_elim_proof_converter.cpp#L204)),
   declared only; eikon leaves it out.
+- `smt::ProofPostprocessCallback::d_wfAssumptions`
+  ([proof_post_processor.h:85-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.h#L85-L86)),
+  documented as the witness form assumptions used in the proof: only
+  `initializeUpdate` touches it, to clear it
+  ([proof_post_processor.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L56)). And
+  where `expandMacros` expands `TRUST`, it reads the step's trust id into a
+  local that nothing uses
+  ([proof_post_processor.cpp:192-193](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L192-L193)).
+  eikon leaves out both.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly

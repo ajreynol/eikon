@@ -2478,15 +2478,30 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   a generator. Derived maps are cleared before dropping the base database,
   matching cvc5's destruction order.
   A `CDProof*` that a method is lent and passes on as a generator (the
-  only case is the term conversion of a fixed-point rule in
-  `RewriteDbProofCons::ensureProofInternal`) cannot be the `Weak` link,
-  since the method does not own it: the method copies the proofs that the
-  generator will be asked for into a local `Rc<CDProof>` without automatic
-  symmetry, which it keeps until the conversion is done, and passes that.
-  The proof nodes are the same; a step that cvc5's generator would find
-  added to the lent proof after the copy cannot arise, since the conversion
-  asks for the steps at once (decided by Claude, 2026-12-14;
-  [src/rewriter/rewrite_db_proof_cons.rs](../src/rewriter/rewrite_db_proof_cons.rs)).
+  cases are the term conversion of a fixed-point rule in
+  `RewriteDbProofCons::ensureProofInternal`, and the term conversions that
+  expand `SUBS` in `smt::ProofPostprocessCallback::expandMacros`) cannot be
+  the `Weak` link, since the method does not own it: the method copies the
+  proofs that the generator will be asked for into a local `Rc<CDProof>`
+  without automatic symmetry, which it keeps until the conversion is done,
+  and passes that. The copy is made after the method's last step into the
+  lent proof and before the conversion. The proof nodes are the same; a step
+  that cvc5's generator would find added to the lent proof after the copy
+  cannot arise, since the conversion asks for the steps at once (decided by
+  Claude, 2026-12-14;
+  [src/rewriter/rewrite_db_proof_cons.rs](../src/rewriter/rewrite_db_proof_cons.rs),
+  [src/smt/proof_post_processor.rs](../src/smt/proof_post_processor.rs)).
+- **Proof updaters and their callbacks.** A `ProofNodeUpdater` or
+  `ProofNodeConverter` borrows its callback mutably for as long as it lives
+  (`&mut dyn ProofNodeUpdaterCallback`), as the callbacks change their own
+  state. A cvc5 class that owns both a callback and an updater referring to
+  it (`prop::ProofPostprocess`, `smt::ProofPostprocess`) would refer to
+  itself, which Rust does not allow: the class keeps what cvc5 gives the
+  updater (whether it merges subproofs, its free assumptions) and makes the
+  updater each time it runs it, which is the same updater, since cvc5's
+  keeps nothing else from one run to the next (decided by Claude,
+  2026-12-14; [src/smt/proof_post_processor.rs](../src/smt/proof_post_processor.rs),
+  [src/prop/proof_post_processor.rs](../src/prop/proof_post_processor.rs)).
 - **Trust nodes and eager generators.** `TrustNode` copies its formula and a
   weak generator link, following the lazy-generator convention. Its factories
   retain cvc5's assertion-only availability checks. Eager methods that return

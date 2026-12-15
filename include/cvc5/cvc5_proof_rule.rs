@@ -10,7 +10,8 @@
 // (ENCODE_EQ_INTRO), the reconstruction of theory rewrites
 // (rewriter/basic_rewrite_rcons: the polynomial normalization rules) and
 // subtype elimination in proofs (proof/subtype_elim_proof_converter: the
-// arithmetic rules it corrects); the
+// arithmetic rules it corrects) and the smt proof postprocessor
+// (smt/proof_post_processor: the theory macros it expands); the
 // ProofRewriteRule identifiers are those used by ported UF, Boolean,
 // arithmetic, BV, array, string, set, datatype and quantifier named rules,
 // in header order, and the RARE rules of the RARE files that safe mode
@@ -108,6 +109,7 @@ pub enum ProofRule {
     FALSE_ELIM,
     HO_CONG,
     UBV_TO_INT_RANGE,
+    MACRO_BV_BITBLAST,
     BV_POLY_NORM,
     BV_POLY_NORM_EQ,
     SKOLEM_INTRO,
@@ -118,6 +120,8 @@ pub enum ProofRule {
     CONCAT_CSPLIT,
     CONCAT_LPROP,
     CONCAT_CPROP,
+    MACRO_STRING_INFERENCE,
+    MACRO_ARITH_SCALE_SUM_UB,
     ARITH_MULT_ABS_COMPARISON,
     ARITH_SUM_UB,
     ARITH_POLY_NORM,

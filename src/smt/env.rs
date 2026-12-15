@@ -102,6 +102,7 @@ impl Env {
         if let Some(pnm) = pnm {
             Assert!(self.getProofNodeManager().is_none());
             *self.d_proofNodeManager.borrow_mut() = Rc::downgrade(pnm);
+            self.d_rewriter.finishInit(self);
         }
         let subs = TrustSubstitutionMap::new(self, &self.d_userContext, None, None, None);
         self.d_topLevelSubs.replace(Some(subs));

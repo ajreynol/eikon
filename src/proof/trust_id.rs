@@ -26,9 +26,20 @@ pub enum TrustId {
     BV_BITBLAST_CONFLICT,
     /// Diamonds preprocessing in TheoryUf::ppStaticLearn
     DIAMONDS,
+    /// An extended theory rewrite
+    EXT_THEORY_REWRITE,
+    /// A rewrite whose proof could not be elaborated
+    REWRITE_NO_ELABORATE,
     FLATTENING_REWRITE,
+    /// A proof of an applied substitution that could not be no elaborate
+    SUBS_NO_ELABORATE,
     SUBS_MAP,
     SUBS_EQ,
+    /// An equality between two rewritten forms of the same term, used when
+    /// the expected conclusion of a MACRO_SR_EQ_INTRO step does not coincide
+    /// with the result of applying the substitution and rewriting during
+    /// proof post-processing.
+    MACRO_SR_EQ_INTRO_MISMATCH,
     ARITH_PRED_CAST_TYPE,
     STRINGS_PP_STATIC_REWRITE,
     SUBTYPE_ELIMINATION,
@@ -52,9 +63,13 @@ impl TrustId {
         Self::UF_DISTINCT,
         Self::BV_BITBLAST_CONFLICT,
         Self::DIAMONDS,
+        Self::EXT_THEORY_REWRITE,
+        Self::REWRITE_NO_ELABORATE,
         Self::FLATTENING_REWRITE,
+        Self::SUBS_NO_ELABORATE,
         Self::SUBS_MAP,
         Self::SUBS_EQ,
+        Self::MACRO_SR_EQ_INTRO_MISMATCH,
         Self::ARITH_PRED_CAST_TYPE,
         Self::STRINGS_PP_STATIC_REWRITE,
         Self::SUBTYPE_ELIMINATION,
@@ -75,9 +90,13 @@ impl TrustId {
             Self::UF_DISTINCT => "UF_DISTINCT",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::DIAMONDS => "DIAMONDS",
+            Self::EXT_THEORY_REWRITE => "EXT_THEORY_REWRITE",
+            Self::REWRITE_NO_ELABORATE => "REWRITE_NO_ELABORATE",
             Self::FLATTENING_REWRITE => "FLATTENING_REWRITE",
+            Self::SUBS_NO_ELABORATE => "SUBS_NO_ELABORATE",
             Self::SUBS_MAP => "SUBS_MAP",
             Self::SUBS_EQ => "SUBS_EQ",
+            Self::MACRO_SR_EQ_INTRO_MISMATCH => "MACRO_SR_EQ_INTRO_MISMATCH",
             Self::ARITH_PRED_CAST_TYPE => "ARITH_PRED_CAST_TYPE",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
             Self::SUBTYPE_ELIMINATION => "SUBTYPE_ELIMINATION",

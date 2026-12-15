@@ -15,6 +15,7 @@ pub mod preprocess_proof_generator;
 pub mod preprocessor;
 pub mod print_benchmark;
 pub mod process_assertions;
+pub mod proof_post_processor;
 pub mod proof_post_processor_dsl;
 pub mod set_defaults;
 pub mod smt_driver;

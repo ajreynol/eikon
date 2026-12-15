@@ -33,6 +33,8 @@ ${post_rewrite_set_cache}
             d_nm: nm.this(),
             d_theoryRewriters: RefCell::new([const { None }; THEORY_LAST.0 as usize]),
             d_resourceManager: RefCell::default(),
+            d_tpg: RefCell::default(),
+            d_tpgNodes: RefCell::default(),
             #[cfg(feature = "assertions")]
             d_rewriteStack: RefCell::default(),
         })
