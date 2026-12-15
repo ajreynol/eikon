@@ -359,6 +359,16 @@ eikon's parser keeps the reasons and omits the hints ("Try including UF.",
 "Cannot apply equality to functions.", "Cannot partially apply
 functions.").
 
+`TheoryArrays::ppRewrite` suggests `--arrays-exp` for a constant array:
+"Term of kind `STORE_ALL` not supported in default mode, try
+`--arrays-exp`."
+([theory_arrays.cpp:318-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L318-L330)). `IllegalChecker`
+rejects a constant array in an assertion first: on `(assert (= a ((as const
+(Array I Bool)) true)))` in `QF_AX`, the safe build prints "Logic
+restricted in safe mode. Cannot handle assertion with term of kind
+STORE_ALL in this configuration." eikon's TheoryArrays keeps the reason and
+omits the hint.
+
 ## Kinds that nothing builds
 
 Three kinds are declared and handled in places, but nothing constructs them:
@@ -1922,6 +1932,34 @@ eikon leaves these out of its parser.
   ([theory/strings/macro_rewrite_elaborator.cpp:1677-1701](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1677-L1701)).
   Suggested change: delete them, with their declarations. eikon leaves
   them out of `rewriter/basic_rewrite_rcons`.
+- In the theory of arrays, members that are set and never read, or never
+  used at all. `TheoryArrays::d_literalsToPropagate` and
+  `d_literalsToPropagateIndex`
+  ([theory_arrays.h:201-204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L201-L204)), `d_conflictNode`
+  ([:372](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L372)), `d_lemmasSaved` and `d_lemmas`
+  ([:439-440](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L439-L440)) are initialised and nothing else;
+  `d_isPreRegistered` and `d_sharedOther`
+  ([:211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L211), [:393](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L393)) are written only in builds
+  with assertions
+  ([theory_arrays.cpp:760](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L760), [:914](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L914)) and never
+  read; `d_modelConstraints`
+  ([theory_arrays.h:438](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L438)) is written
+  ([theory_arrays.cpp:1512](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L1512)) and never read;
+  `isShared` ([theory_arrays.h:244-247](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L244-L247)) is never
+  called; `removeRepLoops` and `expandStores`
+  ([:459-464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L459-L464)) are declared and never defined. Five
+  statistics, `d_numExplain` to `d_numSetModelValConflicts`
+  ([:117-129](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L117-L129)), are registered and never updated, so
+  `--stats-all` always shows them as 0. In `ArrayInfo`, `rIntro1Applied`
+  and `modelRep` ([array_info.h:59-60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/array_info.h#L59-L60)) have setters and
+  getters, of which only `setModelRep` is called
+  ([theory_arrays.cpp:837](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L837)); `getInfo` and `emptyInfo`
+  ([array_info.h:131, 160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/array_info.h#L131-L160)) serve only tracing.
+  Suggested change: delete them (keeping the five statistics only if their
+  names are meant to be stable). eikon leaves them out of
+  `theory/arrays/theory_arrays` and `theory/arrays/array_info`, and
+  registers the five statistics, so that `--stats-all` prints what cvc5
+  prints.
 
 ## A misspelt argument name in an error message
 

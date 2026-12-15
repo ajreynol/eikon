@@ -4,8 +4,9 @@
 //! `stoll` and `stoull` are `strtoll` and `strtoull` in base 10 in the "C"
 //! locale, which throw `std::invalid_argument` when nothing is converted and
 //! `std::out_of_range` when the value does not fit; `to_string` of a
-//! `double` is `printf`'s `%f`, as the reference platform prints it (`nan`
-//! for any NaN). `double_out` is `operator<<` for a `double`, from
+//! `double` is `printf`'s `%f`, as the reference platform's glibc prints it
+//! (`-nan` for a NaN whose sign bit is set, as `0.0 / 0.0` gives on x86-64,
+//! and `nan` for another). `double_out` is `operator<<` for a `double`, from
 //! `<ostream>`.
 
 use crate::base::stdexcept::{invalid_argument, out_of_range};
@@ -100,7 +101,12 @@ impl StdToString for f64 {
     /// `std::to_string(double)`: `%f`.
     fn std_to_string(self) -> String {
         if self.is_nan() {
-            "nan".to_string()
+            if self.is_sign_negative() {
+                "-nan"
+            } else {
+                "nan"
+            }
+            .to_string()
         } else if self.is_infinite() {
             if self < 0.0 { "-inf" } else { "inf" }.to_string()
         } else {

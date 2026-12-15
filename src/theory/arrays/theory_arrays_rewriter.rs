@@ -1,8 +1,7 @@
 //! Port of src/theory/arrays/theory_arrays_rewriter.{h,cpp}.
 //!
 //! Array pre/post rewriting, constant and operator normalization, and named
-//! rules. The optional conversion proof generator of computeNormalizeOp waits
-//! for proof support. Tracing is omitted, as in the safe build.
+//! rules. Tracing is omitted, as in the safe build.
 //! normalizeConstant's overloads are one function with an optional indexCard.
 //! Trait overrides are grouped together, in their source order.
 
@@ -16,6 +15,8 @@ use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
+use crate::proof::conv_proof_generator::TConvProofGenerator;
+use crate::proof::trust_id::TrustId;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::theory_rewriter::*;
 use crate::theory::type_enumerator::TypeEnumerator;
@@ -71,9 +72,12 @@ impl TheoryArraysRewriter {
         ret
     }
 
-    /// Normalize a store or select by moving its index beneath stores whose
-    /// indices are provably different. No conversion proof is produced yet.
-    pub fn computeNormalizeOp(&self, n: &Node) -> Node {
+    /// @param n The term to rewrite, expected to be a store or select whose
+    /// index can be "pushed" beneath indices on the first argument.
+    /// @param pg If provided, stores a set of small step rewrites that suffice
+    /// to show that n rewrites to the returned term.
+    /// @return the result of rewriting n.
+    pub fn computeNormalizeOp(&self, n: &Node, pg: Option<&TConvProofGenerator>) -> Node {
         let nm = self.nodeManager();
         let k = n.getKind();
         Assert!(k == Kind::SELECT || k == Kind::STORE);
@@ -82,9 +86,33 @@ impl TheoryArraysRewriter {
         let mut arr = Node::from(&n[0]);
         let mut indices = Vec::new();
         let mut elems = Vec::new();
+        let mut ctermc: Vec<Node> = Vec::new();
+        let mut currTerm = n.clone();
+        if pg.is_some() {
+            ctermc.extend(n.begin().map(Node::from));
+        }
         while arr.getKind() == Kind::STORE {
             if arr[1] == *index {
+                // process being equal:
+                // if store, we are redundant, remove and break
+                // if select, we return the element directly
                 let ret = Node::from(&arr[if k == Kind::STORE { 0 } else { 2 }]);
+                if let Some(pg) = pg {
+                    let mut rewTerm = ret.clone();
+                    if k == Kind::STORE {
+                        rewTerm = nm.mkNode(Kind::STORE, (&rewTerm, &n[1], &n[2]));
+                    }
+                    // proven by RARE rule array-store-overwrite or array-read-over-write
+                    pg.addRewriteStep(
+                        &currTerm,
+                        &rewTerm,
+                        None,
+                        Some(false),
+                        Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                        None,
+                        None,
+                    );
+                }
                 if k == Kind::STORE {
                     arr = ret;
                 } else {
@@ -92,9 +120,11 @@ impl TheoryArraysRewriter {
                 }
                 break;
             }
+            // store orders indices only
             if k == Kind::STORE && arr[1] < *index {
                 break;
             }
+            // success if we can move past
             let success = if iconst {
                 arr[1].isConst()
             } else {
@@ -105,6 +135,27 @@ impl TheoryArraysRewriter {
                 indices.push(Node::from(&arr[1]));
                 elems.push(Node::from(&arr[2]));
                 arr = Node::from(&arr[0]);
+                if let Some(pg) = pg {
+                    ctermc[0] = arr.clone();
+                    // proven by RARE rule array-read-over-write2 or array-store-swap
+                    let prevTerm = currTerm.clone();
+                    currTerm = nm.mkNode(k, &ctermc[..]);
+                    // the rewrite for the store is a swap, temporarily construct the rhs
+                    let mut rewTerm = currTerm.clone();
+                    if k == Kind::STORE {
+                        rewTerm =
+                            nm.mkNode(Kind::STORE, (&rewTerm, &prevTerm[0][1], &prevTerm[0][2]));
+                    }
+                    pg.addRewriteStep(
+                        &prevTerm,
+                        &rewTerm,
+                        None,
+                        Some(false),
+                        Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                        None,
+                        None,
+                    );
+                }
             } else {
                 break;
             }
@@ -395,7 +446,7 @@ impl TheoryRewriter for TheoryArraysRewriter {
             }
             ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP => {
                 if matches!(n.getKind(), Kind::SELECT | Kind::STORE) {
-                    return self.computeNormalizeOp(n);
+                    return self.computeNormalizeOp(n, None);
                 }
             }
             _ => {}

@@ -5,7 +5,7 @@
 // include/cvc5/mod.rs includes.
 //
 // The ProofRule identifiers are those that the proof DAG framework,
-// built-in, Boolean, UF and quantifier checkers, TrustSubstitutionMap and
+// built-in, Boolean, UF, array and quantifier checkers, TrustSubstitutionMap and
 // ported string-rule conclusions ask for, the RARE term processor
 // (ENCODE_EQ_INTRO), the reconstruction of theory rewrites
 // (rewriter/basic_rewrite_rcons: the polynomial normalization rules) and
@@ -109,6 +109,10 @@ pub enum ProofRule {
     FALSE_ELIM,
     HO_CONG,
     UBV_TO_INT_RANGE,
+    ARRAYS_READ_OVER_WRITE,
+    ARRAYS_READ_OVER_WRITE_CONTRA,
+    ARRAYS_READ_OVER_WRITE_1,
+    ARRAYS_EXT,
     MACRO_BV_BITBLAST,
     BV_POLY_NORM,
     BV_POLY_NORM_EQ,

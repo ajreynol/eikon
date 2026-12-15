@@ -15,6 +15,7 @@ pub enum TrustId {
     /// A step proving false, used as a trust step when the prop engine is not SAT
     /// proof producing (--proof-mode=pp-only).
     SMT_REFUTATION,
+    THEORY_INFERENCE_ARRAYS,
     /// A ppStaticRewrite step
     PP_STATIC_REWRITE,
     /// A rewrite of the input formula made by a theory during preprocessing
@@ -60,6 +61,7 @@ impl TrustId {
         Self::PREPROCESSED_INPUT,
         Self::THEORY_LEMMA,
         Self::SMT_REFUTATION,
+        Self::THEORY_INFERENCE_ARRAYS,
         Self::PP_STATIC_REWRITE,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
@@ -88,6 +90,7 @@ impl TrustId {
             Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
             Self::THEORY_LEMMA => "THEORY_LEMMA",
             Self::SMT_REFUTATION => "SMT_REFUTATION",
+            Self::THEORY_INFERENCE_ARRAYS => "THEORY_INFERENCE_ARRAYS",
             Self::PP_STATIC_REWRITE => "PP_STATIC_REWRITE",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",

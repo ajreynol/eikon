@@ -2950,7 +2950,8 @@ store: each term becomes what pathos's front end makes of its printed text,
 read against the CPC signature. The file's header lists the rules (symbols
 of the input numbered one to one, curried applications, the attributes of
 `and`, `or` and `distinct`, Ethos's lists, `@var`, skolems by their
-definition, `@const`). A term outside that fragment is refused, so the
+definition, `@const`, and since the arrays theory `Array`, `select` and
+`store`). A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.
 

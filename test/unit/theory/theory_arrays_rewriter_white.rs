@@ -47,7 +47,7 @@ fn read_over_write_and_symbolic_index_boundaries() {
         assert_eq!(rr.rewrite(&read), one);
         let unknown = nm.mkNode(Kind::SELECT, (&store, &y));
         assert_eq!(arrays.postRewrite(&unknown).d_node, unknown);
-        assert!(arrays.computeNormalizeOp(&unknown).isNull());
+        assert!(arrays.computeNormalizeOp(&unknown, None).isNull());
 
         let plus = rr.rewrite(&nm.mkNode(Kind::ADD, (&x, &one)));
         let symbolic = nm.mkNode(
@@ -57,7 +57,7 @@ fn read_over_write_and_symbolic_index_boundaries() {
         assert_eq!(arrays.preRewrite(&symbolic).d_node, symbolic);
         let expected = nm.mkNode(Kind::SELECT, (&a, &x));
         assert_eq!(arrays.postRewrite(&symbolic).d_node, expected);
-        assert_eq!(arrays.computeNormalizeOp(&symbolic), expected);
+        assert_eq!(arrays.computeNormalizeOp(&symbolic, None), expected);
         assert_eq!(rr.rewrite(&symbolic), expected);
     });
 }
@@ -227,7 +227,7 @@ fn named_rule_dispatch_lookup_and_failure_contracts() {
         let overwrite = nm.mkNode(Kind::STORE, (&store, &one, &one));
         // As in cvc5, operator normalization returns null when a store has
         // crossed no other index, even if it found an overwrite immediately.
-        assert!(arrays.computeNormalizeOp(&overwrite).isNull());
+        assert!(arrays.computeNormalizeOp(&overwrite, None).isNull());
         assert_eq!(
             rr.rewrite(&overwrite),
             nm.mkNode(Kind::STORE, (&a, &one, &one))

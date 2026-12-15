@@ -20,11 +20,15 @@
 //!   is `($emb_USort n)`, where `n` numbers the symbols (the sorts) one to
 //!   one as they are met: equal numbers are the same symbol;
 //! - `Bool` is `$emb_Bool`, and a function type is curried `$emb_FunType`;
+//!   `(Array T U)` is the operator `Array` of the signature applied to `T`
+//!   and `U`;
 //! - an application is curried, `(f a b)` being `((f a) b)`. An operator of
 //!   the signature is its constructor; one with opaque parameters (whose
 //!   constructor has fields, as `@const`) takes as many arguments as fields,
 //!   and is applied to the rest. Ordinary parameters, as `@purify`'s, are
 //!   arguments;
+//! - `not`, `ite`, `select` and `store` have no attribute, and are applied
+//!   to their arguments;
 //! - an operator's attribute is applied as Ethos applies it: `and` and `or`
 //!   (`:right-assoc-nil`) cons their arguments onto `true` and `false`;
 //!   `=>`, `xor` and `=` (`:right-assoc`, `:left-assoc`, `:chainable`) are
@@ -150,6 +154,8 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::EQUAL => "=",
         Kind::ITE => "ite",
         Kind::DISTINCT => "distinct",
+        Kind::SELECT => "select",
+        Kind::STORE => "store",
         _ => return None,
     })
 }
@@ -158,7 +164,7 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
 /// handles, by its name.
 fn operatorAttr(name: &str) -> Option<Attr> {
     Some(match name {
-        "not" | "ite" => Attr::None,
+        "not" | "ite" | "select" | "store" => Attr::None,
         "and" => Attr::RightAssocNil(true),
         "or" => Attr::RightAssocNil(false),
         "=>" | "xor" | "=" => Attr::Binary,
@@ -352,6 +358,10 @@ impl<'a> EoPathosChannel<'a> {
                 acc = self.apply(partial, acc)?;
             }
             acc
+        } else if tn.isArray() {
+            let index = self.convertType(&tn.getArrayIndexType())?;
+            let elem = self.convertType(&tn.getArrayConstituentType())?;
+            self.applyOperator("Array", &[index, elem])?
         } else {
             return Err(format!(
                 "the type {} is not yet ported to the adapter",

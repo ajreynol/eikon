@@ -226,6 +226,10 @@ impl EoPrinter {
             | ProofRule::RESOLUTION
             | ProofRule::CHAIN_RESOLUTION
             | ProofRule::CHAIN_M_RESOLUTION
+            | ProofRule::ARRAYS_READ_OVER_WRITE
+            | ProofRule::ARRAYS_READ_OVER_WRITE_CONTRA
+            | ProofRule::ARRAYS_READ_OVER_WRITE_1
+            | ProofRule::ARRAYS_EXT
             | ProofRule::ARITH_SUM_UB
             | ProofRule::ARITH_MULT_POS
             | ProofRule::ARITH_MULT_NEG

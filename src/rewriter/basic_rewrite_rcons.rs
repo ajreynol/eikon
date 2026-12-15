@@ -5,12 +5,13 @@
 //! Ported: the reconstruction itself (prove, postProve, tryRule), the
 //! encoding transform, and the elaboration of the macro theory rewrites
 //! MACRO_BOOL_NNF_NORM, MACRO_BOOL_EQ_CONST_EQ, MACRO_BV_EQ_SOLVE,
-//! MACRO_LAMBDA_CAPTURE_AVOID and MACRO_QUANT_ELIM_SHADOW, with the helpers
-//! they use (ensureProofArithPolyNormRel, proveCong).
+//! MACRO_LAMBDA_CAPTURE_AVOID, MACRO_QUANT_ELIM_SHADOW and
+//! MACRO_ARRAYS_NORMALIZE_OP, with the helpers they use
+//! (ensureProofArithPolyNormRel, proveCong).
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when reached: the
 //! elaboration of the other macro rewrites, of Booleans (BV invert solve),
-//! arithmetic, datatypes, quantifiers and arrays, which wait for proof
+//! arithmetic, datatypes and quantifiers, which wait for proof
 //! production in the utilities they call; proveTransIneq and proveIneqWeaken,
 //! which only the quantifier elimination of inequalities uses; and the BV and
 //! strings macro rewrite elaborators (theory/bv/macro_rewrite_elaborator,
@@ -38,6 +39,7 @@ use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::arith::arith_poly_norm::PolyNorm;
+use crate::theory::arrays::theory_arrays_rewriter::TheoryArraysRewriter;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use crate::theory::bv::theory_bv_utils::utils as bv_utils;
 use crate::theory::theory_rewriter::TheoryRewriteCtx;
@@ -680,10 +682,26 @@ impl BasicRewriteRCons {
 
     /// Elaborate a rewrite eq that was proven by
     /// ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP.
-    fn ensureProofMacroArraysNormalizeOp(&self, _cdp: &CDProof, _eq: &Node) -> bool {
-        Unimplemented!(
-            "BasicRewriteRCons: the elaboration of MACRO_ARRAYS_NORMALIZE_OP is not yet ported"
-        )
+    fn ensureProofMacroArraysNormalizeOp(&self, cdp: &CDProof, eq: &Node) -> bool {
+        let tcpg = TConvProofGenerator::new(
+            &self.env(),
+            None,
+            Some(TConvPolicy::FIXPOINT),
+            None,
+            None,
+            None,
+            None,
+        );
+        let arew =
+            TheoryArraysRewriter::new(&self.base.nodeManager(), Some(&self.env().getRewriter()));
+        let _nr = arew.computeNormalizeOp(&Node::from(&eq[0]), Some(&tcpg));
+        let pfn: Pf = tcpg.getProofForRewriting(&Node::from(&eq[0]));
+        if pfn.getResult() == *eq {
+            cdp.addProof(&pfn, CDPOverwrite::ASSUME_ONLY, false);
+            return true;
+        }
+        DebugUnhandled!();
+        false
     }
 
     /// @param cdp The proof to add to.
