@@ -2056,6 +2056,50 @@ eikon leaves these out of its parser.
   ([arith_static_learner.cpp:309](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/arith_static_learner.cpp#L309)), a free function that the
   header does not declare and that nothing calls. Suggested change: delete
   it. eikon leaves it out of `theory/arith/linear/arith_static_learner`.
+- In the linear solver's `TheoryArithPrivate`, members that nothing calls
+  or reads. Declared and never defined: `propagateArithVar`,
+  `setupAuxiliary`, `isImpliedUpperBound`, `isImpliedLowerBound`,
+  `internalExplain` and `branchVector`
+  ([theory_arith_private.h:550](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L550), [:617](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L617), [:720-723](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L720-L723), [:754](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L754)). Defined and never
+  called: `findShortestBasicRow`, `cautiousSetupPolynomial`, both
+  `determineArithVar`, `canSafelyAvoidEqualitySetup`, `cutAllBounded` and
+  `safeToReset` ([:711](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L711), [:217](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L217), [:555-556](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L555-L556), [:694](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L694),
+  [theory_arith_private.cpp:4212](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L4212), [:397](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L397)). Written and never read: `d_restartsCounter`,
+  `d_fullCheckCounter` and `d_tableauSizeHasBeenModified`, which only
+  `safeToReset` asserts on ([:327](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L327), [:751](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L751), [:335](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L335)). Never read
+  at all: `d_tableauResetDensity`, `d_tableauResetPeriod`,
+  `s_TABLEAU_RESET_INCREMENT`, `RESET_START`, `d_DELTA_ZERO` and
+  `d_smallTableauCopy`, which only `safeToReset` reads ([:336-338](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L336-L338),
+  [:86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L86), [:547](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L547), [:387](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L387)); `d_cutInContext`, which only
+  `cutAllBounded` reads and nothing fills ([:757](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L757)). The statistics
+  `d_currSetToSmaller` and `d_smallerSetToCurr` are registered and never
+  updated ([:835-836](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L835-L836)). Suggested change: delete them. eikon leaves
+  them out of `theory/arith/linear/theory_arith_private`, and registers the
+  two statistics, which cvc5 reports with `--stats`, without keeping them.
+- In the linear solver's bound inference (`infer_bounds.h`), the parts that
+  only the left-out simplex algorithm uses: `entailmentCheck` asks only for
+  the lookup and row-sum algorithms
+  ([theory_arith_private.cpp:5528-5529](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L5528-L5529)), so nothing makes an `InferBoundAlgorithm` of
+  `Simplex`, and `mkSimplex`, `getSimplexRounds`, `SimplexParamKind` and
+  `InferBoundsResult` with its `operator<<` have no use
+  ([infer_bounds.h:38-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/infer_bounds.h#L38-L92), [:156](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/infer_bounds.h#L156)).
+  `entailmentCheck` makes an `ArithEntailmentCheckSideEffects` and never
+  reads it ([theory_arith_private.cpp:5530](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L5530)). Suggested change: delete them. eikon leaves them
+  out of `theory/arith/linear/infer_bounds`.
+- `ArithPreprocess::reduceAssertion` and `isReduced`
+  ([arith_preprocess.h:66-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_preprocess.h#L66-L72)): nothing calls them, and
+  only they use the members `d_im` and `d_reduced`
+  ([:76-80](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_preprocess.h#L76-L80)). Suggested change: delete
+  them. eikon leaves them out of `theory/arith/arith_preprocess`.
+- `OperatorElim::d_arithSkolem`
+  ([operator_elim.h:84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/operator_elim.h#L84)), documented as a cache of the
+  division-by-zero skolems: nothing reads or writes it, and
+  `getArithSkolemApp` asks the skolem manager each time. Suggested change:
+  delete it. eikon leaves it out of `theory/arith/operator_elim`.
+- `TheoryArith::getProofEqEngine`
+  ([theory_arith.h:153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.h#L153), [theory_arith.cpp:595-598](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L595-L598)),
+  a private method that nothing calls. Suggested change: delete it. eikon
+  leaves it out of `theory/arith/theory_arith`.
 
 ## A misspelt argument name in an error message
 

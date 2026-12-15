@@ -263,6 +263,22 @@ impl EoPrinter {
                 getRewriteRule(&pargs[0], &mut id);
                 Self::isHandledTheoryRewrite(opts, id, &pargs[1])
             }
+            ProofRule::ARITH_REDUCTION => {
+                let k = pargs[0].getKind();
+                matches!(
+                    k,
+                    Kind::TO_INTEGER
+                        | Kind::IS_INTEGER
+                        | Kind::DIVISION
+                        | Kind::DIVISION_TOTAL
+                        | Kind::INTS_DIVISION
+                        | Kind::INTS_DIVISION_TOTAL
+                        | Kind::INTS_MODULUS
+                        | Kind::INTS_MODULUS_TOTAL
+                        | Kind::ABS
+                        | Kind::INTS_LOG2
+                )
+            }
             ProofRule::EVALUATE => {
                 if Self::canEvaluate(&pargs[0]) {
                     // the evaluation of str.from_code depends on the

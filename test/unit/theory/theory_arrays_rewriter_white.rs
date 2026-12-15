@@ -21,7 +21,10 @@ fn with_rewriter(f: impl FnOnce(&NodeManager, &TheoryArraysRewriter, &Rewriter))
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
     rr.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rr.registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     let arrays = Rc::new(TheoryArraysRewriter::new(&nm, Some(&rr)));
     rr.registerTheoryRewriter(THEORY_ARRAYS, Some(arrays.clone()));
     f(&nm, &arrays, &rr);

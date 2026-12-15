@@ -92,6 +92,7 @@ use crate::{Assert, Kind, ProofRule, Unhandled, Unreachable};
 
 /// The following is a list of the types of proofs.
 ///
+/// ```text
 /// - NoAP             : This constraint is not known to be true.
 /// - AssumeAP         : This is an input assertion. There is no proof.
 ///                    : Something else must provide a proof.
@@ -110,6 +111,7 @@ use crate::{Assert, Kind, ProofRule, Unhandled, Unreachable};
 ///                    : e.g. i < 5.5 became i <= 5, when i is an integer.
 /// - IntHoleAP        : This is currently a catch-all for all integer
 ///                      specific reason.
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArithProofType {
     NoAP,
@@ -410,9 +412,11 @@ pub struct ConstraintRule {
     ///
     /// Thus the proof corresponds to (with multiplication over
     /// inequalities):
+    /// ```text
     ///    \sum_{u in U} fc[u] ans[p-n+u] + \sum_{e in E} fc[e] ans[p-n+e]
     ///  + \sum_{l in L} fc[l] ans[p-n+l]
     /// |= 0 < 0
+    /// ```
     /// where fc[u] > 0, fc[l] < 0, and fc[e] != 0 (i.e. it can be either
     /// +/-).
     ///
@@ -1424,14 +1428,12 @@ impl Constraint {
     pub fn getConstraintRule(&self) -> ConstraintRule {
         Assert!(self.hasProof());
         let db = self.database();
-        let rule = db
-            .d_watches
+        db.d_watches
             .as_ref()
             .unwrap()
             .d_constraintProofs
             .index(self.d_crid.get())
-            .clone();
-        rule
+            .clone()
     }
 
     /// Returns true if the node is initialized.
@@ -1577,7 +1579,7 @@ impl Constraint {
         let pnm = db.d_pnm.as_ref().map(|p| p.get());
 
         if self.assertedBefore(order) {
-            nb.append(&self.getWitness());
+            nb.append(self.getWitness());
             if db.isProofEnabled() {
                 let pnm = pnm.as_ref().unwrap();
                 let assume = pnm.mkAssume(&Node::from(&self.getWitness()));

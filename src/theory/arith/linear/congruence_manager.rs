@@ -978,6 +978,7 @@ impl ArithCongruenceManager {
     ///   * assertionToEqualityEngine(..)
     ///   * equalsConstant(c)
     ///   * equalsConstant(lb, ub)
+    ///
     /// If proof is off, then just asserts.
     fn assertLitToEqualityEngine(&self, lit: &Node, reason: &TNode, pf: Option<Pf>) {
         let isEquality = lit.getKind() != Kind::NOT;

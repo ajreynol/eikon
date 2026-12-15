@@ -22,7 +22,7 @@ fn with_rewriter(f: impl FnOnce(&NodeManager, &ArithRewriter, &Rewriter)) {
     let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
     let uf = Rc::new(TheoryUfRewriter::new(&nm));
     let bv = Rc::new(TheoryBVRewriter::new(&nm));
-    let arith = Rc::new(ArithRewriter::new(&nm));
+    let arith = Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()));
     let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));

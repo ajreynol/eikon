@@ -3298,7 +3298,8 @@ fn main() {
                 f.get(1),
                 Some(&("arith" | "strings" | "arrays" | "sets" | "datatypes" | "quantifiers"))
             ) {
-                let arith = arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm)));
+                let arith =
+                    arith.get_or_init(|| Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new())));
                 rr.registerTheoryRewriter(THEORY_ARITH, Some(arith.clone()));
             }
             if matches!(

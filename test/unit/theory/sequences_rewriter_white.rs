@@ -36,7 +36,10 @@ impl TestTheoryWhiteSequencesRewriter {
             rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
         }
         rr.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
-        rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(nm))));
+        rr.registerTheoryRewriter(
+            THEORY_ARITH,
+            Some(Rc::new(ArithRewriter::new(nm, &std::rc::Weak::new()))),
+        );
         // as the theory of strings makes its own
         let ae = Rc::new(ArithEntail::new(nm, None, Some(false)));
         let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
@@ -142,7 +145,7 @@ fn check_entail_with_with_assumption() {
     let nm = NodeManager::new();
     let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
     let boolean = Rc::new(TheoryBoolRewriter::new(&nm));
-    let arith = Rc::new(ArithRewriter::new(&nm));
+    let arith = Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()));
     let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));

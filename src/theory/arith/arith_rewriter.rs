@@ -1,7 +1,9 @@
 //! Port of src/theory/arith/arith_rewriter.{h,cpp}.
 //!
 //! Safe arithmetic pre/post rewriting, integer and string-entailment named
-//! rules. Not yet ported: expandDefinition/d_opElim (Env and proof generators).
+//! rules. The operator elimination utility, which TheoryArith owns, is held
+//! by a `Weak`; a rewriter made without TheoryArith (in tests) holds an
+//! empty one and must not expand definitions.
 //! Expert rewrites (POW, IAND,
 //! transcendental functions), PIAND, STAR_CONTAINS and irrational algebraic
 //! nodes are excluded in the safe build. d_expertEnabled is always false.
@@ -33,6 +35,11 @@ use crate::{
     RealAlgebraicNumber, Unhandled,
 };
 use std::collections::BTreeMap;
+use std::rc::Weak;
+
+use crate::base::pointer::Pointer;
+use crate::theory::arith::operator_elim::OperatorElim;
+use crate::theory::skolem_lemma::SkolemLemma;
 
 pub fn flattenAndCollectSum(
     t: &TNode,
@@ -70,12 +77,15 @@ pub fn flattenAndCollectSum(
 
 pub struct ArithRewriter {
     pub base: TheoryRewriter_data,
+    /// The operator elimination utility
+    d_opElim: Weak<OperatorElim>,
 }
 
 impl ArithRewriter {
-    pub fn new(nm: &NodeManager) -> Self {
+    pub fn new(nm: &NodeManager, oe: &Weak<OperatorElim>) -> Self {
         let ret = Self {
             base: TheoryRewriter_data::new(nm),
+            d_opElim: oe.clone(),
         };
         for rule in [
             ProofRewriteRule::MACRO_ARITH_STRING_PRED_ENTAIL,
@@ -201,6 +211,18 @@ impl TheoryRewriter for ArithRewriter {
         } else {
             self.postRewriteTerm(t)
         }
+    }
+
+    /// Expand definitions in node
+    fn expandDefinition(&self, node: &Node) -> Node {
+        // call eliminate operators, to eliminate partial operators only
+        let mut lems: Vec<SkolemLemma> = Vec::new();
+        let ret = self.d_opElim.get().eliminate(node, &mut lems, true);
+        Assert!(lems.is_empty());
+        if ret.isNull() {
+            return Node::null();
+        }
+        ret.getNode()
     }
 
     fn rewriteEqualityExt(&self, node: &Node) -> Node {

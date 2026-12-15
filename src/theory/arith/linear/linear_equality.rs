@@ -6,6 +6,7 @@
 //! This shares with the theory a Tableau, and a PartialModel that:
 //!  - satisfies the equalities in the Tableau, and
 //!  - the assignment for the non-basic variables satisfies their bounds.
+//!
 //! This maintains the relationship needed by the SimplexDecisionProcedure.
 //!
 //! In the language of Simplex for DPLL(T), this provides:

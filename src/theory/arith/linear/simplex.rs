@@ -7,6 +7,7 @@
 //! PartialModel that:
 //!  - satisfies the equalities in the Tableau, and
 //!  - the assignment for the non-basic variables satisfies their bounds.
+//!
 //! This is required to either produce a conflict or satisifying
 //! PartialModel. Further, we require being told when a basic variable
 //! updates its value.

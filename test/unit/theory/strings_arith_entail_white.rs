@@ -42,7 +42,7 @@ fn recursive_entailment_stops_when_rewriting_restores_the_original_product() {
     use eikon::theory::theory_id::*;
     let nm = NodeManager::new();
     let builtin = Rc::new(TheoryBuiltinRewriter::new(&nm));
-    let arith = Rc::new(ArithRewriter::new(&nm));
+    let arith = Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()));
     let rr = Rewriter::new(&nm);
     for i in 0..THEORY_LAST.0 {
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));

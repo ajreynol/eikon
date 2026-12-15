@@ -281,7 +281,10 @@ fn arithmetic_bv_elimination_and_primitive_rule_registration() {
     let opts = Rc::new(RefCell::new(Options::default()));
     let qr = QuantifiersRewriter::new(&nm, &opts);
     let (rr, _) = super::bv_inverter_utils_white::evaluator(&nm);
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rr.registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     let x = NodeManager::mkBoundVar("x", &nm.realType());
     let y = NodeManager::mkBoundVar("y", &nm.realType());
     let two = nm.mkConstReal(&Rational::from(2));

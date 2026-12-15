@@ -84,8 +84,8 @@ use crate::theory::theory_engine_module::TheoryEngineModule;
 use crate::theory::theory_engine_proof_generator::TheoryEngineProofGenerator;
 use crate::theory::theory_engine_statistics::TheoryEngineStatistics;
 use crate::theory::theory_id::{
-    THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_FIRST, THEORY_LAST, THEORY_NONE,
-    THEORY_QUANTIFIERS, THEORY_SAT_SOLVER, THEORY_UF, TheoryId,
+    THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_BUILTIN, THEORY_FIRST, THEORY_LAST,
+    THEORY_NONE, THEORY_QUANTIFIERS, THEORY_SAT_SOLVER, THEORY_UF, TheoryId,
 };
 use crate::theory::theory_model::TheoryModel;
 use crate::theory::theory_traits::TheoryTraits;
@@ -104,15 +104,16 @@ use crate::{
 ///            Do not change this order.
 ///
 /// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_ARITH and THEORY_BV would come after THEORY_UF, and
-/// THEORY_DATATYPES, THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS after
-/// THEORY_ARRAYS); their slot in the table is empty. Add a theory here, in
-/// this order, when its class is ported.
+/// (THEORY_BV would come after THEORY_ARITH, and THEORY_DATATYPES,
+/// THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS after THEORY_ARRAYS);
+/// their slot in the table is empty. Add a theory here, in this order, when
+/// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
     ($CVC5_FOR_EACH_THEORY_STATEMENT:ident) => {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BUILTIN);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BOOL);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_UF);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARITH);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
     };
 }

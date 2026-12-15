@@ -200,6 +200,7 @@ macro_rules! histogram_integral {
 }
 histogram_integral!(
     i64,
+    u32,
     crate::expr::kind::Kind,
     crate::expr::kind::TypeConstant,
     crate::theory::inference_id::InferenceId,

@@ -152,7 +152,12 @@ developer finds everything else where cvc5 has it. In detail:
   nor what only they use in the files that are (listed in each file's
   header), and the error set's selection rules are the minimum amount (the
   expert option's default) and the variable order. Their statistics are
-  not registered, which changes only `--stats` (not compared).
+  not registered, which changes only `--stats` (not compared). In
+  TheoryArith, `--arith-exp` is off in safe mode, so a `POW2` term always
+  raises the error that asks for it (without the hint), and the
+  transcendental, `POW`, `IAND`, `PIAND` and `STAR_CONTAINS` kinds, which
+  eikon does not have, are left out of the operator elimination, the
+  equality solver's function kinds and TheoryArith's checks.
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
   `varEntEqElimQuant` off, and eikon has neither option
   ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
@@ -1728,10 +1733,12 @@ In place: terms and types, contexts, options, printing, evaluation and the
 safe rewriters; the parser, the API and the CLI; SMT control and
 preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
 CNF stream, the SAT proof manager); the theory engine, the equality engine,
-UF and arrays; proofs from the SAT solver to the input (postprocessing, RARE
+UF, arrays and linear arithmetic (TheoryArith with the linear solver; the
+nonlinear extension waits, and eikon stops with `Unimplemented!` in a
+nonlinear logic); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
-(arithmetic, linear and nonlinear, alone over 50,000 lines of cvc5;
+(nonlinear arithmetic, about 21,000 lines of cvc5;
 quantifiers about 40,000; bit vectors, datatypes, strings and sets)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
@@ -3001,8 +3008,14 @@ store: each term becomes what pathos's front end makes of its printed text,
 read against the CPC signature. The file's header lists the rules (symbols
 of the input numbered one to one, curried applications, the attributes of
 `and`, `or` and `distinct`, Ethos's lists, `@var`, skolems by their
-definition, `@const`, and since the arrays theory `Array`, `select` and
-`store`). A term outside that fragment is refused, so the
+definition, `@const`, since the arrays theory `Array`, `select` and
+`store`, and since linear arithmetic `Int`, `Real`, numerals, rationals and
+the arithmetic operators, `+` and `*` ending in the zero or one of their
+first argument's type, as the front end computes their nil, and `-`
+resolved by its number of arguments, as the front end resolves the
+overload). An arithmetic application whose arguments differ in type (cvc5's
+mixed arithmetic) is refused, since the front end would type it otherwise.
+A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.
 

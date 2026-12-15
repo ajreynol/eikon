@@ -1,15 +1,19 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
 //! isRelationOperator, reverseRelationKind, evaluateConstantPredicate,
-//! deltaCoeff, oldSimplifiedKind, negateKind, flattenAnd,
+//! deltaCoeff, oldSimplifiedKind, negateKind, flattenAnd, mkZero,
 //! mkAndFromBuilder, castToReal, mkSameType and
 //! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
-//! predicate, mkInRange and ubvToIntRange. Other utilities wait.
+//! predicate, mkInRange, leastIntGreaterThan, greatestIntLessThan,
+//! negateProofLiteral and ubvToIntRange. Other utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
+use crate::expr::type_node::TypeNode;
 use crate::theory::bv::utils;
-use crate::{Assert, BitVectorExtract, IntToBitVector, Integer, Kind, Rational, Unreachable};
+use crate::{
+    Assert, BitVectorExtract, IntToBitVector, Integer, Kind, Rational, Unhandled, Unreachable,
+};
 
 pub fn mkBoolNode(nm: &NodeManager, b: bool) -> Node {
     nm.mkConst(&b)
@@ -124,6 +128,11 @@ pub fn flattenAnd_node(n: &Node) -> Node {
     n.getNodeManager().mkNode(Kind::AND, &out[..])
 }
 
+/// Make zero of the given type.
+pub fn mkZero(tn: &TypeNode) -> Node {
+    NodeManager::mkConstRealOrInt_type(tn, &Rational::from(0))
+}
+
 pub fn mkAndFromBuilder(nm: &NodeManager, nb: &mut NodeBuilder) -> Node {
     Assert!(nb.getKind() == Kind::AND);
     match nb.getNumChildren() {
@@ -167,6 +176,29 @@ pub fn mkInRange(term: &Node, start: &Node, end: &Node) -> Node {
 /// POW and IAND are excluded; POW2 remains for internally generated terms.
 pub fn isExtendedNonLinearKind(k: Kind) -> bool {
     k == Kind::POW2
+}
+
+/// Return the least integer strictly greater than q.
+pub fn leastIntGreaterThan(q: &Rational) -> Rational {
+    Rational::from(q.floor() + Integer::from(1))
+}
+
+/// Return the greatest integer strictly less than q.
+pub fn greatestIntLessThan(q: &Rational) -> Rational {
+    Rational::from(q.ceiling() - Integer::from(1))
+}
+
+/// Negates a node in arithmetic proof normal form.
+pub fn negateProofLiteral(n: &TNode) -> Node {
+    let nm = n.getNodeManager();
+    match n.getKind() {
+        Kind::GT => nm.mkNode(Kind::LEQ, (&n[0], &n[1])),
+        Kind::LT => nm.mkNode(Kind::GEQ, (&n[0], &n[1])),
+        Kind::LEQ => nm.mkNode(Kind::GT, (&n[0], &n[1])),
+        Kind::GEQ => nm.mkNode(Kind::LT, (&n[0], &n[1])),
+        Kind::EQUAL | Kind::NOT => n.negate(),
+        _ => Unhandled!("{:?}", n),
+    }
 }
 
 pub fn eliminateBv2Nat(node: &TNode) -> Node {

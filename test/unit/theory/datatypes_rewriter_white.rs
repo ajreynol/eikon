@@ -29,7 +29,10 @@ fn with_rewriter(
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
     rr.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rr.registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     let opts = Rc::new(RefCell::new(Options::default()));
     let eval = Rc::new(Evaluator::new(None, None));
     let dt = Rc::new(DatatypesRewriter::new(&nm, Some(&eval), &opts));

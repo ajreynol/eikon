@@ -10,6 +10,7 @@
 //! PartialModel that:
 //!  - satisfies the equalities in the Tableau, and
 //!  - the assignment for the non-basic variables satisfies their bounds.
+//!
 //! This is required to either produce a conflict or satisifying
 //! PartialModel. Further, we require being told when a basic variable
 //! updates its value.
@@ -128,7 +129,7 @@ impl DualSimplexDecisionProcedure {
             )
         };
         let numDifferencePivots: u32 = if arithHeuristicPivots < 0 {
-            d.d_numVariables.get() as u32 + 1
+            d.d_numVariables.get() + 1
         } else {
             arithHeuristicPivots as u32
         };

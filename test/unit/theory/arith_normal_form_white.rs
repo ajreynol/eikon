@@ -27,7 +27,10 @@ fn with_rewriter(f: impl FnOnce(&NodeManager, &Rewriter)) {
         rr.registerTheoryRewriter(TheoryId(i), Some(builtin.clone()));
     }
     rr.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
-    rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rr.registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     f(&nm, &rr);
 }
 

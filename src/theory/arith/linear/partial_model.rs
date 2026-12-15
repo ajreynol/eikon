@@ -369,9 +369,9 @@ impl ArithVariables {
     /// Returns the ArithVar associated with a node.
     pub fn asArithVar(&self, x: &TNode) -> ArithVar {
         Assert!(self.hasArithVar(x));
-        let v = self.d_nodeToArithVarMap.borrow()[x];
-        Assert!(v <= ARITHVAR_SENTINEL);
-        v
+        // eikon: cvc5 also asserts v <= ARITHVAR_SENTINEL, which always
+        // holds.
+        self.d_nodeToArithVarMap.borrow()[x]
     }
 
     /// Returns the node associated with an ArithVar.

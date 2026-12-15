@@ -317,7 +317,10 @@ impl Cases {
         }
         rr.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(nm))));
         rr.registerTheoryRewriter(THEORY_UF, Some(Rc::new(TheoryUfRewriter::new(nm))));
-        rr.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(nm))));
+        rr.registerTheoryRewriter(
+            THEORY_ARITH,
+            Some(Rc::new(ArithRewriter::new(nm, &std::rc::Weak::new()))),
+        );
         let checker = Rc::new(ProofChecker::new(
             &env.getStatisticsRegistry(),
             ProofCheckMode::EAGER,

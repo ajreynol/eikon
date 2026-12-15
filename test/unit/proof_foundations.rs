@@ -36,7 +36,7 @@ pub(super) fn rewriter(nm: &NodeManager) -> Rc<eikon::theory::rewriter::Rewriter
     rr.registerTheoryRewriter(
         THEORY_ARITH,
         Some(Rc::new(
-            eikon::theory::arith::arith_rewriter::ArithRewriter::new(nm),
+            eikon::theory::arith::arith_rewriter::ArithRewriter::new(nm, &std::rc::Weak::new()),
         )),
     );
     rr

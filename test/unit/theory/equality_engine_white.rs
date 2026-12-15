@@ -538,8 +538,10 @@ fn class_iterators_follow_registration_and_circular_member_order() {
 fn explains_disequality_against_a_constant_with_both_required_steps() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
-    env.getRewriter()
-        .registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    env.getRewriter().registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     env.getRewriter()
         .registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
     let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
@@ -606,7 +608,10 @@ fn checks_a_theory_disequality_with_false_on_the_left() {
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
     let rewriter = env.getRewriter();
-    rewriter.registerTheoryRewriter(THEORY_ARITH, Some(Rc::new(ArithRewriter::new(&nm))));
+    rewriter.registerTheoryRewriter(
+        THEORY_ARITH,
+        Some(Rc::new(ArithRewriter::new(&nm, &std::rc::Weak::new()))),
+    );
     rewriter.registerTheoryRewriter(THEORY_BOOL, Some(Rc::new(TheoryBoolRewriter::new(&nm))));
     let x = NodeManager::mkDummySkolem("x", &nm.integerType(), None);
     let y = NodeManager::mkDummySkolem("y", &nm.integerType(), None);

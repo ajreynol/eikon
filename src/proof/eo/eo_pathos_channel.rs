@@ -15,11 +15,15 @@
 //! pathos-check's `mk_apply_attr`) and handed to the checker as pathos's own
 //! adapter hands it (deps/pathos/crates/pathos/src/adapter.rs):
 //!
-//! - `true`, `false`, a non-negative integer and a string are literals;
+//! - `true`, `false`, an integer, a rational and a string are literals: the
+//!   printer writes an integer as a numeral (`-4` when negative) and a real
+//!   constant as a rational (`n/d`, `1/1` when integral), which the front
+//!   end reads as literals, the rational in lowest terms;
 //! - a symbol of the input is `($emb_UConst n T)` and an uninterpreted sort
 //!   is `($emb_USort n)`, where `n` numbers the symbols (the sorts) one to
 //!   one as they are met: equal numbers are the same symbol;
 //! - `Bool` is `$emb_Bool`, and a function type is curried `$emb_FunType`;
+//!   `Int` and `Real` are the operators `Int` and `Real` of the signature;
 //!   `(Array T U)` is the operator `Array` of the signature applied to `T`
 //!   and `U`;
 //! - an application is curried, `(f a b)` being `((f a) b)`. An operator of
@@ -35,6 +39,20 @@
 //!   binary in cvc5, which they are left as; `distinct` (`:arg-list @tlist`)
 //!   is applied to the typed list of its arguments, whose nil is
 //!   `(@@TypedList.nil T)` for their type `T`;
+//! - `+` and `*` (`:right-assoc-nil ($arith_mk_zero T)`, and `one`) cons
+//!   their arguments onto the zero (the one) of the type of their first
+//!   argument, `0` (`1`) for `Int` and `0/1` (`1/1`) for `Real`, as the front
+//!   end evaluates the nil for the type of the first argument; `-`, `/`,
+//!   `/_total`, `div` and `div_total` (`:left-assoc`) and the comparisons
+//!   (`:chainable`) are binary in cvc5, which they are left as. `-` is
+//!   declared twice, binary and then unary, and the front end tries the
+//!   unary one first, so that `-` applied to one argument is the unary
+//!   symbol (`$eoo_-.2`, as the compiler names the second symbol of a
+//!   name). Whether a term is well typed depends on its arguments' types
+//!   agreeing, which the signature asks of every arithmetic operator here
+//!   (`T` is one type); an application whose arguments have different
+//!   types, as cvc5's mixed arithmetic has, is refused, since the front end
+//!   would not type it as eikon does;
 //!   The printer also applies an operator by name (a symbol of the converter
 //!   named by `smtKindString`), which is built the same way;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
@@ -135,6 +153,11 @@ enum Attr {
     /// `:right-assoc-nil`: the arguments are consed onto the nil
     /// terminator, which is given.
     RightAssocNil(bool),
+    /// `:right-assoc-nil` with the nil `($arith_mk_zero T)` (false) or
+    /// `($arith_mk_one T)` (true), for the type `T` of the first argument.
+    RightAssocNilArith(bool),
+    /// `-`: binary as `:left-assoc` leaves it, or the unary symbol.
+    Minus,
     /// `:right-assoc`, `:left-assoc` or `:chainable`, which leave an
     /// application to two arguments as it is.
     Binary,
@@ -156,6 +179,23 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::DISTINCT => "distinct",
         Kind::SELECT => "select",
         Kind::STORE => "store",
+        Kind::ADD => "+",
+        Kind::MULT | Kind::NONLINEAR_MULT => "*",
+        Kind::SUB => "-",
+        Kind::LT => "<",
+        Kind::LEQ => "<=",
+        Kind::GT => ">",
+        Kind::GEQ => ">=",
+        Kind::TO_REAL => "to_real",
+        Kind::TO_INTEGER => "to_int",
+        Kind::IS_INTEGER => "is_int",
+        Kind::ABS => "abs",
+        Kind::DIVISION => "/",
+        Kind::INTS_DIVISION => "div",
+        Kind::INTS_MODULUS => "mod",
+        Kind::POW2 => "int.pow2",
+        Kind::INTS_LOG2 => "int.log2",
+        Kind::INTS_ISPOW2 => "int.ispow2",
         _ => return None,
     })
 }
@@ -168,9 +208,24 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         "and" => Attr::RightAssocNil(true),
         "or" => Attr::RightAssocNil(false),
         "=>" | "xor" | "=" => Attr::Binary,
+        "to_real" | "to_int" | "is_int" | "abs" | "mod" | "mod_total" | "int.pow2" | "int.log2"
+        | "int.ispow2" => Attr::None,
+        "+" => Attr::RightAssocNilArith(false),
+        "*" => Attr::RightAssocNilArith(true),
+        "-" => Attr::Minus,
+        "<" | "<=" | ">" | ">=" | "/" | "/_total" | "div" | "div_total" => Attr::Binary,
         "distinct" => Attr::ArgList,
         _ => return None,
     })
+}
+
+/// Whether the operator `name` of the signature is one of arithmetic,
+/// whose arguments the signature asks to have one type.
+fn isArithOperator(name: &str) -> bool {
+    matches!(
+        name,
+        "+" | "*" | "-" | "<" | "<=" | ">" | ">=" | "/" | "/_total" | "abs"
+    )
 }
 
 /// The channel. It writes down the assumptions and the commands, and
@@ -274,6 +329,28 @@ impl<'a> EoPathosChannel<'a> {
         self.d_store.named(name, args).map_err(Self::refused)
     }
 
+    /// The checker's integer for `i`, a part of the constant `n`.
+    fn integer(i: &crate::util::integer_gmp_imp::Integer, n: &Node) -> PathosResult<cc::Integer> {
+        cc::Integer::parse(&i.toString(None), 10)
+            .ok_or_else(|| format!("the number {} is not readable", n.toString()))
+    }
+
+    /// The nil of `+` (`one` false) or `*` (`one` true) for the type `tn` of
+    /// the first argument: `($arith_mk_zero T)` or `($arith_mk_one T)`.
+    fn arithNil(tn: &TypeNode, one: bool, n: &Node) -> PathosResult<cc::Lit> {
+        let v = cc::Integer::from(usize::from(one));
+        if tn.isInteger() {
+            Ok(cc::Lit::Numeral(v))
+        } else if tn.isReal() {
+            Ok(cc::Lit::Rational(cc::Rational::from_integer(&v)))
+        } else {
+            Err(format!(
+                "the term {} is not yet ported to the adapter",
+                n.toString()
+            ))
+        }
+    }
+
     /// A native natural number, as identifiers and premise indices are.
     fn nat(&mut self, n: usize) -> PathosResult<cc::Term> {
         self.d_store
@@ -344,6 +421,10 @@ impl<'a> EoPathosChannel<'a> {
         }
         let t = if tn.isBoolean() {
             self.named("$emb_Bool", &[])?
+        } else if tn.isInteger() {
+            self.applyOperator("Int", &[])?
+        } else if tn.isReal() {
+            self.applyOperator("Real", &[])?
         } else if tn.isUninterpretedSort() && tn.getNumChildren() == 0 {
             self.d_numSorts += 1;
             let id = self.nat(self.d_numSorts)?;
@@ -446,18 +527,24 @@ impl<'a> EoPathosChannel<'a> {
             }
             Kind::CONST_INTEGER => {
                 let r = n.getConst::<Rational>().clone();
-                // a negative integer prints as an application of `-`
-                if r.sgn() < 0 {
-                    return Err(format!(
-                        "the integer {} is not yet ported to the adapter",
-                        n.toString()
-                    ));
-                }
-                let i = cc::Integer::parse(&r.toString(None), 10)
-                    .ok_or_else(|| format!("the integer {} is not readable", n.toString()))?;
+                // a numeral, `-4` when negative
+                let i = Self::integer(&r.getNumerator(), n)?;
                 return self
                     .d_store
                     .literal(cc::Lit::Numeral(i))
+                    .map_err(Self::refused);
+            }
+            Kind::CONST_RATIONAL => {
+                let r = n.getConst::<Rational>().clone();
+                // a rational `n/d`, in lowest terms
+                let q = cc::Rational::from_integers(
+                    &Self::integer(&r.getNumerator(), n)?,
+                    &Self::integer(&r.getDenominator(), n)?,
+                )
+                .ok_or_else(|| format!("the rational {} is not readable", n.toString()))?;
+                return self
+                    .d_store
+                    .literal(cc::Lit::Rational(q))
                     .map_err(Self::refused);
             }
             Kind::CONST_STRING => {
@@ -557,6 +644,16 @@ impl<'a> EoPathosChannel<'a> {
                 "the operator {name} is not yet ported to the adapter"
             ));
         };
+        if isArithOperator(name) {
+            // the signature's T is one type: mixed arithmetic is refused
+            let tn = n[0].getType(None);
+            if !tn.isRealOrInt() || n.begin().any(|c| c.getType(None) != tn) {
+                return Err(format!(
+                    "the mixed arithmetic term {} is not yet ported to the adapter",
+                    n.toString()
+                ));
+            }
+        }
         match attr {
             Attr::None => self.applyOperator(name, args),
             Attr::Binary => {
@@ -575,6 +672,22 @@ impl<'a> EoPathosChannel<'a> {
                 let nil = self.d_store.boolean(nil).map_err(Self::refused)?;
                 self.consList(cons, nil, args)
             }
+            Attr::RightAssocNilArith(one) => {
+                // as for `and` and `or`, and the nil is the zero (the one)
+                // of the type of the first argument
+                if args.len() < 2 {
+                    return Err(format!("{name} with {} arguments", args.len()));
+                }
+                let cons = self.applyOperator(name, &[])?;
+                let nil = Self::arithNil(&n[0].getType(None), one, n)?;
+                let nil = self.d_store.literal(nil).map_err(Self::refused)?;
+                self.consList(cons, nil, args)
+            }
+            Attr::Minus => match args.len() {
+                1 => self.applyOperator("$eoo_-.2", args),
+                2 => self.applyOperator(name, args),
+                _ => Err(format!("{name} with {} arguments", args.len())),
+            },
             Attr::ArgList => {
                 if args.len() < 2 {
                     return Err(format!("{name} with {} arguments", args.len()));

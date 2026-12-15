@@ -120,6 +120,7 @@ impl ProofRule {
             Self::INT_TIGHT_UB => "INT_TIGHT_UB",
             Self::INT_TIGHT_LB => "INT_TIGHT_LB",
             Self::ARITH_TRICHOTOMY => "ARITH_TRICHOTOMY",
+            Self::ARITH_REDUCTION => "ARITH_REDUCTION",
             Self::ARITH_POLY_NORM => "ARITH_POLY_NORM",
             Self::ARITH_POLY_NORM_REL => "ARITH_POLY_NORM_REL",
             Self::ARITH_MULT_SIGN => "ARITH_MULT_SIGN",
