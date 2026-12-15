@@ -13,9 +13,9 @@
 //! safe mode refuses that expert option: `startProofLogging`,
 //! `getProofLogger` and `d_plog` (docs/porting.md, "Safe mode decides the
 //! scope"). Not yet ported, and stopping with `Unimplemented!` where they are
-//! reached: printing the RARE database (`-o rare-db`) and a proof in CPC
-//! (proof/eo), DOT (proof/dot) and Alethe (proof/alethe), and printing one
-//! with no format (proof/proof_node_to_sexpr). `d_false`, which cvc5 sets
+//! reached: printing a proof in DOT (proof/dot) and Alethe (proof/alethe),
+//! and printing one with no format (proof/proof_node_to_sexpr). The formats
+//! that clone the proof before printing it are among these. `d_false`, which cvc5 sets
 //! and never reads, is left out (docs/cvc5-changes.md, "Code that nothing
 //! reaches").
 
@@ -23,11 +23,13 @@ use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::base::ostream::ostream;
+use crate::base::ostream::{endl, ostream};
 use crate::expr::node_converter::NodeConverter;
 use crate::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use crate::options::base_options::OutputTag;
 use crate::options::proof_options::{ProofFormatMode, ProofGranularityMode};
+use crate::proof::eo::eo_node_converter::{BaseEoNodeConverter, EoNodeConverter};
+use crate::proof::eo::eo_printer::EoPrinter;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
@@ -35,6 +37,7 @@ use crate::proof::proof_node::Pf;
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_node_updater::ProofNodeUpdater;
 use crate::rewriter::rewrite_db::RewriteDb;
+use crate::rewriter::rewrite_proof_rule::Level;
 use crate::smt::assertions::Assertions;
 use crate::smt::difficulty_post_processor::DifficultyPostprocessCallback;
 use crate::smt::env::Env;
@@ -43,7 +46,7 @@ use crate::smt::preprocess_proof_generator::PreprocessProofGenerator;
 use crate::smt::proof_final_callback::ProofFinalCallback;
 use crate::smt::proof_post_processor::ProofPostprocess;
 use crate::util::hash::HashSet;
-use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unimplemented, Unreachable};
+use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unimplemented, Unreachable, Warning};
 
 /// Modes for global Proof scopes introducing definitions and assertions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,9 +105,28 @@ impl PfManager {
             let isNormalOut = base.isOutputOn(OutputTag::RARE_DB);
             let isExpertOut = base.isOutputOn(OutputTag::RARE_DB_EXPERT);
             if isNormalOut || isExpertOut {
-                Unimplemented!(
-                    "PfManager: printing the RARE database (proof/eo/eo_printer) is not yet ported"
-                );
+                if opts.borrow().proof().proofFormatMode != ProofFormatMode::CPC {
+                    Warning!(
+                        "WARNING: Assuming --proof-format=cpc when printing the RARE ",
+                        "database with -o rare-db(-expert)",
+                        endl
+                    );
+                }
+                let atp: Rc<dyn BaseEoNodeConverter> =
+                    Rc::new(EoNodeConverter::new(&base.nodeManager()));
+                let eop = EoPrinter::new(env, &atp, d_rewriteDb.as_ref(), None);
+                let rdb = d_rewriteDb.as_ref().expect("the rewrite database");
+                for (r, rpr) in rdb.getAllRules() {
+                    // only output if the signature level is what we want
+                    let l = rpr.getSignatureLevel();
+                    if l == Level::NORMAL && isNormalOut {
+                        let os = base.output(OutputTag::RARE_DB);
+                        eop.printDslRule(&mut *os.borrow_mut(), *r);
+                    } else if l == Level::EXPERT && isExpertOut {
+                        let os = base.output(OutputTag::RARE_DB_EXPERT);
+                        eop.printDslRule(&mut *os.borrow_mut(), *r);
+                    }
+                }
             }
         }
 
@@ -232,7 +254,7 @@ impl PfManager {
         out: &mut dyn ostream,
         fp: &Pf,
         mode: ProofFormatMode,
-        _scopeMode: ProofScopeMode,
+        scopeMode: ProofScopeMode,
         _assertionNames: &BTreeMap<Node, String>,
     ) {
         // We don't want to invalidate the proof nodes in fp, since these may
@@ -240,7 +262,8 @@ impl PfManager {
         // the user asks for the proof again (in non-incremental mode). We
         // don't need to clone if the printing below does not modify the
         // proof, which is the case for proof formats Eunoia and NONE.
-        let _ = (out, fp);
+        // eikon: no format that is ported modifies the proof, so none
+        // clones it yet.
         // according to the proof format, post process and print the proof
         // node
         match mode {
@@ -248,7 +271,11 @@ impl PfManager {
                 Unimplemented!("PfManager::printProof: the DOT printer is not yet ported")
             }
             ProofFormatMode::CPC => {
-                Unimplemented!("PfManager::printProof: the CPC printer is not yet ported")
+                let atp: Rc<dyn BaseEoNodeConverter> =
+                    Rc::new(EoNodeConverter::new(&self.base.nodeManager()));
+                let mut eop =
+                    EoPrinter::new(&self.base.env(), &atp, self.d_rewriteDb.as_ref(), None);
+                eop.print(out, fp, Some(scopeMode));
             }
             ProofFormatMode::ALETHE => {
                 Unimplemented!("PfManager::printProof: the Alethe printer is not yet ported")

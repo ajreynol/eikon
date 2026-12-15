@@ -692,6 +692,22 @@ one found that does is recorded here:
 - `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
   of a `CDHashSet`, so `get-learned-literals` can print them in another
   order than cvc5. Found by reading; it changes no answer.
+- `ProofNodeManager::mkScope`, given an assumption twice (or asked to
+  minimize), rebuilds the list of assumptions in the order of a hash set
+  ([proof_node_manager.cpp:262-272](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L262-L272)).
+  A theory lemma made by `ProofEqEngine` is the conclusion of such a scope,
+  so its conjuncts, and the literals of its clause, can come in another
+  order than cvc5's, which could change the search. Shown on
+  regress0/uf/SEQ032_size2.smtv1.smt2: one conflict of 12 literals is
+  ordered differently in the printed proof; the answer and the rest of the
+  proof are the same.
+- `PrintBenchmark::printDeclarationsFrom` without sorting, as the CPC
+  printer calls it, declares the symbols of the proof in the order of a
+  hash set
+  ([print_benchmark.cpp:241-257](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L241-L257)),
+  so a printed proof can declare them in another order than cvc5 (31 of
+  the 54 regress0 proofs above). It changes no answer, and pathos accepts
+  either order.
 
 **Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
 cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
@@ -2906,6 +2922,15 @@ callback, which with safe mode's `check-proofs-complete` fails on any step
 that CPC cannot print. It then stops at the pathos gate, which is not yet
 connected. On cvc5's regress0 run without their options and with MiniSat,
 54 `unsat` answers reach the gate and none fails before it.
+
+The CPC printer (src/proof/eo) is ported, so `get-proof` and
+`--dump-proofs` print CPC, and `-o rare-db` prints the RARE database. The
+database is cvc5's line for line. With `--no-check-proofs --produce-proofs
+--dump-proofs`, the proofs of those 54 inputs are cvc5's except for two
+hash orders (below, "Hash tables iterate in their own order"): in 31 the
+declarations come in another order, and in one a lemma's conjuncts do. The
+pathos binary at the pin answers `correct` on each of eikon's 54 proofs, as
+on cvc5's.
 
 Open, each to be settled before eikon first answers `unsat`:
 

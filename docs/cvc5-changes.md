@@ -1338,6 +1338,26 @@ equalities above and what they are rewritten to under the same values.
   ([proof_manager.cpp:170](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.cpp#L170))
   and nothing reads it; `translateDifficultyMap` makes its own. eikon
   leaves it out.
+- `proof::EoPrinter::d_pfType`
+  ([eo_printer.h:229](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.h#L229)):
+  the constructor sets it to a new sort `proofType`
+  ([eo_printer.cpp:66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L66))
+  and nothing reads it. Nor does anything read the local `key` of
+  `allocateAssumePushId`
+  ([eo_printer.cpp:1516](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L1516)),
+  which is only constructed. eikon leaves both out.
+- `proof::EoPrintChannelOut::d_termLetPrefix`
+  ([eo_print_channel.h:120](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.h#L120)),
+  set from the constructor's `tprefix`
+  ([eo_print_channel.cpp:36](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.cpp#L36))
+  and never read, and `proof::EoPrintChannelPre::d_keep`
+  ([eo_print_channel.h:159](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.h#L159)),
+  to which `processInternal` adds each node it processes ("probably not
+  necessary",
+  [eo_print_channel.cpp:249](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.cpp#L249))
+  and which nothing reads: the let binding it processes the node with
+  already holds the node. eikon leaves both out; its constructor still
+  takes the prefix.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly
