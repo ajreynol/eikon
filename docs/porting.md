@@ -1792,6 +1792,18 @@ solver 2, quantifiers 1). With the BV macro rewrite elaborator and the
 eager bit-blasting passes (`bv-eager-atoms`, `ackermann`), those 12 are the
 same as cvc5's too.
 
+On the whole of regress0 at `1d88640` (2924 files), with proofs checked:
+1393 runs are the same as cvc5's (998 before bit vectors), 482 are inputs
+cvc5 refuses, 12 expected differences, none differs otherwise, and 1112
+stop at what is not yet ported: datatypes 856, strings 138, quantifiers 83,
+sets 14, and 21 others, of which the ackermann pass and the BV macro
+elaborator (13) are ported since. Without proofs: 1333 the same, 484
+refused, 11 expected, 2 slow (eikon past 30 seconds where cvc5 is not; one
+of them, regress0/uf/iso_icl_repgen004.smtv1.smt2, takes 29 seconds before
+bit vectors too, against cvc5's 14), none differs, and 1169 stop: datatypes
+574, quantifiers 82, the unconstrained-simplifier pass 60 (ported since,
+and the 60 now the same), strings 26 and 15 others.
+
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
 1,675 C++ source/header files in `src/` (222,234 of 524,895 lines), against
