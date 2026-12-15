@@ -34,7 +34,10 @@
 //! - `not`, `ite`, `select` and `store` have no attribute, and are applied
 //!   to their arguments;
 //! - an operator's attribute is applied as Ethos applies it: `and` and `or`
-//!   (`:right-assoc-nil`) cons their arguments onto `true` and `false`;
+//!   (`:right-assoc-nil`) cons their arguments onto `true` and `false`, one
+//!   argument too, as the front end does (`mk_apply_attr`): the printer
+//!   writes a list witness of one element, of a RARE rule's list variable,
+//!   as `(and t)`;
 //!   `=>`, `xor` and `=` (`:right-assoc`, `:left-assoc`, `:chainable`) are
 //!   binary in cvc5, which they are left as; `distinct` (`:arg-list @tlist`)
 //!   is applied to the typed list of its arguments, whose nil is
@@ -42,7 +45,8 @@
 //! - `+` and `*` (`:right-assoc-nil ($arith_mk_zero T)`, and `one`) cons
 //!   their arguments onto the zero (the one) of the type of their first
 //!   argument, `0` (`1`) for `Int` and `0/1` (`1/1`) for `Real`, as the front
-//!   end evaluates the nil for the type of the first argument; `-`, `/`,
+//!   end evaluates the nil for the type of the first argument, onto which
+//!   one argument is consed as well; `-`, `/`,
 //!   `/_total`, `div` and `div_total` (`:left-assoc`) and the comparisons
 //!   (`:chainable`) are binary in cvc5, which they are left as. `-` is
 //!   declared twice, binary and then unary, and the front end tries the
@@ -66,9 +70,8 @@
 //!   theirs onto zero, one and all ones of the width `m` of their type, as
 //!   the front end evaluates the nil for the type of the first argument
 //!   (`pathos-check`'s `evaluate_nil`), which all their arguments share.
-//!   The front end conses one argument onto the nil as well
-//!   (`mk_apply_attr`), as a bit-blasted bit-vector of one bit is
-//!   `(@from_bools b)`. `bvult` (`:chainable and`) is binary in cvc5, which
+//!   One argument is consed onto the nil as well, as a bit-blasted
+//!   bit-vector of one bit is `(@from_bools b)`. `bvult` (`:chainable and`) is binary in cvc5, which
 //!   it is left as. The indexed operators (`extract`, `repeat`,
 //!   `zero_extend`, `sign_extend`, `rotate_left`, `rotate_right` and
 //!   `@bit`), which the converter applies to their indices and then their
@@ -800,10 +803,12 @@ impl<'a> EoPathosChannel<'a> {
                 self.applyOperator(name, args)
             }
             Attr::RightAssocNil(nil) => {
-                // applied to fewer than two arguments, the operator is not
-                // printed by cvc5, and Ethos would not cons
-                if args.len() < 2 {
-                    return Err(format!("{name} with {} arguments", args.len()));
+                // Ethos's front end, and pathos's, cons one argument onto the
+                // nil too: cvc5 prints a list witness of one element, of a
+                // RARE rule's list variable, as `(and t)`, which is
+                // `(and t true)`
+                if args.is_empty() {
+                    return Err(format!("{name} with no arguments"));
                 }
                 let cons = self.applyOperator(name, &[])?;
                 let nil = self.d_store.boolean(nil).map_err(Self::refused)?;
@@ -812,8 +817,8 @@ impl<'a> EoPathosChannel<'a> {
             Attr::RightAssocNilArith(one) => {
                 // as for `and` and `or`, and the nil is the zero (the one)
                 // of the type of the first argument
-                if args.len() < 2 {
-                    return Err(format!("{name} with {} arguments", args.len()));
+                if args.is_empty() {
+                    return Err(format!("{name} with no arguments"));
                 }
                 let cons = self.applyOperator(name, &[])?;
                 let nil = Self::arithNil(&n[0].getType(None), one, n)?;
