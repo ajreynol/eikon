@@ -15,6 +15,9 @@ pub enum TrustId {
     /// A step proving false, used as a trust step when the prop engine is not SAT
     /// proof producing (--proof-mode=pp-only).
     SMT_REFUTATION,
+    /// An internal inference made by a theory without a proof. These are split
+    /// per theory, and introduced as needed.
+    THEORY_INFERENCE_ARITH,
     THEORY_INFERENCE_ARRAYS,
     /// A ppStaticRewrite step
     PP_STATIC_REWRITE,
@@ -27,6 +30,10 @@ pub enum TrustId {
     PREPROCESS_STATIC_LEARNING_LEMMA,
     /// A step from the distinct extension
     UF_DISTINCT,
+    /// A lemma from the DIO solver
+    ARITH_DIO_LEMMA,
+    /// A lemma from the ArithStaticLearner utility
+    ARITH_STATIC_LEARN,
     BV_BITBLAST_CONFLICT,
     /// Diamonds preprocessing in TheoryUf::ppStaticLearn
     DIAMONDS,
@@ -61,12 +68,15 @@ impl TrustId {
         Self::PREPROCESSED_INPUT,
         Self::THEORY_LEMMA,
         Self::SMT_REFUTATION,
+        Self::THEORY_INFERENCE_ARITH,
         Self::THEORY_INFERENCE_ARRAYS,
         Self::PP_STATIC_REWRITE,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
         Self::PREPROCESS_STATIC_LEARNING_LEMMA,
         Self::UF_DISTINCT,
+        Self::ARITH_DIO_LEMMA,
+        Self::ARITH_STATIC_LEARN,
         Self::BV_BITBLAST_CONFLICT,
         Self::DIAMONDS,
         Self::EXT_THEORY_REWRITE,
@@ -90,12 +100,15 @@ impl TrustId {
             Self::PREPROCESSED_INPUT => "PREPROCESSED_INPUT",
             Self::THEORY_LEMMA => "THEORY_LEMMA",
             Self::SMT_REFUTATION => "SMT_REFUTATION",
+            Self::THEORY_INFERENCE_ARITH => "THEORY_INFERENCE_ARITH",
             Self::THEORY_INFERENCE_ARRAYS => "THEORY_INFERENCE_ARRAYS",
             Self::PP_STATIC_REWRITE => "PP_STATIC_REWRITE",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
             Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
             Self::UF_DISTINCT => "UF_DISTINCT",
+            Self::ARITH_DIO_LEMMA => "ARITH_DIO_LEMMA",
+            Self::ARITH_STATIC_LEARN => "ARITH_STATIC_LEARN",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::DIAMONDS => "DIAMONDS",
             Self::EXT_THEORY_REWRITE => "EXT_THEORY_REWRITE",

@@ -236,6 +236,9 @@ impl EoPrinter {
             | ProofRule::ARITH_MULT_TANGENT
             | ProofRule::ARITH_MULT_SIGN
             | ProofRule::ARITH_MULT_ABS_COMPARISON
+            | ProofRule::ARITH_TRICHOTOMY
+            | ProofRule::INT_TIGHT_LB
+            | ProofRule::INT_TIGHT_UB
             | ProofRule::SKOLEM_INTRO
             | ProofRule::CONCAT_CSPLIT
             | ProofRule::CONCAT_CPROP

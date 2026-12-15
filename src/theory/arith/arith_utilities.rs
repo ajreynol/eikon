@@ -1,5 +1,6 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
-//! isRelationOperator, evaluateConstantPredicate, deltaCoeff, castToReal and
+//! isRelationOperator, evaluateConstantPredicate, deltaCoeff,
+//! mkAndFromBuilder, castToReal and
 //! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
 //! predicate, mkInRange and ubvToIntRange. Other utilities wait.
 
@@ -7,7 +8,7 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::theory::bv::utils;
-use crate::{BitVectorExtract, IntToBitVector, Integer, Kind, Rational, Unreachable};
+use crate::{Assert, BitVectorExtract, IntToBitVector, Integer, Kind, Rational, Unreachable};
 
 pub fn mkBoolNode(nm: &NodeManager, b: bool) -> Node {
     nm.mkConst(&b)
@@ -39,6 +40,15 @@ pub fn deltaCoeff(k: Kind) -> i32 {
         Kind::LT => -1,
         Kind::GT => 1,
         _ => 0,
+    }
+}
+
+pub fn mkAndFromBuilder(nm: &NodeManager, nb: &mut NodeBuilder) -> Node {
+    Assert!(nb.getKind() == Kind::AND);
+    match nb.getNumChildren() {
+        0 => mkBoolNode(nm, true),
+        1 => nb.getChild(0),
+        _ => nb.constructNode(),
     }
 }
 

@@ -1987,9 +1987,33 @@ eikon leaves these out of its parser.
   ([matrix.h:405](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L405), [:929-930](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L929-L930),
   [:978](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L978), [:1003](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1003),
   [:1080](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1080)); and `Tableau::avgRowComplexity`, the only
-  caller of `rowComplexity` ([tableau.h:150-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/tableau.h#L150-L153)).
+  caller of `rowComplexity` ([tableau.h:150-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/tableau.h#L150-L153));
+  and the class `ArithVarNodeMap`, of which only the two map types are used
+  ([arithvar_node_map.h:37-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/arithvar_node_map.h#L37-L91)).
   Suggested change: delete them. eikon leaves them out of
-  `theory/arith/linear/matrix` and `tableau`.
+  `theory/arith/linear/matrix`, `tableau` and `arithvar_node_map`.
+- In the linear solver's constraints, members that nothing calls or reads.
+  `ValueCollection::mkFromConstraint`
+  ([constraint.h:192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L192)), `PerVariableDatabase::IsEmpty`
+  [:262](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L262), whose only caller is `ConstraintDatabase::emptyDatabase`
+  [:1101](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1101), which has none; `Constraint::satisfiedBy` [:739](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L739);
+  `hasSimpleFarkasProof` [:506](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L506), the only caller of
+  `isPossiblyTightenedAssumption` [:511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L511); `antecentListIsEmpty`, whose
+  only caller is `antecedentListLengthIsOne` [:894-896](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L894-L896), which has none;
+  the static `externalExplainByAssertions` of three constraints
+  [:571-574](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L571-L574); the two-argument `assertionFringe` [:583](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L583);
+  `ConstraintDatabase::getAntecedent` [:1264](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1264), which only the members
+  above and the printing calls, as does `Constraint::getDatabase`
+  [:767](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L767); and the members `d_congruenceManager`, `d_one` and `d_negOne` of
+  `ConstraintDatabase` [:1108](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1108), [:1117-1118](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1117-L1118), which its constructor sets
+  ([constraint.cpp:1050-1056](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.cpp#L1050-L1056)) and nothing
+  reads. `Constraint::externalExplain(AssertionOrder)` [:857](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L857) and
+  `ConstraintDatabase::lookupConstraint` [:1188](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1188) are declared and never
+  defined. In callbacks.h, the class `NodeCallBack`
+  ([callbacks.h:64-69](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/callbacks.h#L64-L69)) has no implementation and
+  no use. Suggested change: delete them, and the constructor parameter
+  that sets `d_congruenceManager`. eikon leaves them out of
+  `theory/arith/linear/constraint` and `callbacks`.
 
 ## A misspelt argument name in an error message
 
