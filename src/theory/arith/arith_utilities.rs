@@ -5,7 +5,8 @@
 //! castToReal, mkSameType and
 //! the BV/integer conversion eliminations, joinKinds, transKinds, the safe
 //! isExtendedNonLinearKind predicate, mkInRange, leastIntGreaterThan,
-//! greatestIntLessThan, negateProofLiteral, mkEquality and ubvToIntRange.
+//! greatestIntLessThan, negateProofLiteral, multConstants, mkEquality and
+//! ubvToIntRange.
 //! Other utilities wait.
 
 use crate::expr::node::{Node, TNode};
@@ -283,6 +284,23 @@ pub fn negateProofLiteral(n: &TNode) -> Node {
         Kind::EQUAL | Kind::NOT => n.negate(),
         _ => Unhandled!("{:?}", n),
     }
+}
+
+/// Multiply two constants, which are of type Int or Real; the result is of
+/// type Real if either is.
+pub fn multConstants(c1: &Node, c2: &Node) -> Node {
+    Assert!(!c1.isNull() && c1.isConst());
+    Assert!(!c2.isNull() && c2.isConst());
+    // real type if either has type real
+    let mut tn = c1.getType(None);
+    if tn.isInteger() {
+        tn = c2.getType(None);
+    }
+    Assert!(tn.isRealOrInt());
+    NodeManager::mkConstRealOrInt_type(
+        &tn,
+        &(&*c1.getConst::<Rational>() * &*c2.getConst::<Rational>()),
+    )
 }
 
 /// Make an equality between a and b, which are of type Int or Real. If

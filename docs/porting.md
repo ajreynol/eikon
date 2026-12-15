@@ -650,7 +650,10 @@ how the comparisons treat them:
   ("`--relevant-triggers` has no effect"): eikon makes only the single
   triggers whose symbol occurs in the fewest quantified formulas, where
   cvc5 makes all of them. Of cvc5's regressions, only
-  regress1/quantifiers/smtlibe99bbe.smt2 sets the option.
+  regress1/quantifiers/smtlibe99bbe.smt2 sets the option; on it eikon
+  answers `unsat` after 59 seconds, where cvc5 answers in 0.1 second
+  (with the change undone, eikon makes cvc5's instances), and
+  compare-regress expects the difference.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -773,6 +776,22 @@ one found that does is recorded here:
   so a printed proof can declare them in another order than cvc5 (31 of
   the 54 regress0 proofs above). It changes no answer, and pathos accepts
   either order.
+- Counterexample-guided instantiation:
+  `CegInstantiator::registerCounterexampleLemma` registers the symbols that preprocessing
+  added to a counterexample lemma (an `ite` skolem, say) as variables to
+  solve for in the order of a hash set
+  ([ceg_instantiator.cpp:1718-1750](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_instantiator.cpp#L1718-L1750)),
+  and so in another order than cvc5 when there are two; and
+  `InstStrategyCegqi::registerCbqiLemma` takes the formulas that a nested
+  formula depends on, and the quantified formulas within a lemma, in the
+  order of hash sets
+  ([inst_strategy_cegqi.cpp:125-171](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L125-L171)),
+  which orders the conjuncts of a dependency lemma and the registration of
+  the nested formulas. Like them, but not a hash table:
+  `constructInstantiation` post-processes the solved variables in the order of their instantiators'
+  addresses (an `std::map<Instantiator*, Node>`). The order of the
+  variables can change the instances found, and so the search. Found by
+  reading, not yet shown on an input.
 - `NlModel::solveEqualitySimple`, checking a model of nonlinear
   arithmetic, fixes the first unconstrained factor of a product in the
   order of a hash set and solves the equality for the others, so it can
@@ -1886,9 +1905,13 @@ match generator, which safe mode never makes), conflict-based
 instantiation (`quant_conflict_find`), and the full model checker with the
 model engine (`fmf/full_model_check`, `fmf/first_order_model_fmc`,
 `fmf/model_engine`, with `quant_rep_bound_ext` and
-`theory/rep_set_iterator`). Not yet, by logic: cegqi (arithmetic,
-datatypes, bit-vectors) and the dynamic split (datatypes). Every
-quantified input stops at the first of them that its options turn on.
+`theory/rep_set_iterator`), and counterexample-guided instantiation
+(`cegqi/`: the strategy, the instantiator of a quantified formula and
+those for arithmetic, datatypes and bit-vectors, with `ceg_utils` and
+`vts_term_cache`; not nested quantifier elimination, which safe mode
+refuses, nor the word-level inversion of bit-vectors, which it turns
+off). Not yet: the dynamic split, which every quantified input in a
+logic with datatypes stops at unless `--quant-dsplit=none` is given.
 `--finite-model-find` also makes UF's cardinality extension
 (`uf/cardinality_extension`, ported): `--uf-ss`, which could turn it off,
 is a regular option, and safe mode allows one. `--fmf-bound` makes bounded
@@ -1936,7 +1959,25 @@ accepts 7 of the 11 `unsat`; 4 stop at the `MACRO_QUANT_*` elaborations. With bo
 integers too, regress0/fmf and regress1/fmf give the same counts, and the
 same inputs run with `--fmf-bound` instead give cvc5's output on the 15
 that do not stop at cegqi (8 refused); on inputs written for it, in `UF`
-and `UFFS`, eikon gives cvc5's answers and models, or its error.
+and `UFFS`, eikon gives cvc5's answers and models, or its error. With
+counterexample-guided instantiation (2026-12-15), regress0/quantifiers
+gives 99 the same as cvc5's (71 before), 9 refused, 1 expected, none
+differs, and 77 stop: at strings 66, at the SyGuS term database 6, at the
+enumerative strategy 3 and at the dynamic split 2. With proofs checked,
+90 are the same, and 9 more stop at the `MACRO_QUANT_*` elaborations.
+regress1/quantifiers gives 135 the same, 16 refused, 2 expected (a logic
+name with `FP`, and `--relevant-triggers`), none differs, and 84 stop: at
+strings 42, at the SyGuS term database 18, at quantifier elimination 8, at
+the dynamic split 6, at the enumerative strategy 5, at
+`get-instantiations` 4 and at model-based instantiation 1. regress0/fmf
+and regress1/fmf give 53 the same (46 before), 13 refused, none differs,
+and 36 stop, at strings 32 and at the dynamic split 4. On thirteen inputs
+written for it, in `LIA`, `LRA` and `BV` (strict bounds, so virtual
+terms, `ite` terms, extracts, nested quantifiers) and in `UFDTLIA` with
+`--quant-dsplit=none`, eikon gives cvc5's answers and models, and every
+count of `--stats-internal` is cvc5's (instances, rounds, lemmas by kind,
+resource steps), apart from MiniSat's `sat::` counts, which eikon does not
+port yet.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

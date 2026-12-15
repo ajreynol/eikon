@@ -15,18 +15,18 @@
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
 //! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`),
-//! the synthesis engine (`d_synth_e`),
-//! counterexample-guided instantiation (`d_i_cbqi`), the dynamic split
+//! `d_fs`), the synthesis engine (`d_synth_e`), the dynamic split
 //! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
 //! instantiation (`d_mbqi`). Their members are added with them.
 
 use std::rc::{Rc, Weak};
 
 use crate::Unimplemented;
+use crate::base::pointer::Pointer;
 use crate::options::QuantDSplitMode;
 use crate::smt::env::Env;
 use crate::theory::quantifiers::alpha_equivalence::AlphaEquivalence;
+use crate::theory::quantifiers::cegqi::inst_strategy_cegqi::InstStrategyCegqi;
 use crate::theory::quantifiers::ematching::instantiation_engine::InstantiationEngine;
 use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
@@ -57,6 +57,8 @@ pub struct QuantifiersModules {
     d_qcf: Option<Rc<QuantConflictFind>>,
     /// pool-based instantiation
     d_ipool: Option<Rc<InstStrategyPool>>,
+    /// counterexample-based quantifier instantiation
+    d_i_cbqi: Option<Rc<InstStrategyCegqi>>,
 }
 
 impl QuantifiersModules {
@@ -68,6 +70,7 @@ impl QuantifiersModules {
             d_bint: None,
             d_qcf: None,
             d_ipool: None,
+            d_i_cbqi: None,
         }
     }
 
@@ -104,9 +107,13 @@ impl QuantifiersModules {
             self.d_inst_engine = Some(ie);
         }
         if options.quantifiers().cegqi {
-            Unimplemented!(
-                "QuantifiersModules: counterexample-guided instantiation is not yet ported"
-            );
+            let i_cbqi = InstStrategyCegqi::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = i_cbqi.clone();
+            modules.push(Rc::downgrade(&m));
+            qim.get()
+                .getInstantiate()
+                .addRewriter(&i_cbqi.getInstRewriter());
+            self.d_i_cbqi = Some(i_cbqi);
         }
         if options.quantifiers().sygus {
             Unimplemented!("QuantifiersModules: the synthesis engine is not yet ported");

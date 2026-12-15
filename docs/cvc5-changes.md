@@ -392,7 +392,9 @@ floating point or finite fields, and their terms do not use them:
 `arith/issue9427-cdiv-neg`, `bv/issue9415-bv2nat`, `nl/issue9420-mod-abs`
 and `quantifiers/issue8575-bv2nat` (`AUFBVFPDTNIRA`),
 `datatypes/proj-issue752-ipc` (`QF_FFDT`), `parser/non-std-char` (`ABVFP`)
-and `preprocess/proj-issue749-ensureRew` (`QF_ABVFFLIA`).
+and `preprocess/proj-issue749-ensureRew` (`QF_ABVFFLIA`). Two more are in
+regress1, both `AUFBVFPDTNIRA`: `arith/issue9427-cdiv-def` and
+`quantifiers/issue9427-cdiv-axiom`; regress2 to regress4 have none.
 
 Safe mode refuses the logic names of the other things it disables. A
 higher-order logic (`HO_`) and one with cardinality constraints (`C`) are
@@ -413,7 +415,7 @@ disabled.
 
 eikon does not know these logic names: `set-logic` refuses `FP`, `FF` and
 `SEP_`, as it refuses `HO_` and `C` (porting.md, "Logic names"), so it
-refuses the seven regressions above.
+refuses the nine regressions above.
 
 ## Safe-mode errors suggest options that safe mode refuses
 
@@ -2524,6 +2526,25 @@ eikon leaves these out of its parser.
   and never read. Suggested change: delete them. eikon leaves them out of
   `theory/quantifiers/fmf/bounded_integers`.
 
+- Members of counterexample-guided instantiation that nothing reads or
+  calls. `CegInstantiator::getNumCEAtoms` and `getCEAtom`
+  ([ceg_instantiator.h:130-135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_instantiator.h#L130-L135)) have no
+  caller. `ArithInstantiator::d_mbp_lit`
+  ([ceg_arith_instantiator.h:146](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.h#L146)) is
+  cleared and appended to
+  ([ceg_arith_instantiator.cpp:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L57),
+  [:293](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L293)) and never read. In
+  `InstStrategyCegqi`, `d_cbqi_set_quant_inactive`
+  ([inst_strategy_cegqi.h:124](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.h#L124)) is set
+  ([inst_strategy_cegqi.cpp:201](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L201),
+  [:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L236),
+  [:319](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L319)) and `d_curr_quant`
+  ([inst_strategy_cegqi.h:150](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.h#L150)) is set
+  around each check
+  ([inst_strategy_cegqi.cpp:480-485](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L480-L485)),
+  and neither is read. Suggested change: delete them. eikon leaves them out
+  of `theory/quantifiers/cegqi`.
+
 ## A misspelt argument name in an error message
 
 `Solver::declareDatatype` checks each constructor declaration with
@@ -4549,3 +4570,13 @@ this (`theory/quantifiers/quant_relevance`), and with the option prints
 (trigger (forall ((x U)) (or (P x) (= x (f x)))) ((not (= (P x) true))) :simple)
 unsat
 ```
+
+The change costs time on the one regression that sets the option,
+regress1/quantifiers/smtlibe99bbe.smt2 (`AUFLIRA`, 105 quantified
+formulas). The safe build answers `unsat` in 0.1 second, after 367
+instances in two full rounds and one last-call round. eikon, which makes
+the change, answers `unsat` after 59 seconds; with the change undone, it
+makes the same 367 instances in the same rounds as the safe build. So
+keeping only the rarest symbols' triggers loses the instances that this
+input needs, and a maintainer may prefer to remove the option, or to
+change the regression, rather than make it take effect.

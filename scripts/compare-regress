@@ -19,9 +19,9 @@ with proofs checked (docs/porting.md, "The rule for `unsat`"). A run is
             "Unimplemented code encountered" or "not yet ported"), which
             includes a proof with a term that the adapter to pathos does
             not yet take;
-  SLOW      when eikon runs out of time and cvc5 does not;
   EXPECTED  when the regression is one of EXPECTED below, a difference that
             docs/porting.md or docs/cvc5-changes.md describes;
+  SLOW      when eikon runs out of time and cvc5 does not;
   DIFF      otherwise.
 
 Standard error is not compared: it holds warnings, which the parser prints
@@ -63,6 +63,10 @@ EXPECTED = {
         "the hash order of NlModel::solveEqualitySimple decides whether the "
         "model check succeeds; eikon or cvc5 runs out of time, depending on "
         "proofs (porting.md, \"Hash tables iterate in their own order\")",
+    "regress1/quantifiers/smtlibe99bbe.smt2":
+        "--relevant-triggers takes effect in eikon, where cvc5 counts no "
+        "symbols; eikon takes about a minute (cvc5-changes.md, "
+        "\"`--relevant-triggers` has no effect\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "
@@ -79,6 +83,8 @@ EXPECTED.update({f: "its logic name names a disabled theory (cvc5-changes.md, \"
     "regress0/parser/non-std-char.smt2",
     "regress0/preprocess/proj-issue749-ensureRew.smt2",
     "regress0/quantifiers/issue8575-bv2nat.smt2",
+    "regress1/arith/issue9427-cdiv-def.smt2",
+    "regress1/quantifiers/issue9427-cdiv-axiom.smt2",
 ]})
 
 
@@ -161,10 +167,10 @@ def main():
                 kind = "REJECTED"
             elif any(u in ee for u in UNPORTED):
                 kind = "UNPORTED"
-            elif er == "timeout" and cr != "timeout":
-                kind = "SLOW"
             elif name in EXPECTED:
                 kind = "EXPECTED"
+            elif er == "timeout" and cr != "timeout":
+                kind = "SLOW"
             else:
                 kind = "DIFF"
             counts[kind] += 1
