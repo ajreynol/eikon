@@ -31,6 +31,8 @@ pub enum TrustId {
     PREPROCESS_ACKERMANN_LEMMA,
     /// StaticLearning preprocessing pass
     PREPROCESS_STATIC_LEARNING_LEMMA,
+    /// UnconstrainedSimp preprocessing pass
+    PREPROCESS_UNCONSTRAINED_SIMP,
     /// RealToInt preprocessing pass
     PREPROCESS_REAL_TO_INT,
     /// A step from the distinct extension
@@ -91,6 +93,7 @@ impl TrustId {
         Self::PREPROCESS_ACKERMANN,
         Self::PREPROCESS_ACKERMANN_LEMMA,
         Self::PREPROCESS_STATIC_LEARNING_LEMMA,
+        Self::PREPROCESS_UNCONSTRAINED_SIMP,
         Self::PREPROCESS_REAL_TO_INT,
         Self::UF_DISTINCT,
         Self::ARITH_NL_COMPARE_LIT_TRANSFORM,
@@ -130,6 +133,7 @@ impl TrustId {
             Self::PREPROCESS_ACKERMANN => "PREPROCESS_ACKERMANN",
             Self::PREPROCESS_ACKERMANN_LEMMA => "PREPROCESS_ACKERMANN_LEMMA",
             Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
+            Self::PREPROCESS_UNCONSTRAINED_SIMP => "PREPROCESS_UNCONSTRAINED_SIMP",
             Self::PREPROCESS_REAL_TO_INT => "PREPROCESS_REAL_TO_INT",
             Self::UF_DISTINCT => "UF_DISTINCT",
             Self::ARITH_NL_COMPARE_LIT_TRANSFORM => "ARITH_NL_COMPARE_LIT_TRANSFORM",

@@ -10,3 +10,4 @@ pub mod rewrite;
 pub mod static_learning;
 pub mod static_rewrite;
 pub mod theory_preprocess;
+pub mod unconstrained_simplifier;
