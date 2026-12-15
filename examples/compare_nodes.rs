@@ -1449,6 +1449,7 @@ fn main() {
                         &live[idx(2)],
                         &live[idx(3)],
                         &mut disallowed,
+                        None,
                     )
                 }
                 _ => panic!("unknown inverter command {}", f[1]),

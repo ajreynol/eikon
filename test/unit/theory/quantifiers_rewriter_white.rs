@@ -170,7 +170,8 @@ fn capture_checks_include_nested_binders_and_operators() {
         &mut vars,
         &mut Vec::new(),
         &mut Vec::new(),
-        &mut Vec::new()
+        &mut Vec::new(),
+        None
     ));
     assert_eq!(vars, vec![x.clone()]);
     let lam = nm.mkNode(Kind::LAMBDA, (&nm.mkNode(Kind::BOUND_VAR_LIST, &y), &x));
@@ -290,7 +291,7 @@ fn arithmetic_bv_elimination_and_primitive_rule_registration() {
     let two = nm.mkConstReal(&Rational::from(2));
     let lit = nm.mkNode(Kind::MULT, (&two, &x)).eqNode(&y);
     let mut var = Node::null();
-    let slv = qr.getVarElimEq(&lit, std::slice::from_ref(&x), &mut var);
+    let slv = qr.getVarElimEq(&lit, std::slice::from_ref(&x), &mut var, None);
     assert_eq!(var, x);
     assert!(!slv.isNull());
     assert!(QuantifiersRewriter::isVarElim(&x, &slv));
@@ -303,7 +304,7 @@ fn arithmetic_bv_elimination_and_primitive_rule_registration() {
     let three = nm.mkConst(&BitVector::new(3, 3u32));
     let cycle = nm.mkNode(Kind::BITVECTOR_ADD, (&bx, &bx)).eqNode(&three);
     assert!(
-        qr.getVarElimEq(&cycle, std::slice::from_ref(&bx), &mut Node::null())
+        qr.getVarElimEq(&cycle, std::slice::from_ref(&bx), &mut Node::null(), None)
             .isNull()
     );
     let n = quant(&nm, std::slice::from_ref(&x), &x.eqNode(&y).notNode());

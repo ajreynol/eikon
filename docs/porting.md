@@ -1477,10 +1477,9 @@ Below whole runs, the components are compared one by one:
   substitution and cached field-variable identities. Relative node ids and
   printed terms are checked, and results are type-checked. Native regressions
   independently enumerate finite datatype and Boolean domains to check that
-  splitting preserves truth. The `QuantifiersUtil` interface waits for `EnvObj`;
-  dynamic split ownership, scheduling, inference and proof generation wait for
-  the quantifier solver infrastructure. This mode supports
-  `--assertions --self-check`.
+  splitting preserves truth. The rest of the dynamic split (ownership, scheduling, inference and proofs)
+  is compared on cvc5's regressions instead (see "Progress assessment"). This
+  mode supports `--assertions --self-check`.
 
   `scripts/compare-nodes --bv-inverter-utils` compares the eight positive-
   equality condition builders retained from
@@ -1988,6 +1987,26 @@ elaborations. On five inputs written for it, with and without
 answers and models and its `--stats-internal` counts, split lemmas
 included, and pathos accepts eikon's proofs of the two whose `unsat`
 rests on a split (split variable first, and second).
+With the elaborations of the quantifier macro rewrites (2026-12-15:
+`MACRO_QUANT_*` in `rewriter/basic_rewrite_rcons`, with the proofs that
+`QuantifiersRewriter::computeRewriteBody` and `getVarElim` produce for
+them) and of `MACRO_BOOL_BV_INVERT_SOLVE` (with the proof of
+`TheoryBoolRewriter::getBvInvertSolve`), proofs no longer stop any input
+of these sets: what stops, stops at a module not yet ported, as without
+proofs. With proofs checked, regress0/quantifiers gives 101 the same as
+cvc5's (90 before), 9 refused, 1 expected, none differs, and 75 stop: at
+strings 66, at the SyGuS term database 6 and at the enumerative strategy
+3. regress1/quantifiers gives 141 the same, 16 refused, 2 expected, none
+differs, and 78 stop: at strings 42, at the SyGuS term database 18, at
+quantifier elimination 8, at the enumerative strategy 5, at
+`get-instantiations` 4 and at model-based instantiation 1. The 50 inputs
+with datatypes above give 45 the same (40 before), 2 expected, and 3 stop
+(strings 2, the enumerative strategy 1), and the 22 quantified inputs of
+regress0/bv and regress1/bv give 17 the same, 3 refused, and 2 stop at
+strings. Of the 31 quantified inputs in the logics listed above on which
+both answer `unsat` with `--finite-model-find` added, pathos accepts
+eikon's proof of 30; the other stops at the adapter's sort constructors
+(below, "The rule for `unsat`", open).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -3347,6 +3366,11 @@ on cvc5's.
 
 Open:
 
+- sort constructors: the adapter declares the uninterpreted sorts of arity
+  0 only, so it refuses a proof that mentions an instance of
+  `(declare-sort S n)` with n > 0. regress1/quantifiers/inst-max-level-segf,
+  run with `--finite-model-find`, stops there (`(Set (Loc Node))`, both
+  user sorts);
 - a comparison of the adapter with pathos's front end, term for term: the
   terms the adapter builds for a proof against those pathos's adapter builds
   from its text. pathos's adapter is in its binary crate, with no library

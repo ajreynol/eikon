@@ -1,6 +1,9 @@
 //! Port of src/theory/quantifiers/quantifiers_rewriter.{h,cpp}.
 //!
-//! Safe-mode quantifier rewriting and named rules, without proof production.
+//! Safe-mode quantifier rewriting and named rules. Proofs are produced where
+//! cvc5 produces them for the elaboration of macro rewrites: the term
+//! conversion steps of `computeRewriteBody` and the solved literals of
+//! `getVarElim`.
 //! Safe mode excludes extended body rewriting, entailed string/BV elimination,
 //! Leibniz elimination, tester-ITE splitting and aggressive/global prenexing
 //! (including its marked mkForall helpers). SIMPLE and NONE prenexing remain:
@@ -25,7 +28,12 @@ use crate::options::options::Options;
 use crate::options::quantifiers_options::{
     IteLiftQuantMode, MiniscopeQuantMode, PrenexQuantMode, UserPatMode,
 };
+use crate::proof::conv_proof_generator::TConvProofGenerator;
+use crate::proof::proof::CDProof;
+use crate::proof::proof_generator::CDPOverwrite;
+use crate::proof::trust_id::TrustId;
 use crate::theory::arith::arith_msum::ArithMSum;
+use crate::theory::arith::arith_poly_norm::PolyNorm;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use crate::theory::quantifiers::quant_split::QuantDSplit;
 use crate::theory::quantifiers::quant_util::QuantPhaseReq;
@@ -33,7 +41,7 @@ use crate::theory::quantifiers::quantifiers_attributes::{QAttributes, QuantAttri
 use crate::theory::theory_rewriter::*;
 use crate::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use crate::util::hash::HashSet;
-use crate::{Assert, AssertEqual, Kind, ProofRewriteRule, Rational};
+use crate::{Assert, AssertEqual, Kind, ProofRewriteRule, ProofRule, Rational};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum RewriteStep {
@@ -197,13 +205,14 @@ impl QuantifiersRewriter {
         _args: &[Node],
         body: &Node,
         qa: &QAttributes,
+        pg: Option<&TConvProofGenerator>,
     ) -> Node {
         let iteLiftMode = if qa.isStandard() {
             self.d_opts.borrow().quantifiers().iteLiftQuant
         } else {
             IteLiftQuantMode::NONE
         };
-        self.computeProcessTerms2(body, &mut BTreeMap::new(), iteLiftMode)
+        self.computeProcessTerms2(body, &mut BTreeMap::new(), iteLiftMode, pg)
     }
 
     fn computeProcessTerms2(
@@ -211,6 +220,7 @@ impl QuantifiersRewriter {
         body: &Node,
         cache: &mut BTreeMap<Node, Node>,
         iteLiftMode: IteLiftQuantMode,
+        pg: Option<&TConvProofGenerator>,
     ) -> Node {
         if let Some(n) = cache.get(body) {
             return n.clone();
@@ -219,7 +229,7 @@ impl QuantifiersRewriter {
         let mut changed = false;
         let mut children = Vec::new();
         for bc in body {
-            let nn = self.computeProcessTerms2(&Node::from(bc), cache, iteLiftMode);
+            let nn = self.computeProcessTerms2(&Node::from(bc), cache, iteLiftMode, pg);
             changed |= nn != *bc;
             children.push(nn);
         }
@@ -231,6 +241,7 @@ impl QuantifiersRewriter {
         } else {
             body.clone()
         };
+        let retOrig = ret.clone();
         if ret.getKind() == Kind::EQUAL && iteLiftMode != IteLiftQuantMode::NONE {
             for i in 0..2 {
                 if ret[i].getKind() != Kind::ITE {
@@ -270,6 +281,19 @@ impl QuantifiersRewriter {
                 ret = fullApp;
             }
         }
+        if let Some(pg) = pg
+            && retOrig != ret
+        {
+            pg.addRewriteStep(
+                &retOrig,
+                &ret,
+                None,
+                Some(false),
+                Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                None,
+                None,
+            );
+        }
         cache.insert(body.clone(), ret.clone());
         ret
     }
@@ -300,8 +324,15 @@ impl QuantifiersRewriter {
                     for bj in b {
                         let pol = bj.getKind() == Kind::NOT;
                         let batom = Node::from(if pol { &bj[0] } else { bj });
-                        if self.getVarElimLit(body, &batom, pol, &mut tmpArgs, &mut vars, &mut subs)
-                        {
+                        if self.getVarElimLit(
+                            body,
+                            &batom,
+                            pol,
+                            &mut tmpArgs,
+                            &mut vars,
+                            &mut subs,
+                            None,
+                        ) {
                             if size == 2 {
                                 split_index = Some(i);
                                 break;
@@ -350,19 +381,31 @@ impl QuantifiersRewriter {
         !expr::hasBoundVar_fvs(body, &fvs)
     }
 
-    pub fn getVarElimEq(&self, lit: &Node, args: &[Node], var: &mut Node) -> Node {
+    pub fn getVarElimEq(
+        &self,
+        lit: &Node,
+        args: &[Node],
+        var: &mut Node,
+        cdp: Option<&CDProof>,
+    ) -> Node {
         Assert!(lit.getKind() == Kind::EQUAL);
         let tt = lit[0].getType(None);
         if tt.isRealOrInt() {
-            self.getVarElimEqReal(lit, args, var)
+            self.getVarElimEqReal(lit, args, var, cdp)
         } else if tt.isBitVector() {
-            self.getVarElimEqBv(lit, args, var)
+            self.getVarElimEqBv(lit, args, var, cdp)
         } else {
             Node::null()
         }
     }
 
-    pub fn getVarElimEqReal(&self, lit: &Node, args: &[Node], var: &mut Node) -> Node {
+    pub fn getVarElimEqReal(
+        &self,
+        lit: &Node,
+        args: &[Node],
+        var: &mut Node,
+        cdp: Option<&CDProof>,
+    ) -> Node {
         let mut msum = BTreeMap::new();
         if ArithMSum::getMonomialSumLit(lit, &mut msum) {
             for v in msum.keys() {
@@ -372,6 +415,18 @@ impl QuantifiersRewriter {
                     let ires = ArithMSum::isolate(v, &msum, &mut veq_c, &mut val, Kind::EQUAL);
                     if ires != 0 && veq_c.isNull() && Self::isVarElim(v, &val) {
                         *var = v.clone();
+                        if let Some(cdp) = cdp {
+                            let eq = var.eqNode(&val);
+                            let eqslv = lit.eqNode(&eq);
+                            cdp.addTrustedStep(
+                                &eqslv,
+                                TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                                &[],
+                                &[],
+                                false,
+                                CDPOverwrite::ASSUME_ONLY,
+                            );
+                        }
                         return val;
                     }
                 }
@@ -380,7 +435,13 @@ impl QuantifiersRewriter {
         Node::null()
     }
 
-    pub fn getVarElimEqBv(&self, lit: &Node, args: &[Node], var: &mut Node) -> Node {
+    pub fn getVarElimEqBv(
+        &self,
+        lit: &Node,
+        args: &[Node],
+        var: &mut Node,
+        cdp: Option<&CDProof>,
+    ) -> Node {
         Assert!(lit.getKind() == Kind::EQUAL);
         let mut disallowedKinds = HashSet::default();
         disallowedKinds.insert(Kind::BITVECTOR_CONCAT);
@@ -392,9 +453,56 @@ impl QuantifiersRewriter {
                 lit,
                 cvar,
                 &mut disallowedKinds,
+                None,
             );
             if !slv.isNull() && Self::isVarElim(cvar, &slv) {
                 *var = cvar.clone();
+                // If we require a proof...
+                if let Some(cdp) = cdp {
+                    let eq = var.eqNode(&slv);
+                    let eqslv = lit.eqNode(&eq);
+                    // usually just arith poly norm, e.g. if
+                    //   (= (bvadd x s) t) = (= x (bvsub t s))
+                    let mut rx = Rational::from(0);
+                    let mut ry = Rational::from(0);
+                    if PolyNorm::isArithPolyNormRel(lit, &eq, &mut rx, &mut ry) {
+                        // will elaborate with BV_POLY_NORM_EQ
+                        cdp.addTrustedStep(
+                            &eqslv,
+                            TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                            &[],
+                            &[],
+                            false,
+                            CDPOverwrite::ASSUME_ONLY,
+                        );
+                    } else {
+                        // Otherwise we add (= (= t s) (= x r)) = true as a
+                        // step with MACRO_BOOL_BV_INVERT_SOLVE. This ensures
+                        // that further elaboration can replay the proof,
+                        // knowing which variable we solved for. This is used
+                        // if arith poly norm does not suffice, e.g.
+                        // (= t (bvxor x s)) = (= x (bvxor t s)).
+                        let truen = self.nodeManager().mkConst(&true);
+                        let eqslvti = eqslv.eqNode(&truen);
+                        // use trusted step, will elaborate
+                        cdp.addTrustedStep(
+                            &eqslvti,
+                            TrustId::MACRO_THEORY_REWRITE_RCONS,
+                            &[],
+                            &[],
+                            false,
+                            CDPOverwrite::ASSUME_ONLY,
+                        );
+                        cdp.addStep(
+                            &eqslv,
+                            ProofRule::TRUE_ELIM,
+                            &[eqslvti],
+                            &[],
+                            false,
+                            CDPOverwrite::ASSUME_ONLY,
+                        );
+                    }
+                }
                 return slv;
             }
         }
@@ -409,6 +517,7 @@ impl QuantifiersRewriter {
         args: &mut Vec<Node>,
         vars: &mut Vec<Node>,
         subs: &mut Vec<Node>,
+        cdp: Option<&CDProof>,
     ) -> bool {
         Assert!(lit.getKind() != Kind::NOT);
         if !self.d_opts.borrow().quantifiers().varElimQuant {
@@ -437,6 +546,19 @@ impl QuantifiersRewriter {
                 }
             }
             if !solvedVar.isNull() && Self::isSafeSubsTerm(body, &solvedSubs) {
+                if let Some(cdp) = cdp {
+                    let eq = solvedVar.eqNode(&solvedSubs);
+                    let litn = if pol { lit.clone() } else { lit.notNode() };
+                    let eqslv = litn.eqNode(&eq);
+                    cdp.addTrustedStep(
+                        &eqslv,
+                        TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                        &[],
+                        &[],
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                }
                 args.remove(args.iter().position(|a| *a == solvedVar).unwrap());
                 vars.push(solvedVar);
                 subs.push(solvedSubs);
@@ -447,6 +569,20 @@ impl QuantifiersRewriter {
             && let Some(i) = args.iter().position(|a| a == lit)
         {
             let c = self.nodeManager().mkConst(&pol);
+            if let Some(cdp) = cdp {
+                // x = (x=true) or (not x) = (x = false)
+                let eq = lit.eqNode(&c);
+                let litn = if pol { lit.clone() } else { lit.notNode() };
+                let eqslv = litn.eqNode(&eq);
+                cdp.addTrustedStep(
+                    &eqslv,
+                    TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                    &[],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            }
             vars.push(lit.clone());
             subs.push(c);
             args.remove(i);
@@ -454,7 +590,7 @@ impl QuantifiersRewriter {
         }
         if lit.getKind() == Kind::EQUAL && pol {
             let mut var = Node::null();
-            let slv = self.getVarElimEq(lit, args, &mut var);
+            let slv = self.getVarElimEq(lit, args, &mut var, cdp);
             if !slv.isNull() && Self::isSafeSubsTerm(body, &slv) {
                 Assert!(!var.isNull());
                 Assert!(!expr::hasSubterm(&slv, &var, None));
@@ -475,8 +611,9 @@ impl QuantifiersRewriter {
         vars: &mut Vec<Node>,
         subs: &mut Vec<Node>,
         lits: &mut Vec<Node>,
+        cdp: Option<&CDProof>,
     ) -> bool {
-        self.getVarElimInternal(body, body, false, args, vars, subs, lits)
+        self.getVarElimInternal(body, body, false, args, vars, subs, lits, cdp)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -489,6 +626,7 @@ impl QuantifiersRewriter {
         vars: &mut Vec<Node>,
         subs: &mut Vec<Node>,
         lits: &mut Vec<Node>,
+        cdp: Option<&CDProof>,
     ) -> bool {
         let mut n = n.clone();
         while n.getKind() == Kind::NOT {
@@ -498,13 +636,14 @@ impl QuantifiersRewriter {
         let nk = n.getKind();
         if (nk == Kind::AND && pol) || (nk == Kind::OR && !pol) {
             for cn in &n {
-                if self.getVarElimInternal(body, &Node::from(cn), pol, args, vars, subs, lits) {
+                if self.getVarElimInternal(body, &Node::from(cn), pol, args, vars, subs, lits, cdp)
+                {
                     return true;
                 }
             }
             return false;
         }
-        if self.getVarElimLit(body, &n, pol, args, vars, subs) {
+        if self.getVarElimLit(body, &n, pol, args, vars, subs, cdp) {
             lits.push(if pol { n } else { n.notNode() });
             return true;
         }
@@ -520,6 +659,7 @@ impl QuantifiersRewriter {
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            None,
         )
     }
 
@@ -623,7 +763,7 @@ impl QuantifiersRewriter {
         let mut vars = Vec::new();
         let mut subs = Vec::new();
         if self.d_opts.borrow().quantifiers().varElimQuant {
-            self.getVarElim(body, args, &mut vars, &mut subs, &mut Vec::new());
+            self.getVarElim(body, args, &mut vars, &mut subs, &mut Vec::new(), None);
         }
         if vars.is_empty() && self.d_opts.borrow().quantifiers().varIneqElimQuant {
             let vibBody = self.getVarElimIneq(body, args, qa);
@@ -968,12 +1108,12 @@ impl QuantifiersRewriter {
             && !(qa.d_hasPattern && opts.quantifiers().userPatternsQuant == UserPatMode::STRICT)
     }
 
-    pub fn computeRewriteBody(&self, n: &Node) -> Node {
+    pub fn computeRewriteBody(&self, n: &Node, pg: Option<&TConvProofGenerator>) -> Node {
         Assert!(n.getKind() == Kind::FORALL);
         let mut qa = QAttributes::new();
         QuantAttributes::computeQuantAttributes(n, &mut qa);
         let args: Vec<Node> = n[0].begin().map(Node::from).collect();
-        let body = self.computeProcessTerms(n, &args, &Node::from(&n[1]), &qa);
+        let body = self.computeProcessTerms(n, &args, &Node::from(&n[1]), &qa, pg);
         if body == n[1] {
             return n.clone();
         }
@@ -1037,7 +1177,7 @@ impl QuantifiersRewriter {
                 n = TheoryBoolRewriter::computeNnfNorm(self.nodeManager(), &n, None)
             }
             COMPUTE_AGGRESSIVE_MINISCOPING => return self.computeAggressiveMiniscoping(&args, &n),
-            COMPUTE_PROCESS_TERMS => n = self.computeProcessTerms(f, &args, &n, qa),
+            COMPUTE_PROCESS_TERMS => n = self.computeProcessTerms(f, &args, &n, qa, None),
             COMPUTE_COND_SPLIT => n = self.computeCondSplit(&n, &args, qa),
             COMPUTE_PRENEX => {
                 let mut argsSet = Vec::new();
@@ -1245,7 +1385,14 @@ impl TheoryRewriter for QuantifiersRewriter {
                 let mut subs = Vec::new();
                 let mut body = Node::from(&n[1]);
                 if id == ProofRewriteRule::MACRO_QUANT_VAR_ELIM_EQ {
-                    self.getVarElim(&body, &mut args, &mut vars, &mut subs, &mut Vec::new());
+                    self.getVarElim(
+                        &body,
+                        &mut args,
+                        &mut vars,
+                        &mut subs,
+                        &mut Vec::new(),
+                        None,
+                    );
                 } else if id == ProofRewriteRule::QUANT_VAR_ELIM_EQ {
                     if args.len() != 1 {
                         return Node::null();
@@ -1290,7 +1437,7 @@ impl TheoryRewriter for QuantifiersRewriter {
                 }
             }
             ProofRewriteRule::MACRO_QUANT_REWRITE_BODY if n.getKind() == Kind::FORALL => {
-                let nr = self.computeRewriteBody(n);
+                let nr = self.computeRewriteBody(n, None);
                 if nr != *n {
                     return nr;
                 }

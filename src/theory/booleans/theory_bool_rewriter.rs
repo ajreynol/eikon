@@ -1,9 +1,8 @@
 //! Port of src/theory/booleans/theory_bool_rewriter.{h,cpp}.
 //!
 //! Ported: ordinary pre/post rewriting, NNF normalization (with its optional
-//! conversion proof generator) and the independent Boolean named rules and
-//! safe equality inversion. Not yet ported: the proof that getBvInvertSolve
-//! adds to its optional CDProof.
+//! conversion proof generator), the independent Boolean named rules and
+//! safe equality inversion (with its optional proof).
 //! Trace output is omitted, as in the safe build.
 
 use std::collections::BTreeMap;
@@ -14,11 +13,13 @@ use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::node_value::NodeValue;
 use crate::proof::conv_proof_generator::TConvProofGenerator;
+use crate::proof::proof::CDProof;
+use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::trust_id::TrustId;
 use crate::theory::quantifiers::bv_inverter::BvInverter;
 use crate::theory::theory_rewriter::*;
 use crate::util::hash::{HashMap, HashSet};
-use crate::{Assert, Kind, ProofRewriteRule, attribute};
+use crate::{Assert, Kind, ProofRewriteRule, ProofRule, attribute};
 
 struct NnfAttributeId;
 attribute!(NnfAttribute = Attribute<NnfAttributeId, Node>);
@@ -270,18 +271,31 @@ impl TheoryBoolRewriter {
         visited[&TNode::from(n)].clone()
     }
 
-    /// Equality inversion without witness terms. Safe callers exclude CONCAT
-    /// to retain equivalence of the source and solved equalities. The optional
-    /// CDProof reconstruction is not yet ported.
+    /// Get BV invert solve. This is used for solving equalities of the form
+    /// t1 = t2 to the form x = r for x, where x = r is equivalent to t1 = t2.
+    ///
+    /// @param nm Pointer to node manager.
+    /// @param lit The node to rewrite.
+    /// @param var The variable to solve for.
+    /// @param disallowedKinds The set of kinds we are not allowed to traverse on
+    /// the path to var.
+    /// @param cdp If provided, we add a proof of (= lit ret) to cdp, where ret is
+    /// the equality returned by this method.
+    /// @return The right hand side r corresponding to the solved form for var in
+    /// lit, or null if we fail.
     pub fn getBvInvertSolve(
-        _nm: &NodeManager,
+        nm: &NodeManager,
         lit: &Node,
         var: &Node,
         disallowedKinds: &mut HashSet<Kind>,
+        cdp: Option<&CDProof>,
     ) -> Node {
         let mut binv = BvInverter::new();
+        // solve for the variable on this path using the inverter
         let mut path = Vec::new();
         let mut slit = binv.getPathToPv(lit, var, &mut path);
+        // check if the path had a kind that does not preserve equivalence of the
+        // overall literal
         if !disallowedKinds.is_empty() {
             let mut curr = lit.clone();
             for i in 0..path.len() {
@@ -296,7 +310,94 @@ impl TheoryBoolRewriter {
         if slit.isNull() {
             return Node::null();
         }
-        binv.solveBvLit(var, lit, &mut path)
+        let mut ts: Vec<Node> = Vec::new();
+        if cdp.is_some() {
+            let mut curr = lit.clone();
+            for i in 0..path.len() {
+                curr = Node::from(&curr[path[path.len() - i - 1] as usize]);
+                ts.push(curr.clone());
+            }
+            Assert!(ts.last() == Some(var));
+            ts.pop();
+            ts.reverse();
+        }
+        let ret = binv.solveBvLit(var, lit, &mut path);
+        if let Some(cdp) = cdp {
+            let slvEq = var.eqNode(&ret);
+            let mut curr = slvEq.clone();
+            // Each of the steps below can either be handled by BV_POLY_NORM_EQ,
+            // or the RARE rules bv-eq-xor-solve or bv-eq-not-solve.
+            let mut transEq: Vec<Node> = Vec::new();
+            for t in &ts {
+                // The right hand side of curr is the inversion term that solveBvLit
+                // constructed for the operator of t. For most operators (NOT, NEG,
+                // ADD->SUB, XOR) the previously solved term is the first child of this
+                // inversion term. For multiplication by an odd constant, however,
+                // solveBvLit builds (bvmul inv t), so the previously solved term
+                // is the second child.
+                let innerIndex = if t.getKind() == Kind::BITVECTOR_MULT {
+                    1
+                } else {
+                    0
+                };
+                let next = t.eqNode(&curr[1][innerIndex]);
+                let mut eqc = next.eqNode(&curr);
+                if t.getKind() == Kind::BITVECTOR_XOR && curr[0] != t[0] {
+                    // flip to match the expected pattern of RARE rule bv-eq-xor-solve.
+                    let tf = nm.mkNode(Kind::BITVECTOR_XOR, (t[1].clone(), t[0].clone()));
+                    let nextf = tf.eqNode(&curr[1][0]);
+                    let eqcf = nextf.eqNode(&curr);
+                    transEq.push(eqcf.clone());
+                    cdp.addTrustedStep(
+                        &eqcf,
+                        TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                        &[],
+                        &[],
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                    eqc = next.eqNode(&nextf);
+                }
+                transEq.push(eqc.clone());
+                cdp.addTrustedStep(
+                    &eqc,
+                    TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                    &[],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                curr = next;
+            }
+            if curr != *lit {
+                // likely symmetry
+                let eqc = lit.eqNode(&curr);
+                transEq.push(eqc.clone());
+                cdp.addTrustedStep(
+                    &eqc,
+                    TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                    &[],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            }
+            let eqf = lit.eqNode(&slvEq);
+            if transEq.len() > 1 {
+                transEq.reverse();
+                cdp.addStep(
+                    &eqf,
+                    ProofRule::TRANS,
+                    &transEq,
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            } else {
+                Assert!(transEq[0] == eqf);
+            }
+        }
+        ret
     }
 
     fn flattenNode(&self, n: &TNode, trivialNode: &TNode, skipNode: &TNode) -> RewriteResponse {
@@ -448,6 +549,7 @@ impl TheoryRewriter for TheoryBoolRewriter {
                     &Node::from(&n[0]),
                     &v,
                     &mut disallowedKinds,
+                    None,
                 );
                 if slv == n[1][1] {
                     return self.nodeManager().mkConst(&true);

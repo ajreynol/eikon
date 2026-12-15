@@ -11,7 +11,7 @@ use eikon::{
 fn solve(nm: &NodeManager, lit: &Node, v: &Node) -> Node {
     let mut disallowed = HashSet::default();
     disallowed.insert(Kind::BITVECTOR_CONCAT);
-    TheoryBoolRewriter::getBvInvertSolve(nm, lit, v, &mut disallowed)
+    TheoryBoolRewriter::getBvInvertSolve(nm, lit, v, &mut disallowed, None)
 }
 
 #[test]

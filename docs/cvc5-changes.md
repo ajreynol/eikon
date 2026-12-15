@@ -2074,6 +2074,11 @@ eikon leaves these out of its parser.
   ([theory/strings/macro_rewrite_elaborator.cpp:1677-1701](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1677-L1701)).
   Suggested change: delete them, with their declarations. eikon leaves
   them out of `rewriter/basic_rewrite_rcons`.
+- The local `obvs` of
+  `BasicRewriteRCons::ensureProofMacroQuantPartitionConnectedFv`
+  ([basic_rewrite_rcons.cpp:883](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L883)):
+  the set of the quantified formula's variables is built and never read.
+  Suggested change: delete it. eikon leaves it out.
 - In the theory of arrays, members that are set and never read, or never
   used at all. `TheoryArrays::d_literalsToPropagate` and
   `d_literalsToPropagateIndex`
@@ -3416,6 +3421,42 @@ new child finds that same representative and inserts a self-edge.
 Keep the existing child when the representative is the node being finalized.
 eikon uses this guard. `--proof-database` compares the repaired replacement
 under eager checking.
+
+## A symmetry step is its own premise
+
+In the case of several variables, `ensureProofMacroQuantVarElimIneq` proves
+`(= HY H')` by `QUANT_MERGE_PRENEX` and then wants the symmetric equality
+`(= H' HY)`. It reassigns `equiv` before it adds the `SYMM` step, so the
+step names its own conclusion as its premise:
+
+```cpp
+equiv = bcLhs.eqNode(bcLhsm);
+cdp->addTheoryRewriteStep(equiv, ProofRewriteRule::QUANT_MERGE_PRENEX);
+equiv = bcLhsm.eqNode(bcLhs);
+cdp->addStep(equiv, ProofRule::SYMM, {equiv}, {});
+```
+
+[basic_rewrite_rcons.cpp:1284-1288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L1284-L1288)
+
+No input shows it at the pin. A `CDProof` adds symmetry by default
+([proof.h:148](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof.h#L148)),
+so `addStep` first finds `(= H' HY)` as the symmetric form of the rewrite
+step. That proof is not an assumption, so `addStep` adds nothing
+([proof.cpp:141-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof.cpp#L141-L149)).
+Without automatic symmetry, the conclusion would rest on an assumption of
+itself.
+
+**Suggested change**
+
+Keep the rewrite step's equality for the premise, as in
+`ensureProofMacroQuantVarElimEq`:
+
+```cpp
+Node equivs = bcLhsm.eqNode(bcLhs);
+cdp->addStep(equivs, ProofRule::SYMM, {equiv}, {});
+```
+
+eikon does this. Its proofs are the same, since the step is never added.
 
 ## CNF conversion can look up an unmapped nested negation
 
