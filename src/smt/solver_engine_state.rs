@@ -4,8 +4,10 @@
 //!
 //! eikon: `notifyFullyInited`, which cvc5 declares and never defines or
 //! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
-//! The status solver, which cvc5's state points to without owning, is a
-//! `Weak`. The members that change are in `Cell`s and `RefCell`s, so that
+//! `notifyQuantElim` (eikon only) counts a `get-qe` query as a query, which
+//! cvc5 does not (docs/cvc5-changes.md, "A get-qe query stays asserted
+//! without `--incremental`"). The status solver, which cvc5's state points
+//! to without owning, is a `Weak`. The members that change are in `Cell`s and `RefCell`s, so that
 //! the methods take `&self`.
 
 use std::cell::{Cell, RefCell};
@@ -184,6 +186,14 @@ impl SolverEngineState {
         }
         // store the status solver
         *self.d_statusSolver.borrow_mut() = solver.map(Rc::downgrade);
+    }
+
+    /// eikon: notify that a quantifier elimination query was made, which
+    /// counts as a query as check-sat does, but changes neither the status
+    /// nor the mode. cvc5 does not count it (docs/cvc5-changes.md, "A get-qe
+    /// query stays asserted without `--incremental`").
+    pub fn notifyQuantElim(&self) {
+        self.d_queryMade.set(true);
     }
 
     /// Notify that the result of the last check-synth or check-synth-next was

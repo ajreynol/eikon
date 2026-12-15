@@ -7351,6 +7351,17 @@ impl Solver {
     /// Do quantifier elimination.
     pub fn getQuantifierElimination(&self, q: &Term) -> Term {
         CVC5_API_TRY_CATCH!({
+            // eikon: cvc5 does not check this, and a query made here stays
+            // asserted (docs/cvc5-changes.md, "A get-qe query stays asserted
+            // without `--incremental`").
+            CVC5_API_CHECK!(
+                !self.slv().isQueryMade()
+                    || self.slv().getOptions().borrow().base().incrementalSolving,
+                "cannot make multiple queries unless incremental solving is enabled ",
+                "(try --",
+                internal::options::base::longName::incrementalSolving,
+                ")"
+            );
             CVC5_API_SOLVER_CHECK_TERM!(self, q);
             self.ensureWellFormedTerm(q);
             Term::new(
@@ -7364,6 +7375,17 @@ impl Solver {
     /// computing the result of a quantifier elimination.
     pub fn getQuantifierEliminationDisjunct(&self, q: &Term) -> Term {
         CVC5_API_TRY_CATCH!({
+            // eikon: cvc5 does not check this, and a query made here stays
+            // asserted (docs/cvc5-changes.md, "A get-qe query stays asserted
+            // without `--incremental`").
+            CVC5_API_CHECK!(
+                !self.slv().isQueryMade()
+                    || self.slv().getOptions().borrow().base().incrementalSolving,
+                "cannot make multiple queries unless incremental solving is enabled ",
+                "(try --",
+                internal::options::base::longName::incrementalSolving,
+                ")"
+            );
             CVC5_API_SOLVER_CHECK_TERM!(self, q);
             self.ensureWellFormedTerm(q);
             Term::new(

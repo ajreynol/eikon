@@ -52,10 +52,9 @@
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead:
 //! printing a proof in the formats other than CPC (the printers of
 //! src/smt/proof_manager.rs); the theory engine's difficulty map; the model
-//! core builder (`--model-cores`); the SyGuS, find-synth, abduction,
-//! interpolation and quantifier elimination solvers; the timeout core
-//! manager; the model blocker; and the difficulty map. `addPlugin` waits for
-//! the plugins of `Env`, and the
+//! core builder (`--model-cores`); the SyGuS, find-synth, abduction and
+//! interpolation solvers; the timeout core manager; the model blocker; and
+//! the difficulty map. `addPlugin` waits for the plugins of `Env`, and the
 //! methods that ask the quantifiers engine (`getAvailableQuantifiersEngine`,
 //! `printInstantiations`, `getInstantiationTermVectors`,
 //! `getInstantiatedQuantifiedFormulas`, `getRelevantQuantTermVectors`) wait
@@ -99,6 +98,7 @@ use crate::smt::listeners::ResourceOutListener;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::smt::model::Model;
 use crate::smt::proof_manager::{PfManager, ProofScopeMode};
+use crate::smt::quant_elim_solver::QuantElimSolver;
 use crate::smt::set_defaults::SetDefaults;
 use crate::smt::smt_driver::{SmtDriver, SmtDriverSingleCall};
 use crate::smt::smt_mode::SmtMode;
@@ -156,6 +156,8 @@ pub struct SolverEngine {
     /// information from refutations; made by finishInit with the proof
     /// manager.
     d_ucManager: RefCell<Option<Rc<UnsatCoreManager>>>,
+    /// The solver for quantifier elimination queries
+    d_quantElimSolver: QuantElimSolver,
     /// The SMT solver driver, which makes calls to the SMT solver; set by
     /// finishInit.
     d_smtDriver: RefCell<Option<Rc<dyn SmtDriver>>>,
@@ -224,11 +226,13 @@ impl SolverEngine {
             let d_expDef = ExpandDefs::new(&d_env);
             // make the context manager
             let d_ctxManager = Rc::new(ContextManager::new(&d_env, &d_state));
-            // eikon: the SyGuS solver and the quantifier elimination solver
-            // are not yet ported
+            // eikon: the SyGuS solver is not yet ported
+            // make the quantifier elimination solver
+            let d_quantElimSolver = QuantElimSolver::new(&d_env, &d_smtSolver, &d_ctxManager);
             SolverEngine {
                 d_pfManager: RefCell::new(None),
                 d_ucManager: RefCell::new(None),
+                d_quantElimSolver,
                 d_smtDriver: RefCell::new(None),
                 d_smtSolver,
                 d_stats,
@@ -1943,13 +1947,19 @@ impl SolverEngine {
     }
 
     /// Do quantifier elimination.
-    pub fn getQuantifierElimination(&self, _q: &Node, _doFull: bool) -> Node {
+    pub fn getQuantifierElimination(&self, q: &Node, doFull: bool) -> Node {
         Assert!(self.d_state.getStatusSolver().is_none());
         let _call = ResourceLimitedCall::new(self);
-        Unimplemented!(
-            "SolverEngine::getQuantifierElimination: the quantifier elimination solver is not \
-             yet ported"
-        )
+        let ret = self.d_quantElimSolver.getQuantifierElimination(
+            q,
+            doFull,
+            self.d_isInternalSubsolver.get(),
+        );
+        // eikon: cvc5 does not count this query, whose negated formula stays
+        // asserted unless solving is incremental (docs/cvc5-changes.md, "A
+        // get-qe query stays asserted without `--incremental`").
+        self.d_state.notifyQuantElim();
+        ret
     }
 
     /// This method asks this SMT engine to find an interpolant with respect to

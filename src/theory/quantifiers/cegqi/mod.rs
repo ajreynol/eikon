@@ -7,4 +7,5 @@ pub mod ceg_instantiator;
 pub mod ceg_utils;
 pub mod inst_strategy_cegqi;
 pub mod instantiator;
+pub mod nested_qe;
 pub mod vts_term_cache;

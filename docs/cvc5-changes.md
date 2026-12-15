@@ -4678,3 +4678,128 @@ makes the same 367 instances in the same rounds as the safe build. So
 keeping only the rarest symbols' triggers loses the instances that this
 input needs, and a maintainer may prefer to remove the option, or to
 change the regression, rather than make it take effect.
+
+## A failed nested quantifier elimination negates the formula
+
+`get-qe` first eliminates the quantified formulas nested in its argument,
+with `NestedQe::doNestedQe`, which gives each innermost one to
+`NestedQe::doQe`. `doQe` turns `(forall x B)` into `(exists x (not B))` and
+asks a subsolver to eliminate that. When the subsolver fails, its answer
+still has a bound variable, and `doQe` returns the formula it made,
+`(exists x (not B))`, instead of its argument. `doNestedQe` takes an answer
+equal to its argument for a failure, so it takes this one for a success and
+puts `(exists x (not B))` in place of `(forall x B)`: the nested formula is
+replaced by its negation.
+[`doNestedQe`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/nested_qe.cpp#L70-L132) · [`doQe`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/nested_qe.cpp#L134-L155)
+
+The subsolver copies the options, so a per-query limit makes it fail:
+
+```
+(set-logic UFLIA)
+(declare-fun P (Int) Bool)
+(get-qe (exists ((x Int)) (forall ((y Int)) (or (P y) (> y x)))))
+```
+
+`cvc5 --rlimit-per=2000` (or `--tlimit-per=500`) prints
+
+```
+(exists ((x Int)) (not (forall ((y Int)) (or (P y) (not (>= (+ x (* (- 1) y)) 0))))))
+```
+
+The input says that `P` holds of every `y` up to some `x`; the answer says
+that `P` fails for some `y`. Where `P` holds everywhere, the input is true
+and the answer false, but a `get-qe` answer must be equivalent to its
+argument (here, with no assertions, outright). The outer query runs out of
+resources too, and cvc5 then returns its argument after the nested
+elimination, as on any failure. Without a limit, cvc5 does not answer within
+20 seconds.
+
+The failure that `doNestedQe` does recognize (line 108), when a nested
+formula's own nested elimination failed, returns `q` (line 113). For an
+existential input, `q` is by then the universal formula with the negated
+body (lines 74-78), so it negates the input in the same way. No input
+reaches it today, since `doQe` never returns its argument; the first change
+below makes it reachable.
+
+**Suggested change**
+
+In `doQe`, return the argument on failure (keep it before line 138
+reassigns `q`); in `doNestedQe`, return `qOrig` on failure. eikon does both
+(`theory/quantifiers/cegqi/nested_qe`), and on the input above, with
+`--rlimit-per=2000`, prints the input, rewritten:
+
+```
+(exists ((x Int)) (forall ((y Int)) (or (P y) (not (>= (+ x (* (- 1) y)) 0)))))
+```
+
+## A get-qe query stays asserted without `--incremental`
+
+`get-qe` and `get-qe-disjunct` check their query, the negated quantified
+formula tagged for elimination, as the assumption of a single call to the
+engine's own SMT solver. The context is pushed around assumptions only with
+`--incremental`; without it, an assumption is asserted for good. A
+`check-sat` or `check-sat-assuming` cannot be followed by another query
+without `--incremental`, so this does not matter for them, but `get-qe`
+neither checks that no query was made nor counts as one. Its query stays
+asserted for every later command.
+[Query](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/quant_elim_solver.cpp#L106-L108) · [`notifyCheckSat`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L51-L68) · [`internalPush`, `internalPop`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L142-L167) · [`Solver::checkSat`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L6970-L7013) · [`Solver::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7896-L7916) · [`SolverEngine::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2200-L2206)
+
+```
+(set-logic LIA)
+(declare-fun a () Int)
+(get-qe (exists ((x Int)) (and (> x a) (< x 10))))
+(assert (< a 0))
+(check-sat)
+```
+
+The safe build prints, with and without `--check-proofs`,
+
+```
+(not (>= a 9))
+unsat
+```
+
+`a = -1` satisfies the one assertion. The query left
+`(forall ((x Int)) (not (and (> x a) (< x 10))))`, that is `a >= 9`,
+asserted, and the proof is checked against the assertions, that one
+included. A second `get-qe` is answered under the first's query:
+
+```
+(get-qe (exists ((x Int)) (and (> x a) (< x 10))))
+(get-qe (exists ((y Int)) (and (> y 7) (< y a))))
+```
+
+prints `(not (>= a 9))` and `true`, where the second alone gives
+`(>= a 9)`, as it does after the first with `-i`. So do closed formulas:
+
+```
+(set-logic LIA)
+(get-qe (exists ((x Int)) (> x x)))
+(get-qe (exists ((x Int)) (= x x)))
+```
+
+prints `false` twice. And a `get-qe` after `(check-sat-assuming ((< a 0)))`
+is answered under that assumption: the first `get-qe` above then gives
+`true`.
+
+**Suggested change**
+
+Count `get-qe` as a query: give `Solver::getQuantifierElimination` and
+`Solver::getQuantifierEliminationDisjunct` the check of `Solver::checkSat`
+("cannot make multiple queries unless incremental solving is enabled"), and
+have `SolverEngine::getQuantifierElimination` record that a query was made
+(`SolverEngineState::d_queryMade`) once its query has run, without changing
+the mode or the status. This also refuses a `get-qe` after a `check-sat`,
+which leaves nothing asserted and is answered right today. cvc5's unit tests
+`getQuantifierElimination` and `getQuantifierEliminationDisjunct` already
+expect that call to throw, though it throws there because the formula
+belongs to another term manager
+([api_solver_black.cpp:1672-1721](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/unit/api/cpp/api_solver_black.cpp#L1672-L1721)).
+regress0/quantifiers/qe-closed-str-re.smt2, which makes two `get-qe`
+queries without `--incremental`, would need the option. The other way is to
+give each query to a subsolver with the assertions, as `NestedQe::doQe`
+does, which allows any number of `get-qe` at the cost of a solver per
+query. eikon makes the suggested change (`Solver::getQuantifierElimination`
+in `api/cpp/cvc5`, `SolverEngineState::notifyQuantElim`), and at the second
+query of each input above prints
+`(error "cannot make multiple queries unless incremental solving is enabled (try --incremental)")`.

@@ -654,6 +654,20 @@ how the comparisons treat them:
   answers `unsat` after 59 seconds, where cvc5 answers in 0.1 second
   (with the change undone, eikon makes cvc5's instances), and
   compare-regress expects the difference.
+- When the elimination of a quantified formula nested in a `get-qe`
+  argument fails, eikon leaves the formula in place, where cvc5 puts its
+  negation there ("A failed nested quantifier elimination negates the
+  formula"). It takes a nested query that fails, as under a per-query
+  limit; no regression shows it.
+- `get-qe` and `get-qe-disjunct` count as queries: without
+  `--incremental`, eikon refuses them after a query and refuses any query
+  after them, as it refuses a second `check-sat`, where cvc5 answers, under
+  the formula that the earlier query left asserted ("A get-qe query stays
+  asserted without `--incremental`"). Of cvc5's regressions,
+  regress0/quantifiers/qe-closed-str-re.smt2 makes two `get-qe` queries
+  without the option; cvc5's answers there are right, as its first query
+  leaves a satisfiable formula, and compare-regress expects the difference
+  (the regression stops at strings for now).
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -2043,6 +2057,19 @@ with `2` in the input, under another symbol, both agree. Up to that point
 both spend the same resources, rewrite steps included, so cvc5 creates
 `2` in code that does not rewrite; finding which needs a traced build of
 the reference.
+With quantifier elimination (2026-12-15: `smt/quant_elim_solver` and
+`NestedQe`'s static methods in `theory/quantifiers/cegqi/nested_qe`), of
+the 16 regressions of regress0 to regress3 that call `get-qe`, 10 give
+cvc5's answers, with proofs checked as without them, and 6 stop, at
+strings 4 and at the SyGuS term database 2; regress0/quantifiers is
+unchanged (104 the same, none differs). On 15 inputs written for it
+(closed formulas, `get-qe-disjunct`, assertions, `Int` with `Real`,
+nested quantifiers two and three deep, uninterpreted functions), run with
+`-i` as 9 of them make several queries, eikon prints cvc5's answers, with
+proofs checked as without them; without `-i` it refuses their second
+query, and a nested elimination that fails differs (both above, "What
+must match"). Inputs in nonlinear integer arithmetic stop at the SyGuS
+term database.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -3416,6 +3443,16 @@ Open:
   `unsat` can be built only from pathos's `correct`, or, when proof
   checking is off, from a solver whose options say so, which keeps the
   argument inside one module;
+- `get-qe` and `get-qe-disjunct` answer `true` or `false` when their
+  query, a single call to the engine's SMT solver, is `unsat`, and build
+  other answers from the instances of a `sat` or `unknown` query; cvc5
+  checks the proof of neither, also with `--check-proofs`, as the query
+  does not go through `SolverEngine::checkSatInternal`. eikon follows it,
+  so such an `unsat` does not reach pathos, and the subsolvers of nested
+  elimination check no proofs either, as cvc5's do not
+  (`SetDefaults::disableChecking`). Whether eikon should check the proof
+  of the query's refutation (from the assertions and the negated formula)
+  is for the maintainer to decide;
 - CPC compatibility across safe mode (the pin is settled: "The reference",
   above). A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5

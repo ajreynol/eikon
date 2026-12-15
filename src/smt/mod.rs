@@ -20,6 +20,7 @@ pub mod proof_final_callback;
 pub mod proof_manager;
 pub mod proof_post_processor;
 pub mod proof_post_processor_dsl;
+pub mod quant_elim_solver;
 pub mod set_defaults;
 pub mod smt_driver;
 pub mod smt_mode;

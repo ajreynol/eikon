@@ -67,6 +67,10 @@ EXPECTED = {
         "--relevant-triggers takes effect in eikon, where cvc5 counts no "
         "symbols; eikon takes about a minute (cvc5-changes.md, "
         "\"`--relevant-triggers` has no effect\")",
+    "regress0/quantifiers/qe-closed-str-re.smt2":
+        "a second get-qe without --incremental is refused, as a second "
+        "check-sat is (cvc5-changes.md, \"A get-qe query stays asserted "
+        "without `--incremental`\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "
