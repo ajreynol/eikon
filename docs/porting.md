@@ -740,8 +740,13 @@ Open: whether the output of other commands (`get-info`, `get-unsat-core`,
   and one of the few regressions on which eikon is meant to differ, each
   listed in the script with the paragraph that says why; any other
   difference fails the check. Standard error is not compared (it holds
-  statistics and timings). Until proofs are checked by pathos and CaDiCaL is
-  ported, these are the only whole runs compared.
+  statistics and timings). With `--check-proofs`, both run with proofs
+  checked instead (`--check-proofs --sat-solver=minisat`): eikon as it runs
+  by default, answering `unsat` only when pathos accepts its proof ("The rule
+  for `unsat`"), and cvc5 with its own check. A proof with a term the
+  adapter to pathos does not yet take counts as unported; any other refusal
+  of a proof is a difference. The daily plan runs regress0 both ways. Until
+  CaDiCaL is ported, these are the only whole runs compared.
 
 Below whole runs, the components are compared one by one:
 
@@ -1921,8 +1926,8 @@ malachite leaves out its AVX2 kernels (8 of the 17 lines), but it then
 multiplies large numbers about 45 times more slowly (pathos measured it),
 and `wide` and `safe_arch` stay. Replacing malachite in eikon alone, which
 `util/integer` and `util/rational` would allow, gains nothing if eikon links
-pathos, whose numbers are malachite's (how pathos is called is still open:
-"The rule for `unsat`", below). A change of the version of any of the twelve
+pathos, whose numbers are malachite's (pathos is called in-process: "The
+rule for `unsat`", below). A change of the version of any of the twelve
 crates is made with the maintainer, and with pathos's.
 
 Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
@@ -2899,29 +2904,74 @@ safe mode allows. eikon changes only its default: SetDefaults sets it when
 the user has not, before safe mode's options are set (a comment there names
 this section).
 
-The intended integration is a direct, in-process call to pathos's structured
-Rust checker API: eikon adapts its proof DAG to CPC terms, assumptions and
-commands and calls `Store::check_proof`. CPC text remains an export format and
-a way to cross-check that adapter against pathos's existing front end; the
-normal checking path need not print and reparse a proof. The adapter, including
+**eikon calls pathos's checker in-process, through its own adapter, not
+through text** (decided by the maintainer, 2026-12-14). eikon adapts its
+proof DAG to CPC terms, assumptions and commands and calls
+`Store::check_proof`, the structured API that pathos's compiled checker has
+now; pathos may later offer a better API, and eikon does not wait for it.
+CPC text remains an export format and a way to cross-check the adapter
+against pathos's front end; the checking path does not print and reparse a
+proof. **Only pathos's `correct` gives `unsat`, and any other outcome is an
+error** (decided by the maintainer, 2026-12-14): `incorrect`,
+`incomplete`, a proof the adapter cannot represent, or a checker error
+ends the check with an error, whose wording need not match cvc5's (which
+fails with an internal error). The adapter, including
 the connection from active input assertions to proof assumptions, is trusted
 and must be tested.
 
-**Next milestone (2026-12-13).** Build the smallest adapter that can pass a
-Boolean or equality proof DAG to `Store::check_proof`. Exercise it with a valid
-refutation whose assumptions come from the active input and a case in which
-one input assertion changes so the same proof cannot authorize `unsat`.
-Cross-check the accepted proof through Pathos's CPC text reader, then use the
-same verdict gate for the first solver case.
+**The adapter is a print channel of the CPC printer**
+([src/proof/eo/eo_pathos_channel.rs](../src/proof/eo/eo_pathos_channel.rs),
+eikon only). cvc5's `EoPrinter` prints a proof through an
+`EoPrintChannel`, which is told each assumption and each step with its rule,
+premises, arguments and conclusion; `EoPathosChannel` is a third channel
+beside cvc5's two, which builds terms of the checker's store where
+`EoPrintChannelOut` writes text. So the checker is given the proof that
+`get-proof` prints, from the same traversal, letification aside: the
+assumptions, `assume-push`, `step` and `step-pop` commands, with premises as
+indices into the checker's state, and a `check_proven` for each printed
+conclusion (pathos's own adapter, `crates/pathos/src/adapter.rs`, gives
+commands the same way). eikon changes cvc5's printer in one place: it drives
+any channel, printing declarations and the let list only on one that has a
+text stream (`EoPrintChannel::getTextStream`, eikon only). What the adapter
+decides, and what is trusted, is how a converted term becomes a term of the
+store: each term becomes what pathos's front end makes of its printed text,
+read against the CPC signature. The file's header lists the rules (symbols
+of the input numbered one to one, curried applications, the attributes of
+`and`, `or` and `distinct`, Ethos's lists, `@var`, skolems by their
+definition, `@const`). A term outside that fragment is refused, so the
+fragment grows with the port, an operator at a time, each with what the
+signature says of it.
 
-**Status (2026-12-14).** `SolverEngine::checkProof` now does what cvc5's
-does with `--check-proofs`: the proof manager (src/smt/proof_manager.rs)
-connects the SAT proof to the input assertions, postprocesses it at
-`dsl-rewrite` granularity, closes it with a scope, and runs the final
-callback, which with safe mode's `check-proofs-complete` fails on any step
-that CPC cannot print. It then stops at the pathos gate, which is not yet
-connected. On cvc5's regress0 run without their options and with MiniSat,
-54 `unsat` answers reach the gate and none fails before it.
+**The gate** is `checkRefutation` in that file, which
+`PfManager::checkWithPathos` (eikon only) calls from
+`SolverEngine::checkProof` after cvc5's own check, on the proof that
+`connectProofToAssertions` closes with a scope over the input
+(`ProofScopeMode::UNIFIED`). It checks that the proof is a scope over a
+refutation, that each assumption of the scope is an input assertion
+(`PfManager::getAssertions`, which the scope is built from), and that pathos
+answers `correct`; otherwise `checkProof` raises an internal error with the
+reason. cvc5 discards that scoped proof and checks only its own
+(solver_engine.cpp:1721-1758, linked above).
+
+**The adapter's limits and build are pathos's binary's** (decided by Claude,
+2026-12-14, so that a proof pathos's binary accepts is accepted here): the
+store limits neither terms nor calls, and nests calls as deep as the
+checker's default, which its stack is sized for; caching is on. The checker
+crate is built with overflow checks (Cargo.toml) and the adapter does not
+compile on a platform below 64 bits, the two conditions of pathos's theorem
+(pathos's docs/trust.md).
+
+**Status (2026-12-14).** eikon answers `unsat` through pathos. On cvc5's
+regress0 run without their options and with MiniSat, in eikon's default
+mode (proofs checked), 54 `unsat` answers reach the gate; pathos answers
+`correct` on each through the adapter, and 53 runs print what cvc5 prints
+(the 54th stops later, at the unported unsat-core manager). The smoke test
+[test/pathos](../test/pathos/main.rs), run by
+[scripts/check-pathos](../scripts/check-pathos), checks a refutation of
+Boolean symbols through the gate, refuses it once an assumption is no longer
+in the input, has pathos answer `incorrect` on a proof that eikon did not
+check, and gives the accepted proof's text to the pathos binary, which also
+answers `correct`.
 
 The CPC printer (src/proof/eo) is ported, so `get-proof` and
 `--dump-proofs` print CPC, and `-o rare-db` prints the RARE database. The
@@ -2932,16 +2982,17 @@ declarations come in another order, and in one a lemma's conjuncts do. The
 pathos binary at the pin answers `correct` on each of eikon's 54 proofs, as
 on cvc5's.
 
-Open, each to be settled before eikon first answers `unsat`:
+Open:
 
-- the supported structured API and its resource/error handling, and the build
-  conditions required by pathos's theorem (including overflow checking);
+- a comparison of the adapter with pathos's front end, term for term: the
+  terms the adapter builds for a proof against those pathos's adapter builds
+  from its text. pathos's adapter is in its binary crate, with no library
+  target, so eikon cannot call it; until pathos offers one, the two are
+  compared by verdict only (both `correct` on the 54 regress0 proofs);
 - how "no other path" is checked. One cheap way is a result type whose
   `unsat` can be built only from pathos's `correct`, or, when proof
   checking is off, from a solver whose options say so, which keeps the
   argument inside one module;
-- what eikon answers when pathos does not return `correct` (cvc5 with
-  `--check-proofs` fails with an internal error);
 - CPC compatibility across safe mode (the pin is settled: "The reference",
   above). A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5

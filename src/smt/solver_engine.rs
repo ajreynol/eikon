@@ -1594,15 +1594,20 @@ impl SolverEngine {
         if self.d_env.getOptions().borrow().smt().checkProofs {
             let pfm = self.pfManager();
             // connect proof to assertions, which will fail if the proof is malformed
-            let _pfn = pfm.connectProofToAssertions(
+            let pfn = pfm.connectProofToAssertions(
                 &pePfn,
                 &self.d_smtSolver.getAssertions(),
                 Some(ProofScopeMode::UNIFIED),
             );
             // now check the proof
             pfm.checkFinalProof(&pePfn);
-            // eikon: then pathos checks the proof, which is not yet connected
-            Unimplemented!("SolverEngine::checkProof: the check by pathos is not yet connected");
+            // eikon: then pathos's checker checks the proof closed by the
+            // scope over the input, and only its `correct` lets the answer
+            // `unsat` stand; anything else is an error (docs/porting.md, "The
+            // rule for `unsat`"). cvc5 keeps only its own check.
+            if let Err(e) = pfm.checkWithPathos(&pfn, &self.d_smtSolver.getAssertions()) {
+                InternalError!("the proof of unsat was not accepted: {}", e);
+            }
         }
     }
 

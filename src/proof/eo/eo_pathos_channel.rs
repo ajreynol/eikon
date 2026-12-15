@@ -1,0 +1,753 @@
+//! eikon only: the print channel that gives a CPC proof to pathos's verified
+//! checker, the crate pathos-compiled-checker, as terms of the checker's
+//! store rather than as text (docs/porting.md, "The rule for `unsat`").
+//!
+//! The `EoPrinter` drives this channel as it drives the text channel
+//! (`EoPrintChannelOut`), so the checker is given the assumptions and the
+//! steps that the text has, with the same rules, premises and arguments.
+//! What this file decides is how a term becomes a term of the store, and
+//! that is trusted: pathos's theorem says that the assumptions it is given
+//! are unsatisfiable, and they are the input only if each term here means
+//! what the term printed for it means. So each term becomes what pathos's
+//! front end makes of the text that the SMT-LIB printer (its Eunoia
+//! variant) writes for it, read against the CPC signature
+//! (deps/pathos/generated/cpc-checker/Cpc.cached.eo, the attributes in
+//! pathos-check's `mk_apply_attr`) and handed to the checker as pathos's own
+//! adapter hands it (deps/pathos/crates/pathos/src/adapter.rs):
+//!
+//! - `true`, `false`, a non-negative integer and a string are literals;
+//! - a symbol of the input is `($emb_UConst n T)` and an uninterpreted sort
+//!   is `($emb_USort n)`, where `n` numbers the symbols (the sorts) one to
+//!   one as they are met: equal numbers are the same symbol;
+//! - `Bool` is `$emb_Bool`, and a function type is curried `$emb_FunType`;
+//! - an application is curried, `(f a b)` being `((f a) b)`. An operator of
+//!   the signature is its constructor; one with opaque parameters (whose
+//!   constructor has fields, as `@const`) takes as many arguments as fields,
+//!   and is applied to the rest. Ordinary parameters, as `@purify`'s, are
+//!   arguments;
+//! - an operator's attribute is applied as Ethos applies it: `and` and `or`
+//!   (`:right-assoc-nil`) cons their arguments onto `true` and `false`;
+//!   `=>`, `xor` and `=` (`:right-assoc`, `:left-assoc`, `:chainable`) are
+//!   binary in cvc5, which they are left as; `distinct` (`:arg-list @tlist`)
+//!   is applied to the typed list of its arguments, whose nil is
+//!   `(@@TypedList.nil T)` for their type `T`;
+//!   The printer also applies an operator by name (a symbol of the converter
+//!   named by `smtKindString`), which is built the same way;
+//! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
+//! - `(@var "x" T)`, the variable that the converter makes of a bound
+//!   variable, is `($emb_Var "x" T)`;
+//! - a skolem prints as its definition, `(@id i1 ... in)`, which is the
+//!   operator `@id` of the signature applied to its indices (written as such
+//!   by the converter when it converts the indices); a skolem with
+//!   no definition prints as `(@const i T)`, a constant of the signature
+//!   opaque in the index `i` and the type `T`;
+//! - a symbol that the converter made for a type stands for the type.
+//!
+//! Terms outside this fragment, the theories that eikon does not yet have
+//! among them, are refused, as "not yet ported to the adapter"; so are a
+//! trusted step and a command that the checker cannot take. A refused proof fails the check, and so never gives
+//! `unsat`. The fragment grows with the port: each operator added here is
+//! added with what the signature says of it.
+
+use std::rc::Rc;
+
+use pathos_compiled_checker as cc;
+use pathos_compiled_checker::{Constructor, Limits, Store, Verdict};
+
+use crate::expr::node::{Node, TNode};
+use crate::expr::skolem_manager::SkolemManager;
+use crate::expr::type_node::TypeNode;
+use crate::proof::eo::eo_node_converter::{BaseEoNodeConverter, EoNodeConverter};
+use crate::proof::eo::eo_print_channel::EoPrintChannel;
+use crate::proof::eo::eo_printer::EoPrinter;
+use crate::proof::proof_node::Pf;
+use crate::rewriter::rewrite_db::RewriteDb;
+use crate::smt::env::Env;
+use crate::smt::proof_manager::ProofScopeMode;
+use crate::util::hash::{HashMap, HashSet};
+use crate::util::rational::Rational;
+use crate::util::string::String as CvcString;
+use crate::{Kind, ProofRule, SkolemId};
+
+// pathos's theorem (`check_proof_correct_64`) is for a 64-bit platform, and
+// for its checker built with overflow checks, which Cargo.toml sets
+const _: () = assert!(
+    usize::BITS >= 64,
+    "pathos's theorem holds on 64-bit platforms only"
+);
+
+/// The result of building the checker's input: an error says why a proof
+/// cannot be given to the checker.
+pub type PathosResult<T> = Result<T, String>;
+
+/// Check with pathos's checker that `pfn`, a proof closed by a scope over
+/// formulas of `input` (`ProofScopeMode::UNIFIED`), refutes them. The
+/// result is `Ok` only when pathos answers `correct`; otherwise it says why
+/// the proof was not accepted. `rdb` is the RARE database the proof's
+/// DSL_REWRITE steps are from.
+pub fn checkRefutation(
+    env: &Rc<Env>,
+    rdb: Option<&Rc<RewriteDb>>,
+    pfn: &Pf,
+    input: &[Node],
+) -> PathosResult<()> {
+    let nm = env.getNodeManager();
+    if pfn.getRule() != ProofRule::SCOPE
+        || pfn.getChildren().len() != 1
+        || pfn.getChildren()[0].getResult() != nm.mkConst(&false)
+    {
+        return Err("the proof is not a refutation closed by a scope".to_owned());
+    }
+    // the proof's assumptions, which the checker is given as such, must be
+    // the input
+    let input: HashSet<&Node> = input.iter().collect();
+    for a in pfn.getArguments() {
+        if !input.contains(&a) {
+            return Err(format!(
+                "the proof assumes {}, which is not in the input",
+                a.toString()
+            ));
+        }
+    }
+    let atp = Rc::new(EoNodeConverter::new(&nm));
+    let tproc: Rc<dyn BaseEoNodeConverter> = atp.clone();
+    let mut eop = EoPrinter::new(env, &tproc, rdb, None);
+    let mut channel = EoPathosChannel::new(&atp);
+    eop.print_channel(&mut channel, pfn, Some(ProofScopeMode::UNIFIED));
+    match channel.check()? {
+        Verdict::Correct => Ok(()),
+        Verdict::Incorrect => Err("pathos answered incorrect".to_owned()),
+        Verdict::Incomplete => Err("pathos answered incomplete".to_owned()),
+    }
+}
+
+/// How an operator of the signature takes its arguments: what its
+/// attribute in the CPC signature makes of an application, for the
+/// operators this channel handles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Attr {
+    /// No attribute: the application is curried.
+    None,
+    /// `:right-assoc-nil`: the arguments are consed onto the nil
+    /// terminator, which is given.
+    RightAssocNil(bool),
+    /// `:right-assoc`, `:left-assoc` or `:chainable`, which leave an
+    /// application to two arguments as it is.
+    Binary,
+    /// `:arg-list @tlist`: the operator is applied to the typed list of its
+    /// arguments.
+    ArgList,
+}
+
+/// The operator of the signature that a kind prints as.
+fn kindOperator(k: Kind) -> Option<&'static str> {
+    Some(match k {
+        Kind::NOT => "not",
+        Kind::AND => "and",
+        Kind::OR => "or",
+        Kind::IMPLIES => "=>",
+        Kind::XOR => "xor",
+        Kind::EQUAL => "=",
+        Kind::ITE => "ite",
+        Kind::DISTINCT => "distinct",
+        _ => return None,
+    })
+}
+
+/// The attribute of an operator of the signature that this channel
+/// handles, by its name.
+fn operatorAttr(name: &str) -> Option<Attr> {
+    Some(match name {
+        "not" | "ite" => Attr::None,
+        "and" => Attr::RightAssocNil(true),
+        "or" => Attr::RightAssocNil(false),
+        "=>" | "xor" | "=" => Attr::Binary,
+        "distinct" => Attr::ArgList,
+        _ => return None,
+    })
+}
+
+/// The channel. It writes down the assumptions and the commands, and
+/// `check` gives them to the checker.
+pub struct EoPathosChannel<'a> {
+    /// The converter the printer uses, which knows the types that its
+    /// symbols stand for.
+    d_tproc: &'a EoNodeConverter,
+    /// The checker's store.
+    d_store: Store,
+    /// The store's term for each term converted so far.
+    d_terms: HashMap<Node, cc::Term>,
+    /// The store's term for each type converted so far.
+    d_types: HashMap<TypeNode, cc::Term>,
+    /// The number of symbols and of sorts of the input met so far.
+    d_numConsts: usize,
+    d_numSorts: usize,
+    /// The assumptions, in the order of the proof.
+    d_assumptions: Vec<cc::Term>,
+    /// The commands, in the order of the proof.
+    d_commands: Vec<cc::Term>,
+    /// The identifiers of the assumptions and steps in the checker's state,
+    /// oldest first, and where each identifier stands in it.
+    d_stack: Vec<usize>,
+    d_positions: HashMap<usize, usize>,
+    /// The heights at which the `assume-push` commands stand.
+    d_pushHeights: Vec<usize>,
+    /// Why the proof cannot be given to the checker, from the first command
+    /// that could not be; the commands after it are ignored.
+    d_error: Option<String>,
+}
+
+impl<'a> EoPathosChannel<'a> {
+    pub fn new(tproc: &'a EoNodeConverter) -> Self {
+        // as pathos's own binary sets them: terms and calls are not limited,
+        // and the depth is the checker's default, which its stack is sized
+        // for
+        let limits = Limits {
+            terms: u32::MAX,
+            calls: u64::MAX,
+            depth: Limits::default().depth,
+        };
+        let mut store = Store::new(limits);
+        store.set_caching(true);
+        Self {
+            d_tproc: tproc,
+            d_store: store,
+            d_terms: HashMap::default(),
+            d_types: HashMap::default(),
+            d_numConsts: 0,
+            d_numSorts: 0,
+            d_assumptions: Vec::new(),
+            d_commands: Vec::new(),
+            d_stack: Vec::new(),
+            d_positions: HashMap::default(),
+            d_pushHeights: Vec::new(),
+            d_error: None,
+        }
+    }
+
+    /// Give the proof to the checker. The result is its verdict, or why the
+    /// proof could not be given to it or it gave none.
+    pub fn check(mut self) -> PathosResult<Verdict> {
+        if let Some(e) = self.d_error.take() {
+            return Err(e);
+        }
+        // the checker reads its state back from the last assumption
+        let mut assumptions = self.d_assumptions.clone();
+        assumptions.reverse();
+        let assumptions = self.list("$emb_al.nil", "$emb_al.cons", &assumptions)?;
+        let commands = self.d_commands.clone();
+        let commands = self.list("$emb_cmdl.nil", "$emb_cmdl.cons", &commands)?;
+        self.d_store
+            .check_proof(assumptions, commands)
+            .map_err(|e| format!("pathos's checker stopped without a verdict: {e}"))
+    }
+
+    /// Record the first error.
+    fn fail(&mut self, r: PathosResult<()>) {
+        if let Err(e) = r
+            && self.d_error.is_none()
+        {
+            self.d_error = Some(e);
+        }
+    }
+
+    fn refused(e: cc::CheckError) -> String {
+        format!("pathos's checker refused a term: {e}")
+    }
+
+    /// The constructor of a symbol of the signature, or of Ethos's lists.
+    /// The constructors of the embedding itself are not symbols.
+    fn constructor(name: &str) -> PathosResult<Constructor> {
+        Constructor::from_name(name)
+            .filter(|c| c.is_user() || name.starts_with("$eo_List"))
+            .ok_or_else(|| format!("the CPC signature has no symbol {name}"))
+    }
+
+    /// A constructor of the embedding.
+    fn named(&mut self, name: &str, args: &[cc::Term]) -> PathosResult<cc::Term> {
+        self.d_store.named(name, args).map_err(Self::refused)
+    }
+
+    /// A native natural number, as identifiers and premise indices are.
+    fn nat(&mut self, n: usize) -> PathosResult<cc::Term> {
+        self.d_store
+            .raw(cc::Lit::Numeral(cc::Integer::from(n)))
+            .map_err(Self::refused)
+    }
+
+    fn apply(&mut self, f: cc::Term, a: cc::Term) -> PathosResult<cc::Term> {
+        self.d_store.apply(f, a).map_err(Self::refused)
+    }
+
+    fn list(&mut self, nil: &str, cons: &str, items: &[cc::Term]) -> PathosResult<cc::Term> {
+        let mut acc = self.named(nil, &[])?;
+        for &item in items.iter().rev() {
+            acc = self.named(cons, &[item, acc])?;
+        }
+        Ok(acc)
+    }
+
+    /// The operator `name` of the signature applied to `args`: its opaque
+    /// parameters, if it has any, are the fields of its constructor, and it
+    /// is applied to the rest one at a time.
+    fn applyOperator(&mut self, name: &str, args: &[cc::Term]) -> PathosResult<cc::Term> {
+        let c = Self::constructor(name)?;
+        let n = c.arity();
+        if args.len() < n {
+            return Err(format!("{name} takes {n} indices"));
+        }
+        let mut acc = self
+            .d_store
+            .construct(c, &args[..n])
+            .map_err(Self::refused)?;
+        for &a in &args[n..] {
+            acc = self.apply(acc, a)?;
+        }
+        Ok(acc)
+    }
+
+    /// `args` consed onto `nil` with the operator `cons`, as an application
+    /// of a `:right-assoc-nil` operator is.
+    fn consList(
+        &mut self,
+        cons: cc::Term,
+        nil: cc::Term,
+        args: &[cc::Term],
+    ) -> PathosResult<cc::Term> {
+        let mut acc = nil;
+        for &a in args.iter().rev() {
+            let head = self.apply(cons, a)?;
+            acc = self.apply(head, acc)?;
+        }
+        Ok(acc)
+    }
+
+    /// The typed list of `args`, of elements of type `tn`: Ethos's
+    /// `(@tlist a1 ... an)`.
+    fn typedList(&mut self, tn: &TypeNode, args: &[cc::Term]) -> PathosResult<cc::Term> {
+        let cons = self.applyOperator("@@TypedList.cons", &[])?;
+        let t = self.convertType(tn)?;
+        let nil = self.applyOperator("@@TypedList.nil", &[t])?;
+        self.consList(cons, nil, args)
+    }
+
+    /// The store's term for the type `tn`.
+    pub fn convertType(&mut self, tn: &TypeNode) -> PathosResult<cc::Term> {
+        if let Some(&t) = self.d_types.get(tn) {
+            return Ok(t);
+        }
+        let t = if tn.isBoolean() {
+            self.named("$emb_Bool", &[])?
+        } else if tn.isUninterpretedSort() && tn.getNumChildren() == 0 {
+            self.d_numSorts += 1;
+            let id = self.nat(self.d_numSorts)?;
+            self.named("$emb_USort", &[id])?
+        } else if tn.isFunction() {
+            // (-> T1 ... Tn T) is (-> T1 (-> ... (-> Tn T)))
+            let fun = self.named("$emb_FunType", &[])?;
+            let mut acc = self.convertType(&tn.getRangeType())?;
+            for a in tn.getArgTypes().iter().rev() {
+                let at = self.convertType(a)?;
+                let partial = self.apply(fun, at)?;
+                acc = self.apply(partial, acc)?;
+            }
+            acc
+        } else {
+            return Err(format!(
+                "the type {} is not yet ported to the adapter",
+                tn.toString()
+            ));
+        };
+        self.d_types.insert(tn.clone(), t);
+        Ok(t)
+    }
+
+    /// The terms that `n` is built from, which are converted before it.
+    fn parts(n: &Node) -> Vec<Node> {
+        match n.getKind() {
+            Kind::SKOLEM => {
+                let mut id = SkolemId::NONE;
+                let mut cacheVal = Node::null();
+                if SkolemManager::isSkolemFunction_id(&TNode::from(n), &mut id, &mut cacheVal) {
+                    return Self::skolemIndices(&cacheVal);
+                }
+                Vec::new()
+            }
+            Kind::APPLY_UF => {
+                let op = n.getOperator();
+                let mut ps = Vec::new();
+                if op.getKind() != Kind::RAW_SYMBOL {
+                    ps.push(op);
+                }
+                ps.extend(n.begin().map(Node::from));
+                ps
+            }
+            _ => n.begin().map(Node::from).collect(),
+        }
+    }
+
+    /// The indices of a skolem, which it prints with.
+    fn skolemIndices(cacheVal: &Node) -> Vec<Node> {
+        if cacheVal.isNull() {
+            Vec::new()
+        } else if cacheVal.getKind() == Kind::SEXPR {
+            cacheVal.begin().map(Node::from).collect()
+        } else {
+            vec![cacheVal.clone()]
+        }
+    }
+
+    /// The store's term for `root`, a term that the converter returned.
+    pub fn convert(&mut self, root: &Node) -> PathosResult<cc::Term> {
+        // terms can be deep, so no recursion: each term is visited once to
+        // ask for its parts and once to be built from them
+        let mut visit: Vec<(Node, bool)> = vec![(root.clone(), false)];
+        while let Some((cur, built)) = visit.pop() {
+            if self.d_terms.contains_key(&cur) {
+                continue;
+            }
+            if !built {
+                visit.push((cur.clone(), true));
+                for p in Self::parts(&cur) {
+                    if !self.d_terms.contains_key(&p) {
+                        visit.push((p, false));
+                    }
+                }
+                continue;
+            }
+            let t = self.build(&cur)?;
+            self.d_terms.insert(cur, t);
+        }
+        Ok(self.d_terms[root])
+    }
+
+    /// The store's term for a part of a term, converted before.
+    fn part(&self, n: &Node) -> cc::Term {
+        self.d_terms[n]
+    }
+
+    /// The store's term for `n`, whose parts are converted.
+    fn build(&mut self, n: &Node) -> PathosResult<cc::Term> {
+        let k = n.getKind();
+        match k {
+            Kind::CONST_BOOLEAN => {
+                let b = *n.getConst::<bool>();
+                return self.d_store.boolean(b).map_err(Self::refused);
+            }
+            Kind::CONST_INTEGER => {
+                let r = n.getConst::<Rational>().clone();
+                // a negative integer prints as an application of `-`
+                if r.sgn() < 0 {
+                    return Err(format!(
+                        "the integer {} is not yet ported to the adapter",
+                        n.toString()
+                    ));
+                }
+                let i = cc::Integer::parse(&r.toString(None), 10)
+                    .ok_or_else(|| format!("the integer {} is not readable", n.toString()))?;
+                return self
+                    .d_store
+                    .literal(cc::Lit::Numeral(i))
+                    .map_err(Self::refused);
+            }
+            Kind::CONST_STRING => {
+                let points = n.getConst::<CvcString>().getVec().clone();
+                return self
+                    .d_store
+                    .literal(cc::Lit::Str(cc::EoString::from_code_points(points)))
+                    .map_err(Self::refused);
+            }
+            Kind::VARIABLE => {
+                // a symbol of the input
+                self.d_numConsts += 1;
+                let id = self.nat(self.d_numConsts)?;
+                let tn = self.convertType(&n.getType(None))?;
+                return self.named("$emb_UConst", &[id, tn]);
+            }
+            Kind::SKOLEM => {
+                let mut id = SkolemId::NONE;
+                let mut cacheVal = Node::null();
+                // the converter keeps only the skolems whose id it handles
+                if !SkolemManager::isSkolemFunction_id(&TNode::from(n), &mut id, &mut cacheVal) {
+                    return Err(format!("the skolem {} is not handled", n.toString()));
+                }
+                let name = format!("@{id}");
+                if EoNodeConverter::getHandledSkolemIdOfName(&name).is_none() {
+                    return Err(format!("the skolem {} is not handled", n.toString()));
+                }
+                let args: Vec<cc::Term> = Self::skolemIndices(&cacheVal)
+                    .iter()
+                    .map(|i| self.part(i))
+                    .collect();
+                return self.applyOperator(&name, &args);
+            }
+            Kind::RAW_SYMBOL => {
+                if let Some(tn) = self.d_tproc.getTypeOfTypeAsNode(n) {
+                    return self.convertType(&tn);
+                }
+                let name = n.getName();
+                return match name.as_str() {
+                    "@list.nil" => self.applyOperator("$eo_List_nil", &[]),
+                    _ => Err(format!(
+                        "the symbol {name} is not yet ported to the adapter"
+                    )),
+                };
+            }
+            Kind::APPLY_UF => {
+                let op = n.getOperator();
+                let args: Vec<cc::Term> = n.begin().map(|c| self.part(&Node::from(c))).collect();
+                return match op.getKind() {
+                    // a function of the input
+                    Kind::VARIABLE => {
+                        let mut acc = self.part(&op);
+                        for a in args {
+                            acc = self.apply(acc, a)?;
+                        }
+                        Ok(acc)
+                    }
+                    // an applied skolem function prints as its definition
+                    // followed by the arguments
+                    Kind::SKOLEM => {
+                        let mut acc = self.part(&op);
+                        for a in args {
+                            acc = self.apply(acc, a)?;
+                        }
+                        Ok(acc)
+                    }
+                    // an application that the converter made
+                    Kind::RAW_SYMBOL => self.buildInternalApp(n, &op.getName(), &args),
+                    _ => Err(format!(
+                        "the application {} is not yet ported to the adapter",
+                        n.toString()
+                    )),
+                };
+            }
+            _ => {}
+        }
+        let Some(name) = kindOperator(k) else {
+            return Err(format!(
+                "the term {} is not yet ported to the adapter",
+                n.toString()
+            ));
+        };
+        let args: Vec<cc::Term> = n.begin().map(|c| self.part(&Node::from(c))).collect();
+        self.buildOperatorApp(n, name, &args)
+    }
+
+    /// The store's term for `n`, an application of the operator `name` of
+    /// the signature to the terms `args`, built as its attribute asks.
+    fn buildOperatorApp(
+        &mut self,
+        n: &Node,
+        name: &str,
+        args: &[cc::Term],
+    ) -> PathosResult<cc::Term> {
+        let Some(attr) = operatorAttr(name) else {
+            return Err(format!(
+                "the operator {name} is not yet ported to the adapter"
+            ));
+        };
+        match attr {
+            Attr::None => self.applyOperator(name, args),
+            Attr::Binary => {
+                if args.len() != 2 {
+                    return Err(format!("{name} with {} arguments", args.len()));
+                }
+                self.applyOperator(name, args)
+            }
+            Attr::RightAssocNil(nil) => {
+                // applied to fewer than two arguments, the operator is not
+                // printed by cvc5, and Ethos would not cons
+                if args.len() < 2 {
+                    return Err(format!("{name} with {} arguments", args.len()));
+                }
+                let cons = self.applyOperator(name, &[])?;
+                let nil = self.d_store.boolean(nil).map_err(Self::refused)?;
+                self.consList(cons, nil, args)
+            }
+            Attr::ArgList => {
+                if args.len() < 2 {
+                    return Err(format!("{name} with {} arguments", args.len()));
+                }
+                let list = self.typedList(&n[0].getType(None), args)?;
+                self.applyOperator(name, &[list])
+            }
+        }
+    }
+
+    /// The store's term for `n`, an application of the symbol `name` that
+    /// the converter made, to the terms `args`.
+    fn buildInternalApp(
+        &mut self,
+        n: &Node,
+        name: &str,
+        args: &[cc::Term],
+    ) -> PathosResult<cc::Term> {
+        match name {
+            "@list" => {
+                let cons = self.applyOperator("$eo_List_cons", &[])?;
+                let nil = self.applyOperator("$eo_List_nil", &[])?;
+                self.consList(cons, nil, args)
+            }
+            "@tlist" => self.typedList(&n[0].getType(None), args),
+            "@var" => {
+                // (@var "x" T) is (eo::var "x" T)
+                if args.len() != 2 {
+                    return Err("@var takes a name and a type".to_owned());
+                }
+                self.named("$emb_Var", args)
+            }
+            "@const" => {
+                // (@const i T), a skolem with no proof support: the
+                // signature's constant of type T, opaque in i and T
+                if args.len() != 2 {
+                    return Err("@const takes an index and a type".to_owned());
+                }
+                self.applyOperator("@const", args)
+            }
+            // a skolem whose indices the converter changed, applied as the
+            // skolem prints, to its indices
+            _ if EoNodeConverter::getHandledSkolemIdOfName(name).is_some() => {
+                self.applyOperator(name, args)
+            }
+            // an operator that the printer applies by name, as it does in
+            // the witness terms of a DSL_REWRITE step
+            _ => self.buildOperatorApp(n, name, args),
+        }
+    }
+
+    /// Push the assumption or step `i` onto the checker's state.
+    fn push(&mut self, i: usize) {
+        self.d_positions.insert(i, self.d_stack.len());
+        self.d_stack.push(i);
+    }
+
+    /// The indices of the premises in the checker's state, counted back from
+    /// its last assumption or step.
+    fn premiseIndices(&mut self, premises: &[usize]) -> PathosResult<cc::Term> {
+        let mut indices = Vec::with_capacity(premises.len());
+        for p in premises {
+            let pos = *self
+                .d_positions
+                .get(p)
+                .ok_or_else(|| format!("the premise @p{p} is not in scope"))?;
+            let index = self.nat(self.d_stack.len() - pos - 1)?;
+            indices.push(index);
+        }
+        self.list("$emb_indl.nil", "$emb_indl.cons", &indices)
+    }
+
+    fn assume(&mut self, n: &Node, i: usize, isPush: bool) -> PathosResult<()> {
+        let f = self.convert(n)?;
+        if isPush {
+            let cmd = self.named("$emb_cmd.assume_push", &[f])?;
+            self.d_commands.push(cmd);
+            self.d_pushHeights.push(self.d_stack.len());
+        } else {
+            if !self.d_commands.is_empty() {
+                // a proof is its assumptions and then the steps that refute
+                // them
+                return Err("an assumption after the first proof step".to_owned());
+            }
+            self.d_assumptions.push(f);
+        }
+        self.push(i);
+        Ok(())
+    }
+
+    fn step(
+        &mut self,
+        rname: &str,
+        n: &Node,
+        i: usize,
+        premises: &[usize],
+        args: &[Node],
+        isPop: bool,
+    ) -> PathosResult<()> {
+        // the hyphens of a rule's name are underscores in the checker's
+        let rule = format!("$emb_r.{}", rname.replace('-', "_"));
+        let rule = Constructor::from_name(&rule)
+            .ok_or_else(|| format!("the CPC signature has no rule {rname}"))?;
+        let rule = self.d_store.construct(rule, &[]).map_err(Self::refused)?;
+        let mut cargs = Vec::with_capacity(args.len());
+        for a in args {
+            cargs.push(self.convert(a)?);
+        }
+        let cargs = self.list("$emb_al.nil", "$emb_al.cons", &cargs)?;
+        let indices = self.premiseIndices(premises)?;
+        let name = if isPop {
+            "$emb_cmd.step_pop"
+        } else {
+            "$emb_cmd.step"
+        };
+        let cmd = self.named(name, &[rule, cargs, indices])?;
+        self.d_commands.push(cmd);
+        if !n.isNull() {
+            // the checker compares what the rule gives with what the step
+            // states
+            let f = self.convert(n)?;
+            let cmd = self.named("$emb_cmd.check_proven", &[f])?;
+            self.d_commands.push(cmd);
+        }
+        if isPop {
+            // a step-pop takes away everything from its assume-push on
+            let height = self
+                .d_pushHeights
+                .pop()
+                .ok_or_else(|| "a step-pop without an assume-push".to_owned())?;
+            while self.d_stack.len() > height {
+                if let Some(j) = self.d_stack.pop() {
+                    self.d_positions.remove(&j);
+                }
+            }
+        }
+        self.push(i);
+        Ok(())
+    }
+}
+
+impl EoPrintChannel for EoPathosChannel<'_> {
+    fn printNode(&mut self, _n: &Node) {
+        // the printer prints terms only within assumptions and steps
+    }
+
+    fn printTypeNode(&mut self, _tn: &TypeNode) {
+        // likewise
+    }
+
+    fn printAssume(&mut self, n: &Node, i: usize, isPush: bool) {
+        if self.d_error.is_some() {
+            return;
+        }
+        let r = self.assume(n, i, isPush);
+        self.fail(r);
+    }
+
+    fn printStep(
+        &mut self,
+        rname: &str,
+        n: &Node,
+        i: usize,
+        premises: &[usize],
+        args: &[Node],
+        isPop: bool,
+    ) {
+        if self.d_error.is_some() {
+            return;
+        }
+        let r = self.step(rname, n, i, premises, args, isPop);
+        self.fail(r);
+    }
+
+    fn printTrustStep(
+        &mut self,
+        r: ProofRule,
+        _n: &Node,
+        _i: usize,
+        _premises: &[usize],
+        _args: &[Node],
+        _conc: &Node,
+    ) {
+        self.fail(Err(format!("the proof has a trusted step ({r})")));
+    }
+}

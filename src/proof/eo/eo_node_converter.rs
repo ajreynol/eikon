@@ -194,36 +194,64 @@ impl EoNodeConverter {
         ret
     }
 
+    /// eikon only: the type that `n` stands for, if `n` is a symbol that
+    /// `typeAsNode` made. pathos's channel (eo_pathos_channel) gives the
+    /// checker the type, where the text has the symbol's name, the printed
+    /// type.
+    pub fn getTypeOfTypeAsNode(&self, n: &Node) -> Option<TypeNode> {
+        self.d_typeAsNode
+            .borrow()
+            .iter()
+            .find(|(_, sym)| *sym == n)
+            .map(|(tn, _)| tn.clone())
+    }
+
     /// Do we handle the given skolem id?
+    ///
+    /// eikon: cvc5 matches on the ids; they are listed in
+    /// `HANDLED_SKOLEM_IDS`, which `getHandledSkolemIdOfName` also reads.
     fn isHandledSkolemId(id: SkolemId) -> bool {
-        // Note we don't handle skolems that take types as arguments yet.
-        matches!(
-            id,
-            SkolemId::PURIFY
-                | SkolemId::ARRAY_DEQ_DIFF
-                | SkolemId::BV_EMPTY
-                | SkolemId::DIV_BY_ZERO
-                | SkolemId::INT_DIV_BY_ZERO
-                | SkolemId::MOD_BY_ZERO
-                | SkolemId::ARITH_VTS_DELTA
-                | SkolemId::ARITH_VTS_DELTA_FREE
-                | SkolemId::QUANTIFIERS_SKOLEMIZE
-                | SkolemId::SETS_DEQ_DIFF
-                | SkolemId::STRINGS_NUM_OCCUR
-                | SkolemId::STRINGS_NUM_OCCUR_RE
-                | SkolemId::STRINGS_OCCUR_INDEX
-                | SkolemId::STRINGS_OCCUR_INDEX_RE
-                | SkolemId::STRINGS_DEQ_DIFF
-                | SkolemId::STRINGS_REPLACE_ALL_RESULT
-                | SkolemId::STRINGS_REPLACE_RE_ALL_RESULT
-                | SkolemId::STRINGS_ITOS_RESULT
-                | SkolemId::STRINGS_STOI_RESULT
-                | SkolemId::STRINGS_STOI_NON_DIGIT
-                | SkolemId::RE_UNFOLD_POS_COMPONENT
-                | SkolemId::WITNESS_STRING_LENGTH
-        )
+        HANDLED_SKOLEM_IDS.contains(&id)
+    }
+
+    /// eikon only: the handled skolem id that `name` names, as the
+    /// applications `maybeMkSkolemFun` makes are named (`@` and the id).
+    /// pathos's channel (eo_pathos_channel) reads them back.
+    pub fn getHandledSkolemIdOfName(name: &str) -> Option<SkolemId> {
+        let id = name.strip_prefix('@')?;
+        HANDLED_SKOLEM_IDS
+            .iter()
+            .copied()
+            .find(|sid| sid.toString() == id)
     }
 }
+
+/// The skolem ids that `isHandledSkolemId` accepts.
+// Note we don't handle skolems that take types as arguments yet.
+const HANDLED_SKOLEM_IDS: [SkolemId; 22] = [
+    SkolemId::PURIFY,
+    SkolemId::ARRAY_DEQ_DIFF,
+    SkolemId::BV_EMPTY,
+    SkolemId::DIV_BY_ZERO,
+    SkolemId::INT_DIV_BY_ZERO,
+    SkolemId::MOD_BY_ZERO,
+    SkolemId::ARITH_VTS_DELTA,
+    SkolemId::ARITH_VTS_DELTA_FREE,
+    SkolemId::QUANTIFIERS_SKOLEMIZE,
+    SkolemId::SETS_DEQ_DIFF,
+    SkolemId::STRINGS_NUM_OCCUR,
+    SkolemId::STRINGS_NUM_OCCUR_RE,
+    SkolemId::STRINGS_OCCUR_INDEX,
+    SkolemId::STRINGS_OCCUR_INDEX_RE,
+    SkolemId::STRINGS_DEQ_DIFF,
+    SkolemId::STRINGS_REPLACE_ALL_RESULT,
+    SkolemId::STRINGS_REPLACE_RE_ALL_RESULT,
+    SkolemId::STRINGS_ITOS_RESULT,
+    SkolemId::STRINGS_STOI_RESULT,
+    SkolemId::STRINGS_STOI_NON_DIGIT,
+    SkolemId::RE_UNFOLD_POS_COMPONENT,
+    SkolemId::WITNESS_STRING_LENGTH,
+];
 
 impl NodeConverter for EoNodeConverter {
     fn NodeConverter_data(&self) -> &NodeConverter_data {

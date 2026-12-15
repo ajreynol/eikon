@@ -731,9 +731,13 @@ impl EoPrinter {
     }
 
     /// Same as above, but with a Eunoia print channel.
+    ///
+    /// eikon: on any final channel, `EoPrintChannelOut` or pathos's
+    /// (eo_pathos_channel). The declarations and the let list are printed
+    /// only on a channel that prints text.
     pub fn print_channel(
         &mut self,
-        aout: &mut EoPrintChannelOut<'_>,
+        aout: &mut dyn EoPrintChannel,
         pfn: &Pf,
         psm: Option<ProofScopeMode>,
     ) {
@@ -797,8 +801,9 @@ impl EoPrinter {
         let mut wasAlloc = false;
         let mut eletify = EoPrintChannelPre::new(&self.d_lbind);
         for i in 0..2 {
-            if i == 1 {
-                let out = aout.getOStream();
+            if i == 1
+                && let Some(out) = aout.getTextStream()
+            {
                 // do not need to print DSL rules
                 if !proofPrintReference {
                     // [1] print the declarations
@@ -888,7 +893,7 @@ impl EoPrinter {
 
     /// Print a dummy step deriving the assumption pn from itself, which
     /// ensures that the proof ends with a step
-    fn printAssumeBodyStep(&mut self, aout: &mut EoPrintChannelOut<'_>, pn: &ProofNode) {
+    fn printAssumeBodyStep(&mut self, aout: &mut dyn EoPrintChannel, pn: &ProofNode) {
         Assert!(pn.getRule() == ProofRule::ASSUME);
         // The body of the proof is an assumption. This is the case e.g. if
         // false is one of the input assertions, in which case the proof of

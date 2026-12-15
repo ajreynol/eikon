@@ -62,6 +62,13 @@ pub trait EoPrintChannel {
         args: &[Node],
         conc: &Node,
     );
+    /// eikon: the stream of a channel that prints the proof as text, on
+    /// which the printer also prints the declarations and the let list.
+    /// pathos's channel (eo_pathos_channel) takes the proof as terms, and has
+    /// none.
+    fn getTextStream(&mut self) -> Option<&mut dyn ostream> {
+        None
+    }
 }
 
 /// Prints the proof to output stream d_out
@@ -227,6 +234,10 @@ impl EoPrintChannel for EoPrintChannelOut<'_> {
             false,
             true,
         );
+    }
+
+    fn getTextStream(&mut self) -> Option<&mut dyn ostream> {
+        Some(&mut *self.d_out)
     }
 }
 

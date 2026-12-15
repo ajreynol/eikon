@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an eikon proof through Pathos's structured API and its CPC reader.
+"""Check an eikon proof through eikon's adapter to Pathos and Pathos's CPC reader.
 
 The checkout defaults to deps/pathos, at the commit scripts/deps.lock pins
 (scripts/fetch-pathos restores it and builds the pathos binary)."""

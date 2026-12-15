@@ -29,6 +29,7 @@ use crate::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use crate::options::base_options::OutputTag;
 use crate::options::proof_options::{ProofFormatMode, ProofGranularityMode};
 use crate::proof::eo::eo_node_converter::{BaseEoNodeConverter, EoNodeConverter};
+use crate::proof::eo::eo_pathos_channel::checkRefutation;
 use crate::proof::eo::eo_printer::EoPrinter;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
@@ -287,6 +288,22 @@ impl PfManager {
                 Unimplemented!("PfManager::printProof: ProofNodeToSExpr is not yet ported")
             }
         }
+    }
+
+    /// eikon only: check with pathos's checker that `pfn`, the proof that
+    /// `connectProofToAssertions` closed with a scope over the input `as`
+    /// (`ProofScopeMode::UNIFIED`), refutes the input (docs/porting.md, "The
+    /// rule for `unsat`"). The result is `Ok` only when pathos answers
+    /// `correct`; otherwise it says why the proof was not accepted.
+    pub fn checkWithPathos(&self, pfn: &Pf, r#as: &Assertions) -> Result<(), String> {
+        let mut assertions = Vec::new();
+        Self::getAssertions(r#as, &mut assertions);
+        checkRefutation(
+            &self.base.env(),
+            self.d_rewriteDb.as_ref(),
+            pfn,
+            &assertions,
+        )
     }
 
     /// Translate difficulty map. This takes a mapping dmap from preprocessed
