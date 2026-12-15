@@ -36,12 +36,9 @@
 //!   which SetDefaults sets only for SyGuS, and which is read here as cvc5
 //!   reads it.
 //!
-//! Not yet ported: the SyGuS extension, which cvc5 makes in `finishInit`
-//! when there is a quantifiers engine and `--sygus` or `--sygus-inst` is on;
-//! eikon stops there with `Unimplemented!`, so `d_sygusExtension` is always
-//! null here, and the calls on it are left out. `printModelDebug` prints
-//! only to trace tags, and is left out with the Trace statements, as tracing
-//! is not built.
+//! `d_sygusExtension` is made in `finishInit`, which takes `&self`, so it is
+//! in a `RefCell`. `printModelDebug` prints only to trace tags, and is left
+//! out with the Trace statements, as tracing is not built.
 //!
 //! cvc5's members `d_conflictNode` and `d_uc_to_fresh_var`, which nothing
 //! uses, the methods `assertFact` and `addCarePairs`, which it declares but
@@ -73,6 +70,7 @@ use crate::theory::care_pair_argument_callback::CarePairArgumentCallback;
 use crate::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
 use crate::theory::datatypes::inference_manager::InferenceManager;
 use crate::theory::datatypes::proof_checker::DatatypesProofRuleChecker;
+use crate::theory::datatypes::sygus_extension::SygusExtension;
 use crate::theory::datatypes::utils;
 use crate::theory::ee_setup_info::EeSetupInfo;
 use crate::theory::evaluator::Evaluator;
@@ -93,7 +91,7 @@ use crate::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIter
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
 use crate::theory::valuation::{EqualityStatus, Valuation};
 use crate::util::rational::Rational;
-use crate::{Assert, Kind, Unimplemented, throw};
+use crate::{Assert, Kind, throw};
 
 type NodeUIntMap = CDHashMap<Node, usize>;
 type BoolMap = CDHashMap<Node, bool>;
@@ -235,6 +233,8 @@ pub struct TheoryDatatypes {
     /// Commonly used terms
     d_true: Node,
     d_zero: Node,
+    /// sygus symmetry breaking utility
+    d_sygusExtension: RefCell<Option<Rc<SygusExtension>>>,
     /// The theory rewriter for this theory.
     d_rewriter: Rc<DatatypesRewriter>,
     /// A (default) theory state object
@@ -308,6 +308,7 @@ impl TheoryDatatypes {
                 d_functionTerms,
                 d_true,
                 d_zero,
+                d_sygusExtension: RefCell::new(None),
                 d_rewriter,
                 d_state,
                 d_im,
@@ -1229,13 +1230,24 @@ impl Theory for TheoryDatatypes {
         // APPLY_UF, but this is not done.
         // Enable the sygus extension if we will introduce sygus datatypes.
         // This is the case for sygus problems and when using sygus-inst.
-        if self.getQuantifiersEngine().is_some() && {
-            let opts = self.base.base.options();
-            let opts = opts.borrow();
-            opts.quantifiers().sygus || opts.quantifiers().sygusInst
-        } {
-            // eikon: not yet ported (see the header)
-            Unimplemented!("the datatypes sygus extension");
+        if let Some(qe) = self.getQuantifiersEngine()
+            && {
+                let opts = self.base.base.options();
+                let opts = opts.borrow();
+                opts.quantifiers().sygus || opts.quantifiers().sygusInst
+            }
+        {
+            let tds = qe.getTermDatabaseSygus().expect("a sygus term database");
+            let state: Weak<dyn TheoryState> =
+                Rc::downgrade(&self.d_state) as Weak<dyn TheoryState>;
+            *self.d_sygusExtension.borrow_mut() = Some(Rc::new(SygusExtension::new(
+                &self.base.base.env(),
+                &state,
+                &Rc::downgrade(&self.d_im),
+                &tds,
+            )));
+            // do congruence on evaluation functions
+            ee.addFunctionKind(Kind::DT_SYGUS_EVAL, false, false);
         }
         let valuation = self.getValuation();
         // testers are not relevant for model building
@@ -1256,8 +1268,7 @@ impl Theory for TheoryDatatypes {
     //--------------------------------- standard check
     /// Do we need a check call at last call effort?
     fn needsCheckLastEffort(&self) -> bool {
-        // eikon: d_sygusExtension is always null (see the header)
-        false
+        self.d_sygusExtension.borrow().is_some()
     }
 
     /// Pre-check, called before the fact queue of the theory is processed.
@@ -1274,9 +1285,11 @@ impl Theory for TheoryDatatypes {
         // inferences.
         self.d_im.process();
         if level == EFFORT_LAST_CALL {
-            // eikon: cvc5 checks the sygus extension, which is never made
-            // here (see the header)
-            Unimplemented!("the datatypes sygus extension");
+            let sygusExtension = self.d_sygusExtension.borrow().clone();
+            Assert!(sygusExtension.is_some());
+            if let Some(sygusExtension) = sygusExtension {
+                sygusExtension.check();
+            }
         } else if level == EFFORT_FULL
             && !self.d_state.isInConflict()
             && !self.d_im.hasSentLemma()
@@ -1317,6 +1330,11 @@ impl Theory for TheoryDatatypes {
 
     /// Notify fact
     fn notifyFact(&self, atom: &TNode, polarity: bool, fact: &TNode, isInternal: bool) {
+        // could be sygus-specific
+        let sygusExtension = self.d_sygusExtension.borrow().clone();
+        if let Some(sygusExtension) = &sygusExtension {
+            sygusExtension.assertFact(&Node::from(atom), polarity);
+        }
         // add to tester if applicable
         let mut t_arg = Node::null();
         let tindex = utils::isTester(&Node::from(atom), &mut t_arg);
@@ -1333,6 +1351,12 @@ impl Theory for TheoryDatatypes {
                 Node::from(fact)
             };
             self.addTester(tindex as u32, &tst, &eqc, &rep, &t_arg);
+            if !self.d_state.isInConflict()
+                && polarity
+                && let Some(sygusExtension) = &sygusExtension
+            {
+                sygusExtension.assertTester(tindex, &TNode::from(&t_arg), &Node::from(atom));
+            }
         }
         // now, flush pending facts if this wasn't an internal call
         if !isInternal {
@@ -1381,6 +1405,10 @@ impl Theory for TheoryDatatypes {
                 self.registerInitialLemmas(&Node::from(n));
                 // Function applications/predicates
                 self.base.ee().addTerm(n);
+                let sygusExtension = self.d_sygusExtension.borrow().clone();
+                if let Some(sygusExtension) = sygusExtension {
+                    sygusExtension.preRegisterTerm(n);
+                }
             }
         }
         self.d_im.process();
