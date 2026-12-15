@@ -1,10 +1,12 @@
 //! Port of src/theory/arith/arith_utilities.{h,cpp}: mkBoolNode,
 //! isRelationOperator, reverseRelationKind, evaluateConstantPredicate,
-//! deltaCoeff, oldSimplifiedKind, negateKind, flattenAnd, mkZero,
-//! mkAndFromBuilder, castToReal, mkSameType and
-//! the BV/integer conversion eliminations, the safe isExtendedNonLinearKind
-//! predicate, mkInRange, leastIntGreaterThan, greatestIntLessThan,
-//! negateProofLiteral and ubvToIntRange. Other utilities wait.
+//! deltaCoeff, oldSimplifiedKind, negateKind, flattenAnd, mkZero, isZero,
+//! mkOne, getIdentityType, mkAndFromBuilder, safeConstructNaryType,
+//! castToReal, mkSameType and
+//! the BV/integer conversion eliminations, joinKinds, transKinds, the safe
+//! isExtendedNonLinearKind predicate, mkInRange, leastIntGreaterThan,
+//! greatestIntLessThan, negateProofLiteral, mkEquality and ubvToIntRange.
+//! Other utilities wait.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
@@ -133,12 +135,43 @@ pub fn mkZero(tn: &TypeNode) -> Node {
     NodeManager::mkConstRealOrInt_type(tn, &Rational::from(0))
 }
 
+/// Is n (integer or real) zero?
+pub fn isZero(n: &Node) -> bool {
+    Assert!(n.getType(None).isRealOrInt());
+    n.isConst() && n.getConst::<Rational>().sgn() == 0
+}
+
+/// Make one of the given type, maybe negated.
+pub fn mkOne(tn: &TypeNode, isNeg: Option<bool>) -> Node {
+    let isNeg = isNeg.unwrap_or(false);
+    NodeManager::mkConstRealOrInt_type(tn, &Rational::from(if isNeg { -1 } else { 1 }))
+}
+
+// Returns an node that is the identity of a select few kinds.
+pub fn getIdentityType(tn: &TypeNode, k: Kind) -> Node {
+    match k {
+        Kind::ADD => mkZero(tn),
+        Kind::MULT | Kind::NONLINEAR_MULT => {
+            NodeManager::mkConstRealOrInt_type(tn, &Rational::from(1))
+        }
+        _ => Unreachable!(),
+    }
+}
+
 pub fn mkAndFromBuilder(nm: &NodeManager, nb: &mut NodeBuilder) -> Node {
     Assert!(nb.getKind() == Kind::AND);
     match nb.getNumChildren() {
         0 => mkBoolNode(nm, true),
         1 => nb.getChild(0),
         _ => nb.constructNode(),
+    }
+}
+
+pub fn safeConstructNaryType(tn: &TypeNode, k: Kind, children: &[Node]) -> Node {
+    match children.len() {
+        0 => getIdentityType(tn, k),
+        1 => children[0].clone(),
+        _ => tn.getNodeManager().mkNode(k, children),
     }
 }
 
@@ -173,6 +206,57 @@ pub fn mkInRange(term: &Node, start: &Node, end: &Node) -> Node {
     nm.mkNode(Kind::AND, (&above_start, &below_end))
 }
 
+/// Join two kinds of relations, returning the kind of the relation that
+/// both imply, or UNDEFINED_KIND if there is none.
+pub fn joinKinds(k1: Kind, k2: Kind) -> Kind {
+    if k2 < k1 {
+        return joinKinds(k2, k1);
+    } else if k1 == k2 {
+        return k1;
+    }
+    Assert!(isRelationOperator(k1));
+    Assert!(isRelationOperator(k2));
+    if k1 == Kind::EQUAL {
+        if k2 == Kind::LEQ || k2 == Kind::GEQ {
+            return k1;
+        }
+    } else if k1 == Kind::LT {
+        if k2 == Kind::LEQ {
+            return k1;
+        }
+    } else if k1 == Kind::LEQ {
+        if k2 == Kind::GEQ {
+            return Kind::EQUAL;
+        }
+    } else if k1 == Kind::GT && k2 == Kind::GEQ {
+        return k1;
+    }
+    Kind::UNDEFINED_KIND
+}
+
+/// Transitivity of kinds: the kind of the relation implied by a chain of a
+/// relation of kind k1 and one of kind k2, or UNDEFINED_KIND if there is
+/// none.
+pub fn transKinds(k1: Kind, k2: Kind) -> Kind {
+    if k2 < k1 {
+        return transKinds(k2, k1);
+    } else if k1 == k2 {
+        return k1;
+    }
+    Assert!(isRelationOperator(k1));
+    Assert!(isRelationOperator(k2));
+    if k1 == Kind::EQUAL {
+        return k2;
+    } else if k1 == Kind::LT {
+        if k2 == Kind::LEQ {
+            return k1;
+        }
+    } else if k1 == Kind::GT && k2 == Kind::GEQ {
+        return k1;
+    }
+    Kind::UNDEFINED_KIND
+}
+
 /// POW and IAND are excluded; POW2 remains for internally generated terms.
 pub fn isExtendedNonLinearKind(k: Kind) -> bool {
     k == Kind::POW2
@@ -199,6 +283,22 @@ pub fn negateProofLiteral(n: &TNode) -> Node {
         Kind::EQUAL | Kind::NOT => n.negate(),
         _ => Unhandled!("{:?}", n),
     }
+}
+
+/// Make an equality between a and b, which are of type Int or Real. If
+/// they have the same type, this is a plain equality; otherwise it is their
+/// difference equal to zero.
+pub fn mkEquality(a: &Node, b: &Node) -> Node {
+    Assert!(a.getType(None).isRealOrInt());
+    Assert!(b.getType(None).isRealOrInt());
+    let nm = a.getNodeManager();
+    // if they have the same type, just make them equal
+    if a.getType(None) == b.getType(None) {
+        return nm.mkNode(Kind::EQUAL, (a, b));
+    }
+    // otherwise subtract and set equal to zero
+    let diff = nm.mkNode(Kind::SUB, (a, b));
+    nm.mkNode(Kind::EQUAL, (&diff, &mkZero(&diff.getType(None))))
 }
 
 pub fn eliminateBv2Nat(node: &TNode) -> Node {

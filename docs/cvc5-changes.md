@@ -2100,6 +2100,32 @@ eikon leaves these out of its parser.
   ([theory_arith.h:153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.h#L153), [theory_arith.cpp:595-598](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L595-L598)),
   a private method that nothing calls. Suggested change: delete it. eikon
   leaves it out of `theory/arith/theory_arith`.
+- `NlLemma::processLemma`
+  ([nl_lemma_utils.cpp:23-30](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_lemma_utils.cpp#L23-L30)), which hands the secant
+  points of a transcendental lemma to the transcendental solver, never
+  runs: the arithmetic inference manager takes each lemma by copy as a
+  `SimpleTheoryLemma`
+  ([inference_manager.cpp:61-67](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/inference_manager.cpp#L61-L67)), which slices the
+  `NlLemma`, and no caller passes it as a `unique_ptr<NlLemma>`. Were it to
+  run, it would read `d_nlext`
+  ([nl_lemma_utils.h:66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_lemma_utils.h#L66)), which no constructor
+  initializes and nothing sets. So the secant points that
+  `TranscendentalState` records on a lemma
+  ([transcendental_state.cpp:436](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/transcendental/transcendental_state.cpp#L436),
+  [:455-455](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/transcendental/transcendental_state.cpp#L455-L455))
+  are dropped, outside safe mode. Suggested change: send an `NlLemma` as a
+  `unique_ptr<NlLemma>`, and initialize `d_nlext` to the extension that
+  makes it (or record the secant points where the lemma is made). eikon,
+  which has no transcendental solver, makes an `NlLemma` a
+  `SimpleTheoryLemma` (`theory/arith/nl/nl_lemma_utils`).
+- Members that nothing reads in the nonlinear extension and in
+  `ExtTheory`: `ExtTheory::d_true`
+  ([ext_theory.cpp:101](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ext_theory.cpp#L101)), `MonomialDb::d_one`, which nothing
+  sets either ([monomial.h:135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial.h#L135)), and
+  `NlModel::d_false` and `d_null`
+  ([nl_model.h:266-267](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.h#L266-L267)). Suggested change: delete
+  them. eikon leaves them out of `theory/ext_theory`,
+  `theory/arith/nl/ext/monomial` and `theory/arith/nl/nl_model`.
 
 ## A misspelt argument name in an error message
 

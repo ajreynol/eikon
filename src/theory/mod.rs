@@ -18,6 +18,7 @@ pub mod ee_manager;
 pub mod ee_manager_distributed;
 pub mod ee_setup_info;
 pub mod evaluator;
+pub mod ext_theory;
 pub mod incomplete_id;
 pub mod inference_id;
 pub mod inference_manager_buffered;
