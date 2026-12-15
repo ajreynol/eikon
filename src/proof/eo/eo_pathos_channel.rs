@@ -81,6 +81,30 @@
 //!   `int_to_bv`; the skolem `@bv_empty`, the nil of `concat` in cvc5's
 //!   n-ary terms, prints as its name, which the signature defines as the
 //!   empty binary literal; `@bvsize` has no attribute;
+//! - a datatype is declared to the checker as pathos's adapter declares a
+//!   `declare-datatypes` block (`declare_datatypes`): with the datatypes it
+//!   reaches and that reach it, which cvc5's PrintBenchmark prints as one
+//!   block, in a declaration `$emb_edd.cons` that lists them, as logos does,
+//!   in an order in which each has a value built from those after it, and
+//!   in which they are `($emb_DatatypeTypeRef name)`. A name is the
+//!   datatype's, a leading dot doubled. The datatype is then
+//!   `($emb_DatatypeType name decl)`, its constructors `($emb_DtCons name
+//!   decl k)` and its selectors `($emb_DtSel name decl k j)`, by their
+//!   positions. An instance of a parametric datatype is declared as pathos
+//!   declares one (`ensure_instance`), with its fields' types instantiated,
+//!   the instances that need each other in one declaration, and named
+//!   `.par_<n>_<datatype>`; the numbering may differ from pathos's, which
+//!   follows the text (see `declareInstance`);
+//! - the converter applies a constructor or a selector by its symbol's name,
+//!   which is looked up among those of the datatype of the term (of its
+//!   argument, for a selector); `(as C T)` is the constructor `C` of `T`;
+//!   `(is C t)` and `(update s t u)` are the signature's `is` and `update`,
+//!   whose opaque parameter is the constructor or the selector of the type
+//!   of `t`, applied to the rest;
+//! - `(Tuple T1 ... Tn)` and `(tuple t1 ... tn)` (`:right-assoc-nil`) cons
+//!   their arguments onto `UnitTuple` and `tuple.unit`, one argument too;
+//!   `tuple.select` and `tuple.update` take their index as an opaque
+//!   parameter; a tuple's tester takes the symbol `tuple` or `tuple.unit`;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
 //! - `forall` and `exists` (`:binder @list`) are applied as any operator,
 //!   to the `@list` of their variables and the body: the front end reads
@@ -106,6 +130,7 @@ use std::rc::Rc;
 use pathos_compiled_checker as cc;
 use pathos_compiled_checker::{Constructor, Limits, Store, Verdict};
 
+use crate::expr::dtype::DType;
 use crate::expr::node::{Node, TNode};
 use crate::expr::skolem_manager::SkolemManager;
 use crate::expr::type_node::TypeNode;
@@ -340,6 +365,133 @@ fn isArithOperator(name: &str) -> bool {
     )
 }
 
+/// The terms of a datatype for the checker: its sort, its constructors and
+/// the selectors of each, as pathos's adapter declares them
+/// (`declared_terms`).
+struct DtTerms {
+    sort: cc::Term,
+    constructors: Vec<cc::Term>,
+    selectors: Vec<Vec<cc::Term>>,
+}
+
+/// The types that `tn` reaches through its parts and the fields of the
+/// datatypes among them, as cvc5's `PrintBenchmark::getConnectedSubfieldTypes`
+/// collects them to group the datatypes it prints into blocks: an instance
+/// of a parametric datatype reaches its datatype and its arguments, not the
+/// datatype's parameters.
+fn connectedTypes(tn: &TypeNode) -> HashSet<TypeNode> {
+    let mut processed: HashSet<TypeNode> = HashSet::default();
+    let mut connected: HashSet<TypeNode> = HashSet::default();
+    let mut todo = vec![tn.clone()];
+    while let Some(t) = todo.pop() {
+        if !processed.insert(t.clone()) {
+            continue;
+        }
+        if t.isParametricDatatype() {
+            for p in t.getDType().getParameters() {
+                processed.insert(p);
+            }
+        } else {
+            if t.isDatatype() && !t.isTuple() {
+                todo.extend(t.getDType().getSubfieldTypes());
+            }
+            connected.insert(t.clone());
+        }
+        for i in 0..t.getNumChildren() {
+            todo.push(t.index(i));
+        }
+    }
+    connected
+}
+
+/// The positions in `members` of the types that `tn` mentions, the members
+/// themselves not looked into.
+fn mentions(tn: &TypeNode, members: &[TypeNode], found: &mut Vec<usize>) {
+    let mut seen: HashSet<TypeNode> = HashSet::default();
+    let mut todo = vec![tn.clone()];
+    while let Some(t) = todo.pop() {
+        if !seen.insert(t.clone()) {
+            continue;
+        }
+        if let Some(i) = members.iter().position(|m| *m == t) {
+            if !found.contains(&i) {
+                found.push(i);
+            }
+            continue;
+        }
+        for i in 0..t.getNumChildren() {
+            todo.push(t.index(i));
+        }
+    }
+}
+
+/// The instances of parametric datatypes that `tn` mentions, in the
+/// arguments of instances too, added to `found`.
+fn mentionedInstances(tn: &TypeNode, found: &mut Vec<TypeNode>) {
+    let mut seen: HashSet<TypeNode> = HashSet::default();
+    let mut todo = vec![tn.clone()];
+    while let Some(t) = todo.pop() {
+        if !seen.insert(t.clone()) {
+            continue;
+        }
+        if t.isParametricDatatype() {
+            if !found.contains(&t) {
+                found.push(t.clone());
+            }
+            // its arguments may mention others
+            todo.extend(t.getInstantiatedParamTypes());
+            continue;
+        }
+        for i in 0..t.getNumChildren() {
+            todo.push(t.index(i));
+        }
+    }
+}
+
+/// logos's `productiveOrder`, as pathos's adapter has it
+/// (`productive_order`): the positions of the datatypes of a block in the
+/// order it is declared in. `refs` gives, for each datatype and each of its
+/// constructors, the datatypes of the block the constructor refers to. A
+/// datatype is ready once one of its constructors refers only to datatypes
+/// placed before; those ready first come last.
+fn productiveOrder(refs: &[Vec<Vec<usize>>]) -> Vec<usize> {
+    let mut placed: Vec<usize> = Vec::new();
+    let mut remaining: Vec<usize> = (0..refs.len()).collect();
+    let mut order: Vec<usize> = Vec::new();
+    for _ in 0..refs.len() {
+        let (ready, rest): (Vec<usize>, Vec<usize>) = remaining.iter().partition(|&&d| {
+            refs[d]
+                .iter()
+                .any(|cons| cons.iter().all(|r| placed.contains(r)))
+        });
+        if ready.is_empty() {
+            break;
+        }
+        placed.extend_from_slice(&ready);
+        order.splice(0..0, ready);
+        remaining = rest;
+    }
+    remaining.extend(order);
+    remaining
+}
+
+/// Whether `n` is an application of `is`, `update` or `as` that the
+/// converter made, whose first argument is a constructor or a selector
+/// itself, which stands for the one of the datatype of the term it applies
+/// to and is not converted.
+fn hasDtMemberArg(n: &Node) -> bool {
+    n.getKind() == Kind::APPLY_UF && {
+        let op = n.getOperator();
+        op.getKind() == Kind::RAW_SYMBOL && matches!(op.getName().as_str(), "is" | "update" | "as")
+    }
+}
+
+/// Whether `op` is `(as C T)`, a constructor annotated with its type, as the
+/// operator of an application.
+fn isAnnotatedConstructor(op: &Node) -> bool {
+    hasDtMemberArg(op) && op.getOperator().getName() == "as"
+}
+
 /// The channel. It writes down the assumptions and the commands, and
 /// `check` gives them to the checker.
 pub struct EoPathosChannel<'a> {
@@ -355,6 +507,13 @@ pub struct EoPathosChannel<'a> {
     /// The number of symbols and of sorts of the input met so far.
     d_numConsts: usize,
     d_numSorts: usize,
+    /// The terms of each datatype converted so far, by its type: a datatype,
+    /// or an instance of a parametric one.
+    d_datatypes: HashMap<TypeNode, Rc<DtTerms>>,
+    /// The datatypes being declared, whose fields are being converted.
+    d_declaring: HashSet<TypeNode>,
+    /// The number of instances of parametric datatypes declared so far.
+    d_numInstances: usize,
     /// The assumptions, in the order of the proof.
     d_assumptions: Vec<cc::Term>,
     /// The commands, in the order of the proof.
@@ -389,6 +548,9 @@ impl<'a> EoPathosChannel<'a> {
             d_types: HashMap::default(),
             d_numConsts: 0,
             d_numSorts: 0,
+            d_datatypes: HashMap::default(),
+            d_declaring: HashSet::default(),
+            d_numInstances: 0,
             d_assumptions: Vec::new(),
             d_commands: Vec::new(),
             d_stack: Vec::new(),
@@ -563,6 +725,19 @@ impl<'a> EoPathosChannel<'a> {
                 )))
                 .map_err(Self::refused)?;
             self.applyOperator("BitVec", &[width])?
+        } else if tn.isTuple() {
+            // (Tuple T1 ... Tn) (`:right-assoc-nil UnitTuple`) conses the
+            // field types onto UnitTuple, one too, and is UnitTuple without
+            // fields
+            let mut fields = Vec::new();
+            for f in tn.getTupleTypes() {
+                fields.push(self.convertType(&f)?);
+            }
+            let cons = self.applyOperator("Tuple", &[])?;
+            let unit = self.applyOperator("UnitTuple", &[])?;
+            self.consList(cons, unit, &fields)?
+        } else if tn.isDatatype() {
+            self.datatypeTerms(tn)?.sort
         } else {
             return Err(format!(
                 "the type {} is not yet ported to the adapter",
@@ -571,6 +746,304 @@ impl<'a> EoPathosChannel<'a> {
         };
         self.d_types.insert(tn.clone(), t);
         Ok(t)
+    }
+
+    /// The terms of the datatype `tn`, a datatype or an instance of a
+    /// parametric one, declared with those it needs if it was not.
+    fn datatypeTerms(&mut self, tn: &TypeNode) -> PathosResult<Rc<DtTerms>> {
+        if let Some(d) = self.d_datatypes.get(tn) {
+            return Ok(d.clone());
+        }
+        if self.d_declaring.contains(tn) {
+            // a datatype whose fields reach it through another block, as in
+            // nested recursion
+            return Err(format!(
+                "the datatype {} is not yet ported to the adapter: it is nested in another",
+                tn.toString()
+            ));
+        }
+        if tn.isParametricDatatype() {
+            self.declareInstance(tn)?;
+        } else {
+            self.declareBlock(tn)?;
+        }
+        self.d_datatypes
+            .get(tn)
+            .cloned()
+            .ok_or_else(|| format!("the datatype {} was not declared", tn.toString()))
+    }
+
+    /// A datatype's name as pathos's adapter keeps it (`raw_name`): a
+    /// leading dot is doubled, so that no name of the proof is the name of
+    /// an instance.
+    fn rawName(&mut self, name: &str) -> PathosResult<cc::Term> {
+        if name.starts_with('.') {
+            self.rawString(&format!(".{name}"))
+        } else {
+            self.rawString(name)
+        }
+    }
+
+    fn rawString(&mut self, name: &str) -> PathosResult<cc::Term> {
+        let points = name.chars().map(u32::from).collect();
+        self.d_store
+            .raw(cc::Lit::Str(cc::EoString::from_code_points(points)))
+            .map_err(Self::refused)
+    }
+
+    /// The type `tn` of a field of a datatype being declared, in which the
+    /// datatypes of the declaration, `refs`, are references by name.
+    fn fieldType(
+        &mut self,
+        tn: &TypeNode,
+        refs: &HashMap<TypeNode, cc::Term>,
+    ) -> PathosResult<cc::Term> {
+        if let Some(&r) = refs.get(tn) {
+            return Ok(r);
+        }
+        let members: Vec<TypeNode> = refs.keys().cloned().collect();
+        let mut found = Vec::new();
+        mentions(tn, &members, &mut found);
+        if found.is_empty() {
+            return self.convertType(tn);
+        }
+        // a type that mentions the declaration's datatypes is built from its
+        // parts, as convertType builds it
+        if tn.isArray() {
+            let index = self.fieldType(&tn.getArrayIndexType(), refs)?;
+            let elem = self.fieldType(&tn.getArrayConstituentType(), refs)?;
+            self.applyOperator("Array", &[index, elem])
+        } else if tn.isFunction() {
+            let fun = self.named("$emb_FunType", &[])?;
+            let mut acc = self.fieldType(&tn.getRangeType(), refs)?;
+            for a in tn.getArgTypes().iter().rev() {
+                let at = self.fieldType(a, refs)?;
+                let partial = self.apply(fun, at)?;
+                acc = self.apply(partial, acc)?;
+            }
+            Ok(acc)
+        } else if tn.isTuple() {
+            let mut fields = Vec::new();
+            for f in tn.getTupleTypes() {
+                fields.push(self.fieldType(&f, refs)?);
+            }
+            let cons = self.applyOperator("Tuple", &[])?;
+            let unit = self.applyOperator("UnitTuple", &[])?;
+            self.consList(cons, unit, &fields)
+        } else {
+            Err(format!(
+                "the datatype field type {} is not yet ported to the adapter",
+                tn.toString()
+            ))
+        }
+    }
+
+    /// Declares the datatypes `members`, whose constructors have the field
+    /// types `fields`, under the names `names`, as one declaration: in it,
+    /// they are references by name. As logos does it, the declaration lists
+    /// them in an order in which each has a value built from the ones after
+    /// it.
+    fn declare(
+        &mut self,
+        members: &[TypeNode],
+        names: &[cc::Term],
+        fields: &[Vec<Vec<TypeNode>>],
+    ) -> PathosResult<()> {
+        let mut refs: HashMap<TypeNode, cc::Term> = HashMap::default();
+        for (m, &name) in members.iter().zip(names) {
+            let r = self.named("$emb_DatatypeTypeRef", &[name])?;
+            refs.insert(m.clone(), r);
+        }
+        let mut bodies = Vec::with_capacity(members.len());
+        let mut mrefs: Vec<Vec<Vec<usize>>> = Vec::with_capacity(members.len());
+        for mfields in fields {
+            let mut consTerms = Vec::new();
+            let mut drefs = Vec::new();
+            for cfields in mfields {
+                let mut fieldTerms = Vec::new();
+                let mut crefs = Vec::new();
+                for ft in cfields {
+                    mentions(ft, members, &mut crefs);
+                    fieldTerms.push(self.fieldType(ft, &refs)?);
+                }
+                drefs.push(crefs);
+                consTerms.push(self.list("$emb_edtc.unit", "$emb_edtc.cons", &fieldTerms)?);
+            }
+            mrefs.push(drefs);
+            bodies.push(self.list("$emb_edt.null", "$emb_edt.sum", &consTerms)?);
+        }
+        let order = productiveOrder(&mrefs);
+        let mut decl = self.named("$emb_edd.nil", &[])?;
+        for &i in order.iter().rev() {
+            decl = self.named("$emb_edd.cons", &[names[i], bodies[i], decl])?;
+        }
+        for (i, m) in members.iter().enumerate() {
+            let sort = self.named("$emb_DatatypeType", &[names[i], decl])?;
+            let mut constructors = Vec::new();
+            let mut selectors = Vec::new();
+            for (k, cfields) in fields[i].iter().enumerate() {
+                let ki = self.nat(k)?;
+                constructors.push(self.named("$emb_DtCons", &[names[i], decl, ki])?);
+                let mut sels = Vec::new();
+                for j in 0..cfields.len() {
+                    let ji = self.nat(j)?;
+                    sels.push(self.named("$emb_DtSel", &[names[i], decl, ki, ji])?);
+                }
+                selectors.push(sels);
+            }
+            self.d_datatypes.insert(
+                m.clone(),
+                Rc::new(DtTerms {
+                    sort,
+                    constructors,
+                    selectors,
+                }),
+            );
+        }
+        Ok(())
+    }
+
+    /// Declares the datatype `tn`, which is not parametric, with the others
+    /// of its block: the datatypes that it reaches and that reach it, which
+    /// cvc5 prints as one `declare-datatypes` (PrintBenchmark).
+    fn declareBlock(&mut self, tn: &TypeNode) -> PathosResult<()> {
+        if tn.getDType().isParametric() {
+            return Err(format!(
+                "the parametric datatype {} without arguments",
+                tn.toString()
+            ));
+        }
+        let reach = connectedTypes(tn);
+        // in the order of the types, which is that of their creation
+        let mut members: Vec<TypeNode> = reach
+            .iter()
+            .filter(|d| d.isDatatype() && !d.isTuple() && !d.isParametricDatatype())
+            .filter(|d| connectedTypes(d).contains(tn))
+            .cloned()
+            .collect();
+        members.sort();
+        if members.iter().any(|d| d.getDType().isParametric()) {
+            return Err(format!(
+                "the datatype {} is not yet ported to the adapter: its block is parametric",
+                tn.toString()
+            ));
+        }
+        let mut names = Vec::with_capacity(members.len());
+        let mut fields = Vec::with_capacity(members.len());
+        for m in &members {
+            let dt = m.getDType();
+            names.push(self.rawName(&dt.getName())?);
+            let mut mfields = Vec::new();
+            for k in 0..dt.getNumConstructors() {
+                let c = dt.index(k);
+                mfields.push((0..c.getNumArgs()).map(|j| c.getArgType(j)).collect());
+            }
+            fields.push(mfields);
+        }
+        self.d_declaring.extend(members.iter().cloned());
+        let r = self.declare(&members, &names, &fields);
+        for m in &members {
+            self.d_declaring.remove(m);
+        }
+        r
+    }
+
+    /// The field types of the instance `tn` of a parametric datatype,
+    /// constructor by constructor: those of its datatype with the arguments
+    /// in place of the parameters.
+    fn instanceFields(tn: &TypeNode) -> Vec<Vec<TypeNode>> {
+        let dt = tn.getDType();
+        (0..dt.getNumConstructors())
+            .map(|k| dt.index(k).getInstantiatedConstructorType(tn).getArgTypes())
+            .collect()
+    }
+
+    /// Declares the instance `root` of a parametric datatype, with the
+    /// instances its fields need, as pathos's adapter does it
+    /// (`ensure_instance`): the instances that need each other form one
+    /// declaration, a declaration comes after those it refers to, and each
+    /// instance is named `.par_<n>_<datatype>` in the order the instances
+    /// are declared.
+    ///
+    /// eikon: pathos numbers the instances in the order its front end meets
+    /// them in the text, and eikon in the order the channel meets them in
+    /// the proof, which may differ: the names differ then by a renaming that
+    /// keeps distinct instances distinct, which the meaning of a declaration
+    /// does not depend on.
+    fn declareInstance(&mut self, root: &TypeNode) -> PathosResult<()> {
+        // the instances not declared yet that `root` reaches, with their
+        // fields and the instances each one mentions
+        let mut nodes: Vec<TypeNode> = vec![root.clone()];
+        let mut fields: Vec<Vec<Vec<TypeNode>>> = Vec::new();
+        let mut uses: Vec<Vec<TypeNode>> = Vec::new();
+        let mut i = 0;
+        while i < nodes.len() {
+            let f = Self::instanceFields(&nodes[i]);
+            let mut mentioned = Vec::new();
+            for ty in f.iter().flatten() {
+                mentionedInstances(ty, &mut mentioned);
+            }
+            for key in &mentioned {
+                if !self.d_datatypes.contains_key(key) && !nodes.contains(key) {
+                    if nodes.len() >= 10_000 {
+                        return Err(
+                            "a parametric datatype that needs too many instances".to_owned()
+                        );
+                    }
+                    nodes.push(key.clone());
+                }
+            }
+            fields.push(f);
+            uses.push(mentioned);
+            i += 1;
+        }
+        let n = nodes.len();
+        let index = |key: &TypeNode| nodes.iter().position(|k| k == key);
+        // which instance reaches which
+        let mut reach = vec![vec![false; n]; n];
+        for (a, row) in reach.iter_mut().enumerate() {
+            let mut todo = vec![a];
+            while let Some(x) = todo.pop() {
+                for b in uses[x].iter().filter_map(index) {
+                    if !row[b] {
+                        row[b] = true;
+                        todo.push(b);
+                    }
+                }
+            }
+        }
+        let mut done = vec![false; n];
+        while done.iter().any(|d| !d) {
+            // a group of instances that need each other and nothing else
+            // that is not declared
+            let Some(first) = (0..n).find(|&a| {
+                !done[a] && (0..n).all(|b| done[b] || !reach[a][b] || reach[b][a] || a == b)
+            }) else {
+                return Err("a parametric datatype whose instances have no order".to_owned());
+            };
+            let group: Vec<usize> = (0..n)
+                .filter(|&b| !done[b] && (b == first || (reach[first][b] && reach[b][first])))
+                .collect();
+            let members: Vec<TypeNode> = group.iter().map(|&m| nodes[m].clone()).collect();
+            let mut names = Vec::with_capacity(group.len());
+            for m in &members {
+                self.d_numInstances += 1;
+                let name = format!(".par_{}_{}", self.d_numInstances, m.getDType().getName());
+                names.push(self.rawString(&name)?);
+            }
+            let gfields: Vec<Vec<Vec<TypeNode>>> =
+                group.iter().map(|&m| fields[m].clone()).collect();
+            self.d_declaring.extend(members.iter().cloned());
+            let r = self.declare(&members, &names, &gfields);
+            for m in &members {
+                self.d_declaring.remove(m);
+            }
+            r?;
+            for &m in &group {
+                done[m] = true;
+            }
+        }
+        Ok(())
     }
 
     /// The terms that `n` is built from, which are converted before it.
@@ -590,7 +1063,10 @@ impl<'a> EoPathosChannel<'a> {
                 if op.getKind() != Kind::RAW_SYMBOL {
                     ps.push(op);
                 }
-                ps.extend(n.begin().map(Node::from));
+                // the constructor or selector that `is`, `update` and `as`
+                // take is not converted (see buildDtMemberApp)
+                let skip = usize::from(hasDtMemberArg(n));
+                ps.extend(n.begin().skip(skip).map(Node::from));
                 ps
             }
             _ => n.begin().map(Node::from).collect(),
@@ -721,10 +1197,18 @@ impl<'a> EoPathosChannel<'a> {
                 let name = n.getName();
                 return match name.as_str() {
                     "@list.nil" => self.applyOperator("$eo_List_nil", &[]),
-                    _ => Err(format!(
-                        "the symbol {name} is not yet ported to the adapter"
-                    )),
+                    "tuple.unit" => self.applyOperator("tuple.unit", &[]),
+                    _ => match self.buildDtApp(n, &name, &[])? {
+                        // a constructor without arguments
+                        Some(t) => Ok(t),
+                        None => Err(format!(
+                            "the symbol {name} is not yet ported to the adapter"
+                        )),
+                    },
                 };
+            }
+            Kind::APPLY_UF if hasDtMemberArg(n) => {
+                return self.buildDtMemberApp(n);
             }
             Kind::APPLY_UF => {
                 let op = n.getOperator();
@@ -749,6 +1233,14 @@ impl<'a> EoPathosChannel<'a> {
                     }
                     // an application that the converter made
                     Kind::RAW_SYMBOL => self.buildInternalApp(n, &op.getName(), &args),
+                    // a constructor annotated with its type, applied
+                    Kind::APPLY_UF if isAnnotatedConstructor(&op) => {
+                        let mut acc = self.part(&op);
+                        for a in args {
+                            acc = self.apply(acc, a)?;
+                        }
+                        Ok(acc)
+                    }
                     _ => Err(format!(
                         "the application {} is not yet ported to the adapter",
                         n.toString()
@@ -899,6 +1391,16 @@ impl<'a> EoPathosChannel<'a> {
             }
             "@tlist" => self.typedList(&n[0].getType(None), args),
             "@bv" => self.buildSymbolicBv(args),
+            // (tuple t1 ... tn) (`:right-assoc-nil tuple.unit`) conses its
+            // arguments onto tuple.unit, one too
+            "tuple" => {
+                let cons = self.applyOperator("tuple", &[])?;
+                let nil = self.applyOperator("tuple.unit", &[])?;
+                self.consList(cons, nil, args)
+            }
+            // (tuple.select i t) and (tuple.update i t s), whose index is
+            // the opaque parameter
+            "tuple.select" | "tuple.update" => self.applyOperator(name, args),
             "@var" => {
                 // (@var "x" T) is (eo::var "x" T)
                 if args.len() != 2 {
@@ -919,9 +1421,158 @@ impl<'a> EoPathosChannel<'a> {
             _ if EoNodeConverter::getHandledSkolemIdOfName(name).is_some() => {
                 self.applyOperator(name, args)
             }
-            // an operator that the printer applies by name, as it does in
-            // the witness terms of a DSL_REWRITE step
-            _ => self.buildOperatorApp(n, name, args),
+            _ => match self.buildDtApp(n, name, args)? {
+                // a constructor or a selector of a datatype, applied
+                Some(t) => Ok(t),
+                // an operator that the printer applies by name, as it does
+                // in the witness terms of a DSL_REWRITE step
+                None => self.buildOperatorApp(n, name, args),
+            },
+        }
+    }
+
+    /// The store's term for `n`, an application of the constructor or the
+    /// selector `name` of a datatype to `args`, if `n` is one: the converter
+    /// names them by their symbols, which the printer writes. A constructor
+    /// is that of the type of `n` (an instance's, when it is parametric)
+    /// named `name` that takes arguments of the types of `n`'s; a selector
+    /// is that of the type of its argument named `name`. A name that two
+    /// constructors or two selectors share is refused.
+    fn buildDtApp(
+        &mut self,
+        n: &Node,
+        name: &str,
+        args: &[cc::Term],
+    ) -> PathosResult<Option<cc::Term>> {
+        let tn = n.getType(None);
+        if tn.isDatatype() && !tn.isTuple() {
+            let dt = tn.getDType();
+            let argTypes: Vec<TypeNode> = n.begin().map(|c| c.getType(None)).collect();
+            let found: Vec<usize> = (0..dt.getNumConstructors())
+                .filter(|&k| {
+                    let c = dt.index(k);
+                    c.getConstructor().toString() == name
+                        && c.getInstantiatedConstructorType(&tn).getArgTypes() == argTypes
+                })
+                .collect();
+            if found.len() > 1 {
+                return Err(format!(
+                    "the constructor {name} of {} is not unique",
+                    tn.toString()
+                ));
+            }
+            if let Some(&k) = found.first() {
+                let mut acc = self.datatypeTerms(&tn)?.constructors[k];
+                for &a in args {
+                    acc = self.apply(acc, a)?;
+                }
+                return Ok(Some(acc));
+            }
+        }
+        if n.getNumChildren() == 1 {
+            let at = n[0].getType(None);
+            if at.isDatatype() && !at.isTuple() {
+                let dt = at.getDType();
+                let mut found = Vec::new();
+                for k in 0..dt.getNumConstructors() {
+                    let c = dt.index(k);
+                    for j in 0..c.getNumArgs() {
+                        if c.index(j).getSelector().toString() == name {
+                            found.push((k, j));
+                        }
+                    }
+                }
+                if found.len() > 1 {
+                    return Err(format!(
+                        "the selector {name} of {} is not unique",
+                        at.toString()
+                    ));
+                }
+                if let Some(&(k, j)) = found.first() {
+                    let sel = self.datatypeTerms(&at)?.selectors[k][j];
+                    return Ok(Some(self.apply(sel, args[0])?));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The terms of the datatype `tn` for the constructor or the selector
+    /// `member`, which must be of its datatype.
+    fn dtTermsFor(&mut self, tn: &TypeNode, member: &Node) -> PathosResult<Rc<DtTerms>> {
+        if !tn.isDatatype()
+            || tn.isTuple()
+            || DType::datatypeOf(&TNode::from(member)).getTypeNode() != tn.getDType().getTypeNode()
+        {
+            return Err(format!(
+                "{} is used at the type {}, which is not of its datatype",
+                member.toString(),
+                tn.toString()
+            ));
+        }
+        self.datatypeTerms(tn)
+    }
+
+    /// The store's term for `n`, an application of `is`, `update` or `as`
+    /// that the converter made, whose first argument is a constructor or a
+    /// selector: `(is C t)`, the signature's `is` with the constructor of
+    /// the type of `t` as its opaque parameter, applied to `t`;
+    /// `(update s t u)`, likewise with the selector; and `(as C T)`, the
+    /// constructor of `T`, which is the type of `n`, or the range of its
+    /// type when `n` is applied. A tuple's tester takes `tuple` or
+    /// `tuple.unit`, symbols of the signature.
+    fn buildDtMemberApp(&mut self, n: &Node) -> PathosResult<cc::Term> {
+        let name = n.getOperator().getName();
+        let member = Node::from(&n[0]);
+        let rest: Vec<cc::Term> = n
+            .begin()
+            .skip(1)
+            .map(|c| self.part(&Node::from(c)))
+            .collect();
+        match name.as_str() {
+            "is" => {
+                if n.getNumChildren() != 2 {
+                    return Err("is takes a constructor and a term".to_owned());
+                }
+                let index = if member.getKind() == Kind::RAW_SYMBOL {
+                    let cname = member.getName();
+                    if cname != "tuple" && cname != "tuple.unit" {
+                        return Err(format!("the tester of {cname}"));
+                    }
+                    self.applyOperator(&cname, &[])?
+                } else {
+                    let terms = self.dtTermsFor(&n[1].getType(None), &member)?;
+                    terms.constructors[DType::indexOf(&TNode::from(&member))]
+                };
+                self.applyOperator("is", &[index, rest[0]])
+            }
+            "update" => {
+                if n.getNumChildren() != 3 {
+                    return Err("update takes a selector and two terms".to_owned());
+                }
+                let terms = self.dtTermsFor(&n[1].getType(None), &member)?;
+                let k = DType::cindexOf(&TNode::from(&member));
+                let j = DType::indexOf(&TNode::from(&member));
+                let sel = terms.selectors[k][j];
+                self.applyOperator("update", &[sel, rest[0], rest[1]])
+            }
+            _ => {
+                // (as C T): T is the type that the converter made a symbol
+                // of, which must be that of the application
+                let tn = n.getType(None);
+                let inst = if tn.isFunction() {
+                    tn.getRangeType()
+                } else {
+                    tn.clone()
+                };
+                if n.getNumChildren() != 2
+                    || self.d_tproc.getTypeOfTypeAsNode(&Node::from(&n[1])) != Some(inst.clone())
+                {
+                    return Err(format!("the annotation {} is not readable", n.toString()));
+                }
+                let terms = self.dtTermsFor(&inst, &member)?;
+                Ok(terms.constructors[DType::indexOf(&TNode::from(&member))])
+            }
         }
     }
 

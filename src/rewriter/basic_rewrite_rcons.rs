@@ -6,14 +6,15 @@
 //! encoding transform, and the elaboration of the macro theory rewrites
 //! MACRO_BOOL_NNF_NORM, MACRO_BOOL_EQ_CONST_EQ, MACRO_BV_EQ_SOLVE,
 //! MACRO_LAMBDA_CAPTURE_AVOID, MACRO_QUANT_ELIM_SHADOW,
-//! MACRO_ARRAYS_NORMALIZE_OP and the integer relation macros
+//! MACRO_ARRAYS_NORMALIZE_OP, MACRO_DT_INST, MACRO_DT_CONS_EQ and the
+//! integer relation macros
 //! (MACRO_ARITH_INT_EQ_CONFLICT, MACRO_ARITH_INT_GEQ_TIGHTEN), with the
 //! helpers they use
 //! (ensureProofArithPolyNormRel, proveCong).
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when reached: the
-//! elaboration of the other macro rewrites, of Booleans (BV invert solve),
-//! datatypes and quantifiers, which wait for proof
+//! elaboration of the other macro rewrites, of Booleans (BV invert solve)
+//! and quantifiers, which wait for proof
 //! production in the utilities they call; proveTransIneq and proveIneqWeaken,
 //! which only the quantifier elimination of inequalities uses; and the
 //! strings macro rewrite elaborator (theory/strings/macro_rewrite_elaborator),
@@ -26,6 +27,7 @@
 use std::fmt;
 use std::rc::Rc;
 
+use crate::expr::aci_norm::isACINorm;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_algorithm::getConversionConditions;
 use crate::expr::term_context::{BoolSkeletonTermContext, TermContext};
@@ -46,7 +48,9 @@ use crate::theory::arrays::theory_arrays_rewriter::TheoryArraysRewriter;
 use crate::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use crate::theory::bv::macro_rewrite_elaborator::MacroRewriteElaborator;
 use crate::theory::bv::theory_bv_utils::utils as bv_utils;
+use crate::theory::datatypes::theory_datatypes_utils as datatypes_utils;
 use crate::theory::theory_rewriter::TheoryRewriteCtx;
+use crate::util::hash::HashSet;
 use crate::util::statistics_stats::HistogramStat;
 use crate::{Assert, DebugUnhandled, Kind, ProofRewriteRule, ProofRule, Rational, Unimplemented};
 
@@ -610,14 +614,188 @@ impl BasicRewriteRCons {
 
     /// Elaborate a rewrite eq that was proven by
     /// ProofRewriteRule::MACRO_DT_INST.
-    fn ensureProofMacroDtInst(&self, _cdp: &CDProof, _eq: &Node) -> bool {
-        Unimplemented!("BasicRewriteRCons: the elaboration of MACRO_DT_INST is not yet ported")
+    fn ensureProofMacroDtInst(&self, cdp: &CDProof, eq: &Node) -> bool {
+        Assert!(eq.getKind() == Kind::EQUAL);
+        // MACRO_DT_INST is only used for non-tuple datatypes, since tuples do
+        // not use testers. It proves rewrites of the form, in SMT-LIB syntax:
+        //   (= ((_ is C) t) (= t (C (sel_1 t) ... (sel_n t))))
+        // e.g. (= ((_ is cons) x) (= x (cons (head x) (tail x)))). This is
+        // exactly the conclusion of DT_INST, where the premise is the tester
+        // ((_ is C) t). We fail if eq does not have this form. In particular,
+        // the tuple form of DT_INST, i.e. (= true (= t (tuple ((_
+        // tuple.select 0) t) ...))), is not a rewrite of a tester and is not
+        // handled here.
+        if eq[0].getKind() != Kind::APPLY_TESTER
+            || datatypes_utils::mkDtInst(&Node::from(&eq[0]), &Node::from(&eq[0][0])) != *eq
+        {
+            return false;
+        }
+        cdp.addStep(
+            eq,
+            ProofRule::DT_INST,
+            &[],
+            std::slice::from_ref(eq),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        true
     }
 
     /// Elaborate a rewrite eq that was proven by
     /// ProofRewriteRule::MACRO_DT_CONS_EQ.
-    fn ensureProofMacroDtConsEq(&self, _cdp: &CDProof, _eq: &Node) -> bool {
-        Unimplemented!("BasicRewriteRCons: the elaboration of MACRO_DT_CONS_EQ is not yet ported")
+    fn ensureProofMacroDtConsEq(&self, cdp: &CDProof, eq: &Node) -> bool {
+        Assert!(eq.getKind() == Kind::EQUAL);
+        let tcpg = TConvProofGenerator::new(&self.env(), None, None, None, None, None, None);
+        let rr = self.env().getRewriter();
+        let nm = self.base.nodeManager();
+        if eq[1].isConst() {
+            // DT_CONS_EQ_CLASH may suffice if it is purely datatypes
+            let curRew = rr.rewriteViaRule(ProofRewriteRule::DT_CONS_EQ_CLASH, &Node::from(&eq[0]));
+            if curRew == eq[1] {
+                cdp.addTheoryRewriteStep(
+                    eq,
+                    ProofRewriteRule::DT_CONS_EQ_CLASH,
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                return true;
+            }
+            Assert!(eq[0].getKind() == Kind::EQUAL);
+            // otherwise, we require proving the non-datatype constants are
+            // distinct
+            let mut path: Vec<usize> = Vec::new();
+            let mut rew: Vec<Node> = Vec::new();
+            datatypes_utils::checkClash_path(
+                &Node::from(&eq[0][0]),
+                &Node::from(&eq[0][1]),
+                &mut rew,
+                true,
+                &mut path,
+            );
+            let mut currEq = Node::from(&eq[0]);
+            let falsen = nm.mkConst(&false);
+            let npath = path.len();
+            for i in 0..npath {
+                // e.g C(t1...tn)=C(s1...sn) = (and (t1=s1) ... (tn=sn))
+                let currConj = rr.rewriteViaRule(ProofRewriteRule::DT_CONS_EQ, &currEq);
+                Assert!(!currConj.isNull());
+                tcpg.addTheoryRewriteStep(
+                    &currEq,
+                    &currConj,
+                    ProofRewriteRule::DT_CONS_EQ,
+                    None,
+                    None,
+                );
+                let p = path[npath - i - 1];
+                Assert!(p < currEq[0].getNumChildren());
+                Assert!(p < currEq[1].getNumChildren());
+                if currConj.getKind() == Kind::AND {
+                    // (and (t1=s1) ... false .... (tn=sn)) = false
+                    // should be proven by a RARE rule.
+                    let mut cc: Vec<Node> = currConj.begin().map(Node::from).collect();
+                    cc[p] = falsen.clone();
+                    let currConjf = nm.mkAnd(&cc);
+                    tcpg.addRewriteStep(
+                        &currConjf,
+                        &falsen,
+                        None,
+                        Some(false),
+                        Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                        None,
+                        None,
+                    );
+                }
+                // recurse
+                currEq = currEq[0][p].eqNode(&currEq[1][p]);
+            }
+            // base case, we have a conflicting value.
+            // should be proven by evaluation or by an ad-hoc rewrite.
+            Assert!(currEq[0].isConst() && currEq[1].isConst() && currEq[0] != currEq[1]);
+            tcpg.addRewriteStep(
+                &currEq,
+                &falsen,
+                None,
+                Some(false),
+                Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                None,
+                None,
+            );
+        } else {
+            let mut visited: HashSet<Node> = HashSet::default();
+            let mut visit: Vec<Node> = vec![Node::from(&eq[0])];
+            while let Some(cur) = visit.pop() {
+                if !visited.insert(cur.clone()) {
+                    continue;
+                }
+                if cur.getKind() == Kind::EQUAL {
+                    // if a reflexive component, it rewrites to true
+                    if cur[0] == cur[1] {
+                        let truen = nm.mkConst(&true);
+                        tcpg.addRewriteStep(
+                            &cur,
+                            &truen,
+                            None,
+                            Some(true),
+                            Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                            None,
+                            None,
+                        );
+                        continue;
+                    }
+                    let curRew = rr.rewriteViaRule(ProofRewriteRule::DT_CONS_EQ, &cur);
+                    if !curRew.isNull() {
+                        tcpg.addTheoryRewriteStep(
+                            &cur,
+                            &curRew,
+                            ProofRewriteRule::DT_CONS_EQ,
+                            Some(true),
+                            None,
+                        );
+                        visit.push(curRew);
+                    }
+                } else {
+                    // traverse AND
+                    Assert!(cur.getKind() == Kind::AND);
+                    visit.extend(cur.begin().map(Node::from));
+                }
+            }
+        }
+        // get proof for rewriting, which should expand equalities
+        let pfn: Pf = tcpg.getProofForRewriting(&Node::from(&eq[0]));
+        let res = pfn.getResult();
+        Assert!(res.getKind() == Kind::EQUAL);
+        // the right hand side should rewrite to the other side
+        let rhs = Node::from(&res[1]);
+        if rhs == eq[1] {
+            // no rewrite needed, e.g. one step
+            cdp.addProof(&pfn, CDPOverwrite::ASSUME_ONLY, false);
+            return true;
+        }
+        // should rewrite via ACI_NORM
+        if !isACINorm(&rhs, &Node::from(&eq[1])) {
+            DebugUnhandled!();
+            return false;
+        }
+        // use ACI_NORM
+        cdp.addProof(&pfn, CDPOverwrite::ASSUME_ONLY, false);
+        let eqa = rhs.eqNode(&eq[1]);
+        cdp.addStep(
+            &eqa,
+            ProofRule::ACI_NORM,
+            &[],
+            std::slice::from_ref(&eqa),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        cdp.addStep(
+            eq,
+            ProofRule::TRANS,
+            &[res, eqa.clone()],
+            &[],
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        true
     }
 
     /// Elaborate a rewrite eq that was proven by

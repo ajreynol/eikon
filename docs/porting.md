@@ -3088,8 +3088,17 @@ definition, `@const`, since the arrays theory `Array`, `select` and
 the arithmetic operators, `+` and `*` ending in the zero or one of their
 first argument's type, as the front end computes their nil, and `-`
 resolved by its number of arguments, as the front end resolves the
-overload). An arithmetic application whose arguments differ in type (cvc5's
+overload; since bit vectors their types, constants and operators; and since
+datatypes, `declare-datatypes` blocks and parametric instances declared as
+pathos's adapter declares them, constructors and selectors looked up by
+name in the datatype of the term, `is`, `update`, `as` and tuples). An
+arithmetic application whose arguments differ in type (cvc5's
 mixed arithmetic) is refused, since the front end would type it otherwise.
+pathos answers `incorrect` on cvc5's own proof of an input whose datatype
+has a field of an array of itself (`(declare-datatypes ((DD 0)) (((c (f
+(Array Int DD))) (e))))` with `((_ is c) a)`, `(= (select (f a) 0) a)` and
+its negation), and so on eikon's: an error where cvc5 answers `unsat`, to
+be looked at in pathos.
 A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.
