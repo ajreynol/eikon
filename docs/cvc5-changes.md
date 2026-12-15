@@ -3458,6 +3458,58 @@ cdp->addStep(equivs, ProofRule::SYMM, {equiv}, {});
 
 eikon does this. Its proofs are the same, since the step is never added.
 
+## The cardinality extension's options have no effect in safe mode
+
+UF's cardinality extension reads three regular options: `--uf-ss` (its
+mode), `--uf-ss-fair` and `--uf-ss-abort-card`
+([uf_options.toml:14-45](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/uf_options.toml#L14-L45)). They act
+only through the extension, and TheoryUF makes the extension only with finite
+model finding
+([theory_uf.cpp:112-119](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L112-L119)). In
+safe mode, finite model finding comes only from `--finite-model-find`, itself
+a regular option. Its other sources are refused: `--fmf-fun` is expert, and
+logics with cardinality constraints are refused
+([set_defaults.cpp:1552-1559](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1552-L1559),
+[1617-1621](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1617-L1621)). Safe mode allows one
+regular option, so none of the three can be given with it:
+
+```smt2
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun a () U)
+(declare-fun b () U)
+(assert (forall ((x U)) (or (= x a) (= x b))))
+(check-sat)
+```
+
+```
+$ cvc5 --finite-model-find in.smt2
+sat
+$ cvc5 --finite-model-find --uf-ss=no-minimal in.smt2
+(error "Fatal error in option parsing: cannot set two regular options (finite-model-find and uf-ss) in safe mode.")
+$ cvc5 --uf-ss=no-minimal in.smt2
+unknown
+```
+
+`--no-uf-ss-fair` and `--uf-ss-abort-card=1` behave the same way. Alone,
+each option is accepted and changes nothing. So the code for their
+non-default values, in
+[cardinality_extension.cpp](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp)
+(lines 595, 797, 1024-1031, 1445-1446, 1551, 1662-1741, 1781 and
+1902-1903), is not reachable in safe mode. The same holds for TheoryUF's test of `--uf-ss=none`
+([theory_uf.cpp:77-78](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L77-L78)).
+
+**Suggested change**
+
+Make the three options expert, as other options without effect in safe
+mode are. Alternatively, let a sub-option of `--finite-model-find` be given
+with it.
+
+eikon keeps the options, since safe mode accepts them. It leaves out the
+branches for their other values: both decision strategies are always made,
+the `no-minimal` splitting is gone, and the cardinality bound is not
+checked.
+
 ## CNF conversion can look up an unmapped nested negation
 
 Call `CnfStream::convertAndAssert` with `(or (not (not p)) q)` on a fresh

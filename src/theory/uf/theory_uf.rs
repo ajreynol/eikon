@@ -22,7 +22,12 @@
 //!
 //! The cardinality extension (`d_thss`), which TheoryUF makes in
 //! `finishInit`, after its construction, is in a `OnceCell`; TheoryUF keeps
-//! a `Weak` to itself (`d_this`) to give the extension.
+//! a `Weak` to itself (`d_this`) to give the extension. TheoryUF makes it,
+//! and asks for the equality engine's notifications about sorts, with
+//! `--finite-model-find`, the one regular option safe mode then allows; so
+//! `--uf-ss` is never `none` there, and cvc5's test of it is left out
+//! (docs/cvc5-changes.md, "The cardinality extension's options have no
+//! effect in safe mode").
 //!
 //! Not yet ported: the conversions solver (`d_csolver`), which `int2bv` and
 //! `ubv_to_int` create. eikon stops with `Unimplemented!` where cvc5 creates
@@ -43,7 +48,6 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_trie::TNodeTrie;
 use crate::expr::node_trie_algorithm::nodeTriePathPairProcess;
 use crate::expr::type_node::TypeNode;
-use crate::options::uf_options::UfssMode;
 use crate::proof::proof_rule_checker::ProofRuleChecker;
 use crate::proof::trust_node::TrustNode;
 use crate::smt::env::Env;
@@ -276,9 +280,16 @@ impl Theory for TheoryUF {
     fn needsEqualityEngine(&self, esi: &mut EeSetupInfo) -> bool {
         esi.d_notify = Some(self.d_notify.clone());
         esi.d_name = format!("{}theory::uf::ee", self.base.d_instanceName);
-        let options = self.base.base.options();
-        let options = options.borrow();
-        if options.quantifiers().finiteModelFind && options.uf().ufssMode != UfssMode::NONE {
+        // eikon: cvc5 also requires that --uf-ss is not none, which it never
+        // is with --finite-model-find in safe mode (see the header).
+        if self
+            .base
+            .base
+            .options()
+            .borrow()
+            .quantifiers()
+            .finiteModelFind
+        {
             // need notifications about sorts
             esi.d_notifyNewClass = true;
             esi.d_notifyMerge = true;
@@ -299,11 +310,15 @@ impl Theory for TheoryUF {
         // Initialize the cardinality constraints solver if the logic includes UF,
         // finite model finding is enabled, and it is not disabled by
         // the ufssMode option.
-        let fmf = {
-            let options = self.base.base.options();
-            let options = options.borrow();
-            options.quantifiers().finiteModelFind && options.uf().ufssMode != UfssMode::NONE
-        };
+        // eikon: --uf-ss is never none with --finite-model-find in safe mode
+        // (see the header).
+        let fmf = self
+            .base
+            .base
+            .options()
+            .borrow()
+            .quantifiers()
+            .finiteModelFind;
         if fmf {
             let state: Weak<dyn TheoryState> =
                 Rc::downgrade(&self.d_state) as Weak<dyn TheoryState>;

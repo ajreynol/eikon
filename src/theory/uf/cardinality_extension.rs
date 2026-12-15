@@ -30,11 +30,16 @@
 //! and cvc5 sets it only to false), with `Region::frontKey`, which only it
 //! uses; and the branch of `assertNode` for cardinality constraints when
 //! `--uf-ss` is not `full`, as only the decision strategies of that mode
-//! make them (safe mode refuses them in input). Kept, although safe mode
-//! reaches them only with a second regular option, which it refuses (the
-//! extension exists only with `--finite-model-find` or `--fmf-fun`): the
-//! branches for `--uf-ss=no-minimal`, `--uf-ss-fair` off and
-//! `--uf-ss-abort-card`. Left out, as nothing
+//! make them (safe mode refuses them in input). Also left out: the
+//! branches for `--uf-ss` other than `full` (`no-minimal`, which splits on
+//! equalities between equivalence classes), for `--uf-ss-fair` off and for
+//! `--uf-ss-abort-card`. The extension exists only with
+//! `--finite-model-find` (`--fmf-fun` is expert, and the logics with
+//! cardinality constraints are refused), the one regular option safe mode
+//! then allows, so these options keep their defaults wherever the extension
+//! runs: both decision strategies are always made
+//! (docs/cvc5-changes.md, "The cardinality extension's options have no
+//! effect in safe mode"). Left out, as nothing
 //! reaches them (docs/cvc5-changes.md, "Code that nothing reaches"): in
 //! SortModel, `d_totality_lems`, `d_sym_break_terms`, `d_sym_break_index`
 //! and `d_cliques`, which nothing uses, `d_disequalities` and
@@ -62,10 +67,8 @@ use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
-use crate::options::uf_options::UfssMode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
-use crate::smt::logic_exception::LogicException;
 use crate::theory::decision_manager::StrategyId;
 use crate::theory::decision_strategy::{
     DecisionStrategy, DecisionStrategyFmf, DecisionStrategyFmf_data,
@@ -75,13 +78,12 @@ use crate::theory::inference_id::InferenceId;
 use crate::theory::theory::{EFFORT_FULL, EFFORT_LAST_CALL, EFFORT_STANDARD, Effort, Theory};
 use crate::theory::theory_inference_manager::TheoryInferenceManager;
 use crate::theory::theory_state::TheoryState;
-use crate::theory::uf::equality_engine_iterator::EqClassesIterator;
 use crate::theory::uf::theory_uf::TheoryUF;
 use crate::theory::valuation::Valuation;
 use crate::util::integer::Integer;
 use crate::util::statistics_registry::StatisticsRegistry;
 use crate::util::statistics_stats::IntStat;
-use crate::{AlwaysAssert, Assert, DebugUnhandled, throw};
+use crate::{AlwaysAssert, Assert};
 
 type NodeBoolMap = CDHashMap<Node, bool>;
 type NodeIntMap = CDHashMap<Node, i32>;
@@ -670,7 +672,7 @@ pub struct SortModel {
     /// whether we are initialized
     d_initialized: CDO<bool>,
     /// cardinality decision strategy
-    d_c_dec_strat: Option<Rc<CardinalityDecisionStrategy>>,
+    d_c_dec_strat: Rc<CardinalityDecisionStrategy>,
 }
 
 impl SortModel {
@@ -684,17 +686,16 @@ impl SortModel {
         let base = EnvObj::new(env);
         let context = thss.base.context();
         let userContext = thss.base.userContext();
-        let mut d_c_dec_strat = None;
-        if base.options().borrow().uf().ufssMode == UfssMode::FULL {
-            // Register the strategy with the decision manager of the theory.
-            // We are guaranteed that the decision manager is ready since we
-            // construct this module during TheoryUF::finishInit.
-            d_c_dec_strat = Some(Rc::new(CardinalityDecisionStrategy::new(
-                &thss.base.env(),
-                tn,
-                thss.getTheory().getValuation(),
-            )));
-        }
+        // Register the strategy with the decision manager of the theory.
+        // We are guaranteed that the decision manager is ready since we
+        // construct this module during TheoryUF::finishInit.
+        // eikon: cvc5 makes it only when --uf-ss is full, its value whenever
+        // the extension exists in safe mode (see the header).
+        let d_c_dec_strat = Rc::new(CardinalityDecisionStrategy::new(
+            &thss.base.env(),
+            tn,
+            thss.getTheory().getValuation(),
+        ));
         Rc::new_cyclic(|this| Self {
             base,
             d_this: this.clone(),
@@ -739,13 +740,11 @@ impl SortModel {
 
     /// initialize
     pub fn initialize(&self) {
-        if let Some(strat) = &self.d_c_dec_strat
-            && !*self.d_initialized.get()
-        {
+        if !*self.d_initialized.get() {
             self.d_initialized.set(&true);
             // Strategy is user-context-dependent, since it is in sync with
             // user-context-dependent flag d_initialized.
-            let ds: Rc<dyn DecisionStrategy> = strat.clone();
+            let ds: Rc<dyn DecisionStrategy> = self.d_c_dec_strat.clone();
             self.d_im
                 .get()
                 .getDecisionManager()
@@ -867,7 +866,6 @@ impl SortModel {
 
     /// check
     pub fn check(&self, level: Effort) {
-        Assert!(self.base.options().borrow().uf().ufssMode == UfssMode::FULL);
         if !*self.d_hasCard.get() && self.d_state.get().isInConflict() {
             // not necessary to check
             return;
@@ -991,14 +989,9 @@ impl SortModel {
                         }
                     }
                 }
-                // we assert it positively, if its beyond the bound, abort
-                let ufssAbortCardinality = self.base.options().borrow().uf().ufssAbortCardinality;
-                if ufssAbortCardinality >= 0 && c >= ufssAbortCardinality as u32 {
-                    throw!(LogicException::new(format!(
-                        "Maximum cardinality ({ufssAbortCardinality})  for finite model finding \
-                         exceeded.\n"
-                    )));
-                }
+                // eikon: cvc5 then stops if c reaches --uf-ss-abort-card,
+                // which is unset whenever the extension exists in safe mode
+                // (see the header).
             } else if c > *self.d_maxNegCard.get() {
                 self.d_maxNegCard.set(&c);
                 self.simpleCheckCardinality();
@@ -1246,11 +1239,7 @@ impl SortModel {
             return lit.clone();
         }
         // get the literal from the decision strategy
-        let lit = self
-            .d_c_dec_strat
-            .as_ref()
-            .expect("the cardinality decision strategy")
-            .getLiteral(c - 1);
+        let lit = self.d_c_dec_strat.getLiteral(c - 1);
         self.d_cardinality_literal
             .borrow_mut()
             .insert(c, lit.clone());
@@ -1283,7 +1272,7 @@ pub struct CardinalityExtension {
     /// Whether the field above has been set
     d_min_pos_com_card_set: CDO<bool>,
     /// combined cardinality decision strategy
-    d_cc_dec_strat: Option<Rc<CombinedCardinalityDecisionStrategy>>,
+    d_cc_dec_strat: Rc<CombinedCardinalityDecisionStrategy>,
     /// Have we initialized combined cardinality?
     d_initializedCombinedCardinality: CDO<bool>,
 }
@@ -1306,20 +1295,16 @@ impl CardinalityExtension {
         let d_statistics = Statistics::new(&base.statisticsRegistry());
         let context = base.context();
         let userContext = base.userContext();
-        let mut d_cc_dec_strat = None;
-        {
-            let opts = base.options();
-            let opts = opts.borrow();
-            if opts.uf().ufssMode == UfssMode::FULL && opts.uf().ufssFairness {
-                // Register the strategy with the decision manager of the theory.
-                // We are guaranteed that the decision manager is ready since we
-                // construct this module during TheoryUF::finishInit.
-                d_cc_dec_strat = Some(Rc::new(CombinedCardinalityDecisionStrategy::new(
-                    env,
-                    th.get().getValuation(),
-                )));
-            }
-        }
+        // Register the strategy with the decision manager of the theory.
+        // We are guaranteed that the decision manager is ready since we
+        // construct this module during TheoryUF::finishInit.
+        // eikon: cvc5 makes it only when --uf-ss is full and --uf-ss-fair is
+        // on, their values whenever the extension exists in safe mode (see
+        // the header).
+        let d_cc_dec_strat = Rc::new(CombinedCardinalityDecisionStrategy::new(
+            env,
+            th.get().getValuation(),
+        ));
         Rc::new_cyclic(|this| Self {
             base,
             d_this: this.clone(),
@@ -1377,36 +1362,34 @@ impl CardinalityExtension {
         };
         // eikon: the branch for a mode other than full is left out (see the
         // header).
-        if self.base.options().borrow().uf().ufssMode == UfssMode::FULL {
-            if lit.getKind() == Kind::CARDINALITY_CONSTRAINT {
-                let cc = lit
-                    .getOperator()
-                    .getConst::<CardinalityConstraint>()
-                    .clone();
-                let tn = cc.getType().clone();
-                Assert!(tn.isUninterpretedSort());
-                let rm = self
-                    .d_rep_model
-                    .borrow()
-                    .get(&tn)
-                    .cloned()
-                    .expect("a sort model for the type of the constraint");
-                let nCard = cc.getUpperBound().getUnsignedInt();
-                rm.assertCardinality(nCard, polarity);
-                // check if combined cardinality is violated
+        if lit.getKind() == Kind::CARDINALITY_CONSTRAINT {
+            let cc = lit
+                .getOperator()
+                .getConst::<CardinalityConstraint>()
+                .clone();
+            let tn = cc.getType().clone();
+            Assert!(tn.isUninterpretedSort());
+            let rm = self
+                .d_rep_model
+                .borrow()
+                .get(&tn)
+                .cloned()
+                .expect("a sort model for the type of the constraint");
+            let nCard = cc.getUpperBound().getUnsignedInt();
+            rm.assertCardinality(nCard, polarity);
+            // check if combined cardinality is violated
+            self.checkCombinedCardinality();
+        } else if lit.getKind() == Kind::COMBINED_CARDINALITY_CONSTRAINT && polarity {
+            // safe to assume int here
+            let nCard = lit
+                .getOperator()
+                .getConst::<CombinedCardinalityConstraint>()
+                .getUpperBound()
+                .getUnsignedInt();
+            if !*self.d_min_pos_com_card_set.get() || nCard < *self.d_min_pos_com_card.get() {
+                self.d_min_pos_com_card_set.set(&true);
+                self.d_min_pos_com_card.set(&nCard);
                 self.checkCombinedCardinality();
-            } else if lit.getKind() == Kind::COMBINED_CARDINALITY_CONSTRAINT && polarity {
-                // safe to assume int here
-                let nCard = lit
-                    .getOperator()
-                    .getConst::<CombinedCardinalityConstraint>()
-                    .getUpperBound()
-                    .getUnsignedInt();
-                if !*self.d_min_pos_com_card_set.get() || nCard < *self.d_min_pos_com_card.get() {
-                    self.d_min_pos_com_card_set.set(&true);
-                    self.d_min_pos_com_card.set(&nCard);
-                    self.checkCombinedCardinality();
-                }
             }
         }
     }
@@ -1424,60 +1407,15 @@ impl CardinalityExtension {
         }
         let state = self.d_state.get();
         if !state.isInConflict() {
-            let ufssMode = self.base.options().borrow().uf().ufssMode;
-            if ufssMode == UfssMode::FULL {
-                for rm in self.sortModels() {
-                    rm.check(level);
-                    if state.isInConflict() {
-                        break;
-                    }
+            // eikon: cvc5 also has the branches for --uf-ss=no-minimal, which
+            // splits on equalities between equivalence classes, and for other
+            // modes; --uf-ss is full whenever the extension exists in safe
+            // mode (see the header).
+            for rm in self.sortModels() {
+                rm.check(level);
+                if state.isInConflict() {
+                    break;
                 }
-            } else if ufssMode == UfssMode::NO_MINIMAL {
-                if level == EFFORT_FULL {
-                    // split on an equality between two equivalence classes (at most one per
-                    // type)
-                    let mut eqc_list: BTreeMap<TypeNode, Vec<Node>> = BTreeMap::new();
-                    let mut type_proc: BTreeMap<TypeNode, bool> = BTreeMap::new();
-                    let ee = self
-                        .d_th
-                        .get()
-                        .getEqualityEngine()
-                        .expect("an equality engine");
-                    let im = self.d_im.get();
-                    for a in EqClassesIterator::new(&ee) {
-                        let tn = a.getType(None);
-                        if tn.isUninterpretedSort() {
-                            if !type_proc.contains_key(&tn) {
-                                if let Some(itel) = eqc_list.get(&tn) {
-                                    for b in itel {
-                                        if !ee.areDisequal(&TNode::from(&a), &TNode::from(b), false)
-                                        {
-                                            let eq = self
-                                                .base
-                                                .rewrite(&TNode::from(&a.eqNode(&TNode::from(b))));
-                                            let lem = self
-                                                .base
-                                                .nodeManager()
-                                                .mkNode(Kind::OR, (&eq, &eq.negate()));
-                                            im.lemma(
-                                                &TNode::from(&lem),
-                                                InferenceId::UF_CARD_SPLIT,
-                                                None,
-                                            );
-                                            im.preferPhase(&TNode::from(&eq), true);
-                                            type_proc.insert(tn.clone(), true);
-                                            break;
-                                        }
-                                    }
-                                }
-                                eqc_list.entry(tn).or_default().push(a);
-                            }
-                        }
-                    }
-                }
-            } else {
-                // unhandled uf ss mode
-                DebugUnhandled!();
             }
         }
     }
@@ -1493,9 +1431,7 @@ impl CardinalityExtension {
 
     /// preregister a term
     pub fn preRegisterTerm(&self, n: &TNode) {
-        if self.base.options().borrow().uf().ufssMode != UfssMode::FULL {
-            return;
-        }
+        // eikon: cvc5 returns here unless --uf-ss is full (see the header).
         // initialize combined cardinality
         self.initializeCombinedCardinality();
 
@@ -1544,11 +1480,9 @@ impl CardinalityExtension {
 
     /// initialize
     fn initializeCombinedCardinality(&self) {
-        if let Some(strat) = &self.d_cc_dec_strat
-            && !*self.d_initializedCombinedCardinality.get()
-        {
+        if !*self.d_initializedCombinedCardinality.get() {
             self.d_initializedCombinedCardinality.set(&true);
-            let ds: Rc<dyn DecisionStrategy> = strat.clone();
+            let ds: Rc<dyn DecisionStrategy> = self.d_cc_dec_strat.clone();
             self.d_im
                 .get()
                 .getDecisionManager()
@@ -1559,39 +1493,34 @@ impl CardinalityExtension {
 
     /// check
     fn checkCombinedCardinality(&self) {
-        Assert!(self.base.options().borrow().uf().ufssMode == UfssMode::FULL);
-        if self.base.options().borrow().uf().ufssFairness {
-            let models = self.sortModels();
-            let mut totalCombinedCard: u32 = 0;
+        // eikon: cvc5 checks only with --uf-ss-fair, on whenever the
+        // extension exists in safe mode (see the header).
+        let models = self.sortModels();
+        let mut totalCombinedCard: u32 = 0;
+        for rm in &models {
+            let max_neg = rm.getMaximumNegativeCardinality();
+            totalCombinedCard = totalCombinedCard.wrapping_add(max_neg);
+        }
+        let cc = *self.d_min_pos_com_card.get();
+        if *self.d_min_pos_com_card_set.get() && totalCombinedCard > cc {
+            // conflict
+            let com_lit = self.d_cc_dec_strat.getLiteral(cc);
+            let mut conf: Vec<Node> = vec![com_lit];
+            let mut totalAdded: u32 = 0;
             for rm in &models {
-                let max_neg = rm.getMaximumNegativeCardinality();
-                totalCombinedCard = totalCombinedCard.wrapping_add(max_neg);
-            }
-            let cc = *self.d_min_pos_com_card.get();
-            if *self.d_min_pos_com_card_set.get() && totalCombinedCard > cc {
-                // conflict
-                let com_lit = self
-                    .d_cc_dec_strat
-                    .as_ref()
-                    .expect("the combined cardinality decision strategy")
-                    .getLiteral(cc);
-                let mut conf: Vec<Node> = vec![com_lit];
-                let mut totalAdded: u32 = 0;
-                for rm in &models {
-                    let c = rm.getMaximumNegativeCardinality();
-                    if c > 0 {
-                        conf.push(rm.getCardinalityLiteral(c).negate());
-                        totalAdded = totalAdded.wrapping_add(c);
-                    }
-                    if totalAdded > cc {
-                        break;
-                    }
+                let c = rm.getMaximumNegativeCardinality();
+                if c > 0 {
+                    conf.push(rm.getCardinalityLiteral(c).negate());
+                    totalAdded = totalAdded.wrapping_add(c);
                 }
-                let cf = self.base.nodeManager().mkNode(Kind::AND, &conf);
-                self.d_im
-                    .get()
-                    .conflict(&TNode::from(&cf), InferenceId::UF_CARD_COMBINED);
+                if totalAdded > cc {
+                    break;
+                }
             }
+            let cf = self.base.nodeManager().mkNode(Kind::AND, &conf);
+            self.d_im
+                .get()
+                .conflict(&TNode::from(&cf), InferenceId::UF_CARD_COMBINED);
         }
     }
 }
