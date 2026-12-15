@@ -256,7 +256,7 @@ impl TheoryState_data {
     }
 
     /// The equality engine, which must have been set.
-    fn ee(&self) -> Rc<EqualityEngine> {
+    pub(crate) fn ee(&self) -> Rc<EqualityEngine> {
         let ee = self.d_ee.borrow();
         Assert!(ee.is_some());
         ee.as_ref()

@@ -80,7 +80,6 @@ use crate::theory::output_channel::{OutputChannel, OutputChannel_data};
 use crate::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use crate::theory::quantifiers::quantifiers_rewriter::QuantifiersRewriter;
 use crate::theory::rewriter::Rewriter;
-use crate::theory::sets::theory_sets_rewriter::TheorySetsRewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::strings::arith_entail::ArithEntail;
@@ -114,8 +113,7 @@ use crate::{
 ///            Do not change this order.
 ///
 /// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS would come after
-/// THEORY_DATATYPES);
+/// (THEORY_STRINGS and THEORY_QUANTIFIERS would come after THEORY_SETS);
 /// their slot in the table is empty. Add a theory here, in this order, when
 /// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
@@ -127,6 +125,7 @@ macro_rules! CVC5_FOR_EACH_THEORY {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BV);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_DATATYPES);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_SETS);
     };
 }
 
@@ -515,9 +514,7 @@ impl TheoryEngine {
         let env = self.base.env();
         let nm = self.base.nodeManager();
         let rr = env.getRewriter();
-        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_SETS {
-            Rc::new(TheorySetsRewriter::new(&nm))
-        } else if theoryId == THEORY_STRINGS {
+        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_STRINGS {
             // as TheoryStrings makes it: --strings-rec-arith-approx is
             // expert, so it is off, and the arithmetic entailment has no
             // rewriter.

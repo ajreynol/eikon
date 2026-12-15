@@ -105,6 +105,14 @@
 //!   their arguments onto `UnitTuple` and `tuple.unit`, one argument too;
 //!   `tuple.select` and `tuple.update` take their index as an opaque
 //!   parameter; a tuple's tester takes the symbol `tuple` or `tuple.unit`;
+//! - `(Set T)` is the operator `Set` of the signature applied to `T`; the
+//!   empty set, which the printer writes `(as set.empty (Set T))`, is
+//!   `set.empty`, whose opaque parameter is the type `(Set T)`, as the front
+//!   end makes it of the annotation (pathos's adapter, `AsReturn`); the
+//!   other set operators have no attribute but `set.insert`
+//!   (`:right-assoc`), which, applied to more than two arguments, is folded
+//!   from the right, `(set.insert a b S)` being `(set.insert a (set.insert
+//!   b S))`, as the front end folds it;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
 //! - `forall` and `exists` (`:binder @list`) are applied as any operator,
 //!   to the `@list` of their variables and the body: the front end reads
@@ -218,6 +226,9 @@ enum Attr {
     /// `:right-assoc`, `:left-assoc` or `:chainable`, which leave an
     /// application to two arguments as it is.
     Binary,
+    /// `:right-assoc`, of an operator that cvc5 applies to more than two
+    /// arguments: the front end folds them from the right.
+    RightAssoc,
     /// `:arg-list @tlist`: the operator is applied to the typed list of its
     /// arguments.
     ArgList,
@@ -316,6 +327,16 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::BITVECTOR_SLTBV => "bvsltbv",
         Kind::BITVECTOR_FROM_BOOLS => "@from_bools",
         Kind::BITVECTOR_SIZE => "@bvsize",
+        Kind::SET_SINGLETON => "set.singleton",
+        Kind::SET_UNION => "set.union",
+        Kind::SET_INTER => "set.inter",
+        Kind::SET_MINUS => "set.minus",
+        Kind::SET_MEMBER => "set.member",
+        Kind::SET_SUBSET => "set.subset",
+        Kind::SET_CHOOSE => "set.choose",
+        Kind::SET_IS_EMPTY => "set.is_empty",
+        Kind::SET_IS_SINGLETON => "set.is_singleton",
+        Kind::SET_INSERT => "set.insert",
         _ => return None,
     })
 }
@@ -352,6 +373,9 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         // indexed: the indices are the constructor's opaque fields
         "extract" | "repeat" | "zero_extend" | "sign_extend" | "rotate_left" | "rotate_right"
         | "@bit" => Attr::None,
+        "set.singleton" | "set.union" | "set.inter" | "set.minus" | "set.member" | "set.subset"
+        | "set.choose" | "set.is_empty" | "set.is_singleton" => Attr::None,
+        "set.insert" => Attr::RightAssoc,
         _ => return None,
     })
 }
@@ -717,6 +741,9 @@ impl<'a> EoPathosChannel<'a> {
             let index = self.convertType(&tn.getArrayIndexType())?;
             let elem = self.convertType(&tn.getArrayConstituentType())?;
             self.applyOperator("Array", &[index, elem])?
+        } else if tn.isSet() {
+            let elem = self.convertType(&tn.getSetElementType())?;
+            self.applyOperator("Set", &[elem])?
         } else if tn.isBitVector() {
             let width = self
                 .d_store
@@ -813,6 +840,9 @@ impl<'a> EoPathosChannel<'a> {
             let index = self.fieldType(&tn.getArrayIndexType(), refs)?;
             let elem = self.fieldType(&tn.getArrayConstituentType(), refs)?;
             self.applyOperator("Array", &[index, elem])
+        } else if tn.isSet() {
+            let elem = self.fieldType(&tn.getSetElementType(), refs)?;
+            self.applyOperator("Set", &[elem])
         } else if tn.isFunction() {
             let fun = self.named("$emb_FunType", &[])?;
             let mut acc = self.fieldType(&tn.getRangeType(), refs)?;
@@ -1159,6 +1189,11 @@ impl<'a> EoPathosChannel<'a> {
                     .literal(cc::Lit::Str(cc::EoString::from_code_points(points)))
                     .map_err(Self::refused);
             }
+            Kind::SET_EMPTY => {
+                // (as set.empty (Set T)), whose opaque parameter is the type
+                let tn = self.convertType(&n.getType(None))?;
+                return self.applyOperator("set.empty", &[tn]);
+            }
             Kind::VARIABLE => {
                 // a symbol of the input
                 self.d_numConsts += 1;
@@ -1293,6 +1328,21 @@ impl<'a> EoPathosChannel<'a> {
                     return Err(format!("{name} with {} arguments", args.len()));
                 }
                 self.applyOperator(name, args)
+            }
+            Attr::RightAssoc => {
+                // applied to one or two arguments, the application is an
+                // ordinary one; to more, it is folded from the right
+                let Some((&last, rest)) = args.split_last() else {
+                    return Err(format!("{name} with no arguments"));
+                };
+                if rest.is_empty() {
+                    return self.applyOperator(name, args);
+                }
+                let mut acc = last;
+                for &a in rest.iter().rev() {
+                    acc = self.applyOperator(name, &[a, acc])?;
+                }
+                Ok(acc)
             }
             Attr::RightAssocNil(nil) => {
                 // Ethos's front end, and pathos's, cons one argument onto the

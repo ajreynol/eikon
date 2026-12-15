@@ -1775,12 +1775,14 @@ UF, arrays, arithmetic (TheoryArith with the linear solver and the
 nonlinear extension's incremental linearization; the nonlinear solvers
 that safe mode turns off are left out) and bit vectors (TheoryBV with the
 internal bit-blaster, the only BV solver safe mode allows, its proofs and
-the adapter's bit-vector fragment) and datatypes (TheoryDatatypes without
+the adapter's bit-vector fragment), datatypes (TheoryDatatypes without
 codatatypes, which safe mode refuses, and without the SyGuS extension,
-which needs quantifiers); proofs from the SAT solver to the input (postprocessing, RARE
+which needs quantifiers) and sets (TheorySets without cardinality,
+relations and the extended and higher-order operators, which safe mode
+excludes); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
-(quantifiers about 40,000 lines of cvc5; strings and sets)
+(quantifiers about 40,000 lines of cvc5; strings)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
 
@@ -1812,6 +1814,17 @@ stop at another theory: sets 827 (an input without a logic, or with `ALL`,
 builds every theory), quantifiers 19 and strings 1. regress0/datatypes
 (113 files) without proofs: 10 the same, 15 refused, 3 expected, none
 differs, 86 stop at sets.
+
+With the sets theory (`theory/sets`, with the theory strategy of
+`theory/strategy` and `theory/step` that it runs on), regress0/sets (99
+files) without proofs: 26 the same as cvc5's, 27 refused, none differs, 47
+stop at strings or quantifiers; regress0 and regress1 sets with proofs
+checked (220 files): 43 the same, every `unsat` among them accepted by
+pathos, 108 refused, none differs, 70 stop at strings or quantifiers. The
+824 inputs of regress0 that stopped at sets without proofs all stop at
+strings now, but 5 that are the same as cvc5's: their logic, or none,
+enables strings too, which comes after sets in the order in which the
+engine initializes the theories.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -3091,7 +3104,9 @@ resolved by its number of arguments, as the front end resolves the
 overload; since bit vectors their types, constants and operators; and since
 datatypes, `declare-datatypes` blocks and parametric instances declared as
 pathos's adapter declares them, constructors and selectors looked up by
-name in the datatype of the term, `is`, `update`, `as` and tuples). An
+name in the datatype of the term, `is`, `update`, `as` and tuples; and
+since sets, `Set`, the empty set as `set.empty` with its type, and the set
+operators, `set.insert` folded from the right). An
 arithmetic application whose arguments differ in type (cvc5's
 mixed arithmetic) is refused, since the front end would type it otherwise.
 pathos answers `incorrect` on cvc5's own proof of an input whose datatype

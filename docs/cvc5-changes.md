@@ -2195,6 +2195,25 @@ eikon leaves these out of its parser.
   ([infer_proof_cons.cpp:216](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/infer_proof_cons.cpp#L216)). Suggested
   change: delete them. eikon leaves them out of
   `theory/datatypes/theory_datatypes` and `infer_proof_cons`.
+- Code of the sets theory that nothing reaches. In the sets
+  `InferenceManager`, `assertFactRec` handles an inference as a fact, by
+  asserting its atoms to the equality engine, only when `inferType` is -1
+  ([inference_manager.cpp:45-107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/inference_manager.cpp#L45-L107)), as
+  `assertInference` documents
+  ([inference_manager.h:50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/inference_manager.h#L50)); but no caller
+  passes -1 (the callers in `theory_sets_private.cpp`,
+  `cardinality_extension.cpp` and `theory_sets_rels.cpp` pass 0, by
+  default, or 1), so every inference takes the first branch, and is sent
+  as a lemma unless it is entailed, and 0 and 1 mean the same. The
+  `SkolemCache` declares the identifier `SK_DISEQUAL`
+  ([skolem_cache.h:50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/skolem_cache.h#L50)), which nothing uses (the
+  disequality skolem is `SkolemId::SETS_DEQ_DIFF`), and defines
+  `mkTypedSkolem`
+  ([skolem_cache.cpp:65-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/skolem_cache.cpp#L65-L70)), which nothing
+  calls. Suggested change: delete them, and either drop `inferType` or let
+  -1 reach the fact branch where it is meant to. eikon leaves them out of
+  `theory/sets/inference_manager` and `skolem_cache`, and asserts that
+  `inferType` is not -1.
 
 ## A misspelt argument name in an error message
 

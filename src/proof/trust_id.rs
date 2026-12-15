@@ -20,6 +20,7 @@ pub enum TrustId {
     THEORY_INFERENCE_ARITH,
     THEORY_INFERENCE_ARRAYS,
     THEORY_INFERENCE_DATATYPES,
+    THEORY_INFERENCE_SETS,
     /// A ppStaticRewrite step
     PP_STATIC_REWRITE,
     /// A rewrite of the input formula made by a theory during preprocessing
@@ -89,6 +90,7 @@ impl TrustId {
         Self::THEORY_INFERENCE_ARITH,
         Self::THEORY_INFERENCE_ARRAYS,
         Self::THEORY_INFERENCE_DATATYPES,
+        Self::THEORY_INFERENCE_SETS,
         Self::PP_STATIC_REWRITE,
         Self::THEORY_PREPROCESS,
         Self::THEORY_PREPROCESS_LEMMA,
@@ -130,6 +132,7 @@ impl TrustId {
             Self::THEORY_INFERENCE_ARITH => "THEORY_INFERENCE_ARITH",
             Self::THEORY_INFERENCE_ARRAYS => "THEORY_INFERENCE_ARRAYS",
             Self::THEORY_INFERENCE_DATATYPES => "THEORY_INFERENCE_DATATYPES",
+            Self::THEORY_INFERENCE_SETS => "THEORY_INFERENCE_SETS",
             Self::PP_STATIC_REWRITE => "PP_STATIC_REWRITE",
             Self::THEORY_PREPROCESS => "THEORY_PREPROCESS",
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",

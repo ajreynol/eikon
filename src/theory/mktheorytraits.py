@@ -40,7 +40,7 @@ except ImportError:
 # eikon: the theories whose class is not yet ported. Remove a theory from
 # here when its class is ported.
 NOT_YET_PORTED = {
-    "THEORY_SETS", "THEORY_STRINGS", "THEORY_QUANTIFIERS"
+    "THEORY_STRINGS", "THEORY_QUANTIFIERS"
 }
 
 

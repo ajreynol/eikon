@@ -241,6 +241,9 @@ impl EoPrinter {
             | ProofRule::INT_TIGHT_LB
             | ProofRule::INT_TIGHT_UB
             | ProofRule::SKOLEM_INTRO
+            | ProofRule::SETS_SINGLETON_INJ
+            | ProofRule::SETS_EXT
+            | ProofRule::SETS_CHOOSE_MEMBER
             | ProofRule::CONCAT_CSPLIT
             | ProofRule::CONCAT_CPROP
             | ProofRule::CONCAT_SPLIT
