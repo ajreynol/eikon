@@ -45,12 +45,13 @@
 //! `getStatusOfLastCommand`, `getValues`, `getPfManager`, `setSolver` and
 //! `d_solver`, and `checkInterpol`, which is declared and never defined.
 //!
-//! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! final check of a proof by pathos (docs/porting.md, "The rule for
-//! `unsat`"), which `checkProof` reaches after the proof manager has
-//! connected and checked the proof as cvc5's does; printing a proof (the
-//! printers of src/smt/proof_manager.rs); the unsat core manager, and the
-//! unsat cores asked for; the theory engine's difficulty map; the model
+//! `checkProof` gives the proof, once the proof manager has connected and
+//! checked it as cvc5's does, to pathos's checker, whose `correct` alone
+//! lets `unsat` stand (docs/porting.md, "The rule for `unsat`").
+//!
+//! Not yet ported, and where eikon stops with `Unimplemented!` instead:
+//! printing a proof in the formats other than CPC (the printers of
+//! src/smt/proof_manager.rs); the theory engine's difficulty map; the model
 //! core builder (`--model-cores`); the SyGuS, find-synth, abduction,
 //! interpolation and quantifier elimination solvers; the timeout core
 //! manager; the model blocker; and the difficulty map. `addPlugin` waits for
@@ -104,6 +105,7 @@ use crate::smt::smt_mode::SmtMode;
 use crate::smt::smt_solver::SmtSolver;
 use crate::smt::solver_engine_state::SolverEngineState;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
+use crate::smt::unsat_core_manager::UnsatCoreManager;
 use crate::theory::logic_info::LogicInfo;
 use crate::theory::smt_engine_subsolver::{
     SubsolverSetupInfo, assertToSubsolver, initializeSubsolver, initializeSubsolver_env,
@@ -150,6 +152,10 @@ pub struct SolverEngine {
     /// The proof manager, which manages all things related to checking and
     /// printing proofs; made by finishInit when proofs are produced.
     d_pfManager: RefCell<Option<Rc<PfManager>>>,
+    /// The unsat core manager, which produces unsat cores and related
+    /// information from refutations; made by finishInit with the proof
+    /// manager.
+    d_ucManager: RefCell<Option<Rc<UnsatCoreManager>>>,
     /// The SMT solver driver, which makes calls to the SMT solver; set by
     /// finishInit.
     d_smtDriver: RefCell<Option<Rc<dyn SmtDriver>>>,
@@ -222,6 +228,7 @@ impl SolverEngine {
             // are not yet ported
             SolverEngine {
                 d_pfManager: RefCell::new(None),
+                d_ucManager: RefCell::new(None),
                 d_smtDriver: RefCell::new(None),
                 d_smtSolver,
                 d_stats,
@@ -311,8 +318,12 @@ impl SolverEngine {
         if self.d_env.getOptions().borrow().smt().produceProofs {
             // make the proof manager
             *self.d_pfManager.borrow_mut() = Some(PfManager::new(&self.d_env));
-            // eikon: cvc5 starts the unsat core manager here, which is not
-            // yet ported (above).
+            // start the unsat core manager
+            *self.d_ucManager.borrow_mut() = Some(Rc::new(UnsatCoreManager::new(
+                &self.d_env,
+                &self.d_smtSolver,
+                &self.pfManager(),
+            )));
         }
         if self.d_env.isOutputOn(OutputTag::RARE_DB)
             || self.d_env.isOutputOn(OutputTag::RARE_DB_EXPERT)
@@ -1548,6 +1559,15 @@ impl SolverEngine {
             .expect("the proof manager, made when proofs are produced")
     }
 
+    /// eikon: the unsat core manager, which finishInit makes with the proof
+    /// manager (cvc5 dereferences `d_ucManager`).
+    fn ucManager(&self) -> Rc<UnsatCoreManager> {
+        self.d_ucManager
+            .borrow()
+            .clone()
+            .expect("the unsat core manager, made when proofs are produced")
+    }
+
     /// Get the learned literals of the given type.
     pub fn getLearnedLiterals(&self, t: LearnedLitType) -> Vec<Node> {
         // note that the default mode for learned literals is via the prop engine,
@@ -1647,7 +1667,8 @@ impl SolverEngine {
     ///
     /// @param isInternal Whether this call was made internally (not by the user).
     /// This impacts whether the unsat core is post-processed.
-    pub(crate) fn getUnsatCoreInternal(&self, _isInternal: Option<bool>) -> UnsatCore {
+    pub(crate) fn getUnsatCoreInternal(&self, isInternal: Option<bool>) -> UnsatCore {
+        let isInternal = isInternal.unwrap_or(true);
         // note that unsat cores may be computed internally for unsat assumptions
         // even if produce-unsat-cores is off
         if self.d_env.getOptions().borrow().smt().unsatCoresMode == UnsatCoresMode::OFF {
@@ -1660,9 +1681,8 @@ impl SolverEngine {
                 "Cannot get an unsat core unless immediately preceded by UNSAT response."
             ));
         }
-        Unimplemented!(
-            "SolverEngine::getUnsatCoreInternal: the unsat core manager is not yet ported"
-        )
+        let core = self.ucManager().getUnsatCore(isInternal);
+        UnsatCore::new(&core)
     }
 
     /// Check that an unsatisfiable core is indeed unsatisfiable.
@@ -1805,7 +1825,7 @@ impl SolverEngine {
                  response."
             ));
         }
-        Unimplemented!("SolverEngine::getUnsatCoreLemmas: the unsat core manager is not yet ported")
+        self.ucManager().getUnsatCoreLemmas(false)
     }
 
     /// Get a refutation proof (only if immediately preceded by an UNSAT

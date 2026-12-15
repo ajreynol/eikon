@@ -3781,3 +3781,79 @@ premise 2 on `l1`. eikon makes the change
 ([src/proof/resolution_proofs_util.rs](../src/proof/resolution_proofs_util.rs));
 test/unit/boolean_proofs.rs checks that its steps on this example, and on a
 chain whose eliminator moves, are those of cvc5's function with the change.
+
+## Instantiations dumped from a proof leave out the skolemizations
+
+With proofs, `--dump-instantiations` takes the instantiations and
+skolemizations of a refutation from its proof
+(`UnsatCoreManager::getRelevantQuantTermVectors`,
+[solver_engine.cpp:2077-2083](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2077-L2083)). For a
+`SKOLEMIZE` step it tests its premise `q` with
+`q.getKind() == Kind::NOT && q.getKind() == Kind::FORALL`, which is never
+true, and then `q.getKind() == Kind::EXISTS`, which never is either: the
+premise of `SKOLEMIZE` is always `(not (forall ...))`
+([cvc5_proof_rule.h:1519-1534](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_proof_rule.h#L1519-L1534),
+[unsat_core_manager.cpp:203-221](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/unsat_core_manager.cpp#L203-L221)).
+So no skolemization is ever reported from a proof. With this input,
+
+```
+(set-logic UF)
+(set-option :produce-proofs true)
+(declare-sort U 0)
+(declare-fun P (U) Bool)
+(declare-fun R (U) Bool)
+(assert (not (forall ((x U)) (! (P x) :qid nq))))
+(assert (forall ((y U)) (! (or (P y) (R y)) :qid q)))
+(assert (forall ((z U)) (! (not (R z)) :qid r)))
+(check-sat)
+```
+
+the safe build, run with `--dump-instantiations`, prints
+
+```
+unsat
+(instantiations q
+  ( @quantifiers_skolemize_1 )
+)
+(instantiations r
+  ( @quantifiers_skolemize_1 )
+)
+```
+
+and without the `set-option` line (no proofs), where the quantifiers engine
+reports what it did, it also prints `(skolem nq ( @quantifiers_skolemize_1 ))`
+first. The same holds with `(exists ((x U)) (! (not (P x)) :qid nq))`, which
+cvc5 rewrites to the negated `forall`. Were the branch taken, it would still
+be wrong: `getSkolemConstants` asserts a `forall`
+([skolemize.cpp:98-107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/skolemize.cpp#L98-L107)),
+the branch builds an `exists` for it, and the skolems of an `exists` are not
+those of the step, whose indices are the `forall`. And the map is keyed by
+the premise, where the path without proofs keys it by the `forall`
+(`Skolemize::getSkolemTermVectors`), which is the formula
+`getNameForQuant` knows by its `:qid`.
+
+**Suggested change:**
+
+```diff
+-      Node exists;
+-      if (q.getKind() == Kind::NOT && q.getKind() == Kind::FORALL)
+-      {
+-        std::vector<Node> echildren(q[0].begin(), q[0].end());
+-        echildren[1] = echildren[1].notNode();
+-        exists = nm->mkNode(Kind::EXISTS, echildren);
+-      }
+-      else if (q.getKind() == Kind::EXISTS)
+-      {
+-        exists = q;
+-      }
+-      if (!exists.isNull())
+-      {
+-        sks[q] = theory::quantifiers::Skolemize::getSkolemConstants(exists);
+-      }
++      Assert(q.getKind() == Kind::NOT && q[0].getKind() == Kind::FORALL);
++      sks[q[0]] = theory::quantifiers::Skolemize::getSkolemConstants(q[0]);
+```
+
+eikon has not yet ported `getRelevantQuantTermVectors`, which waits for the
+quantifiers theory (src/smt/unsat_core_manager.rs); it will make this change
+when it does.

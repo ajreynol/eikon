@@ -2964,8 +2964,9 @@ compile on a platform below 64 bits, the two conditions of pathos's theorem
 **Status (2026-12-14).** eikon answers `unsat` through pathos. On cvc5's
 regress0 run without their options and with MiniSat, in eikon's default
 mode (proofs checked), 54 `unsat` answers reach the gate; pathos answers
-`correct` on each through the adapter, and 53 runs print what cvc5 prints
-(the 54th stops later, at the unported unsat-core manager). The smoke test
+`correct` on each through the adapter, and each run prints what cvc5 prints
+with `--check-proofs` (one of them, cores/unsat-core-lemmas, since the unsat
+core manager, src/smt/unsat_core_manager.rs, is ported). The smoke test
 [test/pathos](../test/pathos/main.rs), run by
 [scripts/check-pathos](../scripts/check-pathos), checks a refutation of
 Boolean symbols through the gate, refuses it once an assumption is no longer
