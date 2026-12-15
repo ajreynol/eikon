@@ -57,6 +57,7 @@ use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_ensure_closed::pfgEnsureClosed;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
+use crate::proof::proof_rule_checker::ProofRuleChecker;
 use crate::proof::trust_id::TrustId;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::prop::prop_engine::PropEngine;
@@ -74,6 +75,7 @@ use crate::theory::inference_id::InferenceId;
 use crate::theory::interrupted::Interrupted;
 use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::output_channel::{OutputChannel, OutputChannel_data};
+use crate::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
@@ -2590,10 +2592,18 @@ impl TheoryEngine {
         let mut id = THEORY_FIRST;
         while id < THEORY_LAST {
             // eikon: the slot of a theory not yet ported is empty.
-            if let Some(theory) = self.theoryOf_id(id)
-                && let Some(prc) = theory.getProofChecker()
-            {
-                prc.registerTo(pc);
+            if let Some(theory) = self.theoryOf_id(id) {
+                if let Some(prc) = theory.getProofChecker() {
+                    prc.registerTo(pc);
+                }
+            } else if id == THEORY_QUANTIFIERS {
+                // eikon: TheoryQuantifiers is not yet ported. cvc5 makes it
+                // whatever the logic, so its checker (its `d_checker`) is
+                // always registered, and the solver's own proofs use its
+                // rules in any logic: SKOLEM_INTRO proves the witness form
+                // of a purification skolem. Until the class is ported, its
+                // checker is registered here in its place.
+                Rc::new(QuantifiersProofRuleChecker::new(&self.base.nodeManager())).registerTo(pc);
             }
             id.inc();
         }
