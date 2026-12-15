@@ -110,6 +110,7 @@ impl ProofRule {
             Self::DT_SPLIT => "DT_SPLIT",
             Self::DT_INST => "DT_INST",
             Self::SKOLEM_INTRO => "SKOLEM_INTRO",
+            Self::SKOLEMIZE => "SKOLEMIZE",
             Self::INSTANTIATE => "INSTANTIATE",
             Self::ALPHA_EQUIV => "ALPHA_EQUIV",
             Self::QUANT_VAR_REORDERING => "QUANT_VAR_REORDERING",

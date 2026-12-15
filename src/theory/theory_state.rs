@@ -4,8 +4,8 @@
 //! in `TheoryState_data`; theories that use the class itself (UF) hold a
 //! `TheoryState_data`, which implements the trait with cvc5's methods.
 //!
-//! Not yet ported, as what they reach is not: `getSortInference`,
-//! `factsBegin` and `factsEnd` (see valuation.rs).
+//! Not yet ported, as what it reaches is not: `getSortInference`.
+//! `factsBegin` and `factsEnd` are one method, `facts` (see valuation.rs).
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -15,6 +15,8 @@ use crate::context::cdlist::{CDList, const_iterator};
 use crate::context::cdo::CDO;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
+use crate::theory::assertion::Assertion;
+use crate::theory::theory_id::TheoryId;
 use crate::theory::theory_model::TheoryModel;
 use crate::theory::uf::equality_engine::EqualityEngine;
 use crate::theory::uf::equality_engine_iterator::EqClassIterator;
@@ -187,6 +189,12 @@ pub trait TheoryState {
     /// Returns true if lit is a SAT literal.
     fn isSatLiteral(&self, lit: &TNode) -> bool {
         self.TheoryState_data().d_valuation.isSatLiteral(lit)
+    }
+
+    /// The facts of theory tid: cvc5's `factsBegin(tid)` and `factsEnd(tid)`
+    /// (see valuation.rs).
+    fn facts(&self, tid: TheoryId) -> Vec<Assertion> {
+        self.TheoryState_data().d_valuation.facts(tid)
     }
 
     /// Returns pointer to model. This model is only valid during last call effort

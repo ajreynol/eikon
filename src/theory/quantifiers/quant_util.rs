@@ -1,14 +1,50 @@
 //! Port of src/theory/quantifiers/quant_util.{h,cpp}.
 //!
-//! Quantifier utilities. `QuantPhaseReq` is ported; the `QuantifiersUtil`
-//! interface waits for `EnvObj` and the solver's effort/incompleteness types.
-//! Separation logic's `SEP_STAR` is excluded by safe mode.
+//! Quantifier utilities.
+//!
+//! `QuantifiersUtil` declares virtual methods, so it is a trait; its only
+//! member is its base `EnvObj`, which each implementation holds itself
+//! (docs/porting.md, "Inheritance and virtual methods"). Separation logic's
+//! `SEP_STAR` is excluded by safe mode.
 
 use std::collections::BTreeMap;
 
 use crate::Kind;
 use crate::expr::node::Node;
+use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::quantifiers::term_util::TermUtil;
+use crate::theory::theory::Effort;
+
+/// Quantifiers utility
+///
+/// This is a lightweight class for setting up hooks for when quantifiers
+/// are registered or the engine is reset. It is used by the quantifiers
+/// engine, for example, to reset the term database before E-matching.
+pub trait QuantifiersUtil {
+    /// Called at the beginning of check-sat call.
+    fn presolve(&self) {}
+    /// Reset
+    /// Called at the beginning of an instantiation round
+    /// Returns false if the reset failed. When reset fails, the utility should
+    /// have added a lemma via a call to d_qim.addPendingLemma.
+    fn reset(&self, _e: Effort) -> bool {
+        true
+    }
+    /// Called for new quantifiers
+    fn registerQuantifier(&self, _q: &Node) {}
+    /// Identify this module (for debugging, dynamic configuration, etc..)
+    fn identify(&self) -> String;
+    /// Check complete?
+    ///
+    /// Returns false if the utility's reasoning was globally incomplete
+    /// (e.g. "sat" must be replaced with "incomplete").
+    ///
+    /// This is called just before the quantifiers engine will return
+    /// with no lemmas added during a LAST_CALL effort check.
+    fn checkComplete(&self, _incId: &mut IncompleteId) -> bool {
+        true
+    }
+}
 
 #[derive(Default)]
 pub struct QuantPhaseReq {

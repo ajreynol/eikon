@@ -2975,6 +2975,20 @@ and the equality engine already follow (above):
   is being destroyed; in eikon the owner's `Weak` no longer upgrades there
   (decided by Claude, 2026-12-15, to confirm;
   [src/theory/arith/linear/partial_model.rs](../src/theory/arith/linear/partial_model.rs)).
+- A pointer that a method returns into a map its object owns, valid until
+  the object next changes the map (`TermDb::getTermArgTrie`, a
+  `TNodeTrie*` into the tries it rebuilds each round), is a handle: the
+  map's values are `Rc`s, and the handle (`TNodeTrieRef`) holds the value
+  and, for a pointer to a child, the child's key, and dereferences to it.
+  A trie is complete when it is lent: it is built before it is put in the
+  map (decided by Claude, 2026-12-15, to confirm;
+  [src/theory/quantifiers/term_database.rs](../src/theory/quantifiers/term_database.rs)).
+- A pair of iterators into the state of an object that the caller reaches
+  only for the length of a call (`Valuation::factsBegin` and `factsEnd`, into
+  a theory's queue of facts, through the theory engine) is one method that
+  copies the range (`Valuation::facts`, decided by Claude, 2026-12-15, to
+  confirm; [src/theory/valuation.rs](../src/theory/valuation.rs)). cvc5's
+  callers read the range without changing the queue.
 
 The reason: a `Weak` breaks each cycle where cvc5's pointer does not own, and
 objects die where cvc5's do, which keeps node ids the same (above, "Order of

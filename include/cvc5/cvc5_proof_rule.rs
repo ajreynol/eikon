@@ -121,6 +121,7 @@ pub enum ProofRule {
     DT_SPLIT,
     DT_INST,
     SKOLEM_INTRO,
+    SKOLEMIZE,
     INSTANTIATE,
     ALPHA_EQUIV,
     QUANT_VAR_REORDERING,

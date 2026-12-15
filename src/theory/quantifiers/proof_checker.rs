@@ -1,11 +1,12 @@
 //! Port of src/theory/quantifiers/proof_checker.{h,cpp}.
-//! SKOLEMIZE and EXISTS_STRING_LENGTH await their generators.
+//! EXISTS_STRING_LENGTH awaits its generator.
 
 use std::rc::Rc;
 
 use crate::expr::node_algorithm::{getFreeVariables, hasBoundVar_fvs};
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
+use crate::theory::quantifiers::skolemize::Skolemize;
 use crate::util::hash::HashSet;
 use crate::{Kind, Node, NodeManager, ProofRule, SkolemManager};
 
@@ -29,6 +30,7 @@ impl ProofRuleChecker for QuantifiersProofRuleChecker {
     fn registerTo(self: Rc<Self>, pc: &ProofChecker) {
         for id in [
             ProofRule::SKOLEM_INTRO,
+            ProofRule::SKOLEMIZE,
             ProofRule::INSTANTIATE,
             ProofRule::ALPHA_EQUIV,
             ProofRule::QUANT_VAR_REORDERING,
@@ -40,6 +42,17 @@ impl ProofRuleChecker for QuantifiersProofRuleChecker {
     fn checkInternal(&self, id: ProofRule, children: &[Node], args: &[Node]) -> Node {
         match (id, children, args) {
             (ProofRule::SKOLEM_INTRO, [], [k]) => k.eqNode(&SkolemManager::getUnpurifiedForm(k)),
+            (ProofRule::SKOLEMIZE, [c], []) => {
+                // must use negated FORALL
+                if c.getKind() != Kind::NOT || c[0].getKind() != Kind::FORALL {
+                    return Node::null();
+                }
+                let q = Node::from(&c[0]);
+                let vars: Vec<Node> = q[0].begin().map(Node::from).collect();
+                let skolems = Skolemize::getSkolemConstants(&q);
+                let res = Node::from(&q[1]).substitute_iter(&vars, &skolems, None);
+                res.notNode()
+            }
             (ProofRule::INSTANTIATE, [q], [terms, ..]) => {
                 if q.getKind() != Kind::FORALL
                     || q.getTypeOrNull(Some(true)).isNull()

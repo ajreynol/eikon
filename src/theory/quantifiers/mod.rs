@@ -3,14 +3,35 @@
 
 pub mod bv_inverter;
 pub mod bv_inverter_utils;
+pub mod cegqi;
+pub mod ematching;
+pub mod entailment_check;
+pub mod equality_query;
 pub mod extended_rewrite;
+pub mod first_order_model;
 pub mod fmf;
+pub mod ieval;
+pub mod index_trie;
+pub mod inst_match_trie;
 pub mod inst_strategy_pool;
+pub mod instantiate;
 pub mod proof_checker;
+pub mod quant_bound_inference;
+pub mod quant_module;
 pub mod quant_split;
 pub mod quant_util;
 pub mod quantifiers_attributes;
+pub mod quantifiers_inference_manager;
+pub mod quantifiers_preprocess;
+pub mod quantifiers_registry;
 pub mod quantifiers_rewriter;
+pub mod quantifiers_state;
+pub mod quantifiers_statistics;
+pub mod skolemize;
+pub mod term_database;
+pub mod term_enumeration;
+pub mod term_pools;
+pub mod term_registry;
 pub mod term_util;
 pub mod theory_quantifiers_type_rules;
 

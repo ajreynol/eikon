@@ -71,6 +71,11 @@ pub enum TrustId {
     /// proof post-processing.
     MACRO_SR_EQ_INTRO_MISMATCH,
     ARITH_PRED_CAST_TYPE,
+    /// A quantifiers preprocessing step that was given without a proof
+    QUANTIFIERS_PREPROCESS,
+    /// A quantifiers rewriting step for instantiations, e.g. virtual term
+    /// substitution
+    QUANTIFIERS_INST_REWRITE,
     STRINGS_PP_STATIC_REWRITE,
     SUBTYPE_ELIMINATION,
     /// A rewrite required for showing a macro theory rewrite
@@ -116,6 +121,8 @@ impl TrustId {
         Self::SUBS_EQ,
         Self::MACRO_SR_EQ_INTRO_MISMATCH,
         Self::ARITH_PRED_CAST_TYPE,
+        Self::QUANTIFIERS_PREPROCESS,
+        Self::QUANTIFIERS_INST_REWRITE,
         Self::STRINGS_PP_STATIC_REWRITE,
         Self::SUBTYPE_ELIMINATION,
         Self::MACRO_THEORY_REWRITE_RCONS,
@@ -158,6 +165,8 @@ impl TrustId {
             Self::SUBS_EQ => "SUBS_EQ",
             Self::MACRO_SR_EQ_INTRO_MISMATCH => "MACRO_SR_EQ_INTRO_MISMATCH",
             Self::ARITH_PRED_CAST_TYPE => "ARITH_PRED_CAST_TYPE",
+            Self::QUANTIFIERS_PREPROCESS => "QUANTIFIERS_PREPROCESS",
+            Self::QUANTIFIERS_INST_REWRITE => "QUANTIFIERS_INST_REWRITE",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
             Self::SUBTYPE_ELIMINATION => "SUBTYPE_ELIMINATION",
             Self::MACRO_THEORY_REWRITE_RCONS => "MACRO_THEORY_REWRITE_RCONS",

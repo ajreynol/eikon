@@ -1,16 +1,20 @@
 //! Port of src/theory/valuation.{h,cpp}.
 //!
 //! Not yet ported, as what they reach is not: `getSortInference` (sort
-//! inference), `factsBegin` and `factsEnd` (the theories' fact queues,
-//! through the theory engine), and `notifyInternalFact` (the quantifiers
-//! engine).
+//! inference), and `notifyInternalFact` (the quantifiers engine).
+//!
+//! eikon: `factsBegin` and `factsEnd`, a pair of iterators into the facts of
+//! a theory, are one method, `facts`, which copies them: an iterator borrows
+//! the theory it reads, which the engine lends only for the call.
 
 use std::fmt;
 use std::rc::{Rc, Weak};
 
 use crate::base::pointer::Pointer;
 use crate::options::TheoryOfMode;
+use crate::theory::assertion::Assertion;
 use crate::theory::theory_engine::TheoryEngine;
+use crate::theory::theory_id::TheoryId;
 use crate::theory::theory_model::TheoryModel;
 use crate::{Assert, Kind, Node, TNode};
 
@@ -246,6 +250,15 @@ impl Valuation {
     /// See theory.h for documentation on entailmentCheck().
     pub fn entailmentCheck(&self, mode: TheoryOfMode, lit: &TNode) -> (bool, Node) {
         self.engine().entailmentCheck(mode, lit)
+    }
+
+    /// The facts of theory tid, which cvc5 gives as the iterators
+    /// `factsBegin(tid)` and `factsEnd(tid)` (see the header).
+    pub fn facts(&self, tid: TheoryId) -> Vec<Assertion> {
+        let theory = self.engine().theoryOf_id(tid);
+        Assert!(theory.is_some());
+        let theory = theory.expect("Valuation::facts of a theory that is not built");
+        theory.facts_begin().map(|a| a.clone()).collect()
     }
 
     /// need check ?

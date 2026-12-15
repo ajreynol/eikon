@@ -2287,6 +2287,35 @@ eikon leaves these out of its parser.
   -1 reach the fact branch where it is meant to. eikon leaves them out of
   `theory/sets/inference_manager` and `skolem_cache`, and asserts that
   `inferType` is not -1.
+- Code of the quantifiers utilities that nothing reaches.
+  `TermDb` declares a context `d_termsContext` and a pointer
+  `d_termsContextUse`
+  ([term_database.h:234-236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_database.h#L234-L236)), which
+  nothing initialises or reads. `EqualityQuery` makes a context-dependent
+  `d_eqi_counter`
+  ([equality_query.h:74](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.h#L74), [equality_query.cpp:33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.cpp#L33)),
+  which nothing reads, and declares `processInferences`
+  ([equality_query.h:81-83](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.h#L81-L83)), which
+  nothing defines or calls. `FirstOrderModel::getModelBasis`
+  ([first_order_model.cpp:369](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/first_order_model.cpp#L369)) has no
+  caller, and its map `d_model_basis_body`
+  ([first_order_model.h:214](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/first_order_model.h#L214)) is never
+  used. `Skolemize::getSkolemizationLemma`
+  ([skolemize.cpp:165](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/skolemize.cpp#L165)) has no caller.
+  The parameters `canonize` and `trackAssignedQuant` of `InstEvaluator`
+  ([inst_evaluator.h:82-84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/inst_evaluator.h#L82-L84))
+  default to false, and the one place that makes an evaluator passes
+  neither ([inst_evaluator_manager.cpp:75](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/inst_evaluator_manager.cpp#L75)),
+  so the term canonizer, the tracking of fully assigned quantified
+  formulas (with `FreeVarInfo` and the count of unassigned variables in
+  `QuantInfo`) and the overload of `push` that returns them are never used.
+  `QuantInfo::d_reqTerms`
+  ([quant_info.h:105](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/quant_info.h#L105)) is never
+  written. The `print` methods of `InstMatchTrie` and `CDInstMatchTrie`
+  ([inst_match_trie.h:80](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_match_trie.h#L80)) are called
+  only by themselves. Suggested change: delete them. eikon leaves them out
+  of `theory/quantifiers/term_database`, `equality_query`,
+  `first_order_model`, `skolemize`, `ieval/*` and `inst_match_trie`.
 
 ## A misspelt argument name in an error message
 
