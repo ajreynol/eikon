@@ -13,6 +13,7 @@ pub mod first_order_model;
 pub mod fmf;
 pub mod ieval;
 pub mod index_trie;
+pub mod inst_match;
 pub mod inst_match_trie;
 pub mod inst_strategy_pool;
 pub mod instantiate;

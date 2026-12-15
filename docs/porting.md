@@ -1840,7 +1840,8 @@ engine, equality-engine manager, model manager, `Theory` and `Valuation`;
 of the modules, alpha-equivalence and the pool strategy, with the term tuple
 enumerator (`term_tuple_enumerator`, but not its relevant-domain
 enumerator). Not yet: the other modules that safe mode turns on by default,
-conflict-based instantiation and e-matching, and, by logic, cegqi
+conflict-based instantiation and e-matching (begun: `inst_match` and the
+candidate generators), and, by logic, cegqi
 (arithmetic, datatypes, bit-vectors) and the dynamic split (datatypes).
 Every quantified input stops at the first of them that its options turn
 on. Logic `ALL` and the logics with strings need more: cvc5 sets
@@ -3057,6 +3058,20 @@ depends on. The globals of main.h are not globals: `pExecutor` holds the
 command executor, which borrows the solver that `main` owns, so it is a
 local of `main` that `runCvc5` is lent; `progName` is a local of `runCvc5`
 (its other reader is the SIGSEGV handler); `progPath` is never read.
+
+**Iterators kept as members** (decided by Claude, 2026-12-15;
+[src/theory/uf/equality_engine_iterator.rs](../src/theory/uf/equality_engine_iterator.rs)).
+cvc5 keeps some equality-engine iterators as members, which it advances
+over several calls: a candidate generator for e-matching keeps one into a
+class (`d_eqc_iter`) and its next candidate (`getNextCandidate`) moves it on.
+An `EqClassIterator` or `EqClassesIterator` borrows its engine, which the
+equality-engine manager owns, so it cannot be kept in an object that
+outlives the borrow. The iterators are generic over how they hold the
+engine: `new` borrows it, as before, for a loop, and `new_rc` holds it in an
+`Rc` for a member, which keeps the iterator's position as cvc5's does. The
+reason: a snapshot of the class at `reset` would read differently if the
+class changed between two calls, and a lifetime on each generator would
+spread to the trigger and its database, which keep them for the run.
 
 **Not yet decided**, and code that depends on one waits:
 
