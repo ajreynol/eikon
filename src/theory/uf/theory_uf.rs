@@ -20,17 +20,18 @@
 //! the hints (docs/cvc5-changes.md, "Safe-mode errors suggest options that
 //! safe mode refuses").
 //!
-//! Not yet ported: the cardinality extension (`d_thss`), which finite model
-//! finding creates, and the conversions solver (`d_csolver`), which `int2bv`
-//! and `ubv_to_int` create. eikon stops with `Unimplemented!` where cvc5
-//! creates them, so the calls on them, and with them `presolve` and the
-//! notifications of new and disequal classes, are left out until they are
-//! ported.
+//! The cardinality extension (`d_thss`), which TheoryUF makes in
+//! `finishInit`, after its construction, is in a `OnceCell`; TheoryUF keeps
+//! a `Weak` to itself (`d_this`) to give the extension.
+//!
+//! Not yet ported: the conversions solver (`d_csolver`), which `int2bv` and
+//! `ubv_to_int` create. eikon stops with `Unimplemented!` where cvc5 creates
+//! it, so the calls on it are left out until it is ported.
 //!
 //! The maps of nodes are `BTreeMap`s; their order of destruction has not been
 //! audited (docs/porting.md, "Order of destruction").
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
@@ -61,6 +62,7 @@ use crate::theory::theory_inference_manager::{
 };
 use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::theory_state::{TheoryState, TheoryState_data};
+use crate::theory::uf::cardinality_extension::CardinalityExtension;
 use crate::theory::uf::diamonds_proof_generator::DiamondsProofGenerator;
 use crate::theory::uf::distinct_extension::DistinctExtension;
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
@@ -104,9 +106,7 @@ impl EqualityEngineNotify for NotifyClass {
     }
 
     fn eqNotifyNewClass(&self, t: &TNode) {
-        // eikon: TheoryUF::eqNotifyNewClass only notifies the cardinality
-        // extension, not yet ported.
-        self.base.eqNotifyNewClass(t);
+        self.d_uf.get().eqNotifyNewClass(t);
     }
 
     fn eqNotifyMerge(&self, t1: &TNode, t2: &TNode) {
@@ -114,14 +114,16 @@ impl EqualityEngineNotify for NotifyClass {
     }
 
     fn eqNotifyDisequal(&self, t1: &TNode, t2: &TNode, reason: &TNode) {
-        // eikon: TheoryUF::eqNotifyDisequal only notifies the cardinality
-        // extension, not yet ported.
-        self.base.eqNotifyDisequal(t1, t2, reason);
+        self.d_uf.get().eqNotifyDisequal(t1, t2, reason);
     }
 }
 
 pub struct TheoryUF {
     base: Theory_data,
+    /// eikon: this, for the cardinality extension's pointer to it.
+    d_this: Weak<TheoryUF>,
+    /// The associated cardinality extension (or nullptr if it does not exist)
+    d_thss: OnceCell<Rc<CardinalityExtension>>,
     /// Diamonds proof generator
     d_dpfgen: Rc<DiamondsProofGenerator>,
     /// All the function terms that the theory has seen
@@ -179,6 +181,8 @@ impl TheoryUF {
             base.setInferenceManager(im);
             Self {
                 base,
+                d_this: this.clone(),
+                d_thss: OnceCell::new(),
                 d_dpfgen,
                 d_functionsTerms,
                 d_rewriter,
@@ -193,10 +197,27 @@ impl TheoryUF {
         })
     }
 
+    /// called when a new equivalance class is created
+    fn eqNotifyNewClass(&self, t: &TNode) {
+        if let Some(thss) = self.d_thss.get() {
+            thss.newEqClass(&Node::from(t));
+        }
+    }
+
     /// called when two equivalance classes have merged
     fn eqNotifyMerge(&self, t1: &TNode, t2: &TNode) {
+        if let Some(thss) = self.d_thss.get() {
+            thss.merge(&Node::from(t1), &Node::from(t2));
+        }
         // check if we have a conflict due to distinct
         self.d_distinct.eqNotifyMerge(t1, t2);
+    }
+
+    /// called when two equivalence classes are made disequal
+    fn eqNotifyDisequal(&self, t1: &TNode, t2: &TNode, reason: &TNode) {
+        if let Some(thss) = self.d_thss.get() {
+            thss.assertDisequal(&Node::from(t1), &Node::from(t2), &Node::from(reason));
+        }
     }
 
     /// Called when preregistering terms of kind APPLY_UF or HO_APPLY
@@ -284,7 +305,14 @@ impl Theory for TheoryUF {
             options.quantifiers().finiteModelFind && options.uf().ufssMode != UfssMode::NONE
         };
         if fmf {
-            Unimplemented!("the cardinality extension of UF (finite model finding)");
+            let state: Weak<dyn TheoryState> =
+                Rc::downgrade(&self.d_state) as Weak<dyn TheoryState>;
+            let im: Weak<dyn TheoryInferenceManager> =
+                Rc::downgrade(&self.d_im) as Weak<dyn TheoryInferenceManager>;
+            let thss = CardinalityExtension::new(&self.base.base.env(), &state, &im, &self.d_this);
+            if self.d_thss.set(thss).is_err() {
+                unreachable!("TheoryUF::finishInit is called once");
+            }
         }
         // The kinds we are treating as function application in congruence
         ee.addFunctionKind(Kind::APPLY_UF, false, false);
@@ -299,7 +327,7 @@ impl Theory for TheoryUF {
     fn needsCheckLastEffort(&self) -> bool {
         // last call effort needed if using finite model finding,
         // arithmetic/bit-vector conversions, or higher-order extension
-        self.d_distinct.needsCheckLastEffort()
+        self.d_thss.get().is_some() || self.d_distinct.needsCheckLastEffort()
     }
 
     /// Post-check, called after the fact queue of the theory is processed.
@@ -307,7 +335,13 @@ impl Theory for TheoryUF {
         if self.d_state.isInConflict() {
             return;
         }
-        self.d_distinct.check(level);
+        // check with the cardinality constraints extension
+        if let Some(thss) = self.d_thss.get() {
+            thss.check(level);
+        }
+        if !self.d_state.isInConflict() {
+            self.d_distinct.check(level);
+        }
     }
 
     /// Notify fact
@@ -315,16 +349,23 @@ impl Theory for TheoryUF {
         if self.d_state.isInConflict() {
             return;
         }
+        if let Some(thss) = self.d_thss.get() {
+            let isDecision = self.base.d_valuation.isSatLiteral(fact)
+                && self.base.d_valuation.isDecision(&Node::from(fact));
+            thss.assertNode(&Node::from(fact), isDecision);
+        }
         match atom.getKind() {
             Kind::DISTINCT => {
                 // call the distinct extension
                 self.d_distinct.assertDistinct(atom, pol, fact);
             }
             Kind::CARDINALITY_CONSTRAINT | Kind::COMBINED_CARDINALITY_CONSTRAINT => {
-                throw!(Exception::new(format!(
-                    "Cardinality constraint {} was asserted, but the logic does not allow it.\n",
-                    atom.toString()
-                )));
+                if self.d_thss.get().is_none() {
+                    throw!(Exception::new(format!(
+                        "Cardinality constraint {} was asserted, but the logic does not allow it.\n",
+                        atom.toString()
+                    )));
+                }
             }
             _ => {}
         }
@@ -373,6 +414,10 @@ impl Theory for TheoryUF {
     }
 
     fn preRegisterTerm(&self, node: &TNode) {
+        if let Some(thss) = self.d_thss.get() {
+            thss.preRegisterTerm(node);
+        }
+
         let k = node.getKind();
         match k {
             Kind::EQUAL => {
@@ -423,6 +468,13 @@ impl Theory for TheoryUF {
 
     fn explain(&self, n: &TNode) -> TrustNode {
         self.d_im.explainLit(n)
+    }
+
+    /// eikon: the symmetry breaker is left out (see the header).
+    fn presolve(&self) {
+        if let Some(thss) = self.d_thss.get() {
+            thss.presolve();
+        }
     }
 
     fn ppStaticLearn(&self, n: &TNode, learned: &mut Vec<TrustNode>) {

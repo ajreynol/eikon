@@ -2411,6 +2411,43 @@ eikon leaves these out of its parser.
   `theory/quantifiers/fmf/full_model_check` and
   `theory/quantifiers/fmf/model_engine`.
 
+- Code of UF's cardinality extension that nothing reaches. In
+  `SortModel`, `d_totality_lems`, `d_sym_break_terms`, `d_sym_break_index`
+  and `d_cliques`
+  ([cardinality_extension.h:51-53](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L51-L53),
+  [cardinality_extension.h:284](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L284))
+  are never used; `d_disequalities` and `d_disequalities_index`
+  ([cardinality_extension.h:241-243](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L241-L243))
+  are written by `assertDisequal` and never read
+  ([cardinality_extension.cpp:747-755](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L747-L755));
+  `setSplitScore`
+  ([cardinality_extension.cpp:967](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L967)),
+  which alone uses `d_split_score`, has no caller but itself, nor have
+  `getNumRegions`, `getType` and `getCardinality`
+  ([cardinality_extension.h:318-342](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L318-L342))
+  but the uncalled methods below and tracing. In `Region`,
+  `getNumExternalDisequalities`
+  ([cardinality_extension.cpp:474](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L474))
+  has no caller and `sortExternalDegree`
+  ([cardinality_extension.cpp:268](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L268))
+  no user. In `CardinalityExtension`, `d_card_assertions_eqv_lemma`,
+  `d_min_pos_tn_master_card` and `d_min_pos_tn_master_card_set`
+  ([cardinality_extension.h:462-466](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L462-L466))
+  are constructed and never used; `ensureEqcRec`
+  ([cardinality_extension.cpp:1480](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L1480))
+  has no caller but itself, and with it `ensureEqc`, `hasEqc` and
+  `d_rel_eqc` serve nothing; `areDisequal`, the two `getCardinality` and
+  `identify`
+  ([cardinality_extension.h:385-401](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L385-L401))
+  have no caller, and `SortModel::areDisequal` is called only by the
+  former. The statistic `d_clique_conflicts`
+  ([cardinality_extension.cpp:1954-1955](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L1954-L1955))
+  is registered and never incremented, so
+  `CardinalityExtension::Clique_Conflicts` is always 0. Suggested change:
+  delete them, and either count the conflicts or delete the statistic.
+  eikon leaves them out of `theory/uf/cardinality_extension`, but keeps the
+  statistic, which `--stats-internal` prints.
+
 ## A misspelt argument name in an error message
 
 `Solver::declareDatatype` checks each constructor declaration with

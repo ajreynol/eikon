@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/uf/`, and its namespace
 //! `cvc5::internal::theory::uf`.
 
+pub mod cardinality_extension;
 pub mod diamonds_proof_generator;
 pub mod distinct_extension;
 pub mod eq_proof;

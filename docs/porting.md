@@ -799,6 +799,12 @@ order shows is recorded here:
   `f(1, *)` at `f(1, 1)`, with no entry for that point) their order decides
   the value of the function there, which shows in `get-model` and in the
   instances the checker makes.
+- `Region::check`, in UF's cardinality extension, sorts the new members of
+  the test clique by their number of internal disequalities, most first,
+  and keeps the first few
+  ([src/theory/uf/cardinality_extension.rs](../src/theory/uf/cardinality_extension.rs)).
+  Members with the same number are tied, and their order decides which
+  join the test clique, and so the splits the extension asks for.
 
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 …) must match word for word.
@@ -1866,9 +1872,10 @@ model engine (`fmf/full_model_check`, `fmf/first_order_model_fmc`,
 `theory/rep_set_iterator`). Not yet, by logic: cegqi (arithmetic,
 datatypes, bit-vectors) and the dynamic split (datatypes). Every
 quantified input stops at the first of them that its options turn on.
-The model engine is not reached yet: `--finite-model-find` also makes UF's
-cardinality extension (`--uf-ss` is expert, so it is always on), and
-`--fmf-bound` makes bounded integers, neither ported. Logic `ALL` and the
+`--finite-model-find` also makes UF's cardinality extension
+(`uf/cardinality_extension`, ported): `--uf-ss`, which could turn it off,
+is a regular option, and safe mode allows one. `--fmf-bound` makes bounded
+integers, not yet ported. Logic `ALL` and the
 logics with strings need more: cvc5 sets `--strings-exp` for them, which
 asks for the full model checker (in the quantifiers engine's constructor),
 bounded integers and the model engine. As cvc5 does, eikon constructs
@@ -1899,9 +1906,16 @@ eikon makes as many rounds and as many instances of each kind as cvc5
 (`MACRO_QUANT_*`), not yet ported. With the full model checker and the
 model engine, regress0/quantifiers gives the same counts, but the 105
 inputs that stop do so at strings 66, at cegqi 33 and at the SyGuS term
-database 6; of regress0/fmf, none reaches the model engine (18 the same,
-both refusing their options, 8 refused, 14 stopping at strings, cegqi or
-the cardinality extension).
+database 6. With the cardinality extension too, regress0/fmf and
+regress1/fmf give 46 the same as cvc5's (4 of them answers, the others
+refusing options both), 13 refused, none differs, and 43 stop, at strings
+or cegqi. Run with `--finite-model-find` added, the quantified inputs of
+regress0 to regress2 in the logics `UF`, `AUF`, `AX`, `UFBV`, `BV`, `UFDT`
+and `DT` give cvc5's output on all 15 that do not stop at cegqi (8 are
+refused): 4 `sat`, models included, and 11 `unsat`. On 5 of them,
+compared with `--stats-internal`, every count is cvc5's: instances, rounds
+and the cardinality extension's lemmas. With proofs checked, pathos
+accepts 7 of the 11 `unsat`; 4 stop at the `MACRO_QUANT_*` elaborations.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
