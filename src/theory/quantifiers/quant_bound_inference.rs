@@ -2,22 +2,20 @@
 //!
 //! Quantifiers bound inference.
 //!
-//! The bounded integers module (`d_bint`) is not yet ported: it is made only
-//! with `--fmf-bound` or extended strings, where QuantifiersModules stops
-//! with `Unimplemented!`, so `finishInit` is never given one, and the
-//! branches that ask it stop the same way. `d_may_complete` is a `HashMap`,
-//! as cvc5's is an `unordered_map`; nothing iterates over it.
+//! The bounded integers module (`d_bint`), which QuantifiersModules owns, is
+//! a `Weak`. `d_may_complete` is a `HashMap`, as cvc5's is an
+//! `unordered_map`; nothing iterates over it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use crate::Assert;
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
 use crate::theory::rep_set_iterator::RepSetIterator;
 use crate::util::cardinality_class::isCardinalityClassFinite;
-use crate::{Assert, Unimplemented};
 
 /// Types of bounds that can be inferred for quantified formulas
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +70,14 @@ impl QuantifiersBoundInference {
         *self.d_bint.borrow_mut() = b.map(Rc::downgrade);
     }
 
+    /// eikon: `d_bint`, counted, or `None` if there is none.
+    fn bint(&self) -> Option<Rc<BoundedIntegers>> {
+        self.d_bint
+            .borrow()
+            .as_ref()
+            .map(|b| b.upgrade().expect("the bounded integers module"))
+    }
+
     /// may complete type
     ///
     /// Returns true if the type tn is closed enumerable, is interpreted as a
@@ -108,9 +114,11 @@ impl QuantifiersBoundInference {
     }
 
     /// does variable v of quantified formula q have a finite bound?
-    pub fn isFiniteBound(&self, _q: &Node, v: &Node) -> bool {
-        if self.d_bint.borrow().is_some() {
-            Unimplemented!("BoundedIntegers::isBound is not yet ported");
+    pub fn isFiniteBound(&self, q: &Node, v: &Node) -> bool {
+        if let Some(bint) = self.bint()
+            && bint.isBound(q, v)
+        {
+            return true;
         }
         let tn = v.getType(None);
         (tn.isUninterpretedSort() && self.d_isFmf) || self.mayComplete(&tn)
@@ -121,8 +129,13 @@ impl QuantifiersBoundInference {
     /// This returns the type of bound that was inferred for variable v of
     /// quantified formula q.
     pub fn getBoundVarType(&self, q: &Node, v: &Node) -> BoundVarType {
-        if self.d_bint.borrow().is_some() {
-            Unimplemented!("BoundedIntegers::getBoundVarType is not yet ported");
+        if let Some(bint) = self.bint() {
+            let bvt = bint.getBoundVarType(q, v);
+            // If the bounded integer module has a bound, use it. Otherwise, we fall
+            // through.
+            if bvt != BOUND_NONE {
+                return bvt;
+            }
         }
         if self.isFiniteBound(q, v) {
             BOUND_FINITE
@@ -138,8 +151,8 @@ impl QuantifiersBoundInference {
     pub fn getBoundVarIndices(&self, q: &Node, indices: &mut Vec<usize>) {
         Assert!(indices.is_empty());
         // we take the bounded variables first
-        if self.d_bint.borrow().is_some() {
-            Unimplemented!("BoundedIntegers::getBoundVarIndices is not yet ported");
+        if let Some(bint) = self.bint() {
+            bint.getBoundVarIndices(q, indices);
         }
         // then get the remaining ones
         for i in 0..q[0].getNumChildren() {
@@ -159,14 +172,14 @@ impl QuantifiersBoundInference {
     /// For details, see BoundedIntegers::getBoundElements.
     pub fn getBoundElements(
         &self,
-        _rsi: &RepSetIterator<'_>,
-        _initial: bool,
-        _q: &Node,
-        _v: &Node,
-        _elements: &mut Vec<Node>,
+        rsi: &RepSetIterator<'_>,
+        initial: bool,
+        q: &Node,
+        v: &Node,
+        elements: &mut Vec<Node>,
     ) -> bool {
-        if self.d_bint.borrow().is_some() {
-            Unimplemented!("BoundedIntegers::getBoundElements is not yet ported");
+        if let Some(bint) = self.bint() {
+            return bint.getBoundElements(rsi, initial, q, v, elements);
         }
         false
     }

@@ -15,7 +15,7 @@
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
 //! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`), bounded integers (`d_bint`),
+//! `d_fs`),
 //! the synthesis engine (`d_synth_e`),
 //! counterexample-guided instantiation (`d_i_cbqi`), the dynamic split
 //! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
@@ -28,6 +28,7 @@ use crate::options::QuantDSplitMode;
 use crate::smt::env::Env;
 use crate::theory::quantifiers::alpha_equivalence::AlphaEquivalence;
 use crate::theory::quantifiers::ematching::instantiation_engine::InstantiationEngine;
+use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
 use crate::theory::quantifiers::fmf::model_engine::ModelEngine;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
@@ -50,6 +51,8 @@ pub struct QuantifiersModules {
     d_inst_engine: Option<Rc<InstantiationEngine>>,
     /// model engine
     d_model_engine: Option<Rc<ModelEngine>>,
+    /// bounded integers utility
+    pub(crate) d_bint: Option<Rc<BoundedIntegers>>,
     /// conflict find mechanism for quantifiers
     d_qcf: Option<Rc<QuantConflictFind>>,
     /// pool-based instantiation
@@ -62,6 +65,7 @@ impl QuantifiersModules {
             d_alpha_equiv: None,
             d_inst_engine: None,
             d_model_engine: None,
+            d_bint: None,
             d_qcf: None,
             d_ipool: None,
         }
@@ -110,7 +114,10 @@ impl QuantifiersModules {
         // bounded integer instantiation is used when the user requests it via
         // fmfBound, or if strings are enabled.
         if options.quantifiers().fmfBound || options.strings().stringExp {
-            Unimplemented!("QuantifiersModules: bounded integers are not yet ported");
+            let bint = BoundedIntegers::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = bint.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_bint = Some(bint);
         }
 
         if options.quantifiers().finiteModelFind

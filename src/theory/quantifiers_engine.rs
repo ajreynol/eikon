@@ -684,9 +684,14 @@ impl QuantifiersEngine {
         // quantifiers bound inference needs to be informed of the bounded integers
         // module, which has information about which quantifiers have finite bounds
         //
-        // eikon: bounded integers (d_bint) are not yet ported; initialize stops
-        // when an option asks for them, so they are always null here.
-        self.qreg().getQuantifiersBoundInference().finishInit(None);
+        let bint = self
+            .d_qmodules
+            .borrow()
+            .as_ref()
+            .and_then(|m| m.d_bint.clone());
+        self.qreg()
+            .getQuantifiersBoundInference()
+            .finishInit(bint.as_ref());
     }
     //---------------------- end private initialization
 

@@ -417,6 +417,14 @@ how the comparisons treat them:
   constructor clashes with its own ascription"). The comparison links the
   corrected `theory_datatypes_utils.cpp`. Rewritten terms always carry the
   ascription, so answers do not change.
+- Bounded integers keep the set as the range of a variable bounded by a
+  set membership, and make no new bound, strategy or lemma for a set that
+  depends on other quantified variables ("Bounded integers build
+  `set.card` in safe mode"). cvc5 asserts the cardinality of such a set
+  and stops with the set-cardinality error, or, in a logic without
+  arithmetic such as `UFFS`, with the error for the integer bound it makes;
+  eikon answers. Since cvc5 gives an error, the comparisons count these
+  inputs as refused; eikon keeps the error a ground set gives in `UFFS`.
 - A large finite cardinality prints as `>= 2^64`, where cvc5 prints 2^64
   ("Printing a large finite cardinality"). compare-arith and compare-nodes
   print eikon's form for cvc5.
@@ -1875,7 +1883,7 @@ quantified input stops at the first of them that its options turn on.
 `--finite-model-find` also makes UF's cardinality extension
 (`uf/cardinality_extension`, ported): `--uf-ss`, which could turn it off,
 is a regular option, and safe mode allows one. `--fmf-bound` makes bounded
-integers, not yet ported. Logic `ALL` and the
+integers (`fmf/bounded_integers`, ported). Logic `ALL` and the
 logics with strings need more: cvc5 sets `--strings-exp` for them, which
 asks for the full model checker (in the quantifiers engine's constructor),
 bounded integers and the model engine. As cvc5 does, eikon constructs
@@ -1915,7 +1923,11 @@ and `DT` give cvc5's output on all 15 that do not stop at cegqi (8 are
 refused): 4 `sat`, models included, and 11 `unsat`. On 5 of them,
 compared with `--stats-internal`, every count is cvc5's: instances, rounds
 and the cardinality extension's lemmas. With proofs checked, pathos
-accepts 7 of the 11 `unsat`; 4 stop at the `MACRO_QUANT_*` elaborations.
+accepts 7 of the 11 `unsat`; 4 stop at the `MACRO_QUANT_*` elaborations. With bounded
+integers too, regress0/fmf and regress1/fmf give the same counts, and the
+same inputs run with `--fmf-bound` instead give cvc5's output on the 15
+that do not stop at cegqi (8 refused); on inputs written for it, in `UF`
+and `UFFS`, eikon gives cvc5's answers and models, or its error.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

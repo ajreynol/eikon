@@ -263,7 +263,8 @@ That strategy works around the missing cardinality: it always puts a proxy
 in place of a `set.card` range, and it asserts that `S` equals a
 characteristic set instead of a bound on `(set.card S)`
 ([bounded_integers.cpp:40-103](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L40-L103)).
-So the term is built but never asserted, and the answers are right:
+So when the set is ground, the term is built but never asserted, and the
+answers are right:
 
 ```smt2
 (set-logic ALL)
@@ -275,26 +276,92 @@ So the term is built but never asserted, and the answers are right:
 
 The safe build answers `sat` with `--fmf-bound` and `unknown` without it.
 
-Even so, safe mode means to leave set cardinality out, and here code that
-safe mode runs depends on it. A safe build cannot drop `SET_CARD`, its type
-rule or the cardinality extension, and the code stays correct only because
-every use of the range checks for this kind and avoids it. If a `set.card`
-range ever reached the sets solver, the solver would stop with "Set
-cardinality is not supported in this configuration, try --sets-card-exp.",
-which suggests an option that safe mode refuses ("Safe-mode errors suggest
-options that safe mode refuses", below).
+When the set depends on another quantified variable, it is asserted.
+Bounded integers then put a new integer `bir` in place of the range
+([bounded_integers.cpp:688-696](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L688-L696))
+and, for each instance of the set that the model is checked on, assert
+that its cardinality is at most `bir`
+([bounded_integers.cpp:929-942](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L929-L942)).
+That lemma reaches the sets solver:
+
+```smt2
+(set-logic ALL)
+(declare-fun S () (Set Int))
+(declare-fun f (Int) (Set Int))
+(assert (forall ((x Int) (y Int)) (=> (and (set.member x S) (set.member y (f x))) (> y x))))
+(assert (set.member 3 S))
+(assert (set.member 4 (f 3)))
+(check-sat)
+```
+
+gives, with `--fmf-bound`,
+
+```
+(error "Logic restricted in safe mode. Set cardinality is not supported in this configuration, try --sets-card-exp.")
+```
+
+and `unknown` without it. The input has no `set.card`. The error blames
+the input for a term the solver made, and it suggests an option that safe
+mode refuses ("Safe-mode errors suggest options that safe mode refuses",
+below). And even where the term is never asserted, code that safe mode
+runs depends on set cardinality, which safe mode means to leave out: a
+safe build cannot drop `SET_CARD`, its type rule or the cardinality
+extension.
+
+In a logic without arithmetic, the integer terms of these strategies stop
+the safe build first. With `(set-logic UFFS)`:
+
+```smt2
+(set-logic UFFS)
+(declare-sort U 0)
+(declare-fun f (U) (Set U))
+(declare-fun P (U U) Bool)
+(declare-const a U)
+(declare-const b U)
+(assert (forall ((x U) (y U)) (=> (and (or (= x a) (= x b)) (set.member y (f x))) (P x y))))
+(assert (set.member b (f a)))
+(check-sat)
+```
+
+gives, with `--fmf-bound`,
+
+```
+(error "The logic was specified as UFFS, which doesn't include THEORY_ARITH, but got a term for that theory during solving.
+The term:
+0")
+```
+
+Here the `0` is from the bound on `bir`. A ground set range, such as `S`
+in the first input, gives the same error in `UFFS`, through its proxy
+`pbir`
+([bounded_integers.cpp:46-51](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L46-L51)).
 
 **Suggested change:** keep a set-membership bound without building
 `set.card`. Give `IntRangeDecisionHeuristic` the set and the kind of bound,
 and test the bound type (`BOUND_SET_MEMBER`) instead of
 `r.getKind() == Kind::SET_CARD`. Key `d_rms` on the set or on the proxy.
-Then `SET_CARD` is built only when `--sets-card-exp` is on.
+When the set depends on other quantified variables, only its cardinality
+could tie a new bound to it: make no `bir`, no strategy and no
+`QUANTIFIERS_BINT_MIN_NG` lemma for it, and let the model check iterate
+over the values of its instances, as it does for a fixed set of terms that
+depend on other variables. Then `SET_CARD` is built only when
+`--sets-card-exp` is on, and the second input above has an answer
+(`sat`; `unsat` with `(assert (not (P a b)))` added). For the ground set's
+proxy in a logic without arithmetic, the strategy could decide on fresh
+Boolean literals, which its proxy lemmas then tie to the characteristic
+sets, instead of on bounds of an integer.
 
 eikon has no set cardinality: no `SET_CARD` kind or API kind, no
 `set.card` symbol, type rule, printer or rewriter case, no `SETS_CARD_*`
-inferences, and not the RARE rules of sets/rewrites-card. When bounded
-integers are ported, a variable bounded by a set membership will keep the
-set as its range, as suggested.
+inferences, and not the RARE rules of sets/rewrites-card. Its bounded
+integers do the first part of the suggested change: a variable bounded by
+a set membership keeps the set as its range, and a set that depends on
+other variables has no `bir`, strategy or lemma
+([bounded_integers.rs](../src/theory/quantifiers/fmf/bounded_integers.rs)).
+So eikon answers the `UFFS` input above (`sat`, and `unsat` with the added
+assertion), where the safe build stops; on the second input it stops at
+the strings theory, which it has not ported yet. It keeps the integer
+proxy of a ground set range, and the error it gives in `UFFS`.
 
 ## Safe mode accepts logic names of the theories it disables
 
@@ -2447,6 +2514,15 @@ eikon leaves these out of its parser.
   delete them, and either count the conflicts or delete the statistic.
   eikon leaves them out of `theory/uf/cardinality_extension`, but keeps the
   statistic, which `--stats-internal` prints.
+
+- Members of bounded integers that nothing uses. `d_setm_choice`
+  ([bounded_integers.h:79](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.h#L79))
+  is never used, and `d_bound_quants`
+  ([bounded_integers.h:96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.h#L96))
+  is written
+  ([bounded_integers.cpp:677](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L677))
+  and never read. Suggested change: delete them. eikon leaves them out of
+  `theory/quantifiers/fmf/bounded_integers`.
 
 ## A misspelt argument name in an error message
 
