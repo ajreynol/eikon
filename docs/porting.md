@@ -1691,30 +1691,42 @@ Below whole runs, the components are compared one by one:
   stats_black.cpp; cvc5's resource_manager_white.cpp tests only
   `getRemainingTime`, which is left out.
 
-## Progress assessment (2026-12-11)
+## Progress assessment (2026-12-14)
 
-**About 20% complete, with a 15–25% range**, for the full safe-mode port,
-including proof production and the checked-`unsat` requirement. This estimates
-engineering effort; it is not a measured percentage of solver functionality.
-Eikon still produces no solver verdicts.
+**About 35% complete, with a 30–45% range** (Claude's estimate, revised from
+about 20% on 2026-12-11), for the full safe-mode port, including proof
+production and the checked-`unsat` requirement. This estimates engineering
+effort; it is not a measured percentage of solver functionality.
 
-The foundations and most rewriting are in place: terms and types, constants,
-contexts, options and generators, printing, evaluation, normalization and the
-safe theory rewriters. The work remaining is concentrated in harder,
-interdependent subsystems: the equality and theory engines; theory solvers
-and quantifier instantiation; preprocessing and SMT control; SAT integration
-and the safe MiniSat port; proof infrastructure, CPC output and pathos
-integration; and the parser, public API, CLI and end-to-end regression parity.
-CaDiCaL is also required; its port is expected from outside eikon, as described
-under “What must match”.
+eikon now answers: on cvc5's regress0 with proofs checked
+(`scripts/compare-regress --check-proofs`, at `fa8431f`), 738 runs print
+exactly what cvc5 prints, every `unsat` among them accepted by pathos; 490
+are inputs cvc5 refuses, 10 are expected differences, none differs
+otherwise, and 1761 stop at a theory not yet ported: arithmetic (1297), bit
+vectors (407), arrays (32), quantifiers (14) and datatypes (11). Inputs
+without a logic, or with `ALL`, build every theory, so arithmetic stops many
+that use none of it.
 
-For a reproducible scale check, at `d588f21`, immediately before quantifier
-rewriting, `src/` contained 216 Rust files and 63,399 lines. “Port of” headers
-referenced 330 of upstream's 1,675 C++ source/header files (105,696 of 524,895
-lines). These figures include partial ports and upstream code excluded by safe
-mode, so they cannot measure completion. They also omit the separate CaDiCaL
-and checker work. The estimate should be revisited after solver integration
-and after the first CPC proof is accepted by pathos.
+In place: terms and types, contexts, options, printing, evaluation and the
+safe rewriters; the parser, the API and the CLI; SMT control and
+preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
+CNF stream, the SAT proof manager); the theory engine, the equality engine and
+UF; proofs from the SAT solver to the input (postprocessing, RARE
+reconstruction), CPC printing, the unsat core manager and the gate to
+pathos. The work remaining is concentrated in the other theory solvers
+(arithmetic, linear and nonlinear, alone over 50,000 lines of cvc5;
+quantifiers about 40,000; bit vectors, datatypes, strings, sets and arrays)
+with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
+port is expected from outside eikon ("What must match").
+
+For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
+files and 151,650 lines. "Port of" headers reference 713 of upstream's
+1,675 C++ source/header files in `src/` (222,234 of 524,895 lines), against
+330 files (105,696 lines) and 216 Rust files (63,399 lines) at `d588f21`.
+These figures include partial ports and upstream code excluded by safe
+mode, so they cannot measure completion. They also omit the separate
+CaDiCaL and checker work. The estimate should be revisited when arithmetic
+answers.
 
 ## Where a cvc5 file is in eikon
 
