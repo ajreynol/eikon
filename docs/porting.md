@@ -628,6 +628,12 @@ how the comparisons treat them:
   literals resolves a single premise"). No input is known to reach it on
   the binary; test/unit/boolean_proofs.rs compares eikon's steps with
   those of cvc5's function with the change.
+- With `--relevant-triggers`, the relevance module counts the quantified
+  formulas each function symbol occurs in, where cvc5 counts none
+  ("`--relevant-triggers` has no effect"): eikon makes only the single
+  triggers whose symbol occurs in the fewest quantified formulas, where
+  cvc5 makes all of them. Of cvc5's regressions, only
+  regress1/quantifiers/smtlibe99bbe.smt2 sets the option.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -1837,12 +1843,17 @@ builder (`fmf/model_builder`), the quantifiers engine
 (`theory/quantifiers_engine`), `QuantifiersModules`, `TheoryQuantifiers`
 and the master equality engine (`master_eq_notify`), wired into the theory
 engine, equality-engine manager, model manager, `Theory` and `Valuation`;
-of the modules, alpha-equivalence and the pool strategy, with the term tuple
+of the modules, alpha-equivalence, the pool strategy, with the term tuple
 enumerator (`term_tuple_enumerator`, but not its relevant-domain
-enumerator). Not yet: the other modules that safe mode turns on by default,
-conflict-based instantiation and e-matching (begun: `inst_match` and the
-candidate generators), and, by logic, cegqi
-(arithmetic, datatypes, bit-vectors) and the dynamic split (datatypes).
+enumerator), and e-matching (`ematching/`: the instantiation engine, its
+user-pattern and automatic-trigger strategies, the pattern term selector,
+the trigger, its trie and database, the match generators and the
+candidate generators, with `inst_match` and `quant_relevance`; not the
+higher-order trigger, the variable match generator or the relational
+match generator, which safe mode never makes). Not yet: the other module
+that safe mode turns on by default, conflict-based instantiation, and, by
+logic, cegqi (arithmetic, datatypes, bit-vectors) and the dynamic split
+(datatypes).
 Every quantified input stops at the first of them that its options turn
 on. Logic `ALL` and the logics with strings need more: cvc5 sets
 `--strings-exp` for them, which asks for the full model checker (in the
@@ -1854,7 +1865,14 @@ place: 1425 the same as cvc5's, 485 refused, 11 expected, 2 slow, none
 differs, and 1076 stop (the same counts as before it): at the full model
 checker 969 (966 with strings, which stopped at strings before, and 3 with
 `--fmf-bound` or `--finite-model-find`), at a quantifiers module 85, at the
-SyGuS term database 13, and 9 others.
+SyGuS term database 13, and 9 others. With e-matching (2026-12-15), the
+inputs of regress0/quantifiers still stop at conflict-based instantiation
+or before it, and the counts there are unchanged (68 the same, 9 refused,
+1 expected, 108 stop, none differs). Run with `--no-cbqi --no-cegqi`
+added on both sides, which leaves e-matching as the instantiation
+strategy, the regress0/quantifiers inputs without command-line options
+give cvc5's answer on 24 (14 `unsat`, 8 `unknown`, 2 `sat`) and cvc5's
+error on 16, and every other one stops at a module not yet ported.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

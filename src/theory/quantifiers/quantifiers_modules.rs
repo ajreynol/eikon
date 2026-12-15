@@ -15,8 +15,7 @@
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
 //! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`), the instantiation engine (`d_inst_engine`), the model engine
-//! (`d_model_engine`), bounded integers (`d_bint`), conflict-based
+//! `d_fs`), the model engine (`d_model_engine`), bounded integers (`d_bint`), conflict-based
 //! instantiation (`d_qcf`), the synthesis engine (`d_synth_e`),
 //! counterexample-guided instantiation (`d_i_cbqi`), the dynamic split
 //! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
@@ -28,6 +27,7 @@ use crate::Unimplemented;
 use crate::options::QuantDSplitMode;
 use crate::smt::env::Env;
 use crate::theory::quantifiers::alpha_equivalence::AlphaEquivalence;
+use crate::theory::quantifiers::ematching::instantiation_engine::InstantiationEngine;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
 use crate::theory::quantifiers::quant_module::QuantifiersModule;
@@ -44,6 +44,8 @@ pub struct QuantifiersModules {
     //------------------------------ quantifiers modules
     /// alpha equivalence
     pub(crate) d_alpha_equiv: Option<Rc<AlphaEquivalence>>,
+    /// instantiation engine
+    d_inst_engine: Option<Rc<InstantiationEngine>>,
     /// pool-based instantiation
     d_ipool: Option<Rc<InstStrategyPool>>,
 }
@@ -52,6 +54,7 @@ impl QuantifiersModules {
     pub fn new() -> Self {
         Self {
             d_alpha_equiv: None,
+            d_inst_engine: None,
             d_ipool: None,
         }
     }
@@ -80,7 +83,10 @@ impl QuantifiersModules {
         // eikon: the sub-conflict strategy (quantSubCbqi) and the conjecture
         // generator (conjectureGen) are left out (see the header).
         if options.quantifiers().eMatching {
-            Unimplemented!("QuantifiersModules: the instantiation engine is not yet ported");
+            let ie = InstantiationEngine::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = ie.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_inst_engine = Some(ie);
         }
         if options.quantifiers().cegqi {
             Unimplemented!(

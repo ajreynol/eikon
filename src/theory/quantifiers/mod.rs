@@ -21,6 +21,7 @@ pub mod master_eq_notify;
 pub mod proof_checker;
 pub mod quant_bound_inference;
 pub mod quant_module;
+pub mod quant_relevance;
 pub mod quant_split;
 pub mod quant_util;
 pub mod quantifiers_attributes;

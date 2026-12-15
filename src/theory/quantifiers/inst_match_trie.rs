@@ -242,8 +242,11 @@ impl InstMatchTrieOrdered {
     }
 
     /// get the trie data
-    pub fn getTrie(&mut self) -> &mut InstMatchTrie {
-        &mut self.d_imt
+    ///
+    /// eikon: lent immutably, as its one user (InstMatchGeneratorMulti) only
+    /// reads it.
+    pub fn getTrie(&self) -> &InstMatchTrie {
+        &self.d_imt
     }
 
     /// add match m for quantified formula q

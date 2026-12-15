@@ -2323,6 +2323,32 @@ eikon leaves these out of its parser.
   and nothing reads it; the modules that produce proofs take the proof node
   manager from `Env`. Suggested change: delete the member and the
   parameter. eikon leaves both out of `theory/quantifiers_engine`.
+- Code of E-matching that nothing reaches. `PatternTermSelector` has a
+  second constructor, which takes `purifyTriggers` and
+  `relationalTriggers` as arguments
+  ([pattern_term_selector.h:52-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/pattern_term_selector.h#L52-L58)),
+  which nothing calls. `InstMatchGeneratorMultiLinear`'s constructor
+  fills a local `pats_ordered_independent`
+  ([inst_match_generator_multi_linear.cpp:44](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_match_generator_multi_linear.cpp#L44)),
+  and `InstMatchGeneratorMulti::addInstantiations` declares a local
+  `newMatches`
+  ([inst_match_generator_multi.cpp:160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_match_generator_multi.cpp#L160)),
+  which nothing reads. `InstStrategyAutoGenTriggers` declares an enum
+  `RELEVANCE_NONE`, `RELEVANCE_DEFAULT`
+  ([inst_strategy_e_matching.h:34-38](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L34-L38))
+  and a map `d_patReqPol`
+  ([inst_strategy_e_matching.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L70)),
+  which nothing uses, and `getAutoGenTrigger`
+  ([inst_strategy_e_matching.h:113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L113)),
+  which nothing defines or calls. `InstStrategyUserPatterns::d_counter`
+  ([inst_strategy_e_matching_user.cpp:76](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching_user.cpp#L76))
+  is incremented and never read, and `QuantRelevance::d_relevance`
+  ([quant_relevance.h:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.h#L57)) is never used.
+  Suggested change: delete them. eikon leaves them out of
+  `theory/quantifiers/ematching/pattern_term_selector`,
+  `inst_match_generator_multi_linear`, `inst_match_generator_multi`,
+  `inst_strategy_e_matching` and `theory/quantifiers/quant_relevance`,
+  and keeps `d_counter`, which a reader of the strategy may look for.
 
 ## A misspelt argument name in an error message
 
@@ -4292,3 +4318,60 @@ represented in type 'int'`. Suggested change: compute the new values in
 grow (`(4 * x) % 100003`). eikon's port of the test
 (`test/unit/util/binary_heap_black.rs`) wraps explicitly, as the compiled
 test does in practice, since Rust's debug builds stop on overflow.
+
+## `--relevant-triggers` has no effect
+
+`--relevant-triggers` (a regular option: "prefer triggers that are more
+relevant based on SInE style analysis") sorts the single-trigger
+candidates of a quantified formula by the number of quantified formulas
+their function symbol occurs in, and keeps only those with the lowest
+count
+([inst_strategy_e_matching.cpp:274-287](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L274-L287),
+[inst_strategy_e_matching.cpp:665-683](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L665-L683)).
+The count is `QuantRelevance::getNumQuantifiersForSymbol`, which reads
+the map `d_syms_quants`
+([quant_relevance.cpp:53-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.cpp#L53-L61)). Nothing
+writes that map: `registerQuantifier` records only the symbols of each
+quantified formula, in `d_syms`
+([quant_relevance.cpp:25-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.cpp#L25-L31)). Every
+symbol then counts 0 quantified formulas, every candidate ties with the
+best, and the option changes nothing.
+
+```
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun f (U) U)
+(declare-fun g (U) U)
+(declare-fun P (U) Bool)
+(declare-fun a () U)
+(assert (forall ((x U)) (= (f x) (g x))))
+(assert (forall ((x U)) (P (f x))))
+(assert (forall ((x U)) (or (P x) (= (f x) x))))
+(assert (not (P (g a))))
+(check-sat)
+```
+
+`f` occurs in all three quantified formulas and `g` only in the first, so
+the first should be given the trigger `(g x)` alone. The safe build prints
+the same triggers with and without the option
+(`cvc5 --no-cbqi --relevant-triggers -o trigger`):
+
+```
+(trigger (forall ((x U)) (= (f x) (g x))) ((f x)) :simple)
+(trigger (forall ((x U)) (= (f x) (g x))) ((g x)) :simple)
+(trigger (forall ((x U)) (P (f x))) ((f x)) :simple)
+(trigger (forall ((x U)) (or (P x) (= x (f x)))) ((not (= (P x) true))) :simple)
+(trigger (forall ((x U)) (or (P x) (= x (f x)))) ((f x)) :simple)
+unsat
+```
+
+Suggested change: in `registerQuantifier`, also append the quantified
+formula to `d_syms_quants[s]` for each symbol `s` it records. eikon does
+this (`theory/quantifiers/quant_relevance`), and with the option prints
+
+```
+(trigger (forall ((x U)) (= (f x) (g x))) ((g x)) :simple)
+(trigger (forall ((x U)) (P (f x))) ((f x)) :simple)
+(trigger (forall ((x U)) (or (P x) (= x (f x)))) ((not (= (P x) true))) :simple)
+unsat
+```
