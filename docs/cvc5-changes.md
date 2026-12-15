@@ -2316,6 +2316,13 @@ eikon leaves these out of its parser.
   only by themselves. Suggested change: delete them. eikon leaves them out
   of `theory/quantifiers/term_database`, `equality_query`,
   `first_order_model`, `skolemize`, `ieval/*` and `inst_match_trie`.
+- `QuantifiersEngine::d_pnm`
+  ([quantifiers_engine.h:202](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.h#L202)):
+  the constructor sets it from its parameter `pnm`
+  ([quantifiers_engine.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.cpp#L56)),
+  and nothing reads it; the modules that produce proofs take the proof node
+  manager from `Env`. Suggested change: delete the member and the
+  parameter. eikon leaves both out of `theory/quantifiers_engine`.
 
 ## A misspelt argument name in an error message
 

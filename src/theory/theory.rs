@@ -14,8 +14,7 @@
 //! nothing reaches"), as is `debugPrintFacts`, which writes to the trace
 //! channel (tracing is not ported).
 //!
-//! Not yet ported, as what they reach is not: the quantifiers engine
-//! (`d_quantEngine`, `setQuantifiersEngine`, `getQuantifiersEngine`).
+//! The quantifiers engine, which the quantifiers theory owns, is a `Weak`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -40,6 +39,7 @@ use crate::theory::care_graph::{CareGraph, CarePair};
 use crate::theory::decision_manager::DecisionManager;
 use crate::theory::ee_setup_info::EeSetupInfo;
 use crate::theory::output_channel::OutputChannel;
+use crate::theory::quantifiers_engine::QuantifiersEngine;
 use crate::theory::skolem_lemma::SkolemLemma;
 use crate::theory::theory_id::*;
 use crate::theory::theory_inference_manager::TheoryInferenceManager;
@@ -255,6 +255,12 @@ pub trait Theory {
         }
     }
 
+    /// Called to set the quantifiers engine.
+    fn setQuantifiersEngine(&self, qe: Option<&Rc<QuantifiersEngine>>) {
+        // quantifiers engine may be null if not in quantified logic
+        *self.Theory_data().d_quantEngine.borrow_mut() = qe.map(Rc::downgrade);
+    }
+
     /// Called to set the decision manager.
     fn setDecisionManager(&self, dm: &Rc<DecisionManager>) {
         if let Some(im) = self.Theory_data().inferManagerOpt() {
@@ -373,6 +379,15 @@ pub trait Theory {
     fn getEqualityEngine(&self) -> Option<Rc<EqualityEngine>> {
         // get the assigned equality engine, which is a pointer stored in this class
         self.Theory_data().equalityEngine()
+    }
+
+    /// Get the quantifiers engine associated to this theory.
+    fn getQuantifiersEngine(&self) -> Option<Rc<QuantifiersEngine>> {
+        self.Theory_data()
+            .d_quantEngine
+            .borrow()
+            .as_ref()
+            .map(Pointer::get)
     }
 
     /// @return The theory state associated with this theory.
@@ -1059,6 +1074,11 @@ pub struct Theory_data {
     /// engine and the output channel. It ensures that the output channel and
     /// the equality engine are used properly.
     pub(crate) d_inferManager: RefCell<Option<Weak<dyn TheoryInferenceManager>>>,
+
+    /// Pointer to the quantifiers engine (or NULL, if quantifiers are not
+    /// supported or not enabled). Not owned by the theory.
+    pub(crate) d_quantEngine: RefCell<Option<Weak<QuantifiersEngine>>>,
+
     /// Pointer to proof node manager
     // eikon: read by theories not yet ported.
     #[allow(dead_code)]
@@ -1109,6 +1129,7 @@ impl Theory_data {
             d_allocEqualityEngine: RefCell::new(None),
             d_theoryState: RefCell::new(None),
             d_inferManager: RefCell::new(None),
+            d_quantEngine: RefCell::new(None),
             d_pnm: if env.isTheoryProofProducing() {
                 env.getProofNodeManager().as_ref().map(Rc::downgrade)
             } else {

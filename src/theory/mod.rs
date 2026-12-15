@@ -29,6 +29,7 @@ pub mod model_manager;
 pub mod model_manager_distributed;
 pub mod output_channel;
 pub mod quantifiers;
+pub mod quantifiers_engine;
 pub mod rep_set;
 pub mod rewriter;
 pub mod rewriter_attributes;

@@ -8,10 +8,6 @@
 //! not own, are `Weak`s; it owns the model, the context of the model's
 //! equality engine, and the equality engine and builder it allocates, in
 //! `Rc`s since others point to them.
-//!
-//! Not yet ported: the model builder of the quantifiers engine, which
-//! `finishInit` takes for a quantified logic; it stops there with
-//! `Unimplemented!`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -30,7 +26,7 @@ use crate::theory::theory_model_builder::{
 };
 use crate::theory::uf::equality_engine::EqualityEngine;
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
-use crate::{AlwaysAssert, Unimplemented};
+use crate::{AlwaysAssert, Assert};
 
 /// A base class for managing models. Its main feature is to implement a
 /// buildModel command. Overall, its behavior is specific to the kind of equality
@@ -50,7 +46,11 @@ pub trait ModelManager {
         // construct the model
         // Initialize the model and model builder.
         if d.base.logicInfo().isQuantified() {
-            Unimplemented!("the model builder of the quantifiers engine");
+            let qe = d.te().getQuantifiersEngine();
+            Assert!(qe.is_some());
+            let builder: Rc<dyn TheoryEngineModelBuilder> =
+                qe.expect("a quantifiers engine").getModelBuilder();
+            *d.d_modelBuilder.borrow_mut() = Some(Rc::downgrade(&builder));
         }
 
         // make the default builder, e.g. in the case that the quantifiers engine does

@@ -1,6 +1,7 @@
 //! cvc5's `src/theory/quantifiers/`, and its namespace
 //! `cvc5::internal::theory::quantifiers`.
 
+pub mod alpha_equivalence;
 pub mod bv_inverter;
 pub mod bv_inverter_utils;
 pub mod cegqi;
@@ -15,6 +16,7 @@ pub mod index_trie;
 pub mod inst_match_trie;
 pub mod inst_strategy_pool;
 pub mod instantiate;
+pub mod master_eq_notify;
 pub mod proof_checker;
 pub mod quant_bound_inference;
 pub mod quant_module;
@@ -22,6 +24,7 @@ pub mod quant_split;
 pub mod quant_util;
 pub mod quantifiers_attributes;
 pub mod quantifiers_inference_manager;
+pub mod quantifiers_modules;
 pub mod quantifiers_preprocess;
 pub mod quantifiers_registry;
 pub mod quantifiers_rewriter;
@@ -32,7 +35,9 @@ pub mod term_database;
 pub mod term_enumeration;
 pub mod term_pools;
 pub mod term_registry;
+pub mod term_tuple_enumerator;
 pub mod term_util;
+pub mod theory_quantifiers;
 pub mod theory_quantifiers_type_rules;
 
 pub use self::inst_strategy_pool::*;

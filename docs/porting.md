@@ -1832,19 +1832,28 @@ engine initializes the theories.
 The quantifiers theory is in progress (2026-12-15). Ported: its utilities
 (registry, state, term database and registry, instantiation and
 skolemization with their proofs, the instantiation evaluator, the
-first-order model, the equality query, the inference manager) and the
-model builder (`fmf/model_builder`). Not yet: the quantifiers engine
-(`theory/quantifiers_engine`), `QuantifiersModules`, `TheoryQuantifiers`,
-the master equality engine (`master_eq_notify`) and their wiring into the
-theory engine, equality-engine manager, model manager, `Theory` and
-`Valuation`; then the modules that safe mode turns on by default:
-alpha-equivalence, conflict-based instantiation, e-matching, the pool
-strategy, and, by logic, cegqi (arithmetic, datatypes, bit-vectors) and
-the dynamic split (datatypes). cvc5 constructs `TheoryQuantifiers` in every
-logic, so once it is in the table its constructor runs on every input. On
-regress0 without proofs at `6e32719`: 1425 the same as cvc5's, 485 refused,
-11 expected, 2 slow, none differs, and 1076 stop: strings 966, quantifiers
-103 and 7 others.
+first-order model, the equality query, the inference manager), the model
+builder (`fmf/model_builder`), the quantifiers engine
+(`theory/quantifiers_engine`), `QuantifiersModules`, `TheoryQuantifiers`
+and the master equality engine (`master_eq_notify`), wired into the theory
+engine, equality-engine manager, model manager, `Theory` and `Valuation`;
+of the modules, alpha-equivalence and the pool strategy, with the term tuple
+enumerator (`term_tuple_enumerator`, but not its relevant-domain
+enumerator). Not yet: the other modules that safe mode turns on by default,
+conflict-based instantiation and e-matching, and, by logic, cegqi
+(arithmetic, datatypes, bit-vectors) and the dynamic split (datatypes).
+Every quantified input stops at the first of them that its options turn
+on. Logic `ALL` and the logics with strings need more: cvc5 sets
+`--strings-exp` for them, which asks for the full model checker (in the
+quantifiers engine's constructor), bounded integers and the model engine.
+As cvc5 does, eikon constructs `TheoryQuantifiers`, and so the quantifiers
+engine, in every logic; these inputs now stop at the full model checker,
+before they reach strings. On regress0 without proofs, with the engine in
+place: 1425 the same as cvc5's, 485 refused, 11 expected, 2 slow, none
+differs, and 1076 stop (the same counts as before it): at the full model
+checker 969 (966 with strings, which stopped at strings before, and 3 with
+`--fmf-bound` or `--finite-model-find`), at a quantifiers module 85, at the
+SyGuS term database 13, and 9 others.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

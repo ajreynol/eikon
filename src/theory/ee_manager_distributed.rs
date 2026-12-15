@@ -1,10 +1,4 @@
 //! Port of src/theory/ee_manager_distributed.{h,cpp}.
-//!
-//! Not yet ported: the master equality engine of quantified logics, whose
-//! notification class (`d_masterEENotify`, quantifiers/master_eq_notify.h)
-//! calls the quantifiers engine; `initializeTheories` stops with
-//! `Unimplemented!` on a quantified logic, so `d_masterEqualityEngine` stays
-//! null until it is ported.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -12,11 +6,13 @@ use std::rc::{Rc, Weak};
 use crate::smt::env::Env;
 use crate::theory::ee_manager::{EeTheoryInfo, EqEngineManager, EqEngineManager_data};
 use crate::theory::ee_setup_info::EeSetupInfo;
+use crate::theory::quantifiers::master_eq_notify::MasterNotifyClass;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::theory_engine::TheoryEngine;
 use crate::theory::theory_id::{THEORY_FIRST, THEORY_LAST, TheoryId};
 use crate::theory::uf::equality_engine::EqualityEngine;
-use crate::{AlwaysAssert, Unhandled, Unimplemented};
+use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
+use crate::{AlwaysAssert, Assert, Unhandled};
 
 /// The (distributed) equality engine manager. This encapsulates an architecture
 /// in which all theories maintain their own copy of an equality engine.
@@ -33,6 +29,8 @@ use crate::{AlwaysAssert, Unhandled, Unimplemented};
 /// for ensuring quantifiers E-matching is aware of terms from all theories).
 pub struct EqEngineManagerDistributed {
     base: EqEngineManager_data,
+    /// The master equality engine notify class
+    d_masterEENotify: RefCell<Option<Rc<dyn EqualityEngineNotify>>>,
     /// The master equality engine.
     d_masterEqualityEngine: RefCell<Option<Rc<EqualityEngine>>>,
     /// The equality engine of the shared solver / shared terms database.
@@ -43,6 +41,7 @@ impl EqEngineManagerDistributed {
     pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, shs: &Rc<dyn SharedSolver>) -> Self {
         Self {
             base: EqEngineManager_data::new(env, te, shs),
+            d_masterEENotify: RefCell::new(None),
             d_masterEqualityEngine: RefCell::new(None),
             d_stbEqualityEngine: RefCell::new(None),
         }
@@ -73,7 +72,21 @@ impl EqEngineManager for EqEngineManagerDistributed {
         let logicInfo = self.base.base.logicInfo();
         if logicInfo.isQuantified() {
             // construct the master equality engine
-            Unimplemented!("the master equality engine of a quantified logic");
+            Assert!(self.d_masterEqualityEngine.borrow().is_none());
+            let qe = self.base.te().getQuantifiersEngine();
+            Assert!(qe.is_some());
+            let qe = qe.expect("a quantifiers engine");
+            let notify: Rc<dyn EqualityEngineNotify> =
+                Rc::new(MasterNotifyClass::new(&Rc::downgrade(&qe)));
+            *self.d_masterEENotify.borrow_mut() = Some(notify.clone());
+            *self.d_masterEqualityEngine.borrow_mut() = Some(EqualityEngine::new(
+                &self.base.base.env(),
+                &c,
+                "theory::master",
+                Some(&notify),
+                false,
+                true,
+            ));
         }
         let master = self.d_masterEqualityEngine.borrow().clone();
         let te = self.base.te();

@@ -9,10 +9,6 @@
 //! inside the constructor of the theory t, when the theory cannot be
 //! followed here yet; a theory's output channel never changes, so `d_out()`
 //! follows t to it instead.
-//!
-//! Not yet ported: the notification of internal facts to the quantifiers
-//! engine (`Valuation::notifyInternalFact`), which only quantified logics
-//! with `--term-db-mode=relevant` or `relevant-all-delay` reach.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -604,9 +600,7 @@ pub trait TheoryInferenceManager {
         d.d_factIdStats.add(iid);
         d.base.resourceManager().spendResource_id(iid);
         if d.d_notifyInternalFacts {
-            Unimplemented!(
-                "Valuation::notifyInternalFact: the quantifiers engine is not ported yet"
-            );
+            d.theoryState().getValuation().notifyInternalFact(atom);
         }
         let nm = d.base.nodeManager();
         // make the node corresponding to the explanation

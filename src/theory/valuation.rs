@@ -1,7 +1,7 @@
 //! Port of src/theory/valuation.{h,cpp}.
 //!
-//! Not yet ported, as what they reach is not: `getSortInference` (sort
-//! inference), and `notifyInternalFact` (the quantifiers engine).
+//! Not yet ported, as what it reaches is not: `getSortInference` (sort
+//! inference).
 //!
 //! eikon: `factsBegin` and `factsEnd`, a pair of iterators into the facts of
 //! a theory, are one method, `facts`, which copies them: an iterator borrows
@@ -296,5 +296,16 @@ impl Valuation {
     /// non-linear solver.
     pub fn isLegalElimination(&self, x: &TNode, val: &TNode) -> bool {
         self.engine().isLegalElimination(x, val)
+    }
+
+    /// Notify that atom is the atom of an internal fact, i.e. one that is
+    /// asserted directly to an equality engine and hence does not appear in the
+    /// facts of any theory. This marks the terms of atom as relevant in the
+    /// quantifiers term database.
+    pub fn notifyInternalFact(&self, atom: &TNode) {
+        Assert!(self.d_engine.is_some());
+        if let Some(qe) = self.engine().getQuantifiersEngine() {
+            qe.notifyInternalFact(atom);
+        }
     }
 }

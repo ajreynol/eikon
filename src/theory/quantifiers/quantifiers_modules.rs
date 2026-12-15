@@ -1,0 +1,128 @@
+//! Port of src/theory/quantifiers/quantifiers_modules.{h,cpp}.
+//!
+//! Class for initializing the modules of quantifiers engine.
+//!
+//! The modules are in `Rc`s, which this class owns; the quantifiers engine
+//! is given `Weak`s to them.
+//!
+//! Left out, for options that safe mode refuses and never sets: the
+//! sub-conflict strategy (`d_issc`; `--sub-cbqi` cannot be set in safe mode),
+//! the conjecture generator (`d_sg_gen`; `--conjecture-gen` and
+//! `--conjecture-gen-per-round`, which would set it, are expert) and the
+//! oracle engine (`d_oracleEngine`; `--oracles` is expert). Simplified, as
+//! safe mode fixes the option: `--pool-inst` is expert and on, so the pool
+//! strategy is always made.
+//!
+//! Not yet ported, and stopping with `Unimplemented!` when an option asks
+//! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
+//! `d_fs`), the instantiation engine (`d_inst_engine`), the model engine
+//! (`d_model_engine`), bounded integers (`d_bint`), conflict-based
+//! instantiation (`d_qcf`), the synthesis engine (`d_synth_e`),
+//! counterexample-guided instantiation (`d_i_cbqi`), the dynamic split
+//! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
+//! instantiation (`d_mbqi`). Their members are added with them.
+
+use std::rc::{Rc, Weak};
+
+use crate::Unimplemented;
+use crate::options::QuantDSplitMode;
+use crate::smt::env::Env;
+use crate::theory::quantifiers::alpha_equivalence::AlphaEquivalence;
+use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
+use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
+use crate::theory::quantifiers::quant_module::QuantifiersModule;
+use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInferenceManager;
+use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
+use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
+use crate::theory::quantifiers::term_registry::TermRegistry;
+
+/// This class is responsible for constructing the vector of modules to be
+/// used by quantifiers engine. It generates this list of modules in its
+/// initialize method, which is based on the options.
+#[derive(Default)]
+pub struct QuantifiersModules {
+    //------------------------------ quantifiers modules
+    /// alpha equivalence
+    pub(crate) d_alpha_equiv: Option<Rc<AlphaEquivalence>>,
+    /// pool-based instantiation
+    d_ipool: Option<Rc<InstStrategyPool>>,
+}
+
+impl QuantifiersModules {
+    pub fn new() -> Self {
+        Self {
+            d_alpha_equiv: None,
+            d_ipool: None,
+        }
+    }
+
+    /// initialize
+    ///
+    /// This constructs the above modules based on the current options. It adds
+    /// a pointer to each module it constructs to modules.
+    #[allow(clippy::too_many_arguments)]
+    pub fn initialize(
+        &mut self,
+        env: &Rc<Env>,
+        qs: &Weak<QuantifiersState>,
+        qim: &Weak<QuantifiersInferenceManager>,
+        qr: &Weak<QuantifiersRegistry>,
+        tr: &Weak<TermRegistry>,
+        _builder: &Weak<dyn QModelBuilder>,
+        modules: &mut Vec<Weak<dyn QuantifiersModule>>,
+    ) {
+        // add quantifiers modules
+        let options = env.getOptions();
+        let options = options.borrow();
+        if options.quantifiers().conflictBasedInst {
+            Unimplemented!("QuantifiersModules: conflict-based instantiation is not yet ported");
+        }
+        // eikon: the sub-conflict strategy (quantSubCbqi) and the conjecture
+        // generator (conjectureGen) are left out (see the header).
+        if options.quantifiers().eMatching {
+            Unimplemented!("QuantifiersModules: the instantiation engine is not yet ported");
+        }
+        if options.quantifiers().cegqi {
+            Unimplemented!(
+                "QuantifiersModules: counterexample-guided instantiation is not yet ported"
+            );
+        }
+        if options.quantifiers().sygus {
+            Unimplemented!("QuantifiersModules: the synthesis engine is not yet ported");
+        }
+        // bounded integer instantiation is used when the user requests it via
+        // fmfBound, or if strings are enabled.
+        if options.quantifiers().fmfBound || options.strings().stringExp {
+            Unimplemented!("QuantifiersModules: bounded integers are not yet ported");
+        }
+
+        if options.quantifiers().finiteModelFind
+            || options.quantifiers().fmfBound
+            || options.strings().stringExp
+        {
+            Unimplemented!("QuantifiersModules: the model engine is not yet ported");
+        }
+        if options.quantifiers().quantDynamicSplit != QuantDSplitMode::NONE {
+            Unimplemented!("QuantifiersModules: the dynamic split is not yet ported");
+        }
+        if options.quantifiers().quantAlphaEquiv {
+            self.d_alpha_equiv = Some(Rc::new(AlphaEquivalence::new(env)));
+        }
+        // full saturation : instantiate from relevant domain, then arbitrary terms
+        if options.quantifiers().enumInst || options.quantifiers().enumInstInterleave {
+            Unimplemented!("QuantifiersModules: the enumerative strategy is not yet ported");
+        }
+        // eikon: poolInst is always on (see the header).
+        let ipool = InstStrategyPool::new(env, qs, qim, qr, tr);
+        let m: Rc<dyn QuantifiersModule> = ipool.clone();
+        modules.push(Rc::downgrade(&m));
+        self.d_ipool = Some(ipool);
+        if options.quantifiers().sygusInst {
+            Unimplemented!("QuantifiersModules: SyGuS instantiation is not yet ported");
+        }
+        if options.quantifiers().mbqi {
+            Unimplemented!("QuantifiersModules: model-based instantiation is not yet ported");
+        }
+        // eikon: the oracle engine (oracles) is left out (see the header).
+    }
+}

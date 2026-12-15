@@ -29,8 +29,8 @@
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
 //! relevance manager (finishInit, when `--produce-difficulty` or the
 //! nonlinear arithmetic's relevance filter asks for it; so `d_relManager` is
-//! always null here, and `getDifficultyMap` waits for it), the quantifiers
-//! engine (quantified logics), the central equality engine
+//! always null here, and `getDifficultyMap` waits for it), the central
+//! equality engine
 //! (`--ee-mode=central`), and the theories whose class is not ported yet
 //! (finishInit, when the logic enables one; mktheorytraits.py,
 //! `NOT_YET_PORTED`, leaves their slot in the table empty, and
@@ -59,7 +59,6 @@ use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_ensure_closed::pfgEnsureClosed;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
-use crate::proof::proof_rule_checker::ProofRuleChecker;
 use crate::proof::trust_id::TrustId;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::prop::prop_engine::PropEngine;
@@ -77,8 +76,8 @@ use crate::theory::inference_id::InferenceId;
 use crate::theory::interrupted::Interrupted;
 use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::output_channel::{OutputChannel, OutputChannel_data};
-use crate::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
-use crate::theory::quantifiers::quantifiers_rewriter::QuantifiersRewriter;
+use crate::theory::quantifiers::term_util::TermUtil;
+use crate::theory::quantifiers_engine::QuantifiersEngine;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
@@ -113,7 +112,7 @@ use crate::{
 ///            Do not change this order.
 ///
 /// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_STRINGS and THEORY_QUANTIFIERS would come after THEORY_SETS);
+/// (THEORY_STRINGS would come after THEORY_SETS);
 /// their slot in the table is empty. Add a theory here, in this order, when
 /// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
@@ -126,6 +125,7 @@ macro_rules! CVC5_FOR_EACH_THEORY {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_DATATYPES);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_SETS);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_QUANTIFIERS);
     };
 }
 
@@ -212,6 +212,8 @@ pub struct TheoryEngine {
     d_tc: RefCell<Option<Rc<dyn CombinationEngine>>>,
     /// The shared solver of the above combination engine.
     d_sharedSolver: RefCell<Option<Weak<dyn SharedSolver>>>,
+    /// The quantifiers engine, which is owned by the quantifiers theory
+    d_quantEngine: RefCell<Option<Weak<QuantifiersEngine>>>,
     /// The decision manager
     d_decManager: Rc<DecisionManager>,
 
@@ -384,7 +386,19 @@ impl TheoryEngine {
         if self.base.logicInfo().isQuantified() {
             // get the quantifiers engine, which is initialized by the
             // quantifiers theory
-            Unimplemented!("TheoryEngine::finishInit: the quantifiers engine is not yet ported");
+            let qe = self
+                .theoryOf_id(THEORY_QUANTIFIERS)
+                .and_then(|t| t.getQuantifiersEngine());
+            Assert!(qe.is_some());
+            *self.d_quantEngine.borrow_mut() = qe.as_ref().map(Rc::downgrade);
+        }
+        // finish initializing the quantifiers engine, which must come before
+        // initializing theory combination, since quantifiers engine may have a
+        // special model builder object
+        if self.base.logicInfo().isQuantified() {
+            self.getQuantifiersEngine()
+                .expect("a quantifiers engine")
+                .finishInit(self);
         }
         // initialize the theory combination manager, which decides and
         // allocates the equality engines to use for all theories.
@@ -411,8 +425,7 @@ impl TheoryEngine {
             // the equality engine manager
             t.setEqualityEngine(usedEe.as_ref());
             // set the quantifiers engine
-            //
-            // eikon: not yet ported; quantified logics stop above.
+            t.setQuantifiersEngine(self.getQuantifiersEngine().as_ref());
             // set the decision manager for the theory
             t.setDecisionManager(&self.d_decManager);
             // finish initializing the theory
@@ -458,6 +471,7 @@ impl TheoryEngine {
             d_tepg: Rc::new(TheoryEngineProofGenerator::new(env, &userContext)),
             d_tc: RefCell::new(None),
             d_sharedSolver: RefCell::new(None),
+            d_quantEngine: RefCell::new(None),
             d_decManager: Rc::new(DecisionManager::new(&userContext)),
             d_theoryOut: RefCell::new(vec![None; THEORY_LAST.0 as usize]),
             d_inConflict: CDO::new(&context, Some(&false)),
@@ -506,8 +520,7 @@ impl TheoryEngine {
     /// ported, made as the theory's constructor makes it. cvc5 makes every
     /// theory whatever the logic, and with it registers its rewriter, so the
     /// kinds of a theory the logic does not enable are rewritten all the
-    /// same: the bound variable list of a `lambda` (THEORY_QUANTIFIERS), in a
-    /// quantifier-free logic, when a function definition is rewritten. Until
+    /// same: a string term in a logic without strings. Until
     /// the class is ported, its rewriter is registered here in its place
     /// (TheoryConstructor calls this from the theory's empty slot).
     pub fn addTheoryRewriter(self: &Rc<Self>, theoryId: TheoryId) {
@@ -529,8 +542,6 @@ impl TheoryEngine {
                 Some(statistics),
                 Some(alphaCard),
             ))
-        } else if theoryId == THEORY_QUANTIFIERS {
-            Rc::new(QuantifiersRewriter::new(&nm, &env.getOptions()))
         } else {
             Unhandled!("{}", theoryId)
         };
@@ -546,6 +557,10 @@ impl TheoryEngine {
         self.d_propEngine.borrow().get()
     }
 
+    /// Get a pointer to the underlying quantifiers engine.
+    pub fn getQuantifiersEngine(&self) -> Option<Rc<QuantifiersEngine>> {
+        self.d_quantEngine.borrow().as_ref().and_then(Weak::upgrade)
+    }
     /// Get a pointer to the underlying decision manager.
     pub fn getDecisionManager(&self) -> Rc<DecisionManager> {
         self.d_decManager.clone()
@@ -771,9 +786,9 @@ impl TheoryEngine {
                             self.tc().combineTheories();
                         }
                         if self.base.logicInfo().isQuantified() {
-                            // eikon: d_quantEngine->notifyCombineTheories();
-                            // quantified logics stop in finishInit.
-                            Unimplemented!("the quantifiers engine is not yet ported");
+                            self.getQuantifiersEngine()
+                                .expect("a quantifiers engine")
+                                .notifyCombineTheories();
                         }
                     }
                 } else {
@@ -816,9 +831,9 @@ impl TheoryEngine {
                 if !*self.d_inConflict.get() {
                     if self.base.logicInfo().isQuantified() {
                         // quantifiers engine must check at last call effort
-                        //
-                        // eikon: quantified logics stop in finishInit.
-                        Unimplemented!("the quantifiers engine is not yet ported");
+                        self.getQuantifiersEngine()
+                            .expect("a quantifiers engine")
+                            .check(EFFORT_LAST_CALL);
                     }
                     // notify the theory modules of the model
                     for tem in self.modules() {
@@ -2486,16 +2501,15 @@ impl TheoryEngine {
                     } else {
                         TNode::from(&assertion)
                     };
-                    if atom.getKind() == Kind::FORALL {
+                    if atom.getKind() == Kind::FORALL
+                        && TermUtil::hasInstConstAttr(&Node::from(&atom))
+                    {
                         // Quantified formulas with instantiation constants are
                         // internal to counterexample-guided quantifier
                         // instantiation, and need not be satisfied by the
                         // model, e.g. if the counterexample lemma they occur
                         // in is disabled.
-                        //
-                        // eikon: quantifiers::TermUtil::hasInstConstAttr;
-                        // quantified logics stop in finishInit.
-                        Unimplemented!("the quantifiers engine is not yet ported");
+                        continue;
                     }
                     let model = self.tc().getModel();
                     let val = model.getValue(&assertion);
@@ -2640,18 +2654,10 @@ impl TheoryEngine {
         let mut id = THEORY_FIRST;
         while id < THEORY_LAST {
             // eikon: the slot of a theory not yet ported is empty.
-            if let Some(theory) = self.theoryOf_id(id) {
-                if let Some(prc) = theory.getProofChecker() {
-                    prc.registerTo(pc);
-                }
-            } else if id == THEORY_QUANTIFIERS {
-                // eikon: TheoryQuantifiers is not yet ported. cvc5 makes it
-                // whatever the logic, so its checker (its `d_checker`) is
-                // always registered, and the solver's own proofs use its
-                // rules in any logic: SKOLEM_INTRO proves the witness form
-                // of a purification skolem. Until the class is ported, its
-                // checker is registered here in its place.
-                Rc::new(QuantifiersProofRuleChecker::new(&self.base.nodeManager())).registerTo(pc);
+            if let Some(theory) = self.theoryOf_id(id)
+                && let Some(prc) = theory.getProofChecker()
+            {
+                prc.registerTo(pc);
             }
             id.inc();
         }
