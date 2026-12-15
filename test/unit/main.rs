@@ -75,6 +75,7 @@ mod theory {
     mod arith_rewrite_atom_white;
     mod arith_rewriter_white;
     mod arith_subs_white;
+    mod arith_tableau_white;
     mod bv_inverter_utils_white;
     mod bv_inverter_white;
     mod datatypes_rewriter_white;

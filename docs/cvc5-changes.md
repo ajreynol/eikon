@@ -1979,6 +1979,17 @@ eikon leaves these out of its parser.
   ([:1590-1592](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1590-L1592),
   [normal_form.cpp:1667](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.cpp#L1667)). Suggested change: delete them.
   eikon leaves them out of `theory/arith/linear/normal_form`.
+- In the linear solver's sparse matrix, members that nothing calls or
+  reads: `Matrix::loadSignQueries`, `densityMeasure` (with the
+  `numNonZeroEntries` functions only it calls), `getEntryCapacity`,
+  `getNumEntriesInTableau`, `debugCountRowLength`, and the field `d_zero`,
+  which only the constructors and the copy operations set
+  ([matrix.h:405](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L405), [:929-930](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L929-L930),
+  [:978](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L978), [:1003](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1003),
+  [:1080](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1080)); and `Tableau::avgRowComplexity`, the only
+  caller of `rowComplexity` ([tableau.h:150-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/tableau.h#L150-L153)).
+  Suggested change: delete them. eikon leaves them out of
+  `theory/arith/linear/matrix` and `tableau`.
 
 ## A misspelt argument name in an error message
 
