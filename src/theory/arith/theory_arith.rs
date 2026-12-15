@@ -8,11 +8,10 @@
 //! is a pair of `BTreeMap`s, as cvc5's `std::map`s, taken out of their cells
 //! while the linear solver fills them.
 //!
-//! Not yet ported: the nonlinear extension (`d_nonlinearExtension`), which
-//! cvc5 creates for logics with non-linear arithmetic. eikon stops with
-//! `Unimplemented!` where cvc5 creates it, so the calls on it are left out
-//! until it is ported: TheoryArith behaves as cvc5 does when the extension
-//! is null.
+//! The nonlinear extension (`d_nonlinearExtension`) is created in
+//! `finishInit` for logics with non-linear arithmetic, in an `Rc` in a cell,
+//! which callers clone out before calling it; it points back to TheoryArith
+//! through `d_this`.
 //!
 //! eikon leaves out what safe mode excludes (docs/porting.md, "Safe mode
 //! decides the scope"): the liastar extension, which only Normaliz builds
@@ -52,6 +51,7 @@ use crate::theory::arith::branch_and_bound::BranchAndBound;
 use crate::theory::arith::equality_solver::EqualitySolver;
 use crate::theory::arith::inference_manager::InferenceManager;
 use crate::theory::arith::linear::linear_solver::LinearSolver;
+use crate::theory::arith::nl::nonlinear_extension::NonlinearExtension;
 use crate::theory::arith::operator_elim::OperatorElim;
 use crate::theory::arith::pp_rewrite_eq::PreprocessRewriteEq;
 use crate::theory::arith::proof_checker::ArithProofRuleChecker;
@@ -70,9 +70,7 @@ use crate::theory::theory_state::{TheoryState, TheoryState_data};
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
 use crate::theory::valuation::{EqualityStatus, Valuation};
 use crate::util::statistics_stats::{CodeTimer, TimerStat};
-use crate::{
-    AlwaysAssert, Assert, AssertEqual, DebugUnhandled, Kind, Rational, Unimplemented, throw,
-};
+use crate::{AlwaysAssert, Assert, AssertEqual, DebugUnhandled, Kind, Rational, throw};
 
 /// Implementation of linear and non-linear integer and real arithmetic.
 /// The linear arithmetic solver is based upon:
@@ -96,6 +94,9 @@ pub struct TheoryArith {
     d_eqSolver: Rc<EqualitySolver>,
     /// The (old) linear arithmetic solver
     d_internal: Rc<LinearSolver>,
+    /// The non-linear extension, responsible for all approaches for
+    /// non-linear arithmetic.
+    d_nonlinearExtension: RefCell<Option<Rc<NonlinearExtension>>>,
     /// The operator elimination utility
     #[allow(dead_code)]
     d_opElim: Rc<OperatorElim>,
@@ -118,6 +119,8 @@ pub struct TheoryArith {
     d_arithModelCacheSet: Cell<bool>,
     /// Checks the proof rules of arithmetic
     d_checker: Rc<ArithProofRuleChecker>,
+    /// eikon: this theory, which the nonlinear extension points to.
+    d_this: Weak<TheoryArith>,
 }
 
 impl TheoryArith {
@@ -163,6 +166,7 @@ impl TheoryArith {
                 d_bab,
                 d_eqSolver,
                 d_internal,
+                d_nonlinearExtension: RefCell::new(None),
                 d_opElim,
                 d_arithPreproc,
                 d_rewriter,
@@ -171,8 +175,14 @@ impl TheoryArith {
                 d_arithModelCacheSubs: ArithSubs::default(),
                 d_arithModelCacheSet: Cell::new(false),
                 d_checker,
+                d_this: this.clone(),
             }
         })
+    }
+
+    /// eikon: the nonlinear extension, if any (see the header).
+    fn nonlinearExtension(&self) -> Option<Rc<NonlinearExtension>> {
+        self.d_nonlinearExtension.borrow().clone()
     }
 
     pub fn getInferenceManager(&self) -> &Rc<InferenceManager> {
@@ -339,7 +349,8 @@ impl Theory for TheoryArith {
         // (see the header).
         // only need to create nonlinear extension if non-linear logic
         if logic.isTheoryEnabled(THEORY_ARITH) && !logic.isLinear() {
-            Unimplemented!("the nonlinear extension of arithmetic");
+            *self.d_nonlinearExtension.borrow_mut() =
+                Some(NonlinearExtension::new(&self.base.base.env(), &self.d_this));
         }
         self.d_eqSolver.finishInit();
         // finish initialize in the old linear solver
@@ -369,9 +380,12 @@ impl Theory for TheoryArith {
                 k.toString()
             )));
         }
-        // eikon: the nonlinear extension is not yet ported, and cvc5 creates
-        // none in a linear logic (see finishInit).
-        if n.getKind() == Kind::NONLINEAR_MULT {
+        // eikon: cvc5 raises an error for a term of an extended kind in a
+        // linear logic here, which --arith-exp, off in safe mode, reaches
+        // first (above).
+        if let Some(nl) = self.nonlinearExtension() {
+            nl.preRegisterTerm(&Node::from(n));
+        } else if n.getKind() == Kind::NONLINEAR_MULT {
             throw!(LogicException::new(
                 "A non-linear term was asserted to arithmetic in a linear logic."
             ));
@@ -478,9 +492,21 @@ impl Theory for TheoryArith {
             self.d_arithModelCacheSubs.clear();
             self.d_arithModelCacheSet.set(false);
             let mut termSet: BTreeSet<Node> = BTreeSet::new();
-            // eikon: cvc5 checks the nonlinear extension here, which eikon
-            // does not create (see the header).
-            if self.d_internal.foundNonlinear() {
+            let nl = self.nonlinearExtension();
+            if let Some(nl) = &nl {
+                self.updateModelCache(&mut termSet);
+                // Check at full effort. This may either send lemmas or
+                // otherwise buffer lemmas that we send at last call.
+                // eikon: the model cache is taken out of its cell while the
+                // extension repairs it.
+                let mut cache = std::mem::take(&mut *self.d_arithModelCache.borrow_mut());
+                nl.checkFullEffort(&mut cache, &termSet);
+                *self.d_arithModelCache.borrow_mut() = cache;
+                // if we already sent a lemma, we are done
+                if self.d_im.hasSent() {
+                    return;
+                }
+            } else if self.d_internal.foundNonlinear() {
                 // set incomplete
                 self.d_im
                     .setModelUnsound(crate::theory::incomplete_id::IncompleteId::ARITH_NL_DISABLED);
@@ -489,7 +515,9 @@ impl Theory for TheoryArith {
             // that models will be computed), we must sanity check the integer
             // model from the linear solver now. We also must update the model
             // cache if we did not do so above.
-            self.updateModelCache(&mut termSet);
+            if nl.is_none() {
+                self.updateModelCache(&mut termSet);
+            }
             self.sanityCheckIntegerModel();
             // Now, finalize the model cache, which constructs a substitution
             // to be used for getEqualityStatus.
@@ -524,8 +552,15 @@ impl Theory for TheoryArith {
     }
 
     fn needsCheckLastEffort(&self) -> bool {
-        // eikon: cvc5 sends the lemmas of the nonlinear extension here,
-        // which eikon does not create (see the header).
+        if self.nonlinearExtension().is_some() {
+            // If we computed lemmas in the last FULL_EFFORT check, send them
+            // now.
+            if self.d_im.hasPendingLemma() {
+                self.d_im.doPendingFacts();
+                self.d_im.doPendingLemmas();
+                self.d_im.doPendingPhaseRequirements();
+            }
+        }
         false
     }
 
@@ -607,8 +642,22 @@ impl Theory for TheoryArith {
             // Thus, we add a splitting lemma of the form ( x = v V x != v )
             // where v is the model value assigned by the non-linear solver to
             // x.
-            // eikon: cvc5 adds the splitting lemma only with the nonlinear
-            // extension, which eikon does not create (see the header).
+            if self.nonlinearExtension().is_some() {
+                let eq = first.eqNode(second);
+                let lem = self
+                    .base
+                    .base
+                    .nodeManager()
+                    .mkNode(Kind::OR, (&eq, &eq.negate()));
+                let added = self
+                    .d_im
+                    .lemma(&lem, InferenceId::ARITH_SPLIT_FOR_NL_MODEL, None);
+                AlwaysAssert!(
+                    added,
+                    "The lemma was already in cache. Probably there is something wrong with \
+                     theory combination..."
+                );
+            }
             return false;
         }
         // eikon: cvc5 collects the values of STAR_CONTAINS literals here
@@ -618,8 +667,9 @@ impl Theory for TheoryArith {
 
     fn presolve(&self) {
         self.d_internal.presolve();
-        // eikon: cvc5 presolves the nonlinear extension here (see the
-        // header).
+        if let Some(nl) = self.nonlinearExtension() {
+            nl.presolve();
+        }
     }
 
     fn notifyRestart(&self) {

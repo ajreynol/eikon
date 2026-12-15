@@ -30,10 +30,18 @@ pub enum TrustId {
     PREPROCESS_STATIC_LEARNING_LEMMA,
     /// A step from the distinct extension
     UF_DISTINCT,
+    /// A conversion between a literal used in the inference id lemma
+    /// InferenceId::ARITH_NL_COMPARISON and a relation between absolute
+    /// values as used by ProofRule::ARITH_MULT_ABS_COMPARISON.
+    ARITH_NL_COMPARE_LIT_TRANSFORM,
     /// A lemma from the DIO solver
     ARITH_DIO_LEMMA,
     /// A lemma from the ArithStaticLearner utility
     ARITH_STATIC_LEARN,
+    /// A nonlinear comparison lemma that failed proof reconstruction
+    ARITH_NL_COMPARE_LEMMA,
+    /// A nonlinear flatten monomial lemma that failed proof reconstruction
+    ARITH_NL_FLATTEN_MON_LEMMA,
     BV_BITBLAST_CONFLICT,
     /// Diamonds preprocessing in TheoryUf::ppStaticLearn
     DIAMONDS,
@@ -75,8 +83,11 @@ impl TrustId {
         Self::THEORY_PREPROCESS_LEMMA,
         Self::PREPROCESS_STATIC_LEARNING_LEMMA,
         Self::UF_DISTINCT,
+        Self::ARITH_NL_COMPARE_LIT_TRANSFORM,
         Self::ARITH_DIO_LEMMA,
         Self::ARITH_STATIC_LEARN,
+        Self::ARITH_NL_COMPARE_LEMMA,
+        Self::ARITH_NL_FLATTEN_MON_LEMMA,
         Self::BV_BITBLAST_CONFLICT,
         Self::DIAMONDS,
         Self::EXT_THEORY_REWRITE,
@@ -107,8 +118,11 @@ impl TrustId {
             Self::THEORY_PREPROCESS_LEMMA => "THEORY_PREPROCESS_LEMMA",
             Self::PREPROCESS_STATIC_LEARNING_LEMMA => "PREPROCESS_STATIC_LEARNING_LEMMA",
             Self::UF_DISTINCT => "UF_DISTINCT",
+            Self::ARITH_NL_COMPARE_LIT_TRANSFORM => "ARITH_NL_COMPARE_LIT_TRANSFORM",
             Self::ARITH_DIO_LEMMA => "ARITH_DIO_LEMMA",
             Self::ARITH_STATIC_LEARN => "ARITH_STATIC_LEARN",
+            Self::ARITH_NL_COMPARE_LEMMA => "ARITH_NL_COMPARE_LEMMA",
+            Self::ARITH_NL_FLATTEN_MON_LEMMA => "ARITH_NL_FLATTEN_MON_LEMMA",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
             Self::DIAMONDS => "DIAMONDS",
             Self::EXT_THEORY_REWRITE => "EXT_THEORY_REWRITE",

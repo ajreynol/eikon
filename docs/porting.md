@@ -252,6 +252,20 @@ the testbed it may move a borderline case between an answer, `unknown` and a
 timeout. A difference traced to it is recorded here; if there are many, this
 decision is revisited.
 
+**Nodes that left-out code makes** (decided by Claude, 2026-12-15, to
+confirm). Code that safe mode leaves out can still make nodes in cvc5 when
+it is constructed, and keep them. A node that only it makes (a `PI`, a bound
+variable of its own, a skolem) shifts the ids of later terms but not their
+order, and is left out. A node that reachable code can make again later (a
+constant such as `2` or `1/2`) is different: left out, it would be made
+later in eikon than in cvc5, and order differently among the terms made in
+between. eikon makes such nodes where cvc5's left-out code does, and keeps
+them alive as long as it does, unused and commented. The first case is the
+nonlinear extension, whose constructor builds the transcendental, IAND,
+PIAND and POW2 solvers
+([src/theory/arith/nl/nonlinear_extension.rs](../src/theory/arith/nl/nonlinear_extension.rs)),
+and `NlModel::d_two`, which only the left-out quadratic analysis reads.
+
 **ava6 is a map, not a reference.** [ava6](https://github.com/ajreynol/ava6)
 strips cvc5 down to a fixed core close to safe mode. It shows the kind of
 deletion eikon makes, and it is a quick way to see which code safe mode
@@ -733,6 +747,25 @@ one found that does is recorded here:
   so a printed proof can declare them in another order than cvc5 (31 of
   the 54 regress0 proofs above). It changes no answer, and pathos accepts
   either order.
+- `NlModel::solveEqualitySimple`, checking a model of nonlinear
+  arithmetic, fixes the first unconstrained factor of a product in the
+  order of a hash set and solves the equality for the others, so it can
+  fix another variable than cvc5, and the check can succeed in one and fail
+  in the other. Shown on regress0/nl/proj-issue-451-ran-combination-1.smt2:
+  for `(= (* _x0 @purify_4) c)` cvc5 (libc++, which iterates a set of two in
+  the reverse order of insertion, and hashes a node by its id) fixes
+  `@purify_4`, eikon `_x0`. Without proofs, cvc5's model check succeeds
+  after 66 lemmas, the same in both, and answers `sat` at once, while eikon
+  goes on with tangent planes and runs out of time; with proofs, which make
+  other nodes, it is the other way round. Iterating that set in libc++'s
+  order (tried, not kept) makes eikon do what cvc5 does in both modes.
+  compare-regress lists the regression as expected, as it counts a
+  timeout of cvc5 as a difference.
+- `NonlinearExtension::getAssertions` appends the bounds it derived that
+  are not facts (`--nl-rlv-assert-bounds`, on in quantifier-free logics) in
+  the order of a hash set, and `checkFullEffort` makes its splits of shared
+  terms in the order of a hash map, so the checks, and the lemmas, can come
+  in another order than cvc5's. Found by reading.
 
 **Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
 cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
@@ -1738,13 +1771,12 @@ In place: terms and types, contexts, options, printing, evaluation and the
 safe rewriters; the parser, the API and the CLI; SMT control and
 preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
 CNF stream, the SAT proof manager); the theory engine, the equality engine,
-UF, arrays and linear arithmetic (TheoryArith with the linear solver; the
-nonlinear extension waits, and eikon stops with `Unimplemented!` in a
-nonlinear logic); proofs from the SAT solver to the input (postprocessing, RARE
+UF, arrays and arithmetic (TheoryArith with the linear solver and the
+nonlinear extension's incremental linearization; the nonlinear solvers
+that safe mode turns off are left out); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
-(nonlinear arithmetic, about 21,000 lines of cvc5;
-quantifiers about 40,000; bit vectors, datatypes, strings and sets)
+(quantifiers about 40,000 lines of cvc5; bit vectors, datatypes, strings and sets)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
 

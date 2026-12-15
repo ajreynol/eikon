@@ -2117,7 +2117,8 @@ eikon leaves these out of its parser.
   `unique_ptr<NlLemma>`, and initialize `d_nlext` to the extension that
   makes it (or record the secant points where the lemma is made). eikon,
   which has no transcendental solver, makes an `NlLemma` a
-  `SimpleTheoryLemma` (`theory/arith/nl/nl_lemma_utils`).
+  `SimpleTheoryLemma` (`theory/arith/nl/nl_lemma_utils`), and leaves out
+  `NonlinearExtension::processSideEffect`, which only `processLemma` calls.
 - Members that nothing reads in the nonlinear extension and in
   `ExtTheory`: `ExtTheory::d_true`
   ([ext_theory.cpp:101](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ext_theory.cpp#L101)), `MonomialDb::d_one`, which nothing
@@ -2126,6 +2127,35 @@ eikon leaves these out of its parser.
   ([nl_model.h:266-267](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.h#L266-L267)). Suggested change: delete
   them. eikon leaves them out of `theory/ext_theory`,
   `theory/arith/nl/ext/monomial` and `theory/arith/nl/nl_model`.
+- The resolution bounds of the nonlinear extension never run, also when
+  `--nl-ext-rbound` asks for them. The option's help promises
+  "resolution-style inference for inferring new bounds", which
+  `MonomialBoundsCheck::checkResBounds`
+  ([monomial_bounds_check.cpp:446](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial_bounds_check.cpp#L446)) implements and
+  the strategy step `NL_RESOLUTION_BOUNDS` runs
+  ([nonlinear_extension.cpp:642-643](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nonlinear_extension.cpp#L642-L643)); but
+  `Strategy::initializeStrategy` adds `NL_MONOMIAL_INFER_BOUNDS` for the
+  option, a second time ([strategy.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/strategy.cpp#L179-L182)), and
+  nothing adds `NL_RESOLUTION_BOUNDS`. With them,
+  `ExtState::d_mono_diff` ([ext_state.h:77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/ext_state.h#L77)),
+  which `MonomialCheck::setMonomialFactor` fills
+  ([monomial_check.cpp:929-941](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial_check.cpp#L929-L941)), is read by
+  nothing. Suggested change: add `NL_RESOLUTION_BOUNDS` for the option, if
+  the schema is wanted, or delete the step, `checkResBounds` and
+  `d_mono_diff`. The option is expert, so safe mode is not affected. eikon
+  leaves out the step and `checkResBounds`, and keeps `d_mono_diff`, as the
+  monomials `setMonomialFactor` makes take node ids
+  (`theory/arith/nl/ext/monomial_check`).
+- Other code of the nonlinear extension that nothing reaches:
+  `Interleaving::resetCounter`
+  ([strategy.cpp:84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/strategy.cpp#L84)),
+  `NonlinearExtension::computeRelevantAssertions`
+  ([nonlinear_extension.cpp:124-137](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nonlinear_extension.cpp#L124-L137)), which nothing
+  calls, and `FactoringCheck::d_zero`
+  ([factoring_check.h:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/factoring_check.h#L58)), which nothing sets or
+  reads. Suggested change: delete them. eikon leaves them out of
+  `theory/arith/nl/strategy`, `nonlinear_extension` and
+  `ext/factoring_check`.
 
 ## A misspelt argument name in an error message
 

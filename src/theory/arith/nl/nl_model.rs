@@ -14,8 +14,11 @@
 //! `simpleCheckModelMsum` meets no bounded variable (each variable left in
 //! the sum is the debug failure cvc5 reports); `setUsedApproximate`, the
 //! only writer of `d_used_approx`, so `usedApproximate` and the flag go, as
-//! does what NonlinearExtension does when it is set; `d_two`, which only the
-//! quadratic analysis uses. Also left out: the cases of `PI` and
+//! does what NonlinearExtension does when it is set. `d_two` stays although
+//! only the quadratic analysis reads it, as cvc5 makes the constant here and
+//! keeps it alive: dropping it would move the constant's id among later
+//! terms (docs/porting.md, "Nodes that left-out code makes"). Also left
+//! out: the cases of `PI` and
 //! `STAR_CONTAINS` in `computeModelValue` and the exclusion of
 //! transcendental kinds, `IAND`, `PIAND` and `POW2` in `checkModel`, kinds
 //! eikon does not have or arithmetic refuses (`POW2`, theory_arith.rs);
@@ -71,6 +74,9 @@ pub struct NlModel {
     /// commonly used terms
     d_zero: Node,
     d_one: Node,
+    /// eikon: unread (see the header).
+    #[allow(dead_code)]
+    d_two: Node,
     d_true: Node,
     /// The map from literals that our model construction solved, to the
     /// variable that was solved for. Examples of such literals are:
@@ -95,6 +101,7 @@ impl NlModel {
             d_true: nm.mkConst(&true),
             d_zero: nm.mkConstReal(&Rational::from(0)),
             d_one: nm.mkConstReal(&Rational::from(1)),
+            d_two: nm.mkConstReal(&Rational::from(2)),
             d_check_model_solved: RefCell::new(HashMap::default()),
             base,
         }
@@ -295,14 +302,16 @@ impl NlModel {
     /// d_check_model_bounds).
     /// For details, see Section 3 of Cimatti et al CADE 2017 under the
     /// heading "Detecting Satisfiable Formulas".
-    /// d is a degree indicating how precise our computations are.
-    pub fn checkModel(&self, assertions: &[Node], d: u32, lemmas: &mut Vec<NlLemma>) -> bool {
+    ///
+    /// eikon: cvc5 also takes d, the degree of the Taylor approximation,
+    /// which only the transcendental solver gives and nothing here reads.
+    pub fn checkModel(&self, assertions: &[Node], lemmas: &mut Vec<NlLemma>) -> bool {
         for atom in assertions {
             // see if it corresponds to a univariate polynomial equation of
             // degree two
             if atom.getKind() == Kind::EQUAL {
                 // we substitute inside of solve equality simple
-                if !self.solveEqualitySimple(atom, d, lemmas) {
+                if !self.solveEqualitySimple(atom, lemmas) {
                     // no chance we will satisfy this equality
                 }
             }
@@ -463,10 +472,10 @@ impl NlModel {
     /// case. For instance, if eq reduces to a univariate quadratic equation
     /// with no root, we send a conflict clause of the form
     /// a*x^2 + b*x + c != 0.
-    // eikon: as in cvc5, d and lemmas are only passed on to the recursive
-    // call.
+    // eikon: as in cvc5, lemmas is only passed on to the recursive call;
+    // cvc5 also takes the Taylor degree d (see checkModel).
     #[allow(clippy::only_used_in_recursion)]
-    fn solveEqualitySimple(&self, eq: &Node, d: u32, lemmas: &mut Vec<NlLemma>) -> bool {
+    fn solveEqualitySimple(&self, eq: &Node, lemmas: &mut Vec<NlLemma>) -> bool {
         let mut seq = eq.clone();
         if !self.d_substitutions.empty() {
             seq = self.getSubstitutedForm(eq);
@@ -575,7 +584,7 @@ impl NlModel {
                     let ret = self.addSubstitution(uvf, &uvfv);
                     // recurse
                     return if ret {
-                        self.solveEqualitySimple(eq, d, lemmas)
+                        self.solveEqualitySimple(eq, lemmas)
                     } else {
                         false
                     };

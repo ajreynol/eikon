@@ -2,12 +2,10 @@
 //!
 //! Arithmetic proof checker utility.
 //!
-//! Not yet ported: the proof checkers of the nonlinear extension
-//! (`d_extChecker`, `d_pow2Checker`), which wait for the extension, whose
-//! proofs alone have their rules. eikon leaves out the checkers that safe
-//! mode excludes: transcendental (`d_trChecker`) and coverings
-//! (`d_covChecker`, libpoly builds only) (docs/porting.md, "Safe mode decides
-//! the scope"). Tracing is not ported. These rule conclusions do not
+//! eikon leaves out the checkers that safe mode excludes (docs/porting.md,
+//! "Safe mode decides the scope"): POW2 (`d_pow2Checker`), whose rules only
+//! the POW2 solver uses, transcendental (`d_trChecker`) and coverings
+//! (`d_covChecker`, libpoly builds only). Tracing is not ported. These rule conclusions do not
 //! authorize an eikon unsat result.
 
 use std::collections::BTreeSet;
@@ -22,18 +20,22 @@ use crate::theory::arith::arith_poly_norm::PolyNorm;
 use crate::theory::arith::arith_utilities::{
     greatestIntLessThan, leastIntGreaterThan, negateProofLiteral, reverseRelationKind,
 };
+use crate::theory::arith::nl::ext::proof_checker::ExtProofRuleChecker;
 use crate::theory::arith::operator_elim::OperatorElim;
 use crate::{Assert, Kind, ProofRule, Rational};
 
 /// A checker for arithmetic reasoning in proofs
 pub struct ArithProofRuleChecker {
     base: ProofRuleChecker_data,
+    /// extended rules
+    d_extChecker: Rc<ExtProofRuleChecker>,
 }
 
 impl ArithProofRuleChecker {
     pub fn new(nm: &NodeManager) -> Self {
         Self {
             base: ProofRuleChecker_data::new(nm),
+            d_extChecker: Rc::new(ExtProofRuleChecker::new(nm)),
         }
     }
 }
@@ -60,8 +62,10 @@ impl ProofRuleChecker for ArithProofRuleChecker {
         ] {
             pc.registerChecker(id, Some(self.clone()));
         }
-        // eikon: cvc5 registers the extended proof checkers here (see the
-        // header).
+        // register the extended proof checkers
+        self.d_extChecker.clone().registerTo(pc);
+        // eikon: cvc5 also registers the POW2, transcendental and coverings
+        // checkers here (see the header).
     }
 
     /// Return the conclusion of the given proof step, or null if it is

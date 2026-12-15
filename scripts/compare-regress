@@ -59,6 +59,10 @@ EXPECTED = {
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
     "regress0/datatypes/proj-issue172.smt2":
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
+    "regress0/nl/proj-issue-451-ran-combination-1.smt2":
+        "the hash order of NlModel::solveEqualitySimple decides whether the "
+        "model check succeeds; eikon or cvc5 runs out of time, depending on "
+        "proofs (porting.md, \"Hash tables iterate in their own order\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "
