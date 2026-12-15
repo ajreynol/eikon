@@ -57,7 +57,9 @@ use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::smt::print_benchmark::PrintBenchmark;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
+use crate::theory::bv::theory_bv_utils as bv;
 use crate::util::hash::HashMap;
+use crate::util::rational::Rational;
 use crate::util::resource_manager::Resource;
 use crate::{Assert, InternalError, Node, TNode, Unimplemented, stream};
 
@@ -102,6 +104,10 @@ pub struct ProcessAssertions {
     /// Map of preprocessing pass instances, mapping from names to
     /// preprocessing pass instance
     d_passes: RefCell<HashMap<String, Rc<dyn PreprocessingPass>>>,
+    /// eikon: the constants that the constructors of two passes that safe
+    /// mode leaves out make and keep, which `finishInit` makes in their
+    /// place (docs/porting.md, "Nodes that left-out code makes").
+    d_leftOutPassNodes: RefCell<Vec<Node>>,
     /// Number of calls of simplify assertions active.
     d_simplifyAssertionsDepth: Cell<u32>,
 }
@@ -116,6 +122,7 @@ impl ProcessAssertions {
             d_preprocessingPassContext: RefCell::new(None),
             d_true,
             d_passes: RefCell::new(HashMap::default()),
+            d_leftOutPassNodes: RefCell::new(Vec::new()),
             d_simplifyAssertionsDepth: Cell::new(0),
         }
     }
@@ -137,6 +144,25 @@ impl ProcessAssertions {
             let pass: Rc<dyn PreprocessingPass> = Rc::from(ppReg.createPass(pc, &passName));
             passes.insert(passName, pass);
         }
+        // eikon: cvc5 creates the passes that safe mode leaves out here too,
+        // in the order of their names, and two of their constructors make
+        // constants that they keep until `cleanup`: bv-to-bool the
+        // bit-vectors 1 and 0 of width 1 (`BVToBool::d_one`, `d_zero`), and
+        // bv-to-int the integers 0, 1 and 2 (`IntBlaster::d_iandUtils`, then
+        // its own `d_zero` and `d_one`). Reachable code makes these again, so
+        // eikon makes them at the same moment, which gives them cvc5's order
+        // among other terms. No other pass's constructor makes a node, except
+        // the sort constructors of fun-def-fmf and ho-elim, which nothing in
+        // safe mode makes again (measured on cvc5 at the pin), so making these
+        // after the loop gives cvc5's order.
+        let nm = self.base.nodeManager();
+        *self.d_leftOutPassNodes.borrow_mut() = vec![
+            bv::utils::mkOne(&nm, 1),
+            bv::utils::mkZero(&nm, 1),
+            nm.mkConstInt(&Rational::from(0)),
+            nm.mkConstInt(&Rational::from(1)),
+            nm.mkConstInt(&Rational::from(2)),
+        ];
     }
 
     /// Cleanup
@@ -144,6 +170,7 @@ impl ProcessAssertions {
     /// This deletes the processing passes owned by this module.
     pub fn cleanup(&self) {
         self.d_passes.borrow_mut().clear();
+        self.d_leftOutPassNodes.borrow_mut().clear();
     }
 
     /// Process the formulas in ap. Returns true if there was no conflict when

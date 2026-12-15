@@ -277,6 +277,15 @@ nonlinear extension, whose constructor builds the transcendental, IAND,
 PIAND and POW2 solvers
 ([src/theory/arith/nl/nonlinear_extension.rs](../src/theory/arith/nl/nonlinear_extension.rs)),
 and `NlModel::d_two`, which only the left-out quadratic analysis reads.
+The second is the preprocessing passes: `ProcessAssertions::finishInit`
+constructs every pass of cvc5's registry, those safe mode refuses or eikon
+has not ported included. `bv-to-bool` makes `#b1` and `#b0`, and
+`bv-to-int` (its `IAndUtils`) `0`, `1` and `2`, which eikon makes there
+([src/smt/process_assertions.rs](../src/smt/process_assertions.rs));
+`fun-def-fmf` and `ho-elim` each make a sort constructor of their own
+(`@fmf-fun-sort`, `@ho-elim-sort`), left out, and no other pass's
+constructor makes a node (counted on a build of the reference that prints
+the ids made by each pass).
 
 **ava6 is a map, not a reference.** [ava6](https://github.com/ajreynol/ava6)
 strips cvc5 down to a fixed core close to safe mode. It shows the kind of
@@ -2048,21 +2057,26 @@ inequalities, `Int` merged with `Real`, `ite` arguments, two variables
 merged), eikon gives cvc5's answers, and its `--stats-internal` counts,
 instances and enumerated instances included, with `--full-saturate-quant`,
 `--enum-inst-interleave`, and `--full-saturate-quant --no-e-matching
---no-cbqi`, which leaves the instances to the strategy. Of the 191 matching
-inputs that finish within 5 s with the last options, 181 spend cvc5's
-resources step for step; 3 others differ without the strategy too.
-Open: on the other 7, with the strategy, eikon makes the same instances
-but enumerates one more term or spends a few more or fewer rewrite steps.
-On the smallest (`(I 0)`, `(forall ((x Int)) (=> (and (I x) (< x 3)) (I
-(+ x 1))))` in `UFLIA`, with the three options above), cvc5 creates the
-integer `2` before the strategy's first round, and eikon only when it
-rewrites the second instance. The relevant domain orders its terms by the
-ids of their representatives, so cvc5 tries `2` before the term
-`(+ 3 1)` that the domain builds in the first round, and eikon after it:
-with `2` in the input, under another symbol, both agree. Up to that point
-both spend the same resources, rewrite steps included, so cvc5 creates
-`2` in code that does not rewrite; finding which needs a traced build of
-the reference.
+--no-cbqi`, which leaves the instances to the strategy. Of the 201 inputs
+of the 251 that finish within 5 s with the last options, 192 spend cvc5's
+resources step for step. On the smallest of those that did not (`(I 0)`,
+`(forall ((x Int)) (=> (and (I x) (< x 3)) (I (+ x 1))))` in `UFLIA`),
+cvc5 created the integer `2` before the strategy's first round, and eikon
+only when it rewrote the second instance; the relevant domain orders its
+terms by the ids of their representatives, so cvc5 tried `2` before the
+term `(+ 3 1)` that the domain builds in the first round, and eikon after
+it. A build of the reference that prints a backtrace where `2` is made
+showed the `bv-to-int` pass's constructor, which eikon now copies (above,
+"Nodes that left-out code makes"); that brought 3 more inputs to cvc5's
+steps. Of the 9 that differ, 2 differ by an id-dependent hash order (above,
+"Hash tables iterate in their own order"), as making 1 to 11 unused
+integers after the passes shows: regress1/quantifiers issue5482-rtf-no-fv
+and z3.620661-no-fv-trigger change between cvc5's steps and others as the
+count changes (the first spends cvc5's steps with 2, 7, 9 or 11 more, the
+second with 1, 5, 6 or 7). Open: the other 7 (issue5662-nl-tc,
+bignum_quant, cbqi-sdlx-fixpoint-3-dd, infer-arith-trigger-eq,
+prenex-scholl-smt08_RNDPRE_RNDPRE_4_6, set3, smtlib46f14a), of which 3
+differ without the strategy too.
 With quantifier elimination (2026-12-15: `smt/quant_elim_solver` and
 `NestedQe`'s static methods in `theory/quantifiers/cegqi/nested_qe`), of
 the 16 regressions of regress0 to regress3 that call `get-qe`, 10 give
