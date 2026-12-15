@@ -6,7 +6,7 @@
 //! `crate::theory::bv` re-exports.
 //!
 //! Ported: size/extract/extension accessors, isBvConstTerm, Boolean and BV
-//! constant constructors, mkExtract and mkConcat, used by the evaluator,
+//! constant constructors, mkExtract, mkBit (the bit-blaster) and mkConcat, used by the evaluator,
 //! UF rewriter, BV rewrite rules, enumerator and invertibility conditions. The
 //! other utilities wait.
 //! Of the overloads of `mkConst`, the two that take a size and a value are
@@ -18,7 +18,7 @@ pub mod utils {
     use crate::expr::node::{Node, TNode};
     use crate::expr::node_manager::NodeManager;
     use crate::util::bitvector::{
-        BitVector, BitVectorExtract, BitVectorRepeat, BitVectorSignExtend,
+        BitVector, BitVectorBit, BitVectorExtract, BitVectorRepeat, BitVectorSignExtend,
     };
     use crate::util::integer::Integer;
     use std::borrow::Borrow;
@@ -175,6 +175,13 @@ pub mod utils {
         let nm = node.getNodeManager();
         let extractOp = nm.mkConst(&BitVectorExtract::new(high, low));
         nm.mkNode(&extractOp, node)
+    }
+    /// Create extract node of bit-width 1 where the resulting node represents
+    /// the bit at given index.
+    pub fn mkBit(node: &TNode, index: u32) -> Node {
+        let nm = node.getNodeManager();
+        let bitOp = nm.mkConst(&BitVectorBit::new(index));
+        nm.mkNode(&bitOp, node)
     }
 
     /// The two-node overload.

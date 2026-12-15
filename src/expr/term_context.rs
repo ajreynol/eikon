@@ -1,6 +1,8 @@
 //! Port of src/expr/term_context.{h,cpp}: TermContext's interface, default
 //! operator propagation, RtfTermContext, which the term conversion proof
-//! generator is made with by its users, BoolSkeletonTermContext, which proof
+//! generator is made with by its users, TheoryLeafTermContext, which the
+//! proof bit-blaster uses (theory/bv/bitblast/proof_bitblaster),
+//! BoolSkeletonTermContext, which proof
 //! reconstruction uses (rewriter/basic_rewrite_rcons), and
 //! WithinKindTermContext, which the RARE term processor uses
 //! (rewriter/rewrite_db_term_process), and WithinPathTermContext, which DSL
@@ -13,7 +15,8 @@
 use crate::expr::kind::kindToTheoryId;
 use crate::expr::node::TNode;
 use crate::expr::node_algorithm::isBooleanConnective;
-use crate::theory::theory_id::THEORY_BOOL;
+use crate::theory::theory::Theory;
+use crate::theory::theory_id::{THEORY_BOOL, TheoryId};
 use crate::{Assert, Kind};
 
 pub trait TermContext {
@@ -68,6 +71,34 @@ impl TermContext for RtfTermContext {
             return tval + 2;
         }
         tval
+    }
+}
+
+/// Theory leaf term context.
+/// Returns 1 for terms that are theory leafs of the given theory.
+pub struct TheoryLeafTermContext {
+    d_theoryId: TheoryId,
+}
+
+impl TheoryLeafTermContext {
+    pub fn new(id: TheoryId) -> Self {
+        Self { d_theoryId: id }
+    }
+}
+
+impl TermContext for TheoryLeafTermContext {
+    /// The initial value: not beneath a theory leaf.
+    fn initialValue(&self) -> u32 {
+        0
+    }
+
+    /// Compute the value of the index^th child of t whose hash is tval
+    fn computeValue(&self, t: &TNode, tval: u32, _index: usize) -> u32 {
+        if <dyn Theory>::isLeafOf(t, self.d_theoryId, None) {
+            1
+        } else {
+            tval
+        }
     }
 }
 

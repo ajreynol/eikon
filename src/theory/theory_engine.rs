@@ -69,7 +69,6 @@ use crate::smt::env_obj::EnvObj;
 use crate::smt::logic_exception::LogicException;
 use crate::theory::atom_requests::AtomRequests;
 use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
-use crate::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use crate::theory::combination_care_graph::CombinationCareGraph;
 use crate::theory::combination_engine::CombinationEngine;
 use crate::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
@@ -117,8 +116,8 @@ use crate::{
 ///            Do not change this order.
 ///
 /// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_BV would come after THEORY_ARITH, and THEORY_DATATYPES,
-/// THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS after THEORY_ARRAYS);
+/// (THEORY_DATATYPES, THEORY_SETS, THEORY_STRINGS and THEORY_QUANTIFIERS
+/// would come after THEORY_ARRAYS);
 /// their slot in the table is empty. Add a theory here, in this order, when
 /// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
@@ -127,6 +126,7 @@ macro_rules! CVC5_FOR_EACH_THEORY {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BOOL);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_UF);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARITH);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BV);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
     };
 }
@@ -516,9 +516,7 @@ impl TheoryEngine {
         let env = self.base.env();
         let nm = self.base.nodeManager();
         let rr = env.getRewriter();
-        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_BV {
-            Rc::new(TheoryBVRewriter::new(&nm))
-        } else if theoryId == THEORY_DATATYPES {
+        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_DATATYPES {
             // cvc5 passes the environment's evaluator, which uses the
             // rewriter; an evaluator made as Env makes it stands for it.
             let alphaCard = env.getOptions().borrow().strings().stringsAlphaCard as u32;

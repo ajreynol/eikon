@@ -640,7 +640,8 @@ def main():
 
     # theory_traits: what mktheorytraits.py writes for each theory, in
     # order: its traits and rewriter class, and the class TheoryConstructor
-    # adds (eikon's comment keeps cvc5's call for a theory not yet ported).
+    # adds (for a theory not yet ported, the last line of eikon's comment
+    # keeps cvc5's call).
     rs = read(os.path.join(out, "src", "theory", "theory_traits.rs"))
     h = read(os.path.join(CVC5_GEN, "theory", "theory_traits.h"))
     left_out_theories = {"THEORY_" + m.upper() for m in OPTION_MODULES_LEFT_OUT}
@@ -656,7 +657,7 @@ def main():
                   also=left_out_theories)
     ok &= compare("TheoryConstructor::addTheory: case and theory class, in order",
                   [(t, c.split("::")[-1], a) for t, c, a in re.findall(
-                      r"(THEORY_\w+) => \{\s*(?://[^\n]*\n\s*// )?engine\.addTheory::<([\w:]+)>\((THEORY_\w+)\);",
+                      r"(THEORY_\w+) => \{\s*(?:(?://[^\n]*\n\s*)*// )?engine\.addTheory::<([\w:]+)>\((THEORY_\w+)\);",
                       rs)],
                   [(t, c.split("::")[-1], a) for t, c, a in re.findall(
                       r"case (THEORY_\w+):\s*engine->addTheory< ([\w:]+) >\((THEORY_\w+)\);", h)],

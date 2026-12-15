@@ -2156,6 +2156,26 @@ eikon leaves these out of its parser.
   reads. Suggested change: delete them. eikon leaves them out of
   `theory/arith/nl/strategy`, `nonlinear_extension` and
   `ext/factoring_check`.
+- Members of the bit-blaster template `TBitblaster<T>` that its only
+  instance, `NodeBitblaster`, never uses: the model cache `d_modelCache`
+  and `invalidateModelCache`, which nothing calls
+  ([bitblaster.h:60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L60),
+  [bitblaster.h:230-234](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L230-L234)); the context
+  `d_nullContext`, made in the constructor and never read, and the CNF
+  stream `d_cnfStream`, never set
+  ([bitblaster.h:62-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L62-L63)); `getSatSolver`, which
+  `NodeBitblaster` implements as `Unreachable()`
+  ([node_bitblaster.h:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/node_bitblaster.h#L58)); and `getTermModel`,
+  declared and never defined
+  ([bitblaster.h:96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L96)). Of the strategies,
+  `AdderUltBB` ([bitblast_strategies_template.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblast_strategies_template.h#L70))
+  is never registered, and `DefaultSdivBB`, `DefaultSremBB` and
+  `DefaultSmodBB`
+  ([bitblast_strategies_template.h:650-675](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblast_strategies_template.h#L650-L675))
+  are not either: `initTermBBStrategies` maps their kinds to
+  `UndefinedTermBBStrategy`, as the rewriter eliminates them. Suggested
+  change: delete them. eikon leaves them out of
+  `theory/bv/bitblast/bitblaster` and `bitblast_strategies_template`.
 
 ## A misspelt argument name in an error message
 

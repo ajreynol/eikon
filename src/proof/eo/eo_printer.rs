@@ -23,8 +23,7 @@
 //! The cases of `isHandled`, `getRuleName` and `getArgsFromProofRule`
 //! follow eikon's `ProofRule`, which grows with the code that makes the
 //! rules: a rule that eikon does not yet have cannot be asked about, and is
-//! added here with the rule (in cvc5's order). `isHandledBitblastStep` comes
-//! with the rule BV_BITBLAST_STEP, its only use.
+//! added here with the rule (in cvc5's order).
 //!
 //! The let binding is shared with the print channels
 //! (`Rc<RefCell<LetBinding>>`), and `d_eletify`, a channel that holds
@@ -69,6 +68,8 @@ use crate::theory::builtin::generic_op::GenericOp;
 use crate::theory::strings::regexp_entail::RegExpEntail;
 use crate::theory::strings::theory_strings_utils::utils;
 use crate::theory::strings::word::Word;
+use crate::theory::theory::Theory;
+use crate::theory::theory_id::THEORY_BV;
 use crate::util::hash::{HashMap, HashSet};
 use crate::util::string::String as CvcString;
 use crate::{AlwaysAssert, Assert, Kind, Options, ProofRewriteRule, ProofRule, Unhandled, stream};
@@ -250,6 +251,7 @@ impl EoPrinter {
             | ProofRule::QUANT_VAR_REORDERING
             | ProofRule::ENCODE_EQ_INTRO
             | ProofRule::UBV_TO_INT_RANGE
+            | ProofRule::BV_EAGER_ATOM
             | ProofRule::ACI_NORM
             | ProofRule::ABSORB
             | ProofRule::ARITH_POLY_NORM
@@ -258,6 +260,7 @@ impl EoPrinter {
             | ProofRule::BV_POLY_NORM_EQ
             | ProofRule::ANNOTATE
             | ProofRule::DSL_REWRITE => true,
+            ProofRule::BV_BITBLAST_STEP => Self::isHandledBitblastStep(&pargs[0]),
             ProofRule::THEORY_REWRITE => {
                 let mut id = ProofRewriteRule::NONE;
                 getRewriteRule(&pargs[0], &mut id);
@@ -365,6 +368,45 @@ impl EoPrinter {
             }
             _ => false,
         }
+    }
+
+    /// Is the given bitblast step handled? This is used to decide whether
+    /// a BV_BITBLAST_STEP step with conclusion eq can be printed in CPC.
+    pub fn isHandledBitblastStep(eq: &Node) -> bool {
+        Assert!(eq.getKind() == Kind::EQUAL);
+        if <dyn Theory>::isLeafOf(&eq[0], THEORY_BV, None) {
+            return true;
+        }
+        matches!(
+            eq[0].getKind(),
+            Kind::CONST_BITVECTOR
+                | Kind::BITVECTOR_EXTRACT
+                | Kind::BITVECTOR_CONCAT
+                | Kind::BITVECTOR_AND
+                | Kind::BITVECTOR_OR
+                | Kind::BITVECTOR_XOR
+                | Kind::BITVECTOR_XNOR
+                | Kind::BITVECTOR_NOT
+                | Kind::BITVECTOR_ADD
+                | Kind::BITVECTOR_SUB
+                | Kind::BITVECTOR_NEG
+                | Kind::BITVECTOR_MULT
+                | Kind::BITVECTOR_SIGN_EXTEND
+                | Kind::BITVECTOR_SHL
+                | Kind::BITVECTOR_ASHR
+                | Kind::BITVECTOR_LSHR
+                | Kind::BITVECTOR_UDIV
+                | Kind::BITVECTOR_UREM
+                | Kind::EQUAL
+                | Kind::BITVECTOR_SLT
+                | Kind::BITVECTOR_SLE
+                | Kind::BITVECTOR_ULT
+                | Kind::BITVECTOR_ULE
+                | Kind::BITVECTOR_ITE
+                | Kind::BITVECTOR_COMP
+                | Kind::BITVECTOR_ULTBV
+                | Kind::BITVECTOR_SLTBV
+        )
     }
 
     /// Is the alphabet cardinality supported? The minimum maximum code point
@@ -561,10 +603,11 @@ impl EoPrinter {
             let mut id = ProofRewriteRule::NONE;
             getRewriteRule(&pfn.getArguments()[0], &mut id);
             return id.to_string();
-        } else if r == ProofRule::ENCODE_EQ_INTRO {
+        } else if r == ProofRule::ENCODE_EQ_INTRO || r == ProofRule::BV_EAGER_ATOM {
             // ENCODE_EQ_INTRO proves (= t (convert t)) from argument t,
             // where (convert t) is indistinguishable from t according to the
-            // proof.
+            // proof. BV_EAGER_ATOM also is indistinguishable as the eager
+            // atom predicate is ignored in the printer.
             return "refl".to_owned();
         } else if r == ProofRule::ACI_NORM {
             // may have to use the "expert" version (eikon: only for the

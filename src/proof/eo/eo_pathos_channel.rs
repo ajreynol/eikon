@@ -55,6 +55,29 @@
 //!   would not type it as eikon does;
 //!   The printer also applies an operator by name (a symbol of the converter
 //!   named by `smtKindString`), which is built the same way;
+//! - a bit-vector constant is a binary literal: the printer writes it as
+//!   `#b...`, which the front end reads as a binary literal of as many bits;
+//!   `(BitVec n)` is the operator `BitVec` of the signature applied to the
+//!   numeral `n`;
+//! - `concat` and `@from_bools` (`:right-assoc-nil @bv_empty`) cons their
+//!   arguments onto the empty binary literal, `(eo::to_bin 0 0)`; `bvadd`,
+//!   `bvor` and `bvxor` (`:right-assoc-nil (eo::to_bin m 0)`), `bvmul`
+//!   (`(eo::to_bin m 1)`) and `bvand` (`(eo::not (eo::to_bin m 0))`) cons
+//!   theirs onto zero, one and all ones of the width `m` of their type, as
+//!   the front end evaluates the nil for the type of the first argument
+//!   (`pathos-check`'s `evaluate_nil`), which all their arguments share.
+//!   The front end conses one argument onto the nil as well
+//!   (`mk_apply_attr`), as a bit-blasted bit-vector of one bit is
+//!   `(@from_bools b)`. `bvult` (`:chainable and`) is binary in cvc5, which
+//!   it is left as. The indexed operators (`extract`, `repeat`,
+//!   `zero_extend`, `sign_extend`, `rotate_left`, `rotate_right` and
+//!   `@bit`), which the converter applies to their indices and then their
+//!   argument, have their indices as opaque parameters; the other operators
+//!   have no attribute. `(@bv v w)`, a symbolic constant, is a definition of
+//!   the signature, `(int_to_bv w v)`, where `w` is the opaque parameter of
+//!   `int_to_bv`; the skolem `@bv_empty`, the nil of `concat` in cvc5's
+//!   n-ary terms, prints as its name, which the signature defines as the
+//!   empty binary literal; `@bvsize` has no attribute;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
 //! - `forall` and `exists` (`:binder @list`) are applied as any operator,
 //!   to the `@list` of their variables and the body: the front end reads
@@ -90,7 +113,9 @@ use crate::proof::proof_node::Pf;
 use crate::rewriter::rewrite_db::RewriteDb;
 use crate::smt::env::Env;
 use crate::smt::proof_manager::ProofScopeMode;
+use crate::util::bitvector::BitVector;
 use crate::util::hash::{HashMap, HashSet};
+use crate::util::integer::Integer;
 use crate::util::rational::Rational;
 use crate::util::string::String as CvcString;
 use crate::{Kind, ProofRule, SkolemId};
@@ -168,6 +193,23 @@ enum Attr {
     /// `:arg-list @tlist`: the operator is applied to the typed list of its
     /// arguments.
     ArgList,
+    /// `:right-assoc-nil` with a bit-vector nil: the empty binary literal
+    /// `@bv_empty`, or zero, one or all ones of the width of the type of the
+    /// first argument.
+    RightAssocNilBv(BvNil),
+}
+
+/// The nil of a bit-vector operator with `:right-assoc-nil`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BvNil {
+    /// `@bv_empty`, `(eo::to_bin 0 0)`
+    Empty,
+    /// `(eo::to_bin m 0)`
+    Zero,
+    /// `(eo::to_bin m 1)`
+    One,
+    /// `(eo::not (eo::to_bin m 0))`
+    Ones,
 }
 
 /// The operator of the signature that a kind prints as.
@@ -202,6 +244,50 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::INTS_ISPOW2 => "int.ispow2",
         Kind::FORALL => "forall",
         Kind::EXISTS => "exists",
+        Kind::BITVECTOR_CONCAT => "concat",
+        Kind::BITVECTOR_AND => "bvand",
+        Kind::BITVECTOR_OR => "bvor",
+        Kind::BITVECTOR_XOR => "bvxor",
+        Kind::BITVECTOR_NOT => "bvnot",
+        Kind::BITVECTOR_NAND => "bvnand",
+        Kind::BITVECTOR_NOR => "bvnor",
+        Kind::BITVECTOR_XNOR => "bvxnor",
+        Kind::BITVECTOR_COMP => "bvcomp",
+        Kind::BITVECTOR_MULT => "bvmul",
+        Kind::BITVECTOR_ADD => "bvadd",
+        Kind::BITVECTOR_SUB => "bvsub",
+        Kind::BITVECTOR_NEG => "bvneg",
+        Kind::BITVECTOR_UDIV => "bvudiv",
+        Kind::BITVECTOR_UREM => "bvurem",
+        Kind::BITVECTOR_SDIV => "bvsdiv",
+        Kind::BITVECTOR_SREM => "bvsrem",
+        Kind::BITVECTOR_SMOD => "bvsmod",
+        Kind::BITVECTOR_SHL => "bvshl",
+        Kind::BITVECTOR_LSHR => "bvlshr",
+        Kind::BITVECTOR_ASHR => "bvashr",
+        Kind::BITVECTOR_ULT => "bvult",
+        Kind::BITVECTOR_ULE => "bvule",
+        Kind::BITVECTOR_UGT => "bvugt",
+        Kind::BITVECTOR_UGE => "bvuge",
+        Kind::BITVECTOR_SLT => "bvslt",
+        Kind::BITVECTOR_SLE => "bvsle",
+        Kind::BITVECTOR_SGT => "bvsgt",
+        Kind::BITVECTOR_SGE => "bvsge",
+        Kind::BITVECTOR_NEGO => "bvnego",
+        Kind::BITVECTOR_UADDO => "bvuaddo",
+        Kind::BITVECTOR_SADDO => "bvsaddo",
+        Kind::BITVECTOR_UMULO => "bvumulo",
+        Kind::BITVECTOR_SMULO => "bvsmulo",
+        Kind::BITVECTOR_USUBO => "bvusubo",
+        Kind::BITVECTOR_SSUBO => "bvssubo",
+        Kind::BITVECTOR_SDIVO => "bvsdivo",
+        Kind::BITVECTOR_REDOR => "bvredor",
+        Kind::BITVECTOR_REDAND => "bvredand",
+        Kind::BITVECTOR_ITE => "bvite",
+        Kind::BITVECTOR_ULTBV => "bvultbv",
+        Kind::BITVECTOR_SLTBV => "bvsltbv",
+        Kind::BITVECTOR_FROM_BOOLS => "@from_bools",
+        Kind::BITVECTOR_SIZE => "@bvsize",
         _ => return None,
     })
 }
@@ -225,6 +311,19 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         // variable list written `((x T) ...)`; the printer writes the list
         // as a term, `(@list x ...)`, so the application is an ordinary one
         "forall" | "exists" => Attr::None,
+        "concat" | "@from_bools" => Attr::RightAssocNilBv(BvNil::Empty),
+        "bvadd" | "bvor" | "bvxor" => Attr::RightAssocNilBv(BvNil::Zero),
+        "bvmul" => Attr::RightAssocNilBv(BvNil::One),
+        "bvand" => Attr::RightAssocNilBv(BvNil::Ones),
+        "bvult" => Attr::Binary,
+        "bvnot" | "bvnand" | "bvnor" | "bvxnor" | "bvcomp" | "bvsub" | "bvneg" | "bvudiv"
+        | "bvurem" | "bvsdiv" | "bvsrem" | "bvsmod" | "bvshl" | "bvlshr" | "bvashr" | "bvule"
+        | "bvugt" | "bvuge" | "bvslt" | "bvsle" | "bvsgt" | "bvsge" | "bvnego" | "bvuaddo"
+        | "bvsaddo" | "bvumulo" | "bvsmulo" | "bvusubo" | "bvssubo" | "bvsdivo" | "bvredor"
+        | "bvredand" | "bvite" | "bvultbv" | "bvsltbv" | "@bvsize" => Attr::None,
+        // indexed: the indices are the constructor's opaque fields
+        "extract" | "repeat" | "zero_extend" | "sign_extend" | "rotate_left" | "rotate_right"
+        | "@bit" => Attr::None,
         _ => return None,
     })
 }
@@ -453,6 +552,14 @@ impl<'a> EoPathosChannel<'a> {
             let index = self.convertType(&tn.getArrayIndexType())?;
             let elem = self.convertType(&tn.getArrayConstituentType())?;
             self.applyOperator("Array", &[index, elem])?
+        } else if tn.isBitVector() {
+            let width = self
+                .d_store
+                .literal(cc::Lit::Numeral(cc::Integer::from(
+                    tn.getBitVectorSize() as usize
+                )))
+                .map_err(Self::refused)?;
+            self.applyOperator("BitVec", &[width])?
         } else {
             return Err(format!(
                 "the type {} is not yet ported to the adapter",
@@ -557,6 +664,15 @@ impl<'a> EoPathosChannel<'a> {
                     .literal(cc::Lit::Rational(q))
                     .map_err(Self::refused);
             }
+            Kind::CONST_BITVECTOR => {
+                // a binary literal of as many bits
+                let bv = n.getConst::<BitVector>();
+                let v = Self::integer(bv.getValue(), n)?;
+                return self
+                    .d_store
+                    .literal(cc::Lit::Binary(cc::BitVec::new(bv.getSize(), &v)))
+                    .map_err(Self::refused);
+            }
             Kind::CONST_STRING => {
                 let points = n.getConst::<CvcString>().getVec().clone();
                 return self
@@ -581,6 +697,13 @@ impl<'a> EoPathosChannel<'a> {
                 let name = format!("@{id}");
                 if EoNodeConverter::getHandledSkolemIdOfName(&name).is_none() {
                     return Err(format!("the skolem {} is not handled", n.toString()));
+                }
+                if id == SkolemId::BV_EMPTY {
+                    // (define @bv_empty () (eo::to_bin 0 0))
+                    return self
+                        .d_store
+                        .literal(Self::bvNil(BvNil::Empty, &n.getType(None), n)?)
+                        .map_err(Self::refused);
                 }
                 let args: Vec<cc::Term> = Self::skolemIndices(&cacheVal)
                     .iter()
@@ -630,6 +753,10 @@ impl<'a> EoPathosChannel<'a> {
                 };
             }
             _ => {}
+        }
+        if k == Kind::CONST_BITVECTOR_SYMBOLIC {
+            let args: Vec<cc::Term> = n.begin().map(|c| self.part(&Node::from(c))).collect();
+            return self.buildSymbolicBv(&args);
         }
         let Some(name) = kindOperator(k) else {
             return Err(format!(
@@ -705,7 +832,50 @@ impl<'a> EoPathosChannel<'a> {
                 let list = self.typedList(&n[0].getType(None), args)?;
                 self.applyOperator(name, &[list])
             }
+            Attr::RightAssocNilBv(nil) => {
+                // the front end conses one argument onto the nil as well
+                if args.is_empty() {
+                    return Err(format!("{name} with no arguments"));
+                }
+                let cons = self.applyOperator(name, &[])?;
+                let nil = Self::bvNil(nil, &n[0].getType(None), n)?;
+                let nil = self.d_store.literal(nil).map_err(Self::refused)?;
+                self.consList(cons, nil, args)
+            }
         }
+    }
+
+    /// `(@bv v w)`, which the signature defines as `(int_to_bv w v)`.
+    fn buildSymbolicBv(&mut self, args: &[cc::Term]) -> PathosResult<cc::Term> {
+        if args.len() != 2 {
+            return Err("@bv takes a value and a width".to_owned());
+        }
+        self.applyOperator("int_to_bv", &[args[1], args[0]])
+    }
+
+    /// The nil `nil` of a bit-vector operator, for the type `tn` of the
+    /// first argument.
+    fn bvNil(nil: BvNil, tn: &TypeNode, n: &Node) -> PathosResult<cc::Lit> {
+        if nil == BvNil::Empty {
+            return Ok(cc::Lit::Binary(cc::BitVec::new(
+                0,
+                &cc::Integer::from(0usize),
+            )));
+        }
+        if !tn.isBitVector() {
+            return Err(format!(
+                "the term {} is not yet ported to the adapter",
+                n.toString()
+            ));
+        }
+        let m = tn.getBitVectorSize();
+        let v = match nil {
+            BvNil::Zero => Integer::from(0),
+            BvNil::One => Integer::from(1),
+            // 2^m - 1
+            _ => Integer::from(1).multiplyByPow2(m) - Integer::from(1),
+        };
+        Ok(cc::Lit::Binary(cc::BitVec::new(m, &Self::integer(&v, n)?)))
     }
 
     /// The store's term for `n`, an application of the symbol `name` that
@@ -723,6 +893,7 @@ impl<'a> EoPathosChannel<'a> {
                 self.consList(cons, nil, args)
             }
             "@tlist" => self.typedList(&n[0].getType(None), args),
+            "@bv" => self.buildSymbolicBv(args),
             "@var" => {
                 // (@var "x" T) is (eo::var "x" T)
                 if args.len() != 2 {

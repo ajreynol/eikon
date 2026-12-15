@@ -1771,14 +1771,26 @@ In place: terms and types, contexts, options, printing, evaluation and the
 safe rewriters; the parser, the API and the CLI; SMT control and
 preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
 CNF stream, the SAT proof manager); the theory engine, the equality engine,
-UF, arrays and arithmetic (TheoryArith with the linear solver and the
+UF, arrays, arithmetic (TheoryArith with the linear solver and the
 nonlinear extension's incremental linearization; the nonlinear solvers
-that safe mode turns off are left out); proofs from the SAT solver to the input (postprocessing, RARE
+that safe mode turns off are left out) and bit vectors (TheoryBV with the
+internal bit-blaster, the only BV solver safe mode allows, its proofs and
+the adapter's bit-vector fragment); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
 pathos. The work remaining is concentrated in the other theory solvers
-(quantifiers about 40,000 lines of cvc5; bit vectors, datatypes, strings and sets)
-with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
+(quantifiers about 40,000 lines of cvc5; datatypes, strings and sets)
+with their proofs and the adapter's growing fragment, in what bit vectors
+still lack (the eager bit-blasting passes `bv-eager-atoms` and `ackermann`,
+and the elaboration of BV macro rewrites), and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
+
+On 2026-12-15, with the bit-vector theory, cvc5's regress0/bv
+(`scripts/compare-regress --check-proofs regress0/bv`, 435 files): 413 runs
+print exactly what cvc5 prints, every `unsat` among them accepted by
+pathos; 10 are inputs cvc5 refuses, one an expected difference, none
+differs otherwise, and 41 stop at what is not yet ported (datatypes 26,
+the ackermann pass 8, the BV macro rewrite elaborator 4, UF's conversions
+solver 2, quantifiers 1).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -2637,6 +2649,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `Option<Rc<EagerProofGenerator>>`, made when there is a proof node
   manager (decided by Claude, 2026-12-15;
   [src/theory/arith/linear/congruence_manager.rs](../src/theory/arith/linear/congruence_manager.rs)).
+  The same holds of the other generators that take the proof node manager:
+  the bit-vector bit-blaster's term conversion and bit-blast proof
+  generators (`BBProof`), and the eager generator of
+  `BVSolverBitblastInternal`
+  ([src/theory/bv/bitblast/proof_bitblaster.rs](../src/theory/bv/bitblast/proof_bitblaster.rs)).
 - **Statistics.** A statistic's data is shared by the registry and its
   proxies (`Rc`), where cvc5's proxies point into the registry. What a
   `ReferenceStat` or a `SizeStat` refers to is shared by it and its owner, as

@@ -3,9 +3,8 @@
 //! The module for processing proof nodes: connecting proofs of
 //! preprocessing, and expanding macro ProofRule applications. Tracing is
 //! omitted. Not yet ported, and stopping with `Unimplemented!` when reached:
-//! the expansion of MACRO_STRING_INFERENCE (theory/strings/infer_proof_cons)
-//! and of MACRO_BV_BITBLAST (theory/bv/bitblast/proof_bitblaster), which wait
-//! for those theories.
+//! the expansion of MACRO_STRING_INFERENCE (theory/strings/infer_proof_cons),
+//! which waits for the theory of strings.
 //!
 //! cvc5's `ProofPostprocess` owns its callback and a `ProofNodeUpdater` that
 //! refers to it. eikon's updater borrows the callback mutably for as long as
@@ -38,6 +37,7 @@ use crate::smt::proof_post_processor_dsl::ProofPostprocessDsl;
 use crate::smt::witness_form::{WitnessFormGenerator, WitnessReq};
 use crate::theory::arith::arith_proof_utilities::expandMacroSumUb;
 use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+use crate::theory::bv::bitblast::proof_bitblaster::BBProof;
 use crate::util::hash::HashSet;
 use crate::util::statistics_stats::HistogramStat;
 use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, ProofRule, Rational, Unimplemented};
@@ -1025,10 +1025,18 @@ impl ProofPostprocessCallback {
                  (theory/strings/infer_proof_cons) is not yet ported"
             );
         } else if id == ProofRule::MACRO_BV_BITBLAST {
-            Unimplemented!(
-                "ProofPostprocessCallback: the expansion of MACRO_BV_BITBLAST \
-                 (theory/bv/bitblast/proof_bitblaster) is not yet ported"
+            let bb = BBProof::new(&self.base.env(), None, true);
+            let eq = args[0].clone();
+            Assert!(eq.getKind() == Kind::EQUAL);
+            bb.bbAtom(&eq[0]);
+            let bbAtom = bb.getStoredBBAtom(&eq[0]);
+            bb.getProofGenerator().addProofTo(
+                &eq[0].eqNode(&bbAtom),
+                cdp,
+                CDPOverwrite::ASSUME_ONLY,
+                false,
             );
+            return eq;
         }
         Node::null()
     }

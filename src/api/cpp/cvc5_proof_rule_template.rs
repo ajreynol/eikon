@@ -103,6 +103,8 @@ impl ProofRule {
             Self::ARRAYS_READ_OVER_WRITE_1 => "ARRAYS_READ_OVER_WRITE_1",
             Self::ARRAYS_EXT => "ARRAYS_EXT",
             Self::MACRO_BV_BITBLAST => "MACRO_BV_BITBLAST",
+            Self::BV_BITBLAST_STEP => "BV_BITBLAST_STEP",
+            Self::BV_EAGER_ATOM => "BV_EAGER_ATOM",
             Self::BV_POLY_NORM => "BV_POLY_NORM",
             Self::BV_POLY_NORM_EQ => "BV_POLY_NORM_EQ",
             Self::SKOLEM_INTRO => "SKOLEM_INTRO",

@@ -45,6 +45,8 @@ pub enum TrustId {
     /// A nonlinear flatten monomial lemma that failed proof reconstruction
     ARITH_NL_FLATTEN_MON_LEMMA,
     BV_BITBLAST_CONFLICT,
+    /// A step from BvPpAssert utility
+    BV_PP_ASSERT,
     /// Diamonds preprocessing in TheoryUf::ppStaticLearn
     DIAMONDS,
     /// An extended theory rewrite
@@ -92,6 +94,7 @@ impl TrustId {
         Self::ARITH_NL_COMPARE_LEMMA,
         Self::ARITH_NL_FLATTEN_MON_LEMMA,
         Self::BV_BITBLAST_CONFLICT,
+        Self::BV_PP_ASSERT,
         Self::DIAMONDS,
         Self::EXT_THEORY_REWRITE,
         Self::REWRITE_NO_ELABORATE,
@@ -128,6 +131,7 @@ impl TrustId {
             Self::ARITH_NL_COMPARE_LEMMA => "ARITH_NL_COMPARE_LEMMA",
             Self::ARITH_NL_FLATTEN_MON_LEMMA => "ARITH_NL_FLATTEN_MON_LEMMA",
             Self::BV_BITBLAST_CONFLICT => "BV_BITBLAST_CONFLICT",
+            Self::BV_PP_ASSERT => "BV_PP_ASSERT",
             Self::DIAMONDS => "DIAMONDS",
             Self::EXT_THEORY_REWRITE => "EXT_THEORY_REWRITE",
             Self::REWRITE_NO_ELABORATE => "REWRITE_NO_ELABORATE",
