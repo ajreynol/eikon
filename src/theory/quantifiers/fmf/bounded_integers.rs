@@ -3,7 +3,8 @@
 //! This class manages integer bounds for quantifiers.
 //!
 //! Not yet ported: all but the two static methods that mark a quantified
-//! formula as internal, which strings use. When it is, a variable bounded by
+//! formula as internal, which strings use, and the attribute that marks the
+//! literals of a bound, which the full model checker reads. When it is, a variable bounded by
 //! a set membership keeps the set as its range, without `set.card`, which
 //! eikon does not have (docs/cvc5-changes.md, "Bounded integers build
 //! `set.card` in safe mode").
@@ -11,6 +12,13 @@
 use crate::expr::node::Node;
 use crate::expr::node_manager::NodeManager;
 use crate::{Kind, attribute};
+
+/// Attribute set to 1 for literals that comprise the bounds of a quantified
+/// formula. For example, for:
+///   forall x. ( 0 <= x ^ x <= n ) => P( x )
+/// the literals 0 <= x and x <= n are marked 1.
+pub struct BoundIntLitAttributeId;
+attribute!(pub BoundIntLitAttribute = Attribute<BoundIntLitAttributeId, u64>);
 
 pub struct BoundedIntegers;
 

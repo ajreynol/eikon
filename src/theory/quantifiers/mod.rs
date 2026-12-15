@@ -23,6 +23,7 @@ pub mod quant_bound_inference;
 pub mod quant_conflict_find;
 pub mod quant_module;
 pub mod quant_relevance;
+pub mod quant_rep_bound_ext;
 pub mod quant_split;
 pub mod quant_util;
 pub mod quantifiers_attributes;

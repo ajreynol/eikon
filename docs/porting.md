@@ -790,6 +790,15 @@ order shows is recorded here:
   Literals that the same premise brings in are tied, and their order
   decides which eliminator moves first, and so the shape of the resolution
   and factoring steps, not their conclusion.
+- `FullModelChecker::preProcessBuildModel` sorts the entries of a function's
+  definition by their number of arguments that are model basis terms,
+  fewest first
+  ([src/theory/quantifiers/fmf/full_model_check.rs](../src/theory/quantifiers/fmf/full_model_check.rs)).
+  Entries with the same number are tied, and an entry is added only where
+  none before it applies, so where two tied entries overlap (`f(*, 1)` and
+  `f(1, *)` at `f(1, 1)`, with no entry for that point) their order decides
+  the value of the function there, which shows in `get-model` and in the
+  instances the checker makes.
 
 Open: whether the output of other commands (`get-info`, `get-unsat-core`,
 …) must match word for word.
@@ -1850,16 +1859,22 @@ user-pattern and automatic-trigger strategies, the pattern term selector,
 the trigger, its trie and database, the match generators and the
 candidate generators, with `inst_match` and `quant_relevance`; not the
 higher-order trigger, the variable match generator or the relational
-match generator, which safe mode never makes), and conflict-based
-instantiation (`quant_conflict_find`). Not yet, by logic: cegqi
-(arithmetic, datatypes, bit-vectors) and the dynamic split (datatypes).
-Every quantified input stops at the first of them that its options turn
-on. Logic `ALL` and the logics with strings need more: cvc5 sets
-`--strings-exp` for them, which asks for the full model checker (in the
-quantifiers engine's constructor), bounded integers and the model engine.
-As cvc5 does, eikon constructs `TheoryQuantifiers`, and so the quantifiers
-engine, in every logic; these inputs now stop at the full model checker,
-before they reach strings. On regress0 without proofs, with the engine in
+match generator, which safe mode never makes), conflict-based
+instantiation (`quant_conflict_find`), and the full model checker with the
+model engine (`fmf/full_model_check`, `fmf/first_order_model_fmc`,
+`fmf/model_engine`, with `quant_rep_bound_ext` and
+`theory/rep_set_iterator`). Not yet, by logic: cegqi (arithmetic,
+datatypes, bit-vectors) and the dynamic split (datatypes). Every
+quantified input stops at the first of them that its options turn on.
+The model engine is not reached yet: `--finite-model-find` also makes UF's
+cardinality extension (`--uf-ss` is expert, so it is always on), and
+`--fmf-bound` makes bounded integers, neither ported. Logic `ALL` and the
+logics with strings need more: cvc5 sets `--strings-exp` for them, which
+asks for the full model checker (in the quantifiers engine's constructor),
+bounded integers and the model engine. As cvc5 does, eikon constructs
+`TheoryQuantifiers`, and so the quantifiers engine, in every logic; these
+inputs stopped at the full model checker until it was ported, and now
+stop at strings. On regress0 without proofs, with the engine in
 place: 1425 the same as cvc5's, 485 refused, 11 expected, 2 slow, none
 differs, and 1076 stop (the same counts as before it): at the full model
 checker 969 (966 with strings, which stopped at strings before, and 3 with
@@ -1881,7 +1896,12 @@ of these inputs on which conflict-based instantiation makes instances,
 eikon makes as many rounds and as many instances of each kind as cvc5
 (`--stats-internal`); with proofs checked, pathos accepts eikon's proof of
 10, and 5 stop at the elaboration of a quantifier rewrite
-(`MACRO_QUANT_*`), not yet ported.
+(`MACRO_QUANT_*`), not yet ported. With the full model checker and the
+model engine, regress0/quantifiers gives the same counts, but the 105
+inputs that stop do so at strings 66, at cegqi 33 and at the SyGuS term
+database 6; of regress0/fmf, none reaches the model engine (18 the same,
+both refusing their options, 8 refused, 14 stopping at strings, cegqi or
+the cardinality extension).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

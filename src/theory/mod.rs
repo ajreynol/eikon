@@ -31,6 +31,7 @@ pub mod output_channel;
 pub mod quantifiers;
 pub mod quantifiers_engine;
 pub mod rep_set;
+pub mod rep_set_iterator;
 pub mod rewriter;
 pub mod rewriter_attributes;
 pub mod sets;

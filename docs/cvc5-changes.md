@@ -2383,6 +2383,34 @@ eikon leaves these out of its parser.
   eikon leaves them out of `theory/quantifiers/quant_conflict_find`, but
   keeps the stores into `d_ground_eval`.
 
+- Code of the full model checker and the model engine that nothing
+  reaches. `QRepBoundExt::d_instMatch`
+  ([quant_rep_bound_ext.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_rep_bound_ext.h#L70))
+  is built and never used. In `FullModelChecker`, `d_array_cond` and
+  `d_array_term_cond`
+  ([full_model_check.h:112-113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L112-L113))
+  are never used; `normalizeArgReps` and `useSimpleModels`
+  ([full_model_check.h:134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L134),
+  [full_model_check.h:206](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L206))
+  are declared and never defined; and `d_rep_ids`
+  ([full_model_check.h:100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L100))
+  is read only by `debugPrintCond`, which only traces
+  ([full_model_check.cpp:759-763](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.cpp#L759-L763)).
+  `EntryTrie::d_complete`
+  ([full_model_check.h:32](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L32))
+  is set to -1 and to nothing else, so its test for 0
+  ([full_model_check.cpp:156-159](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.cpp#L156-L159))
+  always fails. In `ModelEngine`, `d_triedLemmas` and `d_totalLemmas`
+  ([model_engine.h:42-43](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.h#L42-L43))
+  are read only by tracing
+  ([model_engine.cpp:292-293](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.cpp#L292-L293)),
+  and computing the latter loops over the asserted quantified formulas
+  ([model_engine.cpp:211-230](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.cpp#L211-L230)),
+  though only when that trace is on. Suggested change: delete them. eikon
+  leaves them out of `theory/quantifiers/quant_rep_bound_ext`,
+  `theory/quantifiers/fmf/full_model_check` and
+  `theory/quantifiers/fmf/model_engine`.
+
 ## A misspelt argument name in an error message
 
 `Solver::declareDatatype` checks each constructor declaration with

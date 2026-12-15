@@ -15,7 +15,7 @@
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
 //! for them: the relevant domain and the enumerative strategy (`d_rel_dom`,
-//! `d_fs`), the model engine (`d_model_engine`), bounded integers (`d_bint`),
+//! `d_fs`), bounded integers (`d_bint`),
 //! the synthesis engine (`d_synth_e`),
 //! counterexample-guided instantiation (`d_i_cbqi`), the dynamic split
 //! (`d_qsplit`), SyGuS instantiation (`d_sygus_inst`) and model-based
@@ -29,6 +29,7 @@ use crate::smt::env::Env;
 use crate::theory::quantifiers::alpha_equivalence::AlphaEquivalence;
 use crate::theory::quantifiers::ematching::instantiation_engine::InstantiationEngine;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
+use crate::theory::quantifiers::fmf::model_engine::ModelEngine;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
 use crate::theory::quantifiers::quant_conflict_find::QuantConflictFind;
 use crate::theory::quantifiers::quant_module::QuantifiersModule;
@@ -47,6 +48,8 @@ pub struct QuantifiersModules {
     pub(crate) d_alpha_equiv: Option<Rc<AlphaEquivalence>>,
     /// instantiation engine
     d_inst_engine: Option<Rc<InstantiationEngine>>,
+    /// model engine
+    d_model_engine: Option<Rc<ModelEngine>>,
     /// conflict find mechanism for quantifiers
     d_qcf: Option<Rc<QuantConflictFind>>,
     /// pool-based instantiation
@@ -58,6 +61,7 @@ impl QuantifiersModules {
         Self {
             d_alpha_equiv: None,
             d_inst_engine: None,
+            d_model_engine: None,
             d_qcf: None,
             d_ipool: None,
         }
@@ -75,7 +79,7 @@ impl QuantifiersModules {
         qim: &Weak<QuantifiersInferenceManager>,
         qr: &Weak<QuantifiersRegistry>,
         tr: &Weak<TermRegistry>,
-        _builder: &Weak<dyn QModelBuilder>,
+        builder: &Weak<dyn QModelBuilder>,
         modules: &mut Vec<Weak<dyn QuantifiersModule>>,
     ) {
         // add quantifiers modules
@@ -113,7 +117,10 @@ impl QuantifiersModules {
             || options.quantifiers().fmfBound
             || options.strings().stringExp
         {
-            Unimplemented!("QuantifiersModules: the model engine is not yet ported");
+            let me = ModelEngine::new(env, qs, qim, qr, tr, builder);
+            let m: Rc<dyn QuantifiersModule> = me.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_model_engine = Some(me);
         }
         if options.quantifiers().quantDynamicSplit != QuantDSplitMode::NONE {
             Unimplemented!("QuantifiersModules: the dynamic split is not yet ported");

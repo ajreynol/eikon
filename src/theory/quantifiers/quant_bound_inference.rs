@@ -7,10 +7,6 @@
 //! with `Unimplemented!`, so `finishInit` is never given one, and the
 //! branches that ask it stop the same way. `d_may_complete` is a `HashMap`,
 //! as cvc5's is an `unordered_map`; nothing iterates over it.
-//!
-//! Not yet ported: `getBoundElements`, which takes a `RepSetIterator`, not
-//! yet ported either (theory/rep_set), and which only finite model finding
-//! calls.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,6 +15,7 @@ use std::rc::{Rc, Weak};
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
+use crate::theory::rep_set_iterator::RepSetIterator;
 use crate::util::cardinality_class::isCardinalityClassFinite;
 use crate::{Assert, Unimplemented};
 
@@ -150,5 +147,27 @@ impl QuantifiersBoundInference {
                 indices.push(i);
             }
         }
+    }
+
+    /// Get bound elements
+    ///
+    /// This gets the (finite) enumeration of the range of variable v of
+    /// quantified formula q and adds it into the vector elements in the
+    /// context of the iteration being performed by rsi. It returns true if it
+    /// could successfully determine this range.
+    ///
+    /// For details, see BoundedIntegers::getBoundElements.
+    pub fn getBoundElements(
+        &self,
+        _rsi: &RepSetIterator<'_>,
+        _initial: bool,
+        _q: &Node,
+        _v: &Node,
+        _elements: &mut Vec<Node>,
+    ) -> bool {
+        if self.d_bint.borrow().is_some() {
+            Unimplemented!("BoundedIntegers::getBoundElements is not yet ported");
+        }
+        false
     }
 }

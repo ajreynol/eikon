@@ -21,9 +21,7 @@
 //! - in the constructor, the test for `--fmf-mbqi=trust`: `--fmf-mbqi` is
 //!   expert, and cvc5 sets it only to `none`, so it is `fmc` or `none`.
 //!
-//! Not yet ported: the full model checker, which `--fmf-bound`,
-//! `--finite-model-find` and `--strings-exp` ask for in the constructor
-//! (stopping with `Unimplemented!`), `getTermDatabaseSygus` and
+//! Not yet ported: `getTermDatabaseSygus` and
 //! `getSynthSolutions`, which wait for the SyGuS term database and the
 //! synthesis engine, and the case of `--mbqi` in `ppNotifyAssertions`,
 //! which waits for model-based instantiation (stopping with
@@ -46,6 +44,7 @@ use crate::theory::inference_id::InferenceId;
 use crate::theory::inference_manager_buffered::InferenceManagerBuffered;
 use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::quantifiers::first_order_model::FirstOrderModel;
+use crate::theory::quantifiers::fmf::full_model_check::FullModelChecker;
 use crate::theory::quantifiers::fmf::model_builder::{QModelBuilder, QModelBuilder_data};
 use crate::theory::quantifiers::quant_module::{
     QEFFORT_CONFLICT, QEFFORT_LAST_CALL, QEFFORT_MODEL, QEFFORT_NONE, QEffort, QuantifiersModule,
@@ -124,7 +123,7 @@ impl QuantifiersEngine {
         // initializing the CombinationEngine and the rest of quantifiers engine.
         let d_builder: Rc<dyn QModelBuilder> =
             if fmfBound || stringExp || (finiteModelFind && mmode == FmfMbqiMode::FMC) {
-                Unimplemented!("QuantifiersEngine: the full model checker is not yet ported")
+                Rc::new(FullModelChecker::new(env, qs, qim, qr, tr))
             } else {
                 Rc::new(QModelBuilder_data::new(env, qs, qim, qr, tr))
             };
