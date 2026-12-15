@@ -7,8 +7,10 @@
 // The ProofRule identifiers are those that the proof DAG framework,
 // built-in, Boolean, UF and quantifier checkers, TrustSubstitutionMap and
 // ported string-rule conclusions ask for, the RARE term processor
-// (ENCODE_EQ_INTRO) and the reconstruction of theory rewrites
-// (rewriter/basic_rewrite_rcons: the polynomial normalization rules); the
+// (ENCODE_EQ_INTRO), the reconstruction of theory rewrites
+// (rewriter/basic_rewrite_rcons: the polynomial normalization rules) and
+// subtype elimination in proofs (proof/subtype_elim_proof_converter: the
+// arithmetic rules it corrects); the
 // ProofRewriteRule identifiers are those used by ported UF, Boolean,
 // arithmetic, BV, array, string, set, datatype and quantifier named rules,
 // in header order, and the RARE rules of the RARE files that safe mode
@@ -116,8 +118,14 @@ pub enum ProofRule {
     CONCAT_CSPLIT,
     CONCAT_LPROP,
     CONCAT_CPROP,
+    ARITH_MULT_ABS_COMPARISON,
+    ARITH_SUM_UB,
     ARITH_POLY_NORM,
     ARITH_POLY_NORM_REL,
+    ARITH_MULT_SIGN,
+    ARITH_MULT_POS,
+    ARITH_MULT_NEG,
+    ARITH_MULT_TANGENT,
     UNKNOWN,
 }
 

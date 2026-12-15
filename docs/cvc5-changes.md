@@ -1310,6 +1310,19 @@ equalities above and what they are rewritten to under the same values.
   `getRuleConclusion`
   ([rewrite_db_proof_cons.cpp:1716](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.cpp#L1716)),
   which is declared and initialised only. eikon leaves both out.
+- The parameter `autoSym` of `ProofNodeConverter`'s constructor
+  ([proof_node_converter.h:93-98](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.h#L93-L98)):
+  documented as whether the CDProof objects given to the callback add
+  symmetry steps, it is marked unused
+  ([proof_node_converter.cpp:29](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.cpp#L29)), and
+  `processInternal` makes its CDProof without them whatever it says
+  ([proof_node_converter.cpp:120](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.cpp#L120)). Its
+  one caller leaves the default, true
+  ([smt/proof_post_processor.cpp:1142](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L1142)).
+  eikon keeps the parameter, unused. Also the local `tn` of
+  `SubtypeElimConverterCallback::convert`
+  ([subtype_elim_proof_converter.cpp:204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/subtype_elim_proof_converter.cpp#L204)),
+  declared only; eikon leaves it out.
 - `DatatypesEnumerator::hasCycles`
   ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
   never called; the constructor calls `hasCyclesDt` directly

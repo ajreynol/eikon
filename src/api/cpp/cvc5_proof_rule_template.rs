@@ -108,8 +108,14 @@ impl ProofRule {
             Self::CONCAT_CSPLIT => "CONCAT_CSPLIT",
             Self::CONCAT_LPROP => "CONCAT_LPROP",
             Self::CONCAT_CPROP => "CONCAT_CPROP",
+            Self::ARITH_MULT_ABS_COMPARISON => "ARITH_MULT_ABS_COMPARISON",
+            Self::ARITH_SUM_UB => "ARITH_SUM_UB",
             Self::ARITH_POLY_NORM => "ARITH_POLY_NORM",
             Self::ARITH_POLY_NORM_REL => "ARITH_POLY_NORM_REL",
+            Self::ARITH_MULT_SIGN => "ARITH_MULT_SIGN",
+            Self::ARITH_MULT_POS => "ARITH_MULT_POS",
+            Self::ARITH_MULT_NEG => "ARITH_MULT_NEG",
+            Self::ARITH_MULT_TANGENT => "ARITH_MULT_TANGENT",
             Self::UNKNOWN => "UNKNOWN",
         }
     }

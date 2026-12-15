@@ -152,3 +152,67 @@ fn builtin_rewrite_rules_use_the_environment_and_reject_invalid_normalizations()
         assert!(pc.checkDebug(id, &[], &[invalid], &Node::null()).isNull());
     }
 }
+
+/// Subtype elimination through the proof node converter (cvc5's
+/// ProofPostprocess runs it on every refutation): a proof over mixed
+/// arithmetic is rebuilt over its converted formulas, here a contradiction
+/// between (>= r i) and its negation, with r real and i integer, which
+/// becomes one between (>= r (to_real i)) and its negation; a proof without
+/// mixed arithmetic is returned as it is.
+#[test]
+fn subtype_elimination_converts_the_formulas_of_a_proof() {
+    use ProofRule::*;
+    use eikon::proof::proof_node_converter::ProofNodeConverter;
+    use eikon::proof::subtype_elim_proof_converter::SubtypeElimConverterCallback;
+    let nm = NodeManager::new();
+    let env = Env::new(&nm, None);
+    let opts = env.getOptions();
+    opts.borrow_mut().write_proof().proofCheck = ProofCheckMode::EAGER;
+    let pc = Rc::new(ProofChecker::new(
+        &env.getStatisticsRegistry(),
+        ProofCheckMode::EAGER,
+        None,
+    ));
+    Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
+    Rc::new(BoolProofRuleChecker::new(&nm)).registerTo(&pc);
+    let pnm = Rc::new(ProofNodeManager::new(&nm, &opts, &env.getRewriter(), &pc));
+    env.finishInit(Some(&pnm));
+
+    let r = NodeManager::mkDummySkolem("r", &nm.realType(), None);
+    let i = NodeManager::mkDummySkolem("i", &nm.integerType(), None);
+    let atom = nm.mkNode(Kind::GEQ, &[r.clone(), i.clone()]);
+    let falsity = nm.mkConst(&false);
+    let contra = |a: &Node| {
+        pnm.mkNode(
+            CONTRA,
+            &[pnm.mkAssume(a), pnm.mkAssume(&a.notNode())],
+            &[],
+            &falsity,
+        )
+        .unwrap()
+    };
+    let pf = contra(&atom);
+    let mut cb = SubtypeElimConverterCallback::new(&env);
+    let mut converter = ProofNodeConverter::new(&env, &mut cb, None);
+    let converted = converter.process(&pf).expect("converted");
+    assert_eq!(converted.getResult(), falsity);
+    let catom = nm.mkNode(
+        Kind::GEQ,
+        &[
+            r.clone(),
+            nm.mkNode(Kind::TO_REAL, std::slice::from_ref(&i)),
+        ],
+    );
+    let mut free = Vec::new();
+    getFreeAssumptions(&converted, &mut free);
+    free.sort();
+    let mut expected = vec![catom.clone(), catom.notNode()];
+    expected.sort();
+    assert_eq!(free, expected);
+
+    // nothing to convert: the same proof node
+    let q = NodeManager::mkDummySkolem("q", &nm.booleanType(), None);
+    let pf = contra(&q);
+    let same = converter.process(&pf).expect("converted");
+    assert!(Rc::ptr_eq(&same, &pf));
+}
