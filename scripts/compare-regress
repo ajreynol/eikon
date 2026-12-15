@@ -59,6 +59,10 @@ EXPECTED = {
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
     "regress0/datatypes/proj-issue172.smt2":
         "cvc5-changes.md, \"Codatatypes get past safe mode\"",
+    "regress0/printer/print_options_auto.smt2":
+        "-o options-auto lists eikon's options, without those safe mode deletes, "
+        "and prints values as eikon's source writes them; the regression scrubs "
+        "these lines (porting.md, \"Simplified\")",
 }
 # Inputs whose logic name names a theory safe mode disables, without a term
 # of it: cvc5 answers, eikon refuses the logic name (porting.md, "Logic

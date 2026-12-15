@@ -117,7 +117,12 @@ developer finds everything else where cvc5 has it. In detail:
   the options that only those, higher-order logic or codatatype
   bisimilarity read, are not in eikon, and neither is what cvc5's
   SetDefaults sets of them (decided by the maintainer, 2026-12-14: no
-  trace of what safe mode excludes). An option also goes when nothing
+  trace of what safe mode excludes). So `-o options-auto` prints no line
+  for them, and, as cvc5 prints the text of the value in its source, eikon
+  prints eikon's (`true` where cvc5 prints `1`, `BVSolver::BITBLAST_INTERNAL`
+  where cvc5 prints `options::BVSolver::BITBLAST_INTERNAL`); the one
+  regression with that output, printer/print_options_auto, scrubs those
+  lines, and compare-regress expects the difference. An option also goes when nothing
   reads it. So the managed streams of `--out`, `--err` and `--in`,
   expert options, are always the standard streams, and what opens a file
   for them is not ported
