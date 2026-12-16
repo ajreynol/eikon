@@ -706,6 +706,13 @@ how the comparisons treat them:
   justify"). Without proof checking eikon answers as cvc5 does. The three
   `alpha-card` regressions of regress0/strings show it, and compare-regress
   expects the difference.
+- With proofs checked, eikon gives no `unsat` when a binder shadows a bound
+  variable that a `let` term in scope uses, where cvc5 answers `unsat`: the
+  parser's fresh variable and the one it shadows print as the same `@var`,
+  and pathos rejects the step that tells them apart ("Two bound variables
+  of one name and sort are one in a CPC proof"). Without proof checking
+  eikon answers as cvc5 does. regress0/quantifiers/issue11066-fresh-binders-err
+  shows it, and compare-regress expects the difference.
 - With proofs checked (eikon's default, `--check-proofs` for cvc5), the
   subsolvers that cvc5 means to run without checks (`disableChecking`:
   model-based instantiation, nested quantifier elimination, SyGuS
@@ -2197,7 +2204,8 @@ expected. With proofs checked, parametric-lists stops at pathos's adapter,
 as without model-based instantiation, and ufdt-solve-model-built did too
 until eikon stopped copying cvc5's subsolver proof checks ("What must
 match"); it now answers `unknown` as cvc5 does.
-issue11066-fresh-binders-err fails pathos with or without the options.
+issue11066-fresh-binders-err fails pathos with or without the options, as
+cvc5's own proof of it does ("What must match").
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

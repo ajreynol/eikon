@@ -413,12 +413,14 @@ pub trait ParserState<'a> {
                 // 2. the parser will not be deterministic for the same input even when
                 // fresh-binders is false, since we are constructing a fresh variable
                 // below.
+                // eikon: cvc5's warning also says "Set fresh-binders to true
+                // or", an expert option that safe mode refuses (cvc5-changes.md,
+                // "Safe-mode errors suggest options that safe mode refuses").
                 Warning!(
                     "Constructing a fresh variable for ",
                     i.0,
                     " since this symbol occurs in a let term that is present in \
-                     the current context. Set fresh-binders to true or use -q \
-                     to avoid this warning.",
+                     the current context. Use -q to avoid this warning.",
                     endl
                 );
             }

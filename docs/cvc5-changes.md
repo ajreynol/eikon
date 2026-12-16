@@ -535,6 +535,24 @@ eikon's warning keeps the lengths and omits the option ("The model was
 computed to have strings of length 70000. We only allow strings up to
 length 65536").
 
+The parser warns when it makes a fresh bound variable because the variable
+of that name occurs in a `let` term in scope, and the warning suggests
+`--fresh-binders`, which is expert
+([parser_state.cpp:256-270](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L256-L270),
+the input is in "Two bound variables of one name and sort are one in a CPC
+proof"):
+
+```
+$ cvc5 issue11066-fresh-binders-err.smt2
+Constructing a fresh variable for x since this symbol occurs in a let term that is present in the current context. Set fresh-binders to true or use -q to avoid this warning.
+unsat
+$ cvc5 --fresh-binders issue11066-fresh-binders-err.smt2
+(error "Fatal error in option parsing: expert option fresh-binders cannot be set in safe mode.")
+```
+
+eikon's warning omits the option ("... present in the current context. Use
+-q to avoid this warning.").
+
 ## `--strings-alpha-card` gives `unsat` answers that CPC proofs cannot justify
 
 `--strings-alpha-card` is a common option, so safe mode accepts it
@@ -5077,3 +5095,50 @@ query. eikon makes the suggested change (`Solver::getQuantifierElimination`
 in `api/cpp/cvc5`, `SolverEngineState::notifyQuantElim`), and at the second
 query of each input above prints
 `(error "cannot make multiple queries unless incremental solving is enabled (try --incremental)")`.
+
+## Two bound variables of one name and sort are one in a CPC proof
+
+When a binder reuses the name of a bound variable that occurs in a `let`
+term in scope, the parser makes a fresh variable of the same name and sort,
+so that the `let` term keeps its meaning
+([parser_state.cpp:204-275](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L204-L275)).
+The CPC converter prints a bound variable by its name and sort, as
+`(@var "x" T)`, under the comment "A variable x of type T can unambiguously
+referred to as (@var "x" T)"
+([eo_node_converter.cpp:120-145](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_node_converter.cpp#L120-L145)).
+In the proof, the two variables are then one:
+
+```
+; regress0/quantifiers/issue11066-fresh-binders-err.smt2
+(set-logic ALL)
+(assert (exists ((x Real))
+          (let ((?y x))
+          (and (<= 0 x) (exists ((x Real)) (forall ((v Real)) (> 0 ?y)))))))
+(check-sat)
+```
+
+`cvc5 --check-proofs` prints `unsat`, after the parser's warning. In the
+proof that `--dump-proofs` prints, step `@p17` is `quant-unused-vars` with
+the argument `(= (forall ((x Real)) (>= x 0)) (>= x 0))`, where the bound
+`x` is the fresh variable and the free one is the outer `x`. Printed, both
+are `(@var "x" Real)`, and pathos at eikon's pin answers `incorrect` at that
+step: the variable it drops is used. The regression says as much ("CPC
+checking fails on quant-unused-vars because of aliased bound variables")
+and turns off the CPC tester.
+
+Why it is wrong: an `unsat` that safe mode gives with `--check-proofs` is
+meant to come with a proof that a CPC checker accepts, and this one is
+rejected for a reason in the printer, not in the reasoning. Only `let` and
+shadowing, both plain SMT-LIB, are needed to meet it.
+
+Suggested change: print distinct bound variables of one name and sort under
+distinct names. The converter can give the second variable that it meets
+for a name and sort a name that no symbol of the proof has, or the parser
+can name its fresh variable apart (its comment at the warning already notes
+that "proof reference checking will not be accurate").
+
+What eikon does: its parser and converter are cvc5's, so it makes the same
+proof, and pathos rejects it. With proofs checked (its default) eikon gives
+no `unsat`: it stops with an internal error where cvc5 answers `unsat`.
+Without proof checking it answers `unsat`, as cvc5 does. compare-regress
+expects the difference.
