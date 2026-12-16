@@ -31,3 +31,4 @@ pub mod trust_id;
 pub mod trust_node;
 pub mod trust_proof_generator;
 pub mod unsat_core;
+pub mod valid_witness_proof_generator;

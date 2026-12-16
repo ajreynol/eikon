@@ -72,7 +72,7 @@ fn length_introduction_flattens_words_and_preserves_operators() {
     let word = nm.mkNode(Kind::STRING_CONCAT, (&nested, &empty, &y));
     let len = nm.mkNode(Kind::STRING_LENGTH, &word);
     assert_eq!(
-        ae.rewriteLengthIntro(&len),
+        ae.rewriteLengthIntro(&len, None),
         nm.mkNode(
             Kind::ADD,
             (
@@ -93,14 +93,14 @@ fn length_introduction_flattens_words_and_preserves_operators() {
     ));
     assert_eq!(Word::getLength(&seq), 2);
     assert_eq!(
-        ae.rewriteLengthIntro(&nm.mkNode(Kind::STRING_LENGTH, &seq)),
+        ae.rewriteLengthIntro(&nm.mkNode(Kind::STRING_LENGTH, &seq), None),
         nm.mkConstInt(&Rational::from(2))
     );
     let op = nm.mkConst(&eikon::Divisible::new(&eikon::Integer::from(2)));
     let atom = nm.mkNode(&op, &len);
-    let result = ae.rewriteLengthIntro(&atom);
+    let result = ae.rewriteLengthIntro(&atom, None);
     assert_eq!(result.getOperator(), op);
-    assert_eq!(result[0], *ae.rewriteLengthIntro(&len));
+    assert_eq!(result[0], *ae.rewriteLengthIntro(&len, None));
 }
 
 #[test]

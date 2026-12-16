@@ -234,6 +234,7 @@ type DefValMap = CDHashMap<Node, Node>;
 /// the current context.
 ///
 /// The rules implemented are the following:
+/// ```text
 ///             store(b i v)
 ///     Row1 -------------------
 ///          store(b i v)[i] = v
@@ -245,6 +246,7 @@ type DefValMap = CDHashMap<Node, Node>;
 ///          a  b same kind arrays
 ///     Ext ------------------------ [ a!= b in current context, k new var]
 ///           a = b OR a[k] != b[k]p
+/// ```
 ///
 ///
 ///  The Row1 one rule is implemented implicitly as follows:

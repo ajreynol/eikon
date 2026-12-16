@@ -18,6 +18,7 @@ pub mod dtype;
 pub mod dtype_cons;
 pub mod dtype_selector;
 pub mod elim_shadow_converter;
+pub mod elim_witness_converter;
 pub mod emptyset;
 pub mod free_var_cache;
 pub mod function_array_const;

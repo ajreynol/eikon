@@ -301,11 +301,13 @@ impl InstMatchGenerator_data {
 /// is worst-case polynomial wrt the number of ground terms.
 /// Consider the axiom/pattern/context (EX2) :
 ///
+/// ```text
 ///          axiom : forall x1 x2 x3 x4. F[ x1...x4 ]
 ///
 ///        trigger : P( f( x1 ), f( x2 ), f( x3 ), f( x4 ) )
 ///
 /// ground context : ~P( a, a, a, a ), a = f( c_1 ) = ... = f( c_100 )
+/// ```
 ///
 /// If E-matching were applied exhaustively, then x1, x2, x3, x4 would be
 /// instantiated with all combinations of c_1, ... c_100, giving 100^4

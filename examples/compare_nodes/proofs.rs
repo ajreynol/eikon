@@ -195,7 +195,7 @@ impl ProofNodeUpdaterCallback for ReplacePost {
         _id: ProofRule,
         _children: &[Node],
         _args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
     ) -> bool {
         cdp.addProof(&self.0.take().unwrap(), CDPOverwrite::ASSUME_ONLY, false)
     }

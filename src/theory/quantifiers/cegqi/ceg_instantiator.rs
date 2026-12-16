@@ -23,15 +23,16 @@
 //! order of a hash set (docs/porting.md, "Hash tables iterate in their own
 //! order").
 //!
+//! `PreprocessElimWitnessNodeConverter` implements the trait
+//! ElimWitnessNodeConverter (expr/elim_witness_converter), and holds the
+//! valuation it borrows. Safe mode reaches it: a model of a string longer
+//! than `--strings-model-max-len` is a witness term
+//! (`utils::mkAbstractStringValueForLength`), and ArithInstantiator's
+//! model-based projection puts the model value of a bound, such as one on
+//! `str.len`, into the substitution it makes.
+//!
 //! Left out, for what safe mode excludes: floating point in `isCbqiKind`
-//! and `isCbqiSort`; and the elimination of witness terms in
-//! `doAddInstantiation`, with `PreprocessElimWitnessNodeConverter` and the
-//! proof generator `d_vwpg` of the lemmas it makes. A substitution has a
-//! witness term only if the bit-vector inverter made it, which
-//! `--cegqi-bv` turns on and safe mode turns off, or, outside cegqi, if
-//! libpoly or the enumeration of MBQI did: the terms of the equality
-//! engine are preprocessed, which removes witness terms, and the other
-//! instantiators make none. Left out, for option values that safe mode
+//! and `isCbqiSort`. Left out, for option values that safe mode
 //! never has: `--cegqi-multi-inst` and `--cegqi-all` (both expert, never
 //! set) are off, so `isCbqiQuant` has no parameter for the latter. Left
 //! out, as only the word-level inversion for bit-vectors reaches them,
@@ -48,16 +49,24 @@ use std::rc::{Rc, Weak};
 
 use crate::Assert;
 use crate::AssertEqual;
+use crate::expr::elim_witness_converter::{
+    ElimWitnessNodeConverter, ElimWitnessNodeConverter_data, ElimWitnessNodeConverter_postConvert,
+};
 use crate::expr::kind::Kind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_algorithm as expr;
+use crate::expr::node_converter::{NodeConverter, NodeConverter_data};
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_node::TypeNode;
+use crate::proof::proof_generator::ProofGenerator;
+use crate::proof::valid_witness_proof_generator::ValidWitnessProofGenerator;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::arith::arith_msum::ArithMSum;
 use crate::theory::inference_id::InferenceId;
+use crate::theory::inference_manager_buffered::InferenceManagerBuffered;
 use crate::theory::kindToTheoryId;
+use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::quantifiers::cegqi::ceg_arith_instantiator::ArithInstantiator;
 use crate::theory::quantifiers::cegqi::ceg_bv_instantiator::{
     BvInstantiator, BvInstantiatorPreprocess,
@@ -77,6 +86,7 @@ use crate::theory::quantifiers::term_util::TermUtil;
 use crate::theory::theory_id::{THEORY_BOOL, THEORY_BV, THEORY_DATATYPES, THEORY_UF, TheoryId};
 use crate::theory::theory_state::TheoryState;
 use crate::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIterator};
+use crate::theory::valuation::Valuation;
 use crate::util::hash::{HashMap, HashSet};
 use crate::util::rational::Rational;
 
@@ -172,6 +182,8 @@ pub struct CegInstantiator {
     //-------------------------------end current state
     /// map from variables to their instantiators
     d_instantiator: RefCell<BTreeMap<Node, Rc<dyn Instantiator>>>,
+    /// A proof generator for witness terms.
+    d_vwpg: Option<Rc<ValidWitnessProofGenerator>>,
 }
 
 impl CegInstantiator {
@@ -185,8 +197,10 @@ impl CegInstantiator {
         qr: &Weak<QuantifiersRegistry>,
         tr: &Weak<TermRegistry>,
     ) -> Self {
-        // eikon: the proof generator for witness terms is left out (see the
-        // header).
+        let mut d_vwpg = None;
+        if env.isTheoryProofProducing() {
+            d_vwpg = Some(Rc::new(ValidWitnessProofGenerator::new(env)));
+        }
         Self {
             base: EnvObj::new(env),
             d_quant: q.clone(),
@@ -214,6 +228,7 @@ impl CegInstantiator {
             d_curr_subs_proc: RefCell::new(BTreeMap::new()),
             d_stack_vars: RefCell::new(Vec::new()),
             d_instantiator: RefCell::new(BTreeMap::new()),
+            d_vwpg,
         }
     }
 
@@ -1173,7 +1188,52 @@ impl CegInstantiator {
             false
         }
     }
+}
 
+/// A class for eliminating witness terms. We require overriding the method of
+/// the base class to ensure that quantified formulas have been run through
+/// theory preprocessing. This ensures that the skolem variables introduced
+/// align exactly with the quantified formula we will assert in the
+/// corresponding QUANTIFIERS_CEGQI_WITNESS lemma.
+struct PreprocessElimWitnessNodeConverter<'a> {
+    base: ElimWitnessNodeConverter_data,
+    /// Reference to a valuation
+    d_val: &'a Valuation,
+}
+
+impl<'a> PreprocessElimWitnessNodeConverter<'a> {
+    fn new(env: &Rc<Env>, val: &'a Valuation) -> Self {
+        Self {
+            base: ElimWitnessNodeConverter_data::new(env),
+            d_val: val,
+        }
+    }
+}
+
+impl NodeConverter for PreprocessElimWitnessNodeConverter<'_> {
+    fn NodeConverter_data(&self) -> &NodeConverter_data {
+        &self.base.nc
+    }
+
+    /// ElimWitnessNodeConverter's override.
+    fn postConvert(&self, n: &Node) -> Node {
+        ElimWitnessNodeConverter_postConvert(self, n)
+    }
+}
+
+impl ElimWitnessNodeConverter for PreprocessElimWitnessNodeConverter<'_> {
+    fn ElimWitnessNodeConverter_data(&self) -> &ElimWitnessNodeConverter_data {
+        &self.base
+    }
+
+    /// Get the normal form for quantified formula q, which must perform
+    /// theory preprocessing.
+    fn getNormalFormFor(&self, q: &Node) -> Node {
+        self.d_val.getPreprocessedTerm(q, None, None)
+    }
+}
+
+impl CegInstantiator {
     /// do add instantiation
     /// This method is called by the above function after we finalize the
     /// variables/substitution and auxiliary lemmas.
@@ -1197,8 +1257,25 @@ impl CegInstantiator {
         }
 
         // construct the final instantiation by eliminating witness terms
-        // eikon: no substitution has a witness term (see the header).
-        let mut svec: Vec<Node> = subs.clone();
+        let isQElim = self.qreg().getQuantAttributes().isQuantElim(&self.d_quant);
+        let mut svec: Vec<Node> = Vec::new();
+        let mut exists: Vec<Node> = Vec::new();
+        for s in subs.iter() {
+            if expr::hasSubtermKind(Kind::WITNESS, s) {
+                if isQElim {
+                    // not allowed to use witness if doing quantifier elimination
+                    return false;
+                }
+                let qs = self.qstate();
+                let ewc = PreprocessElimWitnessNodeConverter::new(&self.env(), qs.getValuation());
+                let sc = ewc.convert(s, None);
+                let wexists = ewc.getAxioms();
+                exists.extend(wexists.iter().cloned());
+                svec.push(sc);
+            } else {
+                svec.push(s.clone());
+            }
+        }
 
         Assert!(!self.d_quant.isNull());
         // check if we need virtual term substitution (if used delta or infinity)
@@ -1221,6 +1298,18 @@ impl CegInstantiator {
             None,
             Some(usedVts),
         ) {
+            // add the existentials, if any witness term was eliminated
+            let pg: Option<Rc<dyn ProofGenerator>> =
+                self.d_vwpg.clone().map(|p| p as Rc<dyn ProofGenerator>);
+            for q in &exists {
+                self.qim().addPendingLemma(
+                    q,
+                    InferenceId::QUANTIFIERS_CEGQI_WITNESS,
+                    Some(LemmaProperty::NONE),
+                    pg.as_ref(),
+                    None,
+                );
+            }
             return true;
         }
         // this should never happen for monotonic selection strategies

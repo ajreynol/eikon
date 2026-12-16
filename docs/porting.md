@@ -166,6 +166,22 @@ developer finds everything else where cvc5 has it. In detail:
   transcendental, `POW`, `IAND`, `PIAND` and `STAR_CONTAINS` kinds, which
   eikon does not have, are left out of the operator elimination, the
   equality solver's function kinds and TheoryArith's checks.
+  In the theory of strings, these options fix what runs: `--seq-array` is
+  `none`, so the array solver (`array_solver`, `array_core_solver`) and
+  its strategy steps and model construction are not ported;
+  `--re-elim` and `--strings-lazy-pp` do not support proofs, so regular
+  expression elimination (`regexp_elim`) and the eager preprocessing of
+  `StringsPreprocess` are not ported; `--re-inter-mode` is `none`, so
+  `RegExpOpr::intersect` and what only it uses, and `RegExpSolver`'s
+  intersection, are not; `--strings-re-derive-conf` and
+  `--strings-re-posc-eager` are off, so the derivative conflicts and the
+  eager unfolding of memberships in concatenations are not;
+  `--strings-eager-len-re` is off, so the eager solver's length bounds from
+  memberships are not; and `--strings-eager-reg`, `--strings-ff`,
+  `--strings-len-norm`, `--strings-infer-sym` and
+  `--strings-rexplain-lemmas` are on, and `--strings-infer-as-lemmas` and
+  `--strings-rec-arith-approx` off, so only their branches are kept. The
+  header of each file in `src/theory/strings/` lists what it leaves out.
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
   `varEntEqElimQuant` off, and eikon has neither option
   ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
@@ -3247,6 +3263,14 @@ and the equality engine already follow (above):
     gets a `Weak` to it from `Rc::new_cyclic`. Such a constructor returns
     `Rc<Self>`, and the class gives itself out with `this()`, as the
     `NodeManager` and the `Context` do.
+  - A member that points to a member of the same owner made after it
+    (TheoryStrings's `d_im(env, ..., d_extTheory, ...)`, while
+    `d_extTheory(env, d_extTheoryCb, d_im)` points back) is made inside
+    the later member's `Rc::new_cyclic`: the later member's constructor
+    takes a function that makes the earlier one from the `Weak` to it
+    (`ExtTheory::new_with`), and the owner keeps both `Rc`s. The order of
+    construction stays cvc5's (decided by Claude, 2026-12-16, to confirm;
+    [src/theory/ext_theory.rs](../src/theory/ext_theory.rs)).
   - A base class's pointer to a member of its derived class
     (`Theory::d_theoryState = &d_state`) is a `Weak` to that member, which
     the derived class holds in an `Rc`.

@@ -31,13 +31,8 @@
 //! nonlinear arithmetic's relevance filter asks for it; so `d_relManager` is
 //! always null here, and `getDifficultyMap` waits for it), the central
 //! equality engine
-//! (`--ee-mode=central`), and the theories whose class is not ported yet
-//! (finishInit, when the logic enables one; mktheorytraits.py,
-//! `NOT_YET_PORTED`, leaves their slot in the table empty, and
-//! `CVC5_FOR_EACH_THEORY` does not list them; `addTheoryRewriter`, eikon
-//! only, registers their rewriters, as cvc5 registers every theory's). User
-//! plugins wait for the
-//! API's `addPlugin`, so Env has none.
+//! (`--ee-mode=central`). User plugins wait for the API's `addPlugin`, so
+//! Env has none.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, VecDeque};
@@ -81,10 +76,6 @@ use crate::theory::quantifiers_engine::QuantifiersEngine;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
-use crate::theory::strings::arith_entail::ArithEntail;
-use crate::theory::strings::sequences_stats::SequencesStatistics;
-use crate::theory::strings::strings_entail::StringsEntail;
-use crate::theory::strings::strings_rewriter::StringsRewriter;
 use crate::theory::theory::{EFFORT_LAST_CALL, EFFORT_STANDARD, Effort, Theory};
 use crate::theory::theory_engine_module::TheoryEngineModule;
 use crate::theory::theory_engine_proof_generator::TheoryEngineProofGenerator;
@@ -95,7 +86,6 @@ use crate::theory::theory_id::{
     THEORY_STRINGS, THEORY_UF, TheoryId,
 };
 use crate::theory::theory_model::TheoryModel;
-use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::theory_traits::TheoryTraits;
 use crate::theory::trust_substitutions::TrustSubstitutionMap;
 use crate::theory::valuation::{EqualityStatus, Valuation};
@@ -110,11 +100,6 @@ use crate::{
 /// IMPORTANT: The order of the theories is important. For example, strings
 ///            depends on arith, quantifiers needs to come as the very last.
 ///            Do not change this order.
-///
-/// eikon: the theories whose class is not yet ported are not listed
-/// (THEORY_STRINGS would come after THEORY_SETS);
-/// their slot in the table is empty. Add a theory here, in this order, when
-/// its class is ported.
 macro_rules! CVC5_FOR_EACH_THEORY {
     ($CVC5_FOR_EACH_THEORY_STATEMENT:ident) => {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_BUILTIN);
@@ -125,6 +110,7 @@ macro_rules! CVC5_FOR_EACH_THEORY {
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_ARRAYS);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_DATATYPES);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_SETS);
+        $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_STRINGS);
         $CVC5_FOR_EACH_THEORY_STATEMENT!(THEORY_QUANTIFIERS);
     };
 }
@@ -342,14 +328,6 @@ impl TheoryEngine {
     pub fn finishInit(self: &Rc<Self>) {
         self.d_modules.borrow_mut().clear();
         self.d_factModules.borrow_mut().clear();
-        // eikon: a theory whose class is not yet ported has an empty slot.
-        let mut theoryId = THEORY_FIRST;
-        while theoryId != THEORY_LAST {
-            if self.isTheoryEnabled(theoryId) && self.theoryOf_id(theoryId).is_none() {
-                Unimplemented!("TheoryEngine::finishInit: {} is not yet ported", theoryId);
-            }
-            theoryId.inc();
-        }
         // NOTE: This seems to be required since
         // theory::TheoryTraits<THEORY>::isParametric cannot be accessed
         // without using the CVC5_FOR_EACH_THEORY_STATEMENT macro. -AJR
@@ -514,38 +492,6 @@ impl TheoryEngine {
         self.d_theoryTable.borrow_mut()[i] = Some(theory.clone());
         self.getRewriter()
             .registerTheoryRewriter(theoryId, theory.getTheoryRewriter());
-    }
-
-    /// eikon: registers the rewriter of a theory whose class is not yet
-    /// ported, made as the theory's constructor makes it. cvc5 makes every
-    /// theory whatever the logic, and with it registers its rewriter, so the
-    /// kinds of a theory the logic does not enable are rewritten all the
-    /// same: a string term in a logic without strings. Until
-    /// the class is ported, its rewriter is registered here in its place
-    /// (TheoryConstructor calls this from the theory's empty slot).
-    pub fn addTheoryRewriter(self: &Rc<Self>, theoryId: TheoryId) {
-        let env = self.base.env();
-        let nm = self.base.nodeManager();
-        let rr = env.getRewriter();
-        let trew: Rc<dyn TheoryRewriter> = if theoryId == THEORY_STRINGS {
-            // as TheoryStrings makes it: --strings-rec-arith-approx is
-            // expert, so it is off, and the arithmetic entailment has no
-            // rewriter.
-            let alphaCard = env.getOptions().borrow().strings().stringsAlphaCard as u32;
-            let ae = Rc::new(ArithEntail::new(&nm, None, Some(false)));
-            let se = Rc::new(StringsEntail::new(Some(&rr), &ae));
-            let statistics = SequencesStatistics::new(&self.base.statisticsRegistry()).d_rewrites;
-            Rc::new(StringsRewriter::new(
-                &nm,
-                &ae,
-                &se,
-                Some(statistics),
-                Some(alphaCard),
-            ))
-        } else {
-            Unhandled!("{}", theoryId)
-        };
-        rr.registerTheoryRewriter(theoryId, Some(trew));
     }
 
     pub fn setPropEngine(&self, propEngine: &Rc<PropEngine>) {
@@ -2653,10 +2599,7 @@ impl TheoryEngine {
     pub fn initializeProofChecker(&self, pc: &ProofChecker) {
         let mut id = THEORY_FIRST;
         while id < THEORY_LAST {
-            // eikon: the slot of a theory not yet ported is empty.
-            if let Some(theory) = self.theoryOf_id(id)
-                && let Some(prc) = theory.getProofChecker()
-            {
+            if let Some(prc) = self.theoryOf_id(id).expect("a theory").getProofChecker() {
                 prc.registerTo(pc);
             }
             id.inc();

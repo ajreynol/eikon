@@ -237,12 +237,26 @@ impl ExtTheory {
         p: &Weak<dyn ExtTheoryCallback>,
         im: &Weak<dyn TheoryInferenceManager>,
     ) -> Rc<Self> {
+        Self::new_with(env, p, |_| im.clone())
+    }
+
+    /// eikon: the constructor above, for an inference manager that its owner
+    /// makes before this object and that points to it (TheoryStrings's
+    /// `d_im`, made with a reference to `d_extTheory`): mkIm makes it from
+    /// the `Weak` to this object and returns the `Weak` to it
+    /// (docs/porting.md, "Mutual references").
+    pub fn new_with(
+        env: &Rc<Env>,
+        p: &Weak<dyn ExtTheoryCallback>,
+        mkIm: impl FnOnce(&Weak<ExtTheory>) -> Weak<dyn TheoryInferenceManager>,
+    ) -> Rc<Self> {
         Rc::new_cyclic(|this: &Weak<ExtTheory>| {
+            let im = mkIm(this);
             let base = EnvObj::new(env);
             Self {
                 d_this: this.clone(),
                 d_parent: p.clone(),
-                d_im: im.clone(),
+                d_im: im,
                 d_ext_func_terms: CDHashMap::new(&base.context()),
                 d_extfExtReducedIdMap: CDHashMap::new(&base.context()),
                 d_ci_inactive: CDHashMap::new(&base.userContext()),

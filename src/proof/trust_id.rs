@@ -78,6 +78,9 @@ pub enum TrustId {
     /// substitution
     QUANTIFIERS_INST_REWRITE,
     STRINGS_PP_STATIC_REWRITE,
+    /// An existential corresponding to a witness term introduced e.g. in
+    /// quantifier instantiation
+    VALID_WITNESS,
     SUBTYPE_ELIMINATION,
     /// A rewrite required for showing a macro theory rewrite
     MACRO_THEORY_REWRITE_RCONS,
@@ -126,6 +129,7 @@ impl TrustId {
         Self::QUANTIFIERS_PREPROCESS,
         Self::QUANTIFIERS_INST_REWRITE,
         Self::STRINGS_PP_STATIC_REWRITE,
+        Self::VALID_WITNESS,
         Self::SUBTYPE_ELIMINATION,
         Self::MACRO_THEORY_REWRITE_RCONS,
         Self::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
@@ -171,6 +175,7 @@ impl TrustId {
             Self::QUANTIFIERS_PREPROCESS => "QUANTIFIERS_PREPROCESS",
             Self::QUANTIFIERS_INST_REWRITE => "QUANTIFIERS_INST_REWRITE",
             Self::STRINGS_PP_STATIC_REWRITE => "STRINGS_PP_STATIC_REWRITE",
+            Self::VALID_WITNESS => "VALID_WITNESS",
             Self::SUBTYPE_ELIMINATION => "SUBTYPE_ELIMINATION",
             Self::MACRO_THEORY_REWRITE_RCONS => "MACRO_THEORY_REWRITE_RCONS",
             Self::MACRO_THEORY_REWRITE_RCONS_SIMPLE => "MACRO_THEORY_REWRITE_RCONS_SIMPLE",

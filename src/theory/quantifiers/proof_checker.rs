@@ -1,11 +1,11 @@
 //! Port of src/theory/quantifiers/proof_checker.{h,cpp}.
-//! EXISTS_STRING_LENGTH awaits its generator.
 
 use std::rc::Rc;
 
 use crate::expr::node_algorithm::{getFreeVariables, hasBoundVar_fvs};
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_rule_checker::{ProofRuleChecker, ProofRuleChecker_data};
+use crate::proof::valid_witness_proof_generator::ValidWitnessProofGenerator;
 use crate::theory::quantifiers::skolemize::Skolemize;
 use crate::util::hash::HashSet;
 use crate::{Kind, Node, NodeManager, ProofRule, SkolemManager};
@@ -34,6 +34,7 @@ impl ProofRuleChecker for QuantifiersProofRuleChecker {
             ProofRule::INSTANTIATE,
             ProofRule::ALPHA_EQUIV,
             ProofRule::QUANT_VAR_REORDERING,
+            ProofRule::EXISTS_STRING_LENGTH,
         ] {
             pc.registerChecker(id, Some(self.clone()));
         }
@@ -136,6 +137,10 @@ impl ProofRuleChecker for QuantifiersProofRuleChecker {
                     return Node::null();
                 }
                 eq.clone()
+            }
+            (ProofRule::EXISTS_STRING_LENGTH, _, [_, _, _]) => {
+                let k = ValidWitnessProofGenerator::mkSkolem(self.nodeManager(), id, args);
+                ValidWitnessProofGenerator::mkAxiom(self.nodeManager(), &k, id, args)
             }
             _ => Node::null(),
         }

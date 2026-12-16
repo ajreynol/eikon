@@ -15,11 +15,6 @@
 # by rust_expr.py. Rust names items by path, so the headers are not
 # included. It also fills theory_traits_template.rs, the same way.
 #
-# A theory whose class eikon has not yet ported (NOT_YET_PORTED) is still
-# listed in TheoryTraits, but TheoryConstructor leaves its slot in the theory
-# engine empty, with cvc5's call in a comment, and registers only its
-# rewriter (TheoryEngine::addTheoryRewriter), as cvc5 registers every
-# theory's; the engine stops with Unimplemented! if the logic enables it.
 ##
 import argparse
 import re
@@ -36,13 +31,6 @@ try:
     import tomllib
 except ImportError:
     import tomli as tomllib
-
-# eikon: the theories whose class is not yet ported. Remove a theory from
-# here when its class is ported.
-NOT_YET_PORTED = {
-    "THEORY_STRINGS"
-}
-
 
 class CodeGenerator:
 
@@ -175,23 +163,12 @@ class CodeGenerator:
         module = theory["base_class_header"][:-len(".h")].replace("/", "::")
         theory_class = f"crate::{module}::{theory['base_class'].split('::')[-1]}"
 
-        if theory_id in NOT_YET_PORTED:
-            self.theory_constructors += f"""
-      {theory_id} => {{
-        // eikon: not yet ported, so its slot stays empty, and only its
-        // rewriter is registered (TheoryEngine::addTheoryRewriter):
-        // engine.addTheory::<{theory_class}>({theory_id});
-        engine.addTheoryRewriter({theory_id});
-        return;
-      }}
-        """
-        else:
-            self.theory_constructors += f"""
-      {theory_id} => {{
-        engine.addTheory::<{theory_class}>({theory_id});
-        return;
-      }}
-        """
+        self.theory_constructors += f"""
+  {theory_id} => {{
+    engine.addTheory::<{theory_class}>({theory_id});
+    return;
+  }}
+    """
 
         theory_stable_infinite = 'true' if 'stable-infinite' in properties else 'false'
         theory_finite = 'true' if 'finite' in properties else 'false'

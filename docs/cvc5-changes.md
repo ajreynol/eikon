@@ -511,6 +511,30 @@ restricted in safe mode. Cannot handle assertion with term of kind
 STORE_ALL in this configuration." eikon's TheoryArrays keeps the reason and
 omits the hint.
 
+The strings solver's model construction warns about lengths beyond
+`--strings-model-max-len` ([theory_strings.cpp:345-357](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L345-L357)),
+an expert option that the safe build refuses:
+
+```
+$ cat oob.smt2
+(set-logic QF_SLIA)
+(set-option :produce-models true)
+(declare-const x String)
+(assert (= (str.len x) 70000))
+(check-sat)
+(get-value ((str.len x)))
+$ cvc5 oob.smt2
+sat
+The model was computed to have strings of length 70000. Based on the current value of option --strings-model-max-len, we only allow strings up to length 65536
+...
+$ cvc5 --strings-model-max-len=100000 oob.smt2
+(error "Fatal error in option parsing: expert option strings-model-max-len cannot be set in safe mode.")
+```
+
+eikon's warning keeps the lengths and omits the option ("The model was
+computed to have strings of length 70000. We only allow strings up to
+length 65536").
+
 ## Kinds that nothing builds
 
 Three kinds are declared and handled in places, but nothing constructs them:
@@ -2598,6 +2622,46 @@ eikon leaves these out of its parser.
   terms (docs/porting.md, "Nodes that left-out code makes"), and leaves
   out the rest.
 
+- In the strings solver:
+  - `InferStep::CHECK_REGISTER_TERMS_NF`
+    ([strategy.h:61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.h#L61)): `Strategy::initializeStrategy`
+    never adds it ([strategy.cpp:113-184](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.cpp#L113-L184)), and
+    `addStrategyStep` is private with no other caller. With it,
+    `TheoryStrings::runInferStep`'s case
+    ([theory_strings.cpp:1306-1308](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L1306-L1308)) and
+    `CoreSolver::checkRegisterTermsNormalForms`
+    ([core_solver.cpp:2610-2625](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.cpp#L2610-L2625)) are never run.
+  - `StringsFmf::StringSumLengthDecisionStrategy::isInitialized`
+    ([strings_fmf.cpp:64-67](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_fmf.cpp#L64-L67)): nothing calls it.
+  - `TheoryStrings::d_zero`, `d_neg_one`, `d_true` and `d_false`
+    ([theory_strings.cpp:105-109](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L105-L109)): set in the
+    constructor, never read; only `d_one` is. `RegExpSolver::d_true`
+    ([regexp_solver.cpp:47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_solver.cpp#L47)) likewise, and
+    `CoreSolver::d_zero`, `d_neg_one`
+    ([core_solver.cpp:54-56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.cpp#L54-L56))
+    and `d_emptyVec`
+    ([core_solver.h:475](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.h#L475)).
+  - The local vectors `argTypes` in the reductions of `str.from_int` and
+    `str.to_int` ([theory_strings_preprocess.cpp:352-353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L352-L353),
+    [theory_strings_preprocess.cpp:457-458](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L457-L458)): filled and
+    never read. The local `negone` of the `str.indexof` reduction
+    ([theory_strings_preprocess.cpp:190](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L190)) repeats the
+    function's `negOne` ([theory_strings_preprocess.cpp:55](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L55)).
+  - `TheoryStrings` always constructs `d_regexp_elim`
+    ([theory_strings.cpp:88-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L88-L91)), whose constructor
+    makes an `EagerProofGenerator` when proofs are on
+    ([regexp_elim.cpp:35-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_elim.cpp#L35-L37)). Its one user is
+    `ppRewrite`, under `--re-elim`, which the safe build refuses ("cannot
+    set option re-elim in safe mode, as this option does not support
+    proofs"). The same holds for the other members that only expert options
+    reach: the array solver (`--seq-array`), `RegExpSolver::checkEqcIntersect`
+    past its first line (`--re-inter-mode`), `checkMembershipsEager`
+    (`--strings-re-posc-eager`) and `deriveRegExp` (`--strings-re-derive-conf`).
+
+  **Suggested change:** delete the step, the methods and the members, and
+  build the modules behind refused options only when their option is set.
+  eikon leaves all of these out.
+
 ## A misspelt argument name in an error message
 
 `Solver::declareDatatype` checks each constructor declaration with
@@ -4190,6 +4254,34 @@ Remove retired variables from `order_heap` in `resizeVars`, or rebuild the
 heap after a pop. eikon reproduces cvc5's order, and it keeps the old
 activities so that its comparisons stay within bounds (docs/porting.md,
 "MiniSat clause storage").
+
+## Comments in the strings solver say something else
+
+- `Strategy::addStrategyStep`'s comment
+  ([strategy.h:110-116](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.h#L110-L116)) names `d_infer_step_effort`,
+  which does not exist; the effort is the second member of each pair in
+  `d_infer_steps`.
+- `StringSumLengthDecisionStrategy`'s comment
+  ([strings_fmf.h:55-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_fmf.h#L55-L61)) says "x_1, ..., x_n" for the
+  variables, where it means x_k, and names `option::stringsFmf()`, where the
+  option is `stringFMF`.
+- `StringsPreprocess`'s class comment
+  ([theory_strings_preprocess.h:32-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.h#L32-L37)) says it is used
+  as a preprocessor with `--no-strings-lazy-pp`, an option the safe build
+  refuses.
+- In the reduction of `str.indexof_re`, the comment
+  ([theory_strings_preprocess.cpp:309-310](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L309-L310)) states
+  `0 <= l < len(s) - skk`, but the formula above it
+  ([theory_strings_preprocess.cpp:300-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L300-L307)) bounds `l`
+  by `l <= len(s) - skk`. In the reduction of `str.replace_re_all`, the
+  comments on the shortest-match formula
+  ([theory_strings_preprocess.cpp:831-832](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L831-L832),
+  [theory_strings_preprocess.cpp:859-860](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L859-L860))
+  say `~in_re(..., y')`, but the formula
+  ([theory_strings_preprocess.cpp:823-830](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L823-L830))
+  uses `y`. As `l > 0` there, the two agree, so only the comment is off.
+
+**Suggested change:** correct the comments.
 
 ## Messages and comments in the CNF stream and theory proxy say something else
 

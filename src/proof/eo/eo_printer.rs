@@ -277,6 +277,7 @@ impl EoPrinter {
             | ProofRule::ARITH_POLY_NORM_REL
             | ProofRule::BV_POLY_NORM
             | ProofRule::BV_POLY_NORM_EQ
+            | ProofRule::EXISTS_STRING_LENGTH
             | ProofRule::ANNOTATE
             | ProofRule::DSL_REWRITE => true,
             ProofRule::BV_BITBLAST_STEP => Self::isHandledBitblastStep(&pargs[0]),

@@ -201,3 +201,42 @@ fn bounded_quantified_formulas_share_their_mark() {
     let r = utils::mkForallInternal(&nm, &bvl, &f);
     assert_eq!(mark, Node::from(&r[2][0][0]));
 }
+
+#[test]
+fn abstract_string_values_carry_their_proof_rule() {
+    use eikon::SortToTerm;
+    use eikon::proof::proof_rule_checker::ProofRuleChecker;
+    use eikon::proof::valid_witness_proof_generator::ValidWitnessProofGenerator;
+    use eikon::theory::quantifiers::proof_checker::QuantifiersProofRuleChecker;
+    let nm = NodeManager::new();
+    let x = NodeManager::mkDummySkolem("x", &nm.stringType(), None);
+    let len = nm.mkConstInt(&Rational::from(100001));
+    let w = utils::mkAbstractStringValueForLength(&x, &len, 2);
+    assert_eq!(w, utils::mkAbstractStringValueForLength(&x, &len, 2));
+    assert_eq!(w.getKind(), Kind::WITNESS);
+    assert!(w.getType(None).isString());
+    // the proof specification is (EXISTS_STRING_LENGTH String len 2)
+    let mut r = ProofRule::UNKNOWN;
+    let mut args = Vec::new();
+    let spec = Node::from(&w[2][0]);
+    assert!(ValidWitnessProofGenerator::getProofSpec(
+        &spec, &mut r, &mut args
+    ));
+    assert_eq!(r, ProofRule::EXISTS_STRING_LENGTH);
+    let tn = nm.mkConst(&SortToTerm::new(&nm.stringType()));
+    assert_eq!(
+        args,
+        vec![tn, len.clone(), nm.mkConstInt(&Rational::from(2))]
+    );
+    // the body is the axiom of the rule, for the witness's variable
+    let k = ValidWitnessProofGenerator::mkSkolem(&nm, r, &args);
+    let ax = ValidWitnessProofGenerator::mkAxiom(&nm, &k, r, &args);
+    assert_eq!(ax, nm.mkNode(Kind::STRING_LENGTH, (&k,)).eqNode(&len));
+    assert_eq!(Node::from(&w[1]), ax.substitute(&k, &w[0][0], None));
+    // which the quantifiers checker concludes
+    let pc = QuantifiersProofRuleChecker::new(&nm);
+    assert_eq!(pc.checkInternal(r, &[], &args), ax);
+    // a negative length has no axiom
+    let neg = nm.mkConstInt(&Rational::from(-1));
+    assert!(utils::mkAbstractStringValueForLength(&x, &neg, 3).isNull());
+}

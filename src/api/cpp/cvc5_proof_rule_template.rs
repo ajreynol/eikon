@@ -114,6 +114,7 @@ impl ProofRule {
             Self::INSTANTIATE => "INSTANTIATE",
             Self::ALPHA_EQUIV => "ALPHA_EQUIV",
             Self::QUANT_VAR_REORDERING => "QUANT_VAR_REORDERING",
+            Self::EXISTS_STRING_LENGTH => "EXISTS_STRING_LENGTH",
             Self::SETS_SINGLETON_INJ => "SETS_SINGLETON_INJ",
             Self::SETS_EXT => "SETS_EXT",
             Self::SETS_CHOOSE_MEMBER => "SETS_CHOOSE_MEMBER",

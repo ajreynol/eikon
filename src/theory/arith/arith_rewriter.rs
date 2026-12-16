@@ -130,7 +130,7 @@ impl TheoryRewriter for ArithRewriter {
                 if tgt.isNull() || !tgt[0].getType(None).isInteger() {
                     return Node::null();
                 }
-                let nexp = ae.rewriteLengthIntro(&tgt);
+                let nexp = ae.rewriteLengthIntro(&tgt, None);
                 return ae.rewritePredViaEntailment(&nexp, Some(true));
             }
             ProofRewriteRule::ARITH_STRING_PRED_ENTAIL

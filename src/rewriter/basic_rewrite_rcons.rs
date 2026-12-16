@@ -1460,22 +1460,27 @@ impl BasicRewriteRCons {
     /// Ni is (not Li) normalized to a bound or disequality on x. If k = 1, Q is
     /// Q0 and F is L1. With g := (= x t), I := F{x->t}, and
     ///
+    /// ```text
     ///   C  := (and (not g) g)        D1 := (or (not g) F)    D2 := (or g F)
     ///   Q1 := (forall ((x T)) D1)    Q2 := (forall ((x T)) D2)
     ///   Q' := (forall ((x T)) (and D1 D2))
     ///   A  := (and Q1 Q2)            A' := (and false Q2)
+    /// ```
     ///
     /// the proof of (= Q false) is
     ///
+    /// ```text
     ///     P1        P2        P3         P4
     ///  --------  --------  --------  ------------
     ///  (= Q Q')  (= Q' A)  (= A A')  (= A' false)
     ///  -------------------------------------------- TRANS
     ///                  (= Q false)
+    /// ```
     ///
     /// which, if k > 1, is combined with P_norm via TRANS to conclude eq. The
     /// subproofs are
     ///
+    /// ```text
     ///  P1:
     ///  ----------- RCONS  ------- REFL
     ///  (= C false)        (= F F)
@@ -1500,10 +1505,12 @@ impl BasicRewriteRCons {
     ///                (= Q1 false)                     (= Q2 Q2)
     ///  -------------------------------------------------------- NARY_CONG
     ///                          (= A A')
+    /// ```
     ///
     /// where P_false is a single RCONS step if k = 1. Otherwise I is (=> N false)
     /// with N := (and N1{x->t} ... Nk{x->t}), and P_false is
     ///
+    /// ```text
     ///   P_N1 ... P_Nk
     ///  --------------- AND_INTRO
     ///         N
@@ -1513,6 +1520,7 @@ impl BasicRewriteRCons {
     ///                (= I IMP)                           (= IMP false)
     ///  ----------------------------------------------------------------- TRANS
     ///                             (= I false)
+    /// ```
     ///
     /// where IMP := (=> true false), and each P_Ni proves Ni{x->t} from RCONS
     /// steps on the ite structure of t, combined via proveTransIneq and
@@ -1524,15 +1532,18 @@ impl BasicRewriteRCons {
     /// disjunction of the remaining literals of G. With H := (forall ((x T)) G),
     /// the proof of (= H K) is
     ///
+    /// ```text
     ///     M1        M2         M3         M4
     ///  --------  ---------  ---------  --------
     ///  (= H H1)  (= H1 EK)  (= EK FK)  (= FK K)
     ///  ---------------------------------------- TRANS
     ///                  (= H K)
+    /// ```
     ///
     /// where H1 := (forall ((x T)) (or E K)), HE := (forall ((x T)) E),
     /// EK := (or HE K), FK := (or false K), and
     ///
+    /// ```text
     ///  M1: -------------- ACI_NORM     M3:   P_base
     ///      (= G (or E K))                 ------------  ------- REFL
     ///      -------------- CONG            (= HE false)  (= K K)
@@ -1541,6 +1552,7 @@ impl BasicRewriteRCons {
     ///
     ///  M2: --------- QUANT_MINISCOPE_OR  M4: -------- RCONS
     ///      (= H1 EK)                         (= FK K)
+    /// ```
     ///
     /// Here P_base is the proof of (= HE false) given by the single variable
     /// case. The variables Y are free in HE, hence that proof must not introduce
@@ -1550,12 +1562,14 @@ impl BasicRewriteRCons {
     /// existing proof. Finally, with HY := (forall Y H) and H' the result of
     /// merging the quantifier prefixes of HY, eq is concluded by
     ///
+    /// ```text
     ///                                 --------- QUANT_MERGE_PRENEX
     ///                                 (= HY H')       (= H K)
     ///  -------- QUANT_VAR_REORDERING  --------- SYMM  --------- CONG
     ///  (= L H')                       (= H' HY)       (= HY R)
     ///  -------------------------------------------------------- TRANS
     ///                          (= L R)
+    /// ```
     ///
     /// where the QUANT_VAR_REORDERING step is omitted if L is H'.
     ///

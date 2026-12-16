@@ -225,7 +225,7 @@ fn proof_updater_tracks_scope_and_skips_children_on_request() {
             _id: ProofRule,
             _children: &[Node],
             _args: &[Node],
-            cdp: &CDProof,
+            cdp: &Rc<CDProof>,
             _continueUpdate: &mut bool,
         ) -> bool {
             cdp.addStep(
@@ -393,7 +393,7 @@ fn proof_updater_post_replacement_keeps_its_same_conclusion_child() {
             _id: ProofRule,
             _children: &[Node],
             _args: &[Node],
-            cdp: &CDProof,
+            cdp: &Rc<CDProof>,
         ) -> bool {
             cdp.addProof(&self.0.take().unwrap(), CDPOverwrite::ASSUME_ONLY, false)
         }

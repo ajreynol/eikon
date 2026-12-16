@@ -3660,7 +3660,7 @@ impl SequencesRewriter {
         let nm = self.nodeManager();
         let mut len = self
             .d_arithEntail
-            .rewriteLengthIntro(&nm.mkNode(Kind::STRING_LENGTH, n));
+            .rewriteLengthIntro(&nm.mkNode(Kind::STRING_LENGTH, n), None);
         len = self.d_arithEntail.rewriteArith(&mut len.clone());
         let res = self.canonicalStrForSymbolicLength(&len, &n.getType(None));
         if res.isNull() { Node::from(n) } else { res }

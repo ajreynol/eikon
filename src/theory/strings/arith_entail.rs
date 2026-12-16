@@ -1,8 +1,7 @@
 //! Port of src/theory/strings/arith_entail.{h,cpp}.
 //!
-//! Integer arithmetic entailment for string/sequence terms. The optional
-//! conversion-proof generator of rewriteLengthIntro waits for proof support;
-//! its term transformation is ported. Tracing is omitted in the safe build.
+//! Integer arithmetic entailment for string/sequence terms. Tracing is
+//! omitted in the safe build.
 
 use super::theory_strings_utils::utils;
 use super::word::Word;
@@ -10,6 +9,8 @@ use crate::expr::aci_norm::getACINormalForm;
 use crate::expr::metakind::metakind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_manager::NodeManager;
+use crate::proof::conv_proof_generator::TConvProofGenerator;
+use crate::proof::trust_id::TrustId;
 use crate::theory::ArithMSum;
 use crate::theory::arith::arith_poly_norm::PolyNorm;
 use crate::theory::arith::arith_subs::ArithSubs;
@@ -117,7 +118,7 @@ impl ArithEntail {
         if let Some(rr) = Rewriter::upgrade(&self.d_rr) {
             return rr.rewrite(a);
         }
-        *a = self.rewriteLengthIntro(a);
+        *a = self.rewriteLengthIntro(a, None);
         PolyNorm::getPolyNorm(a)
     }
 
@@ -150,7 +151,7 @@ impl ArithEntail {
         }
     }
 
-    pub fn rewriteLengthIntro(&self, n: &Node) -> Node {
+    pub fn rewriteLengthIntro(&self, n: &Node, pg: Option<&TConvProofGenerator>) -> Node {
         let nm = n.getNodeManager();
         let mut visited: HashMap<TNode, Node> = HashMap::default();
         let mut visit = vec![TNode::from(n)];
@@ -187,10 +188,25 @@ impl ArithEntail {
                     && (ret[0].getKind() == Kind::STRING_CONCAT || ret[0].isConst())
                 {
                     let mut arg = Node::from(&ret[0]);
+                    // First ensure ACI norm, which ensures that we fully flatten
+                    // e.g. (len (str.++ (str.++ a b) c)) ---> (len (str.++ a b c)) --->
+                    // (+ (len a) (len b) (len c)) below.
                     if arg.getKind() == Kind::STRING_CONCAT {
                         arg = getACINormalForm(&arg);
                         if arg != ret[0] {
-                            ret = nm.mkNode(k, &arg);
+                            let ret2 = nm.mkNode(k, &arg);
+                            if let Some(pg) = pg {
+                                pg.addRewriteStep(
+                                    &ret,
+                                    &ret2,
+                                    None,
+                                    Some(false),
+                                    Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                                    None,
+                                    None,
+                                );
+                            }
+                            ret = ret2;
                         }
                     }
                     let mut cc = Vec::new();
@@ -209,6 +225,17 @@ impl ArithEntail {
                     } else {
                         nm.mkNode(Kind::ADD, &sum)
                     };
+                    if let Some(pg) = pg {
+                        pg.addRewriteStep(
+                            &ret,
+                            &rret,
+                            None,
+                            Some(false),
+                            Some(TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE),
+                            None,
+                            None,
+                        );
+                    }
                     // Keep the intermediate flattened length alive until the
                     // source's final assignment, including without proofs.
                     drop(ret);

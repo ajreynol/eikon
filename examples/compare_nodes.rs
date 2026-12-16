@@ -2427,7 +2427,7 @@ fn main() {
                 action => {
                     let n = match action {
                         "arith" => ae.rewriteArith(&mut a.clone()),
-                        "length" => ae.rewriteLengthIntro(a),
+                        "length" => ae.rewriteLengthIntro(a, None),
                         "geq" => ae.normalizeGeq(a),
                         "bound" => ae.getConstantBound(a, flag(f[4])),
                         "lengthbound" => ae.getConstantBoundLength(a, flag(f[4])),

@@ -36,10 +36,12 @@ impl BVEagerAtomProofGenerator {
 impl ProofGenerator for BVEagerAtomProofGenerator {
     /// Proves (BITVECTOR_EAGER_ATOM F) from F via:
     ///
+    /// ```text
     ///     ---------------------------- BV_EAGER_ATOM
     ///     (BITVECTOR_EAGER_ATOM F) = F
     ///     ---------------------------- SYMM
     ///     F = (BITVECTOR_EAGER_ATOM F)
+    /// ```
     fn getProofFor(&self, fact: &Node) -> Option<Pf> {
         Assert!(
             fact.getKind() == Kind::EQUAL

@@ -5,8 +5,7 @@
 //! eikon: cvc5's namespace `strings::utils` is the module `utils` here,
 //! which `crate::theory::strings` re-exports.
 //!
-//! Not yet ported: `mkAbstractStringValueForLength`, which waits for proof
-//! generators. Left out, as nothing in cvc5 calls them, or nothing in the safe
+//! Left out, as nothing in cvc5 calls them, or nothing in the safe
 //! build (docs/cvc5-changes.md, "Code that nothing reaches"):
 //! `mkPrefixExceptLen`, `mkSubstrChain`, `isSimpleRegExp`, the `SEQ_NTH` case
 //! of `eagerReduce`, and `printConcat` and `printConcatTrace`, which only trace.
@@ -18,9 +17,11 @@ pub mod utils {
     use crate::expr::node::{Node, TNode};
     use crate::expr::node_manager::NodeManager;
     use crate::expr::sequence::Sequence;
+    use crate::expr::sort_to_term::SortToTerm;
     use crate::expr::type_node::TypeNode;
     use crate::include::cvc5::cvc5_proof_rule::ProofRule;
     use crate::include::cvc5::cvc5_skolem_id::SkolemId;
+    use crate::proof::valid_witness_proof_generator::ValidWitnessProofGenerator;
     use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
     use crate::theory::strings::regexp_entail::RegExpEntail;
     use crate::theory::strings::skolem_cache::{SkolemCache, StringSkolemId};
@@ -436,6 +437,20 @@ pub mod utils {
     /// to the quantified formula.
     pub fn mkForallInternal(nm: &NodeManager, bvl: &Node, body: &Node) -> Node {
         BoundedIntegers::mkBoundedForall(nm, bvl, body)
+    }
+
+    /// Make abstract value for string-like term n whose length is given by
+    /// len. This is used for constructing models for strings whose lengths
+    /// are too large to represent in memory.
+    pub fn mkAbstractStringValueForLength(n: &Node, len: &Node, id: usize) -> Node {
+        let nm = n.getNodeManager();
+        let tn = nm.mkConst(&SortToTerm::new(&n.getType(None)));
+        let idn = nm.mkConstInt(&Rational::from(id as u64));
+        ValidWitnessProofGenerator::mkWitness(
+            &nm,
+            ProofRule::EXISTS_STRING_LENGTH,
+            &[tn, len.clone(), idn],
+        )
     }
 
     /// Make the formula (and (>= t 0) (< t alphaCard)).
