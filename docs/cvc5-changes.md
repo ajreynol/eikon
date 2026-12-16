@@ -2585,7 +2585,10 @@ eikon leaves these out of its parser.
   ([sygus_extension.cpp:1899-1917](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1899-L1917))
   have no caller, `d_anchor_to_active_guard` is written
   ([sygus_extension.cpp:1388](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1388)) and
-  never read, and `d_zero` is made
+  never read, as is `SygusSizeDecisionStrategy::d_anchors`
+  ([sygus_extension.h:561](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.h#L561),
+  written at [sygus_extension.cpp:1420](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1420)),
+  and `d_zero` is made
   ([sygus_extension.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L56)) and
   never read. Suggested change: delete them (or, for symbolic
   constructors, set `d_enum_to_using_sym_cons` where the enumerator is

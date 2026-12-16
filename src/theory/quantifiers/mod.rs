@@ -40,6 +40,7 @@ pub mod quantifiers_statistics;
 pub mod relevant_domain;
 pub mod skolemize;
 pub mod sygus;
+pub mod sygus_inst;
 pub mod term_database;
 pub mod term_enumeration;
 pub mod term_pools;

@@ -14,9 +14,8 @@
 //! strategy is always made.
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
-//! for them: the synthesis engine (`d_synth_e`), SyGuS instantiation
-//! (`d_sygus_inst`) and model-based instantiation (`d_mbqi`). Their members
-//! are added with them.
+//! for them: the synthesis engine (`d_synth_e`) and model-based
+//! instantiation (`d_mbqi`). Their members are added with them.
 
 use std::rc::{Rc, Weak};
 
@@ -39,6 +38,7 @@ use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInfere
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
 use crate::theory::quantifiers::relevant_domain::RelevantDomain;
+use crate::theory::quantifiers::sygus_inst::SygusInst;
 use crate::theory::quantifiers::term_registry::TermRegistry;
 
 /// This class is responsible for constructing the vector of modules to be
@@ -68,6 +68,8 @@ pub struct QuantifiersModules {
     d_i_cbqi: Option<Rc<InstStrategyCegqi>>,
     /// quantifiers splitting
     d_qsplit: Option<Rc<QuantDSplit>>,
+    /// SyGuS instantiation engine
+    d_sygus_inst: Option<Rc<SygusInst>>,
 }
 
 impl QuantifiersModules {
@@ -83,6 +85,7 @@ impl QuantifiersModules {
             d_ipool: None,
             d_i_cbqi: None,
             d_qsplit: None,
+            d_sygus_inst: None,
         }
     }
 
@@ -172,7 +175,10 @@ impl QuantifiersModules {
         modules.push(Rc::downgrade(&m));
         self.d_ipool = Some(ipool);
         if options.quantifiers().sygusInst {
-            Unimplemented!("QuantifiersModules: SyGuS instantiation is not yet ported");
+            let sygus_inst = SygusInst::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = sygus_inst.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_sygus_inst = Some(sygus_inst);
         }
         if options.quantifiers().mbqi {
             Unimplemented!("QuantifiersModules: model-based instantiation is not yet ported");

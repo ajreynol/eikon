@@ -840,6 +840,23 @@ one found that does is recorded here:
   the order of a hash set, and `checkFullEffort` makes its splits of shared
   terms in the order of a hash map, so the checks, and the lemmas, can come
   in another order than cvc5's. Found by reading.
+- SyGuS: `SygusGrammarCons::mkEmptyGrammar` makes a non-terminal for each
+  type of a default grammar in the order of a hash set of types
+  ([sygus_grammar_cons.cpp:189-211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_cons.cpp#L189-L211)),
+  which orders the variables made for them and the datatypes of the
+  grammar; `SygusInst::registerQuantifier` adds the ground subterms of a
+  quantified formula to its grammars as constants in the order of a hash
+  set
+  ([sygus_inst.cpp:412-434](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_inst.cpp#L412-L434)),
+  which orders the constructors and so the terms enumerated;
+  `SygusInst::check` instantiates the active formulas in the order of a
+  hash set
+  ([sygus_inst.cpp:312](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_inst.cpp#L312));
+  and `SygusExtension::assertTesterInternal`, when a term passes the size
+  that fairness allows, explains the conflict by the testers of the active
+  terms in the order of a `CDHashSet`
+  ([sygus_extension.cpp:293-310](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L293-L310)).
+  Each can change the instances found, and so the search. Found by reading.
 
 **Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
 cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
@@ -2096,6 +2113,17 @@ instantiation_list`, `toStream` of its lists in `printer/printer`,
 `printInstantiations` and the methods that ask the quantifiers engine),
 the four regressions that dump or print instantiations give cvc5's
 output; with proofs checked, two of them differ as expected (above).
+With SyGuS instantiation (2026-12-16: the SyGuS term database and its
+helpers in `theory/quantifiers/sygus`, `theory/quantifiers/
+fun_def_evaluator`, `expr/free_var_cache`, `theory/datatypes/
+sygus_simple_sym` and `sygus_extension`, `SygusGrammarCons` and
+`theory/quantifiers/sygus_inst`), which SetDefaults turns on for
+quantified nonlinear integer arithmetic, all 38 quantified `NIA`, `NIRA`
+and `UFNIA` regressions of regress0 and regress1 run, with proofs checked:
+37 give cvc5's answers, and on regress1/quantifiers/dd_verisec-dt-sygus
+eikon answers `unsat` (pathos accepts the proof) where cvc5 runs out of
+time. The three regressions written for `--sygus-inst` set no logic, so
+they stop at strings.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
