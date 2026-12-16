@@ -723,6 +723,16 @@ how the comparisons treat them:
   proofs; eikon is spared sending them to pathos, which stopped it on
   regress1/quantifiers/ufdt-solve-model-built.smt2 with `--mbqi` where
   cvc5 answers `unknown`.
+- With `--produce-difficulty` or `--dump-difficulty`, the difficulty
+  manager walks each lemma as a DAG, counting the times cvc5's walk of it
+  as a tree meets each literal, where cvc5's walk takes time and memory
+  exponential in the sharing of the lemma ("The difficulty manager walks a
+  lemma as a tree"). The difficulties are cvc5's, unless the reason of an
+  atom changes between two of cvc5's meetings of it in one lemma, which no
+  comparison has shown. On a bit-blasted `bvurem` of 7 bits cvc5 runs out
+  of memory where eikon answers; regress0/aufbv/bug509.smtv1.smt2 with
+  `--dump-difficulty`, not one of its options, shows it (eikon: 0.12 s and
+  37 MB).
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard

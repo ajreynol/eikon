@@ -2071,6 +2071,17 @@ suggested change in `SetDefaults::disableChecking`
   out.
   [Locals](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1821-L1824)
 
+- `TheoryEngine::getRelevantAssertions` is never called, in `src/` or
+  `test/`: `checkTheoryAssertionsWithModel`, the one user of relevant
+  assertions, asks the relevance manager directly. eikon leaves it out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.h#L414-L426) · [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1438-L1448) · [The direct call](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L2252-L2256)
+
+- In the difficulty manager, `d_val` is set by the constructor, from its
+  parameter `val`, and never read, and `getCurrentDifficulty` is never
+  called, in `src/` or `test/`. eikon leaves out the member, the
+  parameter and the method.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L52-L55) · [Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L89-L90) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L27-L37)
+
 - `PreprocessingPassContext::printSubstitution` is declared and never
   defined or called. eikon leaves it out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_context.h#L124-L125)
@@ -4575,6 +4586,77 @@ Describe the `CHAIN_M_RESOLUTION` steps, and drop the note on
 overwriting, or say why the policy does not matter. eikon passes `NEVER`
 explicitly and says why (src/prop/minisat/sat_proof_manager.rs,
 `endResChain_node`).
+
+## The difficulty manager walks a lemma as a tree
+
+With `--produce-difficulty` (or `--dump-difficulty`), every lemma goes to
+`DifficultyManager::notifyLemma`, which puts the literals of the lemma in a
+vector and, for each element that is a Boolean connective, appends its
+children, without remembering which formulas it has already expanded. It
+walks the lemma as a tree: a subformula that the lemma shares is expanded
+again for each path to it, and each leaf on each path asks the relevance
+manager for its reason and increments a difficulty. Safe mode bit-blasts
+into the main SAT solver (`--bv-solver=bitblast-internal`), with lemmas
+that share their circuits, and the circuit of `bvurem` reuses each
+remainder in the next step, so the number of paths grows exponentially with
+the width. With the safe build:
+
+```smt2
+(set-logic QF_BV)
+(declare-const x (_ BitVec 6))
+(declare-const y (_ BitVec 6))
+(assert (= (bvurem x y) (_ bv1 6)))
+(check-sat)
+```
+
+prints `sat` in 0.02 s with 15 MB without options, in 0.08 s with 71 MB
+with `--produce-difficulty` at 5 bits, and in 2.7 s with 2.2 GB at 6 bits.
+At 7 bits it passes 5 GB within 7 s (we stopped it there).
+regress0/aufbv/bug509.smtv1.smt2 with `--produce-difficulty` passes 5 GB in
+11 s, and answers `sat` in 0.04 s with 19 MB without it.
+[Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L112-L131)
+
+**Suggested change**
+
+Expand each subformula once. To keep the difficulties that cvc5 reports
+now, count the paths to each subformula (in topological order, from the
+number of times the lemma's top-level literals occur) and increment the
+reason of each literal by its count. That is what eikon does: it meets the
+literals in the order in which cvc5's walk first meets them, and its
+difficulties are cvc5's unless the reason of an atom changes between two of
+cvc5's meetings of it (when justifying an input for another literal visits
+the atom under the other polarity and records that input as its reason);
+the comparisons have shown no difference. If counting a literal once per
+lemma is good enough, a set of visited formulas is simpler, but changes
+the difficulties where a lemma repeats a literal. eikon:
+`DifficultyManager::notifyLemma` in src/theory/difficulty_manager.rs, and
+docs/porting.md, "What must match".
+
+## Comments in the difficulty manager say something else
+
+- In `DifficultyManager::notifyLemma`, the comment says that for a lemma
+  `(or a_1 ... a_n)`, the difficulty of an assertion is incremented "if a_i
+  is a literal that is not true in the valuation". The loop below it does
+  not look at the value of `a_i`: it increments the difficulty of the
+  assertion that explains why the atom of each literal is relevant, true or
+  false.
+  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L96-L97) · [Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L112-L131)
+- The documentation of `notifyLemma` says that it increments difficulties
+  "if the difficulty mode is LEMMA_LITERAL". It does so in the default
+  mode, `LEMMA_LITERAL_ALL`, too, for every lemma; `LEMMA_LITERAL` is the
+  mode that counts only the lemmas of a full effort check.
+  [Documentation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L56-L71) · [Modes](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L78-L93)
+- The file comment of difficulty_manager.h says "Relevance manager.", and
+  `TheoryEngine::getDifficultyMap` points to "theory/difficuly_manager.h".
+  [File comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L10) · [Pointer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.h#L432)
+
+**Suggested change**
+
+Say that every literal with a reason counts, or check the literal's value
+if only those that are not true were meant to (which would change the
+difficulties that cvc5 reports); name both lemma modes; correct the file
+comment and the file name. eikon ports the loop as it is, and keeps the
+comments of `notifyLemma` as cvc5 has them (src/theory/difficulty_manager.rs).
 
 ## The context manager notifies a push as a pop, and a pop as a push
 

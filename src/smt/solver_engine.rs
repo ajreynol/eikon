@@ -51,9 +51,8 @@
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead:
 //! printing a proof in the formats other than CPC (the printers of
-//! src/smt/proof_manager.rs); the theory engine's difficulty map; the SyGuS,
-//! find-synth, abduction and interpolation solvers; and the difficulty map.
-//! `addPlugin` waits for the plugins of `Env`.
+//! src/smt/proof_manager.rs); and the SyGuS, find-synth, abduction and
+//! interpolation solvers. `addPlugin` waits for the plugins of `Env`.
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
@@ -2259,7 +2258,7 @@ impl SolverEngine {
     /// Get difficulty map, which populates dmap, mapping input assertions
     /// to a value that estimates their difficulty for solving the current
     /// problem.
-    pub fn getDifficultyMap(&self, _dmap: &mut BTreeMap<Node, Node>) {
+    pub fn getDifficultyMap(&self, dmap: &mut BTreeMap<Node, Node>) {
         // ensure this solver engine has been initialized
         self.finishInit();
         if !self.d_env.getOptions().borrow().smt().produceDifficulty {
@@ -2268,12 +2267,14 @@ impl SolverEngine {
             ));
         }
         // the prop engine has the proof of false
-        // get difficulty map from theory engine first, which is not yet
-        // ported; then the proof manager translates it in terms of the input
-        // (PfManager::translateDifficultyMap)
-        Unimplemented!(
-            "SolverEngine::getDifficultyMap: the theory engine's difficulty map is not yet ported"
-        )
+        Assert!(self.d_pfManager.borrow().is_some());
+        // get difficulty map from theory engine first
+        let te = self.d_smtSolver.getTheoryEngine();
+        // do not include lemmas
+        te.getDifficultyMap(dmap, Some(false));
+        // then ask proof manager to translate dmap in terms of the input
+        self.pfManager()
+            .translateDifficultyMap(dmap, &self.d_smtSolver.getAssertions());
     }
 
     /// Push a user-level context.

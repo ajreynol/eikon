@@ -26,16 +26,20 @@
 //! `getTheoryString`, which only tracing reads (docs/porting.md, "Not
 //! built").
 //!
+//! The relevance manager is made only for `--produce-difficulty`, as
+//! `--relevance-filter` is expert and off (src/theory/relevance_manager.rs).
+//! `isRelevant`, which only the nonlinear extension asks, under `--nl-rlv`
+//! (expert, `none`), is left out with the relevance manager's. Left out as
+//! nothing reaches it (docs/cvc5-changes.md, "Code that nothing reaches"):
+//! `getRelevantAssertions`, which nothing calls.
+//!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! relevance manager (finishInit, when `--produce-difficulty` or the
-//! nonlinear arithmetic's relevance filter asks for it; so `d_relManager` is
-//! always null here, and `getDifficultyMap` waits for it), the central
-//! equality engine
+//! central equality engine
 //! (`--ee-mode=central`). User plugins wait for the API's `addPlugin`, so
 //! Env has none.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::rc::{Rc, Weak};
 
@@ -73,6 +77,7 @@ use crate::theory::lemma_property::LemmaProperty;
 use crate::theory::output_channel::{OutputChannel, OutputChannel_data};
 use crate::theory::quantifiers::term_util::TermUtil;
 use crate::theory::quantifiers_engine::QuantifiersEngine;
+use crate::theory::relevance_manager::RelevanceManager;
 use crate::theory::rewriter::Rewriter;
 use crate::theory::shared_solver::SharedSolver;
 use crate::theory::skolem_lemma::SkolemLemma;
@@ -202,6 +207,8 @@ pub struct TheoryEngine {
     d_quantEngine: RefCell<Option<Weak<QuantifiersEngine>>>,
     /// The decision manager
     d_decManager: Rc<DecisionManager>,
+    /// The relevance manager
+    d_relManager: RefCell<Option<Rc<RelevanceManager>>>,
 
     /// Output channels for individual theories.
     d_theoryOut: RefCell<Vec<Option<Rc<dyn OutputChannel>>>>,
@@ -352,12 +359,15 @@ impl TheoryEngine {
             Rc::new(CombinationCareGraph::new(&env, self, &paraTheories));
         *self.d_tc.borrow_mut() = Some(tc);
         // create the relevance filter if any option requires it
-        {
-            let opts = self.base.options();
-            let opts = opts.borrow();
-            if opts.theory().relevanceFilter || opts.smt().produceDifficulty {
-                Unimplemented!("TheoryEngine::finishInit: the relevance manager is not yet ported");
-            }
+        //
+        // eikon: --relevance-filter is expert and off, and nothing sets it,
+        // so only --produce-difficulty does (src/theory/relevance_manager.rs).
+        let produceDifficulty = self.base.options().borrow().smt().produceDifficulty;
+        if produceDifficulty {
+            let relManager = RelevanceManager::new(&env, self);
+            *self.d_relManager.borrow_mut() = Some(relManager.clone());
+            let tem: Rc<dyn TheoryEngineModule> = relManager;
+            self.addModule(&tem);
         }
 
         // initialize the quantifiers engine
@@ -451,6 +461,7 @@ impl TheoryEngine {
             d_sharedSolver: RefCell::new(None),
             d_quantEngine: RefCell::new(None),
             d_decManager: Rc::new(DecisionManager::new(&userContext)),
+            d_relManager: RefCell::new(None),
             d_theoryOut: RefCell::new(vec![None; THEORY_LAST.0 as usize]),
             d_inConflict: CDO::new(&context, Some(&false)),
             d_modelUnsound: CDO::new(&context, Some(&false)),
@@ -1053,15 +1064,6 @@ impl TheoryEngine {
         false
     }
 
-    /// Is the literal lit (possibly) critical for satisfying the input
-    /// formula in the current context? This call is applicable only during
-    /// collectModelInfo or during LAST_CALL effort.
-    pub fn isRelevant(&self, _lit: &Node) -> bool {
-        // eikon: d_relManager is null (above).
-        // otherwise must assume its relevant
-        true
-    }
-
     /// is legal elimination
     ///
     /// Returns true if x -> val is a legal elimination of variable x. This is
@@ -1246,7 +1248,10 @@ impl TheoryEngine {
             }
             theoryId.inc();
         }
-        // eikon: d_relManager is null (above).
+        let relManager = self.d_relManager.borrow().clone();
+        if let Some(relManager) = relManager {
+            relManager.notifyPreprocessedAssertions(assertions, true);
+        }
     }
 
     /// Marks a theory propagation from a theory to a theory where a
@@ -1622,6 +1627,20 @@ impl TheoryEngine {
         self.sharedSolver().getEqualityStatus(a, b)
     }
 
+    /// Get difficulty map, which populates dmap, mapping preprocessed
+    /// assertions to a value that estimates their difficulty for solving the
+    /// current problem.
+    ///
+    /// For details, see theory/difficuly_manager.h.
+    pub fn getDifficultyMap(&self, dmap: &mut BTreeMap<Node, Node>, includeLemmas: Option<bool>) {
+        let includeLemmas = includeLemmas.unwrap_or(false);
+        let relManager = self.d_relManager.borrow().clone();
+        Assert!(relManager.is_some());
+        relManager
+            .expect("the relevance manager, made for --produce-difficulty")
+            .getDifficultyMap(dmap, includeLemmas);
+    }
+
     /// Get incomplete id, valid when isModelUnsound is true.
     pub fn getModelUnsoundId(&self) -> IncompleteId {
         *self.d_modelUnsoundId.get()
@@ -1648,26 +1667,6 @@ impl TheoryEngine {
         self.theoryOf_id(tid)
             .expect("a theory")
             .getCandidateModelValue(var)
-    }
-
-    /// Get relevant assertions. This returns a set of assertions that are
-    /// currently asserted to this TheoryEngine that propositionally entail
-    /// the (preprocessed) input formula and all theory lemmas that have been
-    /// marked NEEDS_JUSTIFY. For more details on this, see
-    /// relevance_manager.h.
-    ///
-    /// This method updates success to false if the set of relevant
-    /// assertions is not available. This may occur if we are not in SAT
-    /// mode, if the relevance manager is disabled (see
-    /// option::relevanceFilter) or if the relevance manager failed to
-    /// compute relevant assertions due to an internal error.
-    pub fn getRelevantAssertions(&self, success: &mut bool) -> HashSet<TNode> {
-        // if there is no relevance manager, we fail
-        //
-        // eikon: d_relManager is null (above).
-        *success = false;
-        // return empty set
-        HashSet::default()
     }
 
     /// Returns an explanation of the node propagated to the SAT solver.
@@ -2424,10 +2423,12 @@ impl TheoryEngine {
         let mut serror = String::new();
         // If possible, get the list of relevant assertions. Those that are
         // not relevant will be skipped.
-        //
-        // eikon: d_relManager is null (above), so there are none.
-        let relevantAssertions: HashSet<TNode> = HashSet::default();
-        let hasRelevantAssertions = false;
+        let mut relevantAssertions: HashSet<TNode> = HashSet::default();
+        let mut hasRelevantAssertions = false;
+        let relManager = self.d_relManager.borrow().clone();
+        if let Some(relManager) = relManager {
+            relevantAssertions = relManager.getRelevantAssertions(&mut hasRelevantAssertions);
+        }
         let mut theoryId = THEORY_FIRST;
         while theoryId < THEORY_LAST {
             if let Some(theory) = self.theoryOf_id(theoryId)

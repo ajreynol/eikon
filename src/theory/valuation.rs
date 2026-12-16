@@ -3,6 +3,10 @@
 //! Not yet ported, as what it reaches is not: `getSortInference` (sort
 //! inference).
 //!
+//! Left out, as only `--nl-rlv` (expert, `none`) reaches it: `isRelevant`,
+//! which only the nonlinear extension asks under that option
+//! (src/theory/relevance_manager.rs).
+//!
 //! eikon: `factsBegin` and `factsEnd`, a pair of iterators into the facts of
 //! a theory, are one method, `facts`, which copies them: an iterator borrows
 //! the theory it reads, which the engine lends only for the call.
@@ -270,13 +274,6 @@ impl Valuation {
     /// TheoryInferenceManager::setModelUnsound() in the current SAT context?
     pub fn isModelUnsound(&self) -> bool {
         self.engine().isModelUnsound()
-    }
-
-    /// Is the literal lit (possibly) critical for satisfying the input formula in
-    /// the current context? This call is applicable only during collectModelInfo
-    /// or during LAST_CALL effort.
-    pub fn isRelevant(&self, lit: &Node) -> bool {
-        self.engine().isRelevant(lit)
     }
 
     /// is legal elimination

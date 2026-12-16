@@ -1,7 +1,8 @@
 //! Port of src/expr/term_context.{h,cpp}: TermContext's interface, default
 //! operator propagation, RtfTermContext, which the term conversion proof
 //! generator is made with by its users, PolarityTermContext, which the
-//! relevant domain uses (theory/quantifiers/relevant_domain),
+//! relevant domain (theory/quantifiers/relevant_domain) and the relevance
+//! manager (theory/relevance_manager) use,
 //! TheoryLeafTermContext, which the
 //! proof bit-blaster uses (theory/bv/bitblast/proof_bitblaster),
 //! BoolSkeletonTermContext, which proof
