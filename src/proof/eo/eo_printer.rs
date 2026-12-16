@@ -244,10 +244,23 @@ impl EoPrinter {
             | ProofRule::SETS_SINGLETON_INJ
             | ProofRule::SETS_EXT
             | ProofRule::SETS_CHOOSE_MEMBER
+            | ProofRule::CONCAT_EQ
+            | ProofRule::CONCAT_UNIFY
             | ProofRule::CONCAT_CSPLIT
             | ProofRule::CONCAT_CPROP
             | ProofRule::CONCAT_SPLIT
             | ProofRule::CONCAT_LPROP
+            | ProofRule::STRING_LENGTH_POS
+            | ProofRule::STRING_LENGTH_NON_EMPTY
+            | ProofRule::RE_INTER
+            | ProofRule::RE_CONCAT
+            | ProofRule::RE_UNFOLD_POS
+            | ProofRule::RE_UNFOLD_NEG_CONCAT_FIXED
+            | ProofRule::RE_UNFOLD_NEG
+            | ProofRule::STRING_CODE_INJ
+            | ProofRule::STRING_SEQ_UNIT_INJ
+            | ProofRule::STRING_DECOMPOSE
+            | ProofRule::STRING_EXT
             | ProofRule::DT_SPLIT
             | ProofRule::DT_INST
             | ProofRule::ITE_EQ
@@ -287,6 +300,44 @@ impl EoPrinter {
                         | Kind::ABS
                         | Kind::INTS_LOG2
                 )
+            }
+            ProofRule::STRING_REDUCTION => {
+                // depends on the operator
+                Assert!(!pargs.is_empty());
+                let k = pargs[0].getKind();
+                matches!(
+                    k,
+                    Kind::STRING_CONTAINS
+                        | Kind::STRING_SUBSTR
+                        | Kind::STRING_INDEXOF
+                        | Kind::STRING_INDEXOF_RE
+                        | Kind::STRING_REPLACE
+                        | Kind::STRING_REPLACE_ALL
+                        | Kind::STRING_REPLACE_RE
+                        | Kind::STRING_REPLACE_RE_ALL
+                        | Kind::STRING_STOI
+                        | Kind::STRING_ITOS
+                        | Kind::SEQ_NTH
+                        | Kind::STRING_UPDATE
+                        | Kind::STRING_LEQ
+                        | Kind::STRING_REV
+                        | Kind::STRING_TO_LOWER
+                        | Kind::STRING_TO_UPPER
+                )
+            }
+            ProofRule::STRING_EAGER_REDUCTION => {
+                // depends on the operator
+                Assert!(!pargs.is_empty());
+                let k = pargs[0].getKind();
+                if k == Kind::STRING_TO_CODE || k == Kind::STRING_FROM_CODE {
+                    // depends on the alphabet size
+                    return Self::isAlphaCardSupported(opts);
+                }
+                k == Kind::STRING_CONTAINS
+                    || k == Kind::STRING_INDEXOF
+                    || k == Kind::STRING_INDEXOF_RE
+                    || k == Kind::STRING_IN_REGEXP
+                    || k == Kind::STRING_STOI
             }
             ProofRule::EVALUATE => {
                 if Self::canEvaluate(&pargs[0]) {

@@ -2,9 +2,7 @@
 //!
 //! The module for processing proof nodes: connecting proofs of
 //! preprocessing, and expanding macro ProofRule applications. Tracing is
-//! omitted. Not yet ported, and stopping with `Unimplemented!` when reached:
-//! the expansion of MACRO_STRING_INFERENCE (theory/strings/infer_proof_cons),
-//! which waits for the theory of strings.
+//! omitted.
 //!
 //! cvc5's `ProofPostprocess` owns its callback and a `ProofNodeUpdater` that
 //! refers to it. eikon's updater borrows the callback mutably for as long as
@@ -38,9 +36,11 @@ use crate::smt::witness_form::{WitnessFormGenerator, WitnessReq};
 use crate::theory::arith::arith_proof_utilities::expandMacroSumUb;
 use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use crate::theory::bv::bitblast::proof_bitblaster::BBProof;
+use crate::theory::inference_id::InferenceId;
+use crate::theory::strings::infer_proof_cons::InferProofCons;
 use crate::util::hash::HashSet;
 use crate::util::statistics_stats::HistogramStat;
-use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, ProofRule, Rational, Unimplemented};
+use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, ProofRule, Rational};
 
 /// A callback class used by SolverEngine for post-processing proof nodes by
 /// connecting proofs of preprocessing, and expanding macro ProofRule
@@ -121,7 +121,7 @@ impl ProofPostprocessCallback {
         id: ProofRule,
         children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
     ) -> bool {
         let mut continueUpdate = true;
         self.update(res, id, children, args, cdp, &mut continueUpdate)
@@ -149,7 +149,7 @@ impl ProofPostprocessCallback {
         id: ProofRule,
         children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
         res: Option<&Node>,
     ) -> Node {
         let null = Node::null();
@@ -1020,10 +1020,16 @@ impl ProofPostprocessCallback {
             Assert!(res.isNull() || sumBounds == *res);
             return sumBounds;
         } else if id == ProofRule::MACRO_STRING_INFERENCE {
-            Unimplemented!(
-                "ProofPostprocessCallback: the expansion of MACRO_STRING_INFERENCE \
-                 (theory/strings/infer_proof_cons) is not yet ported"
-            );
+            // get the arguments
+            let mut conc = Node::null();
+            let mut iid = InferenceId::UNKNOWN;
+            let mut isRev = false;
+            let mut exp: Vec<Node> = Vec::new();
+            if InferProofCons::unpackArgs(args, &mut conc, &mut iid, &mut isRev, &mut exp)
+                && InferProofCons::convert(&self.base.env(), iid, isRev, &conc, &exp, cdp)
+            {
+                return conc;
+            }
         } else if id == ProofRule::MACRO_BV_BITBLAST {
             let bb = BBProof::new(&self.base.env(), None, true);
             let eq = args[0].clone();
@@ -1054,7 +1060,7 @@ impl ProofPostprocessCallback {
         id: ProofRule,
         children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
     ) -> Node {
         // For now, this is a (locally) recursive call to expand macros;
         // alternatively we could add the step to cdp and allow the proof node
@@ -1261,7 +1267,7 @@ impl ProofNodeUpdaterCallback for ProofPostprocessCallback {
         id: ProofRule,
         children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
         _continueUpdate: &mut bool,
     ) -> bool {
         if id == ProofRule::ASSUME {

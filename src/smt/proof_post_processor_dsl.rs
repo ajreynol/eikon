@@ -107,7 +107,7 @@ impl ProofNodeUpdaterCallback for ProofPostprocessDsl {
         id: ProofRule,
         children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
         continueUpdate: &mut bool,
     ) -> bool {
         *continueUpdate = false;
@@ -171,7 +171,7 @@ impl ProofNodeUpdaterCallback for ProofPostprocessDsl {
             pfgEnsureClosed(
                 &self.base.options().borrow(),
                 &res,
-                Some(cdp as &dyn ProofGenerator),
+                Some(&**cdp as &dyn ProofGenerator),
                 "check-dsl",
                 "check dsl",
                 true,

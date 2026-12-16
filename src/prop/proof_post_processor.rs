@@ -66,7 +66,7 @@ impl ProofNodeUpdaterCallback for ProofPostprocessCallback {
         id: ProofRule,
         _children: &[Node],
         args: &[Node],
-        cdp: &CDProof,
+        cdp: &Rc<CDProof>,
         continueUpdate: &mut bool,
     ) -> bool {
         Assert!(id == ProofRule::ASSUME && args.len() == 1 && args[0] == *res);

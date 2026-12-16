@@ -31,7 +31,7 @@ pub trait ProofNodeUpdaterCallback {
         _id: ProofRule,
         _children: &[Node],
         _args: &[Node],
-        _cdp: &CDProof,
+        _cdp: &Rc<CDProof>,
         _continueUpdate: &mut bool,
     ) -> bool {
         false
@@ -47,7 +47,7 @@ pub trait ProofNodeUpdaterCallback {
         _id: ProofRule,
         _children: &[Node],
         _args: &[Node],
-        _cdp: &CDProof,
+        _cdp: &Rc<CDProof>,
     ) -> bool {
         false
     }
@@ -240,7 +240,12 @@ impl<'a> ProofNodeUpdater<'a> {
     /// for `doDebug` read.
     fn updateProofNode(&mut self, cur: &Pf, continueUpdate: &mut bool, preVisit: bool) -> bool {
         let pnm = self.proofNodeManager();
-        let cpf = CDProof::new(&pnm, None, "ProofNodeUpdater::CDProof", self.d_autoSym);
+        let cpf = Rc::new(CDProof::new(
+            &pnm,
+            None,
+            "ProofNodeUpdater::CDProof",
+            self.d_autoSym,
+        ));
         let children = cur.getChildren();
         let mut ccn = Vec::with_capacity(children.len());
         for cp in children {
