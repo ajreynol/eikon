@@ -114,6 +114,9 @@ impl SygusRedundantCons {
                 // It is a builtin (possibly) ground term. Its children do not
                 // correspond one-to-one with the arugments of the
                 // constructor. Hence, we consider only g itself as a variant.
+                // eikon: as cvc5, g is not rewritten here (cvc5-changes.md,
+                // "Redundant grammar constructors are compared unrewritten
+                // unless their operator is a plain lambda").
                 glist.push(g);
             }
             // call the extended rewriter

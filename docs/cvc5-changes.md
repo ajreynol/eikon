@@ -1118,6 +1118,83 @@ On the input above it prints the warnings that cvc5 prints with
 verifier: those of regress1/rr-verify require unrestricted mode, and safe
 mode refuses regress3/regex-rrv.sy's expert `--sygus-samples`.
 
+## `SygusSampler::PtTrie::add` accepts duplicate sample points
+
+`SygusSampler::initialize` draws sample points until it has `nsamples` of
+them, and drops a point that `d_samples_trie.add` says it has seen,
+stopping after `nsamples * 10` such drops
+([sygus_sampler.cpp:224-247](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L224-L247)).
+`add` walks the point down the trie, making nodes as it goes, and answers
+whether the node it ends at has no children
+([sygus_sampler.cpp:254-263](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L254-L263)).
+Every point of a sampler has one entry per variable, so the node a point
+ends at is a leaf, whether the walk made it or found it: `add` answers true
+for every point, a seen one included, and the check for duplicates, with
+its cut-off, never acts. No output shows it; with only Boolean variables,
+the 1000 points of `--sygus-samples`' default hold at most 2^n distinct
+ones, and each is evaluated again for every term.
+
+Why it is wrong: the trie is there to keep the points distinct, as its
+comment says ("returns true if pt is not a duplicate",
+[sygus_sampler.h:174-183](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.h#L174-L183)).
+
+**Suggested change:** have `add` mark the end of a point (a flag in the
+node, set at the end of the walk) and answer whether it was not yet set.
+This draws a new point for each duplicate, so later random draws, and the
+candidate rewrites that `find-synth :rewrite` reports, change.
+
+What eikon does: as cvc5, for now, as the change moves the random sample
+points away from cvc5's and so every comparison of sampled output
+([src/theory/quantifiers/sygus_sampler.rs](../src/theory/quantifiers/sygus_sampler.rs)).
+
+## Redundant grammar constructors are compared unrewritten unless their operator is a plain lambda
+
+With `--sygus-min-grammar` (on by default), grammar normalization drops a
+constructor that `SygusRedundantCons` finds redundant
+([sygus_grammar_norm.cpp:280-288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_norm.cpp#L280-L288)).
+`SygusRedundantCons::initialize` compares the generic term of each
+constructor with those before it. When the operator is a lambda whose body
+applies one operator to its variables in order, it compares the extended
+rewrite of each argument permutation
+([sygus_grammar_red.cpp:56-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L56-L86),
+[sygus_grammar_red.cpp:146-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L146-L149));
+otherwise it compares the generic term itself, not rewritten
+([sygus_grammar_red.cpp:87-114](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L87-L114)),
+under the comment "call the extended rewriter" and a trace that says the
+two "both rewrite to" the term. So a constructor with a constant or
+variable in it is never found equal to another after rewriting. On
+
+```
+(set-logic LIA)
+(synth-fun f ((x Int)) Bool
+  ((B Bool) (I Int))
+  ((B Bool ((>= I I) (<= I I) (>= I 0) (<= 0 I) (not B)))
+   (I Int (x 0 1))))
+(declare-var y Int)
+(constraint (= (f y) (>= y 0)))
+(check-synth)
+```
+
+`cvc5 -o sygus-grammar` prints the grammar of `B` as
+`((>= I I) (>= I 0) (<= 0 I) (not B))`: it drops `(<= I I)`, which
+rewrites as `(>= I I)` does, and keeps `(<= 0 I)`, which rewrites to
+`(>= I 0)`. Likewise `(+ x 0)` stays beside `x` in
+`((Start Int (x 0 1 (+ x 0) (+ Start Start) (- Start Start))))`.
+
+Why it is wrong: the constructors left in are redundant by the class's own
+definition ("another constructor can be used to construct values for this
+constructor", [sygus_grammar_red.h:59-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.h#L59-L77)),
+and the enumerator spends its effort on them. The answers stay right.
+
+**Suggested change:** in the `else` branch, push `extendedRewrite(g)`.
+This changes the grammars of such inputs, and with them the order of
+enumeration and the solutions that SyGuS finds.
+
+What eikon does: as cvc5, for now, as the change makes eikon's SyGuS
+solutions differ from cvc5's on the regressions whose grammars have such
+constructors
+([src/theory/quantifiers/sygus/sygus_grammar_red.rs](../src/theory/quantifiers/sygus/sygus_grammar_red.rs)).
+
 ## `mkPurifySkolem` splits a symbolic expression
 
 `mkPurifySkolem(t)` makes its skolem with `mkSkolemFunction(SkolemId::PURIFY,
