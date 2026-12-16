@@ -3561,6 +3561,18 @@ Open:
   (`SetDefaults::disableChecking`). Whether eikon should check the proof
   of the query's refutation (from the assertions and the negated formula)
   is for the maintainer to decide;
+- `get-timeout-core` (src/smt/timeout_core_manager.rs, 2026-12-16)
+  answers `unsat` when the last of its subsolvers, given a subset of the
+  preprocessed assertions with the top-level substitutions applied, answers
+  `unsat`. The subsolver inherits this solver's options, so with proofs
+  checked its refutation goes to pathos as any check-sat's does (on
+  regress0/proofs/issue12630-timeout-core-mixed-arith.smt2 the adapter
+  refuses its mixed arithmetic, and eikon stops with an error where cvc5
+  answers `unsat`); but what pathos checks is a refutation of the formulas
+  the subsolver was given, and the preprocessing that made them from the
+  input is not checked. Whether eikon should instead check a proof from the
+  input (of the core converted to input assertions, say) is for the
+  maintainer to decide;
 - CPC compatibility across safe mode (the pin is settled: "The reference",
   above). A smoke check with
   pathos `b0c45276` (2026-12-07) accepted three CPC proofs from the pinned cvc5

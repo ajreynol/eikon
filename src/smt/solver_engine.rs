@@ -52,9 +52,8 @@
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead:
 //! printing a proof in the formats other than CPC (the printers of
 //! src/smt/proof_manager.rs); the theory engine's difficulty map; the SyGuS,
-//! find-synth, abduction and interpolation solvers; the timeout core
-//! manager; and the difficulty map. `addPlugin` waits for the plugins of
-//! `Env`.
+//! find-synth, abduction and interpolation solvers; and the difficulty map.
+//! `addPlugin` waits for the plugins of `Env`.
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
@@ -110,6 +109,7 @@ use crate::smt::smt_mode::SmtMode;
 use crate::smt::smt_solver::SmtSolver;
 use crate::smt::solver_engine_state::SolverEngineState;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
+use crate::smt::timeout_core_manager::TimeoutCoreManager;
 use crate::smt::unsat_core_manager::UnsatCoreManager;
 use crate::theory::logic_info::LogicInfo;
 use crate::theory::quantifiers::instantiation_list::{
@@ -165,6 +165,8 @@ pub struct SolverEngine {
     /// information from refutations; made by finishInit with the proof
     /// manager.
     d_ucManager: RefCell<Option<Rc<UnsatCoreManager>>>,
+    /// The timeout core manager, made by the first get-timeout-core.
+    d_tcm: RefCell<Option<TimeoutCoreManager>>,
     /// The solver for quantifier elimination queries
     d_quantElimSolver: QuantElimSolver,
     /// The SMT solver driver, which makes calls to the SMT solver; set by
@@ -241,6 +243,7 @@ impl SolverEngine {
             SolverEngine {
                 d_pfManager: RefCell::new(None),
                 d_ucManager: RefCell::new(None),
+                d_tcm: RefCell::new(None),
                 d_quantElimSolver,
                 d_smtDriver: RefCell::new(None),
                 d_smtSolver,
@@ -981,9 +984,44 @@ impl SolverEngine {
 
     /// Get a timeout core, which computes a subset of the current assertions
     /// that cause a timeout.
-    pub fn getTimeoutCore(&self, _assumptions: &[Node]) -> (Result, Vec<Node>) {
+    pub fn getTimeoutCore(&self, assumptions: &[Node]) -> (Result, Vec<Node>) {
         let _call = ResourceLimitedCall::new(self);
-        Unimplemented!("SolverEngine::getTimeoutCore: the timeout core manager is not yet ported")
+        let mut tcmRef = self.d_tcm.borrow_mut();
+        let tcm = tcmRef.get_or_insert_with(|| TimeoutCoreManager::new(&self.d_env));
+        // refresh the assertions, to ensure we have applied preprocessing to
+        // all current assertions
+        self.smtDriver().refreshAssertions();
+        // get the preprocessed assertions
+        let passerts: Vec<Node> = self
+            .d_smtSolver
+            .getPreprocessedAssertions()
+            .into_iter()
+            .map(|a| a.clone())
+            .collect();
+        let ppsm = self.d_smtSolver.getPreprocessedSkolemMap();
+        let mut ppSkolemMap: BTreeMap<usize, Node> = BTreeMap::new();
+        for pk in ppsm {
+            ppSkolemMap.insert(*pk.getKey(), pk.get().clone());
+        }
+        let ret = tcm.getTimeoutCore(&passerts, &ppSkolemMap, assumptions);
+        // convert the preprocessed assertions to input assertions
+        let mut core: Vec<Node> = Vec::new();
+        if assumptions.is_empty() {
+            if !ret.1.is_empty() {
+                core = self.ucManager().convertPreprocessedToInput(&ret.1, true);
+            }
+        } else {
+            // not necessary to convert, since we computed the assumptions
+            // already
+            core = ret.1;
+        }
+        // A call to get-timeout-core is the same as a check-sat, except that
+        // the solver that has the model/proof is the SMT solver owned by the
+        // timeout core manager.
+        let solver = tcm.getSubSolver();
+        Assert!(solver.is_some());
+        self.d_state.notifyCheckSatResult(&ret.0, solver.as_ref());
+        (ret.0, core)
     }
 
     /// Get a list of the assumptions of the last check-sat that are in its

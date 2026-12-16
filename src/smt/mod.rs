@@ -31,5 +31,6 @@ pub mod solver_engine;
 pub mod solver_engine_state;
 pub mod solver_engine_stats;
 pub mod term_formula_removal;
+pub mod timeout_core_manager;
 pub mod unsat_core_manager;
 pub mod witness_form;
