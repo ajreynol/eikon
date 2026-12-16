@@ -117,8 +117,9 @@ developer finds everything else where cvc5 has it. In detail:
   ...), of the features without proof support that safe mode turns off
   (`--nl-cov`, `--bool-to-bv`, `--bv-to-bool`, `--solve-bv-as-int`,
   `--uf-symmetry-breaker`, `--cegqi-bv`, `--var-ent-eq-elim-quant`), and
-  the options that only those, higher-order logic or codatatype
-  bisimilarity read, are not in eikon, and neither is what cvc5's
+  the options that only those, higher-order logic, codatatype
+  bisimilarity or floating-point values (`--sygus-sample-fp-uniform`)
+  read, are not in eikon, and neither is what cvc5's
   SetDefaults sets of them (decided by the maintainer, 2026-12-14: no
   trace of what safe mode excludes). So `-o options-auto` prints no line
   for them, and, as cvc5 prints the text of the value in its source, eikon
@@ -142,7 +143,13 @@ developer finds everything else where cvc5 has it. In detail:
   option ([src/options/options_public_template.rs](../src/options/options_public_template.rs)).
   A branch for an option value that safe mode never has when the handler
   runs goes too (`checkBvSatSolver`'s check of a bit-vector solver other
-  than `bitblast`, as `--bv-solver` does not support proofs). In the parser,
+  than `bitblast`, as `--bv-solver` does not support proofs). An option
+  that takes effect only together with another regular option is fixed at
+  its default too, as safe mode lets the user set one regular option:
+  `--interpolants-mode` is `default` whenever `--produce-interpolants` is
+  on, so the default grammars that `SygusInterpol` builds under its other
+  values are not ported (cvc5-changes.md, "Code that nothing reaches"). In
+  the parser,
   the lenient parsing mode (`--parsing-mode=lenient`) and the skolem
   symbols (`--parse-skolem-definitions`) go, as both options are expert;
   `--strict-parsing`, a common option, keeps the strict mode.
@@ -264,7 +271,10 @@ and the models and values they print. The `NodeManager` makes one node per
 operator kind first, so every later node id is smaller than cvc5's by the
 same number (126 at the pin), and the order of terms is unchanged; ids are
 printed only for unnamed variables (`var_<id>`), which have not been seen in
-a model or a value. cvc5 also turns some of these numbers into terms:
+a model or a value, and in the names of the non-terminals of default SyGuS
+grammars (`A_Int_<id>`), which `-o sygus-grammar` prints:
+regress0/sygus/print-grammar.sy prints the same grammar with other numbers,
+and compare-regress expects it. cvc5 also turns some of these numbers into terms:
 internal skolems carry their `InternalSkolemId`
 (`SkolemManager::mkInternalSkolemFunction`) and quantifier attributes theirs
 (`QuantAttributes::mkAttrInternal`), and proofs carry kinds, theories,
@@ -425,9 +435,9 @@ how the comparisons treat them:
   ("MiniSat reports a decision after backtracking over it"). The unit test
   checks that `isDecision` is false after the variable leaves the trail.
 - MiniSat writes no progress table to standard output under `-v` ("MiniSat
-  writes its progress table to standard output"). A comparison of whole runs
-  with a verbosity above 0 and MiniSat must drop those lines from cvc5's
-  output; no comparison runs whole solves yet.
+  writes its progress table to standard output"). compare-regress drops
+  those lines from cvc5's output (regress0/sygus/issue5512-vvv.sy runs with
+  `-vvv`).
 - A user pop drops the lemmas MiniSat queued above the popped level ("MiniSat
   keeps queued lemmas across a user pop"). No input is known to reach the
   difference in the safe build.
@@ -723,6 +733,10 @@ how the comparisons treat them:
   proofs; eikon is spared sending them to pathos, which stopped it on
   regress1/quantifiers/ufdt-solve-model-built.smt2 with `--mbqi` where
   cvc5 answers `unknown`.
+- In SyGuS by examples, `SygusUnif::constructBestConditional` keeps its
+  random index within the conditions ("`SygusUnif::constructBestConditional`
+  checks its index one too high"). cvc5 reads past them only on a draw of
+  1.0, about once in 2^54, so no comparison sees the difference.
 - With `--produce-difficulty` or `--dump-difficulty`, the difficulty
   manager walks each lemma as a DAG, counting the times cvc5's walk of it
   as a tree meets each literal, where cvc5's walk takes time and memory
@@ -923,6 +937,22 @@ one found that does is recorded here:
   terms in the order of a `CDHashSet`
   ([sygus_extension.cpp:293-310](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L293-L310)).
   Each can change the instances found, and so the search. Found by reading.
+- Abduction and interpolation: `SygusAbduct::mkAbductionConjecture` and
+  `SygusInterpol::collectSymbols` take the free symbols of the problem in
+  the order of hash sets
+  ([sygus_abduct.cpp:42-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_abduct.cpp#L42-L72),
+  [sygus_interpol.cpp:37-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_interpol.cpp#L37-L63)),
+  which orders the arguments of the predicate to synthesize, and so the
+  variables of its default grammar and the terms enumerated; and
+  `InterpolationSolver::getInterpolant` makes axioms of the top-level
+  substitutions in the order of a hash map
+  ([interpolation_solver.cpp:60-100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/interpolation_solver.cpp#L60-L100)).
+  Shown on regress1/issue13082-interpol-ensure-literal.smt2: the grammar of
+  its third interpolant lists the bit-vectors `c b a d` where cvc5 lists
+  `b c d a`, and eikon finds another interpolant, `(and (= d (bvurem d a))
+  (bvult d (bvor a d)))`, which `--check-interpolants` accepts. The
+  regression scrubs the interpolants; compare-regress expects the
+  difference.
 
 **Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
 cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
@@ -2216,6 +2246,22 @@ until eikon stopped copying cvc5's subsolver proof checks ("What must
 match"); it now answers `unknown` as cvc5 does.
 issue11066-fresh-binders-err fails pathos with or without the options, as
 cvc5's own proof of it does ("What must match").
+With the SyGuS solver (2026-12-16: `smt/sygus_solver`,
+`theory/quantifiers/sygus/synth_engine` and `synth_conjecture` with its
+modules, among them `cegis`, `cegis_core_connective`, `cegis_unif`,
+`sygus_pbe` with the `sygus_unif` family, `ce_guided_single_inv` with
+`sygus_reconstruct`, `template_infer` and `sygus_repair_const`; the
+expression miner and solution filter; and abduction and interpolation,
+`smt/abduction_solver`, `smt/interpolation_solver`, `sygus_abduct` and
+`sygus_interpol`), compare-regress, which now runs the `.sy` regressions
+too, gives on regress0/sygus 59 the same as cvc5's, 1 expected
+(print-grammar, above) and 1 unported (find-synth); on regress1/sygus 205
+the same, 9 refused and 6 unported (find-synth); on regress2/sygus all 27
+runs the same; and on the 39 regressions
+of regress0 to regress2 that ask for abducts or interpolants, 37 the same,
+2 refused and 1 expected (issue13082-interpol-ensure-literal, above). They
+run without proofs only: cvc5 refuses SyGuS with proofs ("sygus not
+supported with proofs or unsat cores"), and so does eikon.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

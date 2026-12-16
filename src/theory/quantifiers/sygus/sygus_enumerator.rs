@@ -25,11 +25,8 @@
 //! Left out: `TermCache::d_enum`, which `initialize` sets and nothing reads,
 //! and `TermCache::d_cToCIndices`, which nothing uses (cvc5-changes.md, "Code
 //! that nothing reaches").
-//!
-//! Not yet ported: the statistics (`SygusStatistics`, the constructor's `s`,
-//! and the members `d_stats` of the enumerator and of its term caches), which
-//! only the synthesis engine's enumerator manager and the reconstruction of
-//! solutions pass; they come with them.
+//! The statistics, which cvc5 passes by a possibly null pointer, are an
+//! `Option<Rc<_>>`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -50,6 +47,7 @@ use crate::smt::logic_exception::LogicException;
 use crate::theory::datatypes::theory_datatypes_utils as dt_utils;
 use crate::theory::quantifiers::sygus::enum_val_generator::EnumValGenerator;
 use crate::theory::quantifiers::sygus::sygus_enumerator_callback::SygusEnumeratorCallback;
+use crate::theory::quantifiers::sygus::sygus_stats::SygusStatistics;
 use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::quantifiers::sygus::type_node_id_trie::TypeNodeIdTrie;
 use crate::theory::type_enumerator::TypeEnumerator;
@@ -88,6 +86,8 @@ pub struct SygusEnumerator {
     d_sec: RefCell<Option<Weak<dyn SygusTermEnumeratorCallback>>>,
     /// if we allocated a default sygus enumerator callback
     d_secd: RefCell<Option<Rc<dyn SygusTermEnumeratorCallback>>>,
+    /// pointer to the statistics
+    d_stats: Option<Rc<SygusStatistics>>,
     /// Whether we are enumerating shapes
     d_enumShapes: bool,
     /// Whether we are enumerating free variables as arguments to any-constant
@@ -127,18 +127,18 @@ impl SygusEnumerator {
     /// symmetry breaking from lemmas stored in the sygus term database,
     /// @param sec Pointer to the callback, required e.g. if we wish to do
     /// conjecture-specific symmetry breaking
+    /// @param s Pointer to the statistics
     /// @param enumShapes If true, this enumerator will generate terms having
     /// any number of free variables
     /// @param enumAnyConstHoles If true, this enumerator will generate terms
     /// where free variables are the arguments to any-constant constructors.
     /// @param numConstants The number of interpreted constants to consider for
     /// each size
-    ///
-    /// eikon: the statistics `s` are not yet ported (see the header).
     pub fn new(
         env: &Rc<Env>,
         tds: Option<&Rc<TermDbSygus>>,
         sec: Option<&Rc<dyn SygusTermEnumeratorCallback>>,
+        s: Option<&Rc<SygusStatistics>>,
         enumShapes: Option<bool>,
         enumAnyConstHoles: Option<bool>,
         numConstants: Option<usize>,
@@ -149,6 +149,7 @@ impl SygusEnumerator {
             d_tds: tds.map(Rc::downgrade),
             d_sec: RefCell::new(sec.map(Rc::downgrade)),
             d_secd: RefCell::new(None),
+            d_stats: s.cloned(),
             d_enumShapes: enumShapes.unwrap_or(false),
             d_enumAnyConstHoles: enumAnyConstHoles.unwrap_or(false),
             d_enumNumConsts: numConstants.unwrap_or(5),
@@ -193,8 +194,12 @@ impl SygusEnumerator {
     fn initializeTermCache(&self, tn: &TypeNode) {
         // initialize the term cache
         let sec = self.d_sec.borrow().clone();
-        self.tcache(tn)
-            .initialize(&self.d_enum.borrow().clone(), tn, sec.as_ref());
+        self.tcache(tn).initialize(
+            self.d_stats.as_ref(),
+            &self.d_enum.borrow().clone(),
+            tn,
+            sec.as_ref(),
+        );
     }
 
     /// get master enumerator for type tn
@@ -253,8 +258,12 @@ impl EnumValGenerator for SygusEnumerator {
             && self.base.options().borrow().datatypes().sygusRewriter != SygusRewriterMode::NONE
         {
             let tds = self.d_tds.as_ref().map(Pointer::get);
-            let secd: Rc<dyn SygusTermEnumeratorCallback> =
-                Rc::new(SygusEnumeratorCallback::new(&self.base.env(), tds.as_ref()));
+            let secd: Rc<dyn SygusTermEnumeratorCallback> = Rc::new(SygusEnumeratorCallback::new(
+                &self.base.env(),
+                tds.as_ref(),
+                self.d_stats.as_ref(),
+                None,
+            ));
             *self.d_sec.borrow_mut() = Some(Rc::downgrade(&secd));
             *self.d_secd.borrow_mut() = Some(secd);
         }
@@ -398,6 +407,8 @@ struct ConstructorClass {
 /// have size 0.
 #[derive(Default)]
 struct TermCache {
+    /// reference to the statistics of parent
+    d_stats: RefCell<Option<Rc<SygusStatistics>>>,
     /// the sygus type of terms in this cache
     d_tn: RefCell<TypeNode>,
     /// Pointer to the callback (used for symmetry breaking).
@@ -427,14 +438,16 @@ struct TermCache {
 impl TermCache {
     /// initialize this cache
     ///
-    /// eikon: the statistics are not yet ported, and the enumerator `e`,
-    /// which cvc5 stores and never reads, is not kept (see the header).
+    /// eikon: the enumerator `e`, which cvc5 stores and never reads, is not
+    /// kept (see the header).
     fn initialize(
         &self,
+        s: Option<&Rc<SygusStatistics>>,
         _e: &Node,
         tn: &TypeNode,
         sec: Option<&Weak<dyn SygusTermEnumeratorCallback>>,
     ) {
+        *self.d_stats.borrow_mut() = s.cloned();
         *self.d_tn.borrow_mut() = tn.clone();
         *self.d_sec.borrow_mut() = sec.cloned();
         self.d_sizeStartIndex.borrow_mut().insert(0, 0);
@@ -585,7 +598,9 @@ impl TermCache {
                 return false;
             }
         }
-        // eikon: the statistics are not yet ported (see the header).
+        if let Some(stats) = self.d_stats.borrow().as_ref() {
+            stats.d_enumTerms.add(1);
+        }
         self.d_terms.borrow_mut().push(n.clone());
         true
     }

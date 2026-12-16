@@ -270,7 +270,7 @@ impl SygusInst {
             let ic = NodeManager::mkInstConstant(tn);
             ic.setAttribute(InstConstantAttribute, q.clone());
 
-            db.registerEnumerator(&ic, &ic, EnumeratorRole::ROLE_ENUM_MULTI_SOLUTION);
+            db.registerEnumerator(&ic, &ic, None, EnumeratorRole::ROLE_ENUM_MULTI_SOLUTION);
 
             let mut args: Vec<Node> = vec![ic.clone()];
             let svl = tn.getDType().getSygusVarList();

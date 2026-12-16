@@ -553,6 +553,27 @@ $ cvc5 --fresh-binders issue11066-fresh-binders-err.smt2
 eikon's warning omits the option ("... present in the current context. Use
 -q to avoid this warning.").
 
+The SyGuS solver warns when the verification of a candidate solution
+gives up, and the warning suggests `--full-sygus-verify`, which is expert
+([synth_conjecture.cpp:612-628](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.cpp#L612-L628)):
+
+```
+$ cat d.sy
+(set-logic NIA)
+(synth-fun f ((x Int)) Int ((I Int)) ((I Int (x (+ I I) (* I I)))))
+(declare-var x Int) (declare-var y Int) (declare-var z Int)
+(constraint (or (<= x 0) (<= y 0) (<= z 0) (not (= (+ (* x x x) (* y y y)) (* z z (f z))))))
+(check-synth)
+$ cvc5 --sygus-verify-timeout=500 d.sy
+Warning: The SyGuS solver failed to verify a candidate solution, likely due to the base logic being undecidable. The option --full-sygus-verify can be used to put more effort into verifying individual candidate solutions. Use -q to silence this warning.
+...
+$ cvc5 --full-sygus-verify d.sy
+(error "Fatal error in option parsing: expert option full-sygus-verify cannot be set in safe mode.")
+```
+
+eikon's warning omits the option ("... likely due to the base logic being
+undecidable. Use -q to silence this warning.").
+
 ## `--strings-alpha-card` gives `unsat` answers that CPC proofs cannot justify
 
 `--strings-alpha-card` is a common option, so safe mode accepts it
@@ -1036,8 +1057,9 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
 `SygusUnifIo` falls back to it when it does not use information gain,
 [sygus_unif_io.cpp:1565-1571](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_io.cpp#L1565-L1571)).
 
-**Suggested change:** `if (cindex >= conds.size())`. eikon has not ported
-`sygus_unif.cpp` yet; when it does, it makes this change.
+**Suggested change:** `if (cindex >= conds.size())`. eikon makes this
+change
+([src/theory/quantifiers/sygus/sygus_unif.rs](../src/theory/quantifiers/sygus/sygus_unif.rs)).
 
 ## `mkPurifySkolem` splits a symbolic expression
 
@@ -2827,6 +2849,106 @@ eikon leaves these out of its parser.
   notification with its comment. eikon leaves out the members and locals;
   it keeps the second notification, which has no effect, so that
   `ppNotifyAssertions` reads as cvc5's.
+
+- In the SyGuS solver:
+  - `SynthConjectureProcess::isArgRelevant`
+    ([sygus_process_conj.h:295-296](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_process_conj.h#L295-L296))
+    has no caller, and `SynthConjectureProcess::debugPrint`
+    ([sygus_process_conj.cpp:789](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_process_conj.cpp#L789))
+    has an empty body and no caller.
+  - `EnumValueManager::d_samplerRrV`
+    ([enum_value_manager.h:81-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/enum_value_manager.h#L81-L82)),
+    documented as the sampler for `--sygus-rr-verify`: nothing makes or
+    reads it.
+  - `SynthConjecture::d_feasible_strategy`
+    ([synth_conjecture.h:204-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.h#L204-L205)),
+    documented as the decision strategy for the feasible guard: nothing
+    makes or reads it.
+  - `SygusRepairConst::d_unsatQueries`
+    ([sygus_repair_const.h:120-121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_repair_const.h#L120-L121)):
+    `repairSolution` inserts each unsatisfiable query
+    ([sygus_repair_const.cpp:229](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_repair_const.cpp#L229))
+    and nothing reads the set.
+  - `CegisCoreConnective::d_false`
+    ([cegis_core_connective.h:181](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_core_connective.h#L181)):
+    the constructor sets it
+    ([cegis_core_connective.cpp:41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_core_connective.cpp#L41))
+    and nothing reads it.
+  - `SynthConjecture::getPbe`
+    ([synth_conjecture.h:130](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.h#L130)) has no caller.
+  - `ExampleInfer::isExamples` and `d_isExamples`
+    ([example_infer.h:54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/example_infer.h#L54),
+    [example_infer.h:113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/example_infer.h#L113)): the constructor sets
+    the member to false, nothing else writes it, and nothing calls the
+    method.
+  - `SygusPbe::isPbe`, `d_is_pbe`, `d_true` and `d_false`
+    ([sygus_pbe.h:145-152](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_pbe.h#L145-L152)): `initialize` sets
+    `d_is_pbe` and nothing calls `isPbe`; the constructor makes `d_true` and
+    `d_false` and nothing reads them.
+  - `SygusUnif::getExplanationForEnumeratorExclude` and
+    `SygusUnif::useStrContainsEnumeratorExclude`, declared and never defined,
+    and `SygusUnif::d_use_str_contains_eexc`, never used
+    ([sygus_unif.h:116-134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif.h#L116-L134)): `SygusUnifIo`
+    declares and defines its own.
+  - `CegisUnif::d_null`, `CegisUnif::d_cenum_to_strat_pt` and
+    `CegisUnifEnumDecisionStrategy::d_null`
+    ([cegis_unif.h:118](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.h#L118),
+    [cegis_unif.h:319-327](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.h#L319-L327)): nothing reads or
+    writes them.
+  - The alias `NodePairMap`
+    ([sygus_unif_rl.h:34](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_rl.h#L34)), never used.
+  - `UnifContextIo::d_nm`
+    ([sygus_unif_io.h:126](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_io.h#L126)): only the constructor
+    reads it.
+  - The local `cop_to_cindex` of `SygusUnifStrategy::buildStrategyGraph`
+    ([sygus_unif_strat.cpp:222](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_strat.cpp#L222)), never used,
+    and `StrategyRestrictions::d_iteCondOnlyAtoms`
+    ([sygus_unif_strat.h:249-261](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_strat.h#L249-L261)), which
+    the constructor sets to true and nothing changes.
+  - The local `cost_lit` of `CegisUnif::getEnumValues`
+    ([cegis_unif.cpp:130](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.cpp#L130)), never used.
+  - `SygusInterpol::getIncludeCons` and the branch of
+    `SygusInterpol::setSynthGrammar` that builds a default grammar
+    restricted to the operators of the axioms or the conjecture
+    ([sygus_interpol.cpp:106-226](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_interpol.cpp#L106-L226)),
+    and `expr::getOperatorsMap`, which only they call
+    ([node_algorithm.cpp:701-738](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node_algorithm.cpp#L701-L738)).
+    They run only when `--interpolants-mode` is not `default` and
+    interpolants are produced. Both `--interpolants-mode` and
+    `--produce-interpolants` are regular options
+    ([smt_options.toml:462-492](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/smt_options.toml#L462-L492)),
+    nothing sets either internally, and safe mode lets the user set only one
+    regular option
+    ([solver_engine.cpp:2461-2490](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2461-L2490)).
+    With
+
+    ```smt2
+    (set-logic LIA)
+    (set-option :produce-interpolants true)
+    (declare-fun x () Int)
+    (declare-fun y () Int)
+    (assert (and (> x 0) (= y x)))
+    (get-interpolant A (> y 0))
+    ```
+
+    the safe build prints `(define-fun A () Bool (>= y 1))`; with
+    `--interpolants-mode=all` added, or with
+    `(set-option :interpolants-mode all)` before the other option, it prints
+    `(error "Fatal error in option parsing: cannot set two regular options
+    (interpolants-mode and produce-interpolants) in safe mode.")`. So in safe
+    mode `--interpolants-mode` can be set but never takes effect. (Were it
+    reached, `getOperatorsMap` never adds to its `visited` set, so it would
+    walk a shared subterm once per path to it.)
+
+    **Suggested change:** make `--interpolants-mode` a `common` option, so
+    that it can be given with `--produce-interpolants`, or else make it
+    expert, which is what safe mode now enforces. In `getOperatorsMap`,
+    insert `cur` into `visited`. eikon leaves out `getIncludeCons`, the
+    default-grammar branch and `getOperatorsMap`, and keeps the option, as
+    `get-option` reads it.
+
+  **Suggested change:** delete them (for `--interpolants-mode`, as said
+  above). eikon leaves them out.
 
 ## A misspelt argument name in an error message
 

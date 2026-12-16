@@ -51,8 +51,8 @@
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead:
 //! printing a proof in the formats other than CPC (the printers of
-//! src/smt/proof_manager.rs); and the SyGuS, find-synth, abduction and
-//! interpolation solvers. `addPlugin` waits for the plugins of `Env`.
+//! src/smt/proof_manager.rs); and the find-synth solver. `addPlugin` waits
+//! for the plugins of `Env`.
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
@@ -91,10 +91,12 @@ use crate::options::{
 use crate::proof::proof_node::Pf;
 use crate::proof::trust_id::TrustId;
 use crate::proof::unsat_core::UnsatCore;
+use crate::smt::abduction_solver::AbductionSolver;
 use crate::smt::check_models::CheckModels;
 use crate::smt::context_manager::ContextManager;
 use crate::smt::env::Env;
 use crate::smt::expand_definitions::ExpandDefs;
+use crate::smt::interpolation_solver::InterpolationSolver;
 use crate::smt::listeners::ResourceOutListener;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::smt::model::Model;
@@ -108,6 +110,7 @@ use crate::smt::smt_mode::SmtMode;
 use crate::smt::smt_solver::SmtSolver;
 use crate::smt::solver_engine_state::SolverEngineState;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
+use crate::smt::sygus_solver::SygusSolver;
 use crate::smt::timeout_core_manager::TimeoutCoreManager;
 use crate::smt::unsat_core_manager::UnsatCoreManager;
 use crate::theory::logic_info::LogicInfo;
@@ -166,6 +169,14 @@ pub struct SolverEngine {
     d_ucManager: RefCell<Option<Rc<UnsatCoreManager>>>,
     /// The timeout core manager, made by the first get-timeout-core.
     d_tcm: RefCell<Option<TimeoutCoreManager>>,
+    /// The solver for sygus queries
+    d_sygusSolver: SygusSolver,
+    /// The solver for abduction queries, made by finishInit when abducts are
+    /// produced.
+    d_abductSolver: RefCell<Option<AbductionSolver>>,
+    /// The solver for interpolation queries, made by finishInit when
+    /// interpolants are produced.
+    d_interpolSolver: RefCell<Option<InterpolationSolver>>,
     /// The solver for quantifier elimination queries
     d_quantElimSolver: QuantElimSolver,
     /// The SMT solver driver, which makes calls to the SMT solver; set by
@@ -236,13 +247,17 @@ impl SolverEngine {
             let d_expDef = ExpandDefs::new(&d_env);
             // make the context manager
             let d_ctxManager = Rc::new(ContextManager::new(&d_env, &d_state));
-            // eikon: the SyGuS solver is not yet ported
+            // make the SyGuS solver
+            let d_sygusSolver = SygusSolver::new(&d_env, &d_smtSolver);
             // make the quantifier elimination solver
             let d_quantElimSolver = QuantElimSolver::new(&d_env, &d_smtSolver, &d_ctxManager);
             SolverEngine {
                 d_pfManager: RefCell::new(None),
                 d_ucManager: RefCell::new(None),
                 d_tcm: RefCell::new(None),
+                d_sygusSolver,
+                d_abductSolver: RefCell::new(None),
+                d_interpolSolver: RefCell::new(None),
                 d_quantElimSolver,
                 d_smtDriver: RefCell::new(None),
                 d_smtSolver,
@@ -377,10 +392,10 @@ impl SolverEngine {
 
         // subsolvers
         if self.d_env.getOptions().borrow().smt().produceAbducts {
-            Unimplemented!("SolverEngine::finishInit: the abduction solver is not yet ported");
+            *self.d_abductSolver.borrow_mut() = Some(AbductionSolver::new(&self.d_env));
         }
         if self.d_env.getOptions().borrow().smt().produceInterpolants {
-            Unimplemented!("SolverEngine::finishInit: the interpolation solver is not yet ported");
+            *self.d_interpolSolver.borrow_mut() = Some(InterpolationSolver::new(&self.d_env));
         }
         // check models utility
         if self.d_env.getOptions().borrow().smt().checkModels {
@@ -1101,9 +1116,9 @@ impl SolverEngine {
     ///
     /// Declared SyGuS variables may be used in SyGuS constraints, in which
     /// they are assumed to be universally quantified.
-    pub fn declareSygusVar(&self, _var: &Node) {
+    pub fn declareSygusVar(&self, var: &Node) {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::declareSygusVar: the SyGuS solver is not yet ported")
+        self.d_sygusSolver.declareSygusVar(var);
     }
 
     /// Add a function-to-synthesize declaration.
@@ -1111,34 +1126,36 @@ impl SolverEngine {
     /// The given sygusType may not correspond to the actual function type of
     /// func but to a datatype encoding the syntax restrictions for the
     /// allowed solutions. The null type is used when there is no grammar.
-    pub fn declareSynthFun(&self, _func: &Node, _sygusType: &TypeNode, _vars: &[Node]) {
+    pub fn declareSynthFun(&self, func: &Node, sygusType: &TypeNode, vars: &[Node]) {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::declareSynthFun: the SyGuS solver is not yet ported")
+        self.d_sygusSolver.declareSynthFun(func, sygusType, vars);
     }
 
     /// Same as above, without a sygus type.
-    pub fn declareSynthFun_vars(&self, _func: &Node, _vars: &[Node]) {
+    pub fn declareSynthFun_vars(&self, func: &Node, vars: &[Node]) {
         self.beginCall(None);
         // use a null sygus type
-        Unimplemented!("SolverEngine::declareSynthFun: the SyGuS solver is not yet ported")
+        let sygusType = TypeNode::null();
+        self.d_sygusSolver.declareSynthFun(func, &sygusType, vars);
     }
 
     /// Add a regular sygus constraint or assumption.
-    pub fn assertSygusConstraint(&self, _n: &Node, _isAssume: Option<bool>) {
+    pub fn assertSygusConstraint(&self, n: &Node, isAssume: Option<bool>) {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::assertSygusConstraint: the SyGuS solver is not yet ported")
+        self.d_sygusSolver
+            .assertSygusConstraint(n, isAssume.unwrap_or(false));
     }
 
     /// @return The list of sygus constraints.
     pub fn getSygusConstraints(&self) -> Vec<Node> {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::getSygusConstraints: the SyGuS solver is not yet ported")
+        self.d_sygusSolver.getSygusConstraints()
     }
 
     /// @return The list of sygus assumptions.
     pub fn getSygusAssumptions(&self) -> Vec<Node> {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::getSygusAssumptions: the SyGuS solver is not yet ported")
+        self.d_sygusSolver.getSygusAssumptions()
     }
 
     /// Add an invariant constraint.
@@ -1154,9 +1171,10 @@ impl SolverEngine {
     ///
     /// The regular and primed variables are retrieved from the declaration of
     /// the invariant-to-synthesize.
-    pub fn assertSygusInvConstraint(&self, _inv: &Node, _pre: &Node, _trans: &Node, _post: &Node) {
+    pub fn assertSygusInvConstraint(&self, inv: &Node, pre: &Node, trans: &Node, post: &Node) {
         self.beginCall(None);
-        Unimplemented!("SolverEngine::assertSygusInvConstraint: the SyGuS solver is not yet ported")
+        self.d_sygusSolver
+            .assertSygusInvConstraint(inv, pre, trans, post);
     }
 
     /// Assert a synthesis conjecture to the current context and call
@@ -1173,7 +1191,9 @@ impl SolverEngine {
                  check-synth(-next)."
             ));
         }
-        Unimplemented!("SolverEngine::checkSynth: the SyGuS solver is not yet ported")
+        let r = self.d_sygusSolver.checkSynth(isNext);
+        self.d_state.notifyCheckSynthResult(&r);
+        r
     }
 
     /// Find synth for the given target and grammar.
@@ -2145,19 +2165,25 @@ impl SolverEngine {
     ///
     /// This method returns true if we are in a state immediately preceded by
     /// a successful call to checkSynth.
-    pub fn getSynthSolutions(&self, _solMap: &mut BTreeMap<Node, Node>) -> bool {
+    pub fn getSynthSolutions(&self, solMap: &mut BTreeMap<Node, Node>) -> bool {
         Assert!(self.d_state.getStatusSolver().is_none());
-        Unimplemented!("SolverEngine::getSynthSolutions: the SyGuS solver is not yet ported")
+        // eikon: the SyGuS solver is always made, so cvc5's check that it
+        // exists is left out.
+        let ret = self.d_sygusSolver.getSynthSolutions(solMap);
+        // we return false if solMap is empty, that is, when we ask for a solution
+        // when none is available.
+        ret && !solMap.is_empty()
     }
 
     /// Same as above, but used for getting synthesis solutions from a
     /// "subsolver" that has been initialized to assert the synthesis
     /// conjecture as a normal assertion.
-    pub fn getSubsolverSynthSolutions(&self, _solMap: &mut BTreeMap<Node, Node>) -> bool {
+    pub fn getSubsolverSynthSolutions(&self, solMap: &mut BTreeMap<Node, Node>) -> bool {
         Assert!(self.d_state.getStatusSolver().is_none());
-        Unimplemented!(
-            "SolverEngine::getSubsolverSynthSolutions: the SyGuS solver is not yet ported"
-        )
+        let ret = self.d_sygusSolver.getSubsolverSynthSolutions(solMap);
+        // we return false if solMap is empty, that is, when we ask for a solution
+        // when none is available.
+        ret && !solMap.is_empty()
     }
 
     /// Do quantifier elimination.
@@ -2180,12 +2206,21 @@ impl SolverEngine {
     /// the current assertion stack (call it A) and the conjecture (call it B).
     /// If this method returns true, then interpolant is set to a formula I such
     /// that A ^ ~I and I ^ ~B are both unsatisfiable.
-    pub fn getInterpolant(&self, _conj: &Node, _grammarType: &TypeNode) -> Node {
+    pub fn getInterpolant(&self, conj: &Node, grammarType: &TypeNode) -> Node {
         Assert!(self.d_state.getStatusSolver().is_none());
         let _call = ResourceLimitedCall::new(self);
         // Analogous to getAbduct, ensure that assertions are current.
         self.smtDriver().refreshAssertions();
-        Unimplemented!("SolverEngine::getInterpolant: the interpolation solver is not yet ported")
+        let axioms = self.getAssertions();
+        let mut interpol = Node::null();
+        let success =
+            self.interpolSolver()
+                .getInterpolant(&axioms, conj, grammarType, &mut interpol);
+        // notify the state of whether the get-interpolant call was successfuly, which
+        // impacts the SMT mode.
+        self.d_state.notifyGetInterpol(success);
+        Assert!(success == !interpol.isNull());
+        interpol
     }
 
     /// Get next interpolant. This can only be called immediately after a
@@ -2199,21 +2234,34 @@ impl SolverEngine {
                  get-interpolant(-next)."
             ));
         }
-        Unimplemented!(
-            "SolverEngine::getInterpolantNext: the interpolation solver is not yet ported"
-        )
+        let mut interpol = Node::null();
+        let success = self.interpolSolver().getInterpolantNext(&mut interpol);
+        // notify the state of whether the get-interpolantant-next call was successful
+        self.d_state.notifyGetInterpol(success);
+        Assert!(success == !interpol.isNull());
+        interpol
     }
 
     /// This method asks this SMT engine to find an abduct with respect to the
     /// current assertion stack (call it A) and the conjecture (call it B).
     /// If this method returns true, then abd is set to a formula C such that
     /// A ^ C is satisfiable, and A ^ ~B ^ C is unsatisfiable.
-    pub fn getAbduct(&self, _conj: &Node, _grammarType: &TypeNode) -> Node {
+    pub fn getAbduct(&self, conj: &Node, grammarType: &TypeNode) -> Node {
         Assert!(self.d_state.getStatusSolver().is_none());
         let _call = ResourceLimitedCall::new(self);
         // ensure that assertions are current
         self.smtDriver().refreshAssertions();
-        Unimplemented!("SolverEngine::getAbduct: the abduction solver is not yet ported")
+        let axioms = self.getAssertions();
+        // expand definitions in the conjecture as well
+        let mut abd = Node::null();
+        let success = self
+            .abductSolver()
+            .getAbduct(&axioms, conj, grammarType, &mut abd);
+        // notify the state of whether the get-abduct call was successful, which
+        // impacts the SMT mode.
+        self.d_state.notifyGetAbduct(success);
+        Assert!(success == !abd.isNull());
+        abd
     }
 
     /// Get next abduct. This can only be called immediately after a successful
@@ -2227,7 +2275,28 @@ impl SolverEngine {
                  get-abduct(-next)."
             ));
         }
-        Unimplemented!("SolverEngine::getAbductNext: the abduction solver is not yet ported")
+        let mut abd = Node::null();
+        let success = self.abductSolver().getAbductNext(&mut abd);
+        // notify the state of whether the get-abduct-next call was successful
+        self.d_state.notifyGetAbduct(success);
+        Assert!(success == !abd.isNull());
+        abd
+    }
+
+    /// eikon: the abduction solver, which cvc5 dereferences directly. It is
+    /// made by finishInit when abducts are produced; the API refuses
+    /// get-abduct otherwise.
+    fn abductSolver(&self) -> std::cell::Ref<'_, AbductionSolver> {
+        std::cell::Ref::map(self.d_abductSolver.borrow(), |s| {
+            s.as_ref().expect("the abduction solver")
+        })
+    }
+
+    /// eikon: the interpolation solver, as abductSolver.
+    fn interpolSolver(&self) -> std::cell::Ref<'_, InterpolationSolver> {
+        std::cell::Ref::map(self.d_interpolSolver.borrow(), |s| {
+            s.as_ref().expect("the interpolation solver")
+        })
     }
 
     /// Get list of quantified formulas that were instantiated on the last

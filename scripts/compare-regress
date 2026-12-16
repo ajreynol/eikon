@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """compare-regress -- run eikon and cvc5 on cvc5's regressions and compare.
 
-Each regression (an .smt2 file under deps/cvc5/test/regress/cli) is run by
-both executables with the same arguments: each `; COMMAND-LINE:` of the
+Each regression (an .smt2 file, or a .sy file of SyGuS input, under
+deps/cvc5/test/regress/cli) is run by both executables with the same
+arguments: each `; COMMAND-LINE:` of the
 file in turn (or none), followed by `--no-check-proofs --sat-solver=minisat`,
 which run eikon as cvc5 runs without proofs and on the SAT solver eikon has
 (docs/porting.md, "What must match"). With --check-proofs, the arguments end
@@ -108,6 +109,14 @@ EXPECTED = {
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "
         "these lines (porting.md, \"Simplified\")",
+    "regress1/issue13082-interpol-ensure-literal.smt2":
+        "the interpolant's arguments come from a hash set, in another order, "
+        "and eikon finds another interpolant, which --check-interpolants "
+        "accepts (porting.md, \"Hash tables iterate in their own order\")",
+    "regress0/sygus/print-grammar.sy":
+        "-o sygus-grammar prints the default grammar's non-terminals with "
+        "node ids in their names, which differ (porting.md, \"That changes "
+        "node ids\")",
 }
 # Inputs whose logic name names a theory safe mode disables, without a term
 # of it: cvc5 answers, eikon refuses the logic name (porting.md, "Logic
@@ -139,7 +148,8 @@ def regressions(paths):
         full = os.path.join(REGRESS, p)
         if os.path.isdir(full):
             for d, _, files in os.walk(full):
-                found += [os.path.join(d, f) for f in files if f.endswith(".smt2")]
+                found += [os.path.join(d, f) for f in files
+                          if f.endswith((".smt2", ".sy"))]
         elif os.path.isfile(full):
             found.append(full)
         else:
@@ -155,6 +165,23 @@ def run(binary, args, path, timeout):
         return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
     except subprocess.TimeoutExpired:
         return "timeout", "", ""
+
+
+# The lines of MiniSat's progress table, which cvc5 prints to standard output
+# with a verbosity above 0 and eikon does not (docs/porting.md, "MiniSat
+# writes its progress table to standard output"; Solver.cc's printf calls).
+MINISAT_TABLE = re.compile(
+    r"=+(\[ Search Statistics \]=+)?"
+    r"|\| Conflicts \|  +ORIGINAL  +\|  +LEARNT  +\| Progress \|"
+    r"|\|  +\|  +Vars  Clauses Literals \|  +Limit  Clauses Lit/Cl \|  +\|"
+    r"|\| +\d+ \| +\d+ +\d+ +\d+ \| +\d+ +\d+ +[\d.]+ \| +[\d.]+ % \|"
+    r"|\|  Garbage collection: .*")
+
+
+def drop_minisat_table(out):
+    """cvc5's standard output without MiniSat's progress table."""
+    return "".join(line for line in out.splitlines(keepends=True)
+                   if not MINISAT_TABLE.fullmatch(line.rstrip("\n")))
 
 
 def one_line(s, n=300):
@@ -198,6 +225,7 @@ def main():
             args = shlex.split(line) + (EXTRA_CHECKED if a.check_proofs else EXTRA)
             er, eo, ee = run(a.eikon, args, path, a.timeout)
             cr, co, _ = run(CVC5, args, path, a.timeout)
+            co = drop_minisat_table(co)
             if er == cr and eo == co:
                 kind = "SAME"
             elif rejected(cr, co):

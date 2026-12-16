@@ -15,24 +15,23 @@
 //! statements are not ported.
 //!
 //! Left out: the oracle checker (`getOracleChecker`, and its use in
-//! `rewriteNode`), as safe mode refuses oracles; `toStreamSygus`, which only
-//! traces print with; `getMinTypeDepth`, `computeMinTypeDepthInternal`,
+//! `rewriteNode`), as safe mode refuses oracles; the overload of
+//! `toStreamSygus` that prints to a trace; `getMinTypeDepth`, `computeMinTypeDepthInternal`,
 //! `getSygusNormalized` and `getNormalized`, which cvc5 declares without
 //! defining, or defines without a caller (cvc5-changes.md, "Code that
 //! nothing reaches"); and `d_enum_to_using_sym_cons`, which nothing writes,
 //! so that `usingSymbolicConsForEnumerator` returns false.
 //!
-//! Not yet ported: `SynthConjecture`. Until it is, `registerEnumerator`
-//! takes no conjecture, every enumerator's conjecture is null, and
-//! `getConjectureForEnumerator` is not ported; `d_enum_to_conjecture` is the
-//! set of the enumerators.
+//! The conjecture of an enumerator, which owns the term database's owner's
+//! modules, is a `Weak`; `None` is cvc5's null pointer, which `SygusInst`
+//! registers its enumerators with.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use crate::base::ostream::endl;
+use crate::base::ostream::{endl, ostream};
 use crate::base::pointer::Pointer;
 use crate::expr::bound_var_id::BoundVarId;
 use crate::expr::dtype::DType;
@@ -56,6 +55,7 @@ use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInfere
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
 use crate::theory::quantifiers::sygus::sygus_eval_unfold::SygusEvalUnfold;
 use crate::theory::quantifiers::sygus::sygus_explain::SygusExplain;
+use crate::theory::quantifiers::sygus::synth_conjecture::SynthConjecture;
 use crate::theory::quantifiers::sygus::type_info::SygusTypeInfo;
 use crate::theory::theory::Effort;
 use crate::theory::theory_inference_manager::TheoryInferenceManager;
@@ -110,8 +110,9 @@ pub struct TermDbSygus {
     //------------------------------end utilities
 
     //------------------------------enumerators
-    /// eikon: the enumerators, which cvc5 maps to their conjecture (above).
-    d_enum_to_conjecture: RefCell<BTreeSet<Node>>,
+    /// mapping from enumerator terms to the conjecture they are associated
+    /// with
+    d_enum_to_conjecture: RefCell<BTreeMap<Node, Option<Weak<SynthConjecture>>>>,
     /// mapping from enumerator terms to the function-to-synthesize they are
     /// associated with
     d_enum_to_synth_fun: RefCell<BTreeMap<Node, Node>>,
@@ -176,7 +177,7 @@ impl TermDbSygus {
                 d_syexp,
                 d_funDefEval,
                 d_eval_unfold,
-                d_enum_to_conjecture: RefCell::new(BTreeSet::new()),
+                d_enum_to_conjecture: RefCell::new(BTreeMap::new()),
                 d_enum_to_synth_fun: RefCell::new(BTreeMap::new()),
                 d_enum_to_active_guard: RefCell::new(BTreeMap::new()),
                 d_enum_to_sb_lemmas: RefCell::new(BTreeMap::new()),
@@ -261,17 +262,23 @@ impl TermDbSygus {
     /// This allocates information for e. The argument f is the function
     /// to synthesize that e is associated with, and erole is its role.
     ///
-    /// eikon: without the conjecture argument, until `SynthConjecture` is
-    /// ported (above).
-    pub fn registerEnumerator(&self, e: &Node, f: &Node, erole: EnumeratorRole) {
-        if self.d_enum_to_conjecture.borrow().contains(e) {
+    pub fn registerEnumerator(
+        &self,
+        e: &Node,
+        f: &Node,
+        conj: Option<&Weak<SynthConjecture>>,
+        erole: EnumeratorRole,
+    ) {
+        if self.d_enum_to_conjecture.borrow().contains_key(e) {
             // already registered
             return;
         }
         // register its type
         let et = e.getType(None);
         self.registerSygusType(&et);
-        self.d_enum_to_conjecture.borrow_mut().insert(e.clone());
+        self.d_enum_to_conjecture
+            .borrow_mut()
+            .insert(e.clone(), conj.cloned());
         self.d_enum_to_synth_fun
             .borrow_mut()
             .insert(e.clone(), f.clone());
@@ -488,7 +495,14 @@ impl TermDbSygus {
 
     /// is e an enumerator registered with this class?
     pub fn isEnumerator(&self, e: &Node) -> bool {
-        self.d_enum_to_conjecture.borrow().contains(e)
+        self.d_enum_to_conjecture.borrow().contains_key(e)
+    }
+    /// return the conjecture e is associated with
+    pub fn getConjectureForEnumerator(&self, e: &Node) -> Option<Rc<SynthConjecture>> {
+        self.d_enum_to_conjecture
+            .borrow()
+            .get(e)
+            .and_then(|c| c.as_ref().map(|c| c.get()))
     }
     /// return the function-to-synthesize e is associated with
     pub fn getSynthFunForEnumerator(&self, e: &Node) -> Node {
@@ -554,7 +568,7 @@ impl TermDbSygus {
     }
     /// get all registered enumerators
     pub fn getEnumerators(&self, mts: &mut Vec<Node>) {
-        mts.extend(self.d_enum_to_conjecture.borrow().iter().cloned());
+        mts.extend(self.d_enum_to_conjecture.borrow().keys().cloned());
     }
     /// Register symmetry breaking lemma
     ///
@@ -959,6 +973,16 @@ impl TermDbSygus {
             // revert to the result of rewriting in the return statement below.
         }
         res
+    }
+
+    /// print to sygus stream n on output out
+    pub fn toStreamSygus(out: &mut dyn ostream, n: &Node) {
+        if n.isNull() {
+            stream!(out, n);
+            return;
+        }
+        // use external conversion
+        stream!(out, dt_sygus_utils::sygusToBuiltin(n, Some(true)));
     }
 
     /// get the inference manager, which `finishInit` sets

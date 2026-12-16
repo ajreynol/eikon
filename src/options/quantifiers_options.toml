@@ -1469,14 +1469,6 @@ name   = "Quantifiers"
   help       = "when applicable, use grammar for choosing sample points"
 
 [[option]]
-  name       = "sygusSampleFpUniform"
-  category   = "expert"
-  long       = "sygus-sample-fp-uniform"
-  type       = "bool"
-  default    = "false"
-  help       = "sample floating-point values uniformly instead of in a biased fashion"
-
-[[option]]
   name       = "sygusRewSynthAccel"
   category   = "expert"
   long       = "sygus-rr-synth-accel"

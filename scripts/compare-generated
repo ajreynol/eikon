@@ -121,8 +121,9 @@ OPTION_MODULES_LEFT_OUT = {"bags", "ff", "fp", "sep"}
 # aborts at its first output"), and those of what safe mode disables: the
 # expert extensions of theories that the safe options turn off, the options
 # without proof support that safe mode turns off, and the options that only
-# these, higher-order logic or codatatype bisimilarity read
-# (docs/porting.md, "Safe mode decides the scope"). Their modes go with them.
+# these, higher-order logic, codatatype bisimilarity or floating-point values
+# read (docs/porting.md, "Safe mode decides the scope"). Their modes go with
+# them.
 OPTIONS_LEFT_OUT = {
     "tptpModels", "tptpModelVerification",
     # arith
@@ -139,6 +140,7 @@ OPTIONS_LEFT_OUT = {
     "cegqiBv", "varEntEqElimQuant", "cegqiBvInterleaveValue",
     "cegqiBvLinearize", "cegqiBvSolveNl",
     "hoMatching", "hoMergeTermDb", "hoElim", "hoElimStoreAx", "sygusGrammarHoPartial",
+    "sygusSampleFpUniform",
     # sets
     "relsExp", "setsCardExp", "setsExp",
     # smt

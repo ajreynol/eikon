@@ -5,22 +5,20 @@
 //! eikon: `SygusInvarianceTest` is an abstract class, so it is a trait, with
 //! its members in `SygusInvarianceTest_data`, which each test holds as its
 //! field `base` (docs/porting.md, "Inheritance and virtual methods").
-//!
-//! Not yet ported: what reads a `SynthConjecture`'s example cache, the part
-//! of `EquivSygusInvarianceTest` for an enumerator that has examples (its
-//! `init` takes no conjecture, and its members `d_conj`, `d_enum` and
-//! `d_exo` are left out, so that it is the test for an enumerator without
-//! examples, as every enumerator is until `SynthConjecture` is ported), and
-//! `NegContainsSygusInvarianceTest`, which the programming-by-examples
-//! unification of strings uses.
+//! `EquivSygusInvarianceTest` keeps the synthesis conjecture it is given,
+//! which it does not own, by a `Weak` (docs/porting.md, "Mutual
+//! references"); a null conjecture is `None`. The `Trace` statements, and
+//! the code under `TraceIsOn`, are not ported.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
+use crate::base::pointer::Pointer;
 use crate::expr::node::{Node, TNode};
+use crate::theory::quantifiers::sygus::synth_conjecture::SynthConjecture;
 use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::rewriter::Rewriter;
 use crate::util::hash::HashMap;
-use crate::{AssertEqual, Kind};
+use crate::{Assert, AssertEqual, Kind};
 
 /// SygusInvarianceTest
 ///
@@ -222,26 +220,51 @@ impl SygusInvarianceTest for EvalSygusInvarianceTest {
 /// For details, see Reynolds et al SYNT 2017.
 pub struct EquivSygusInvarianceTest {
     base: SygusInvarianceTest_data,
+    /// the conjecture associated with the enumerator d_enum
+    d_conj: Option<Weak<SynthConjecture>>,
+    /// the enumerator associated with the term for which this test is for
+    d_enum: Node,
     /// the RHS of the evaluation
     d_bvr: Node,
+    /// the result of the examples
+    /// In (EX1), this is (4,6,1)
+    d_exo: Vec<Node>,
 }
 
 impl EquivSygusInvarianceTest {
     pub fn new(r: Rc<Rewriter>) -> Self {
         EquivSygusInvarianceTest {
             base: SygusInvarianceTest_data::new(r),
+            d_conj: None,
+            d_enum: Node::null(),
             d_bvr: Node::null(),
+            d_exo: Vec::new(),
         }
     }
 
     /// initialize this invariance test
-    /// tds is the term database for sygus, e is the enumerator, and bvr is
-    /// the builtin term we are checking for equivalence with.
-    ///
-    /// eikon: without the conjecture (see the header).
-    pub fn init(&mut self, _tds: &TermDbSygus, _e: &Node, bvr: &Node) {
+    /// tn is the sygus type for e
+    /// aconj/e are used for conjecture-specific symmetry breaking
+    /// bvr is the builtin version of the right hand side of the rewrite that we
+    /// are checking for invariance
+    pub fn init(
+        &mut self,
+        _tds: &TermDbSygus,
+        aconj: Option<&Rc<SynthConjecture>>,
+        e: &Node,
+        bvr: &Node,
+    ) {
         // compute the current examples
         self.d_bvr = bvr.clone();
+        if let Some(aconj) = aconj
+            && let Some(eec) = aconj.getExampleEvalCache(e)
+        {
+            // get the result of evaluating bvr on the examples of enumerator
+            // e.
+            eec.evaluateVec(bvr, &mut self.d_exo, Some(false));
+            self.d_conj = Some(Rc::downgrade(aconj));
+            self.d_enum = e.clone();
+        }
     }
 }
 
@@ -273,12 +296,151 @@ impl SygusInvarianceTest for EquivSygusInvarianceTest {
                     // rewrites to the variable : then the explanation of this
                     // is irrelevant as well
                     exc_arg = true;
-                    self.d_bvr = nbvr;
+                    self.d_bvr = nbvr.clone();
                 }
             }
         }
         // equivalent under examples
-        // eikon: not yet ported (see the header)
+        if !exc_arg && !self.d_enum.isNull() {
+            let mut ex_equiv = true;
+            let eec = self
+                .d_conj
+                .as_ref()
+                .expect("a conjecture for the enumerator")
+                .get()
+                .getExampleEvalCache(&self.d_enum);
+            Assert!(eec.is_some());
+            let eec = eec.expect("an example evaluation cache");
+            for (j, exo_j) in self.d_exo.iter().enumerate() {
+                let nbvr_ex = eec.evaluate(&nbvr, j as u32);
+                if nbvr_ex != *exo_j {
+                    ex_equiv = false;
+                    break;
+                }
+            }
+            if ex_equiv {
+                exc_arg = true;
+            }
+        }
         exc_arg
+    }
+}
+
+/// NegContainsSygusInvarianceTest
+///
+/// This class is used to construct a minimal shape of a term that cannot
+/// be contained in at least one output of an I/O pair.
+///
+/// Say our PBE conjecture is:
+///
+/// exists f.
+///   f( "abc" ) = "abc abc" ^
+///   f( "de" ) = "de de"
+///
+/// Then, this class is used when there is a candidate solution t[x1]
+/// such that either:
+///   contains( "abc abc", t["abc"] ) ---> false or
+///   contains( "de de", t["de"] ) ---> false
+///
+/// It is used to determine whether certain generalizations of t[x1]
+/// are still sufficient to falsify one of the above containments.
+///
+/// For example:
+///
+/// The test for str.++( x1, "d" ) is invariant on its first argument
+///   ...since contains( "abc abc", str.++( _, "d" ) ) ---> false
+/// The test for str.replace( "de", x1, "b" ) is invariant on its third argument
+///   ...since contains( "abc abc", str.replace( "de", "abc", _ ) ) ---> false
+pub struct NegContainsSygusInvarianceTest {
+    base: SygusInvarianceTest_data,
+    /// The enumerator whose value we are considering in this invariance test
+    d_enum: Node,
+    /// The input examples
+    d_ex: Vec<Vec<Node>>,
+    /// The output examples for the enumerator
+    d_exo: Vec<Node>,
+    /// The set of I/O pair indices i such that
+    ///   contains( out_i, nvn[in_i] ) ---> false
+    d_neg_con_indices: Vec<u32>,
+    /// requires not being in all examples
+    d_isUniversal: bool,
+}
+
+impl NegContainsSygusInvarianceTest {
+    pub fn new(r: Rc<Rewriter>) -> Self {
+        NegContainsSygusInvarianceTest {
+            base: SygusInvarianceTest_data::new(r),
+            d_enum: Node::null(),
+            d_ex: Vec::new(),
+            d_exo: Vec::new(),
+            d_neg_con_indices: Vec::new(),
+            d_isUniversal: false,
+        }
+    }
+
+    /// initialize this invariance test
+    ///  e is the enumerator which we are reasoning about (associated with a
+    ///    synth fun).
+    ///  ex is the list of inputs,
+    ///  exo is the list of outputs,
+    ///  ncind is the set of possible example indices to check invariance of
+    ///  non-containment.
+    ///    For example, in the above example, when t[x1] = "ab", then this
+    ///    has the index 1 since contains("de de", "ab") ---> false but not
+    ///    the index 0 since contains("abc abc","ab") ---> true.
+    pub fn init(&mut self, e: &Node, ex: &[Vec<Node>], exo: &[Node], ncind: &[u32]) {
+        Assert!(ex.len() == exo.len());
+        self.d_enum = e.clone();
+        self.d_ex.extend(ex.iter().cloned());
+        self.d_exo.extend(exo.iter().cloned());
+        self.d_neg_con_indices.extend(ncind.iter().cloned());
+    }
+
+    /// set universal
+    ///
+    /// This updates the semantics of this check such that *all* instead of
+    /// some examples must fail the containment test.
+    pub fn setUniversal(&mut self) {
+        self.d_isUniversal = true;
+    }
+}
+
+impl SygusInvarianceTest for NegContainsSygusInvarianceTest {
+    fn SygusInvarianceTest_data(&self) -> &SygusInvarianceTest_data {
+        &self.base
+    }
+    fn SygusInvarianceTest_data_mut(&mut self) -> &mut SygusInvarianceTest_data {
+        &mut self.base
+    }
+
+    /// Checks if contains( out_i, nvn[in_i] ) --> false for some I/O pair i;
+    /// if d_isUniversal is true, then we check if the rewrite holds for *all*
+    /// I/O pairs.
+    fn invariant(&mut self, tds: &TermDbSygus, nvn: &Node, _x: &Node) -> bool {
+        if !self.d_enum.isNull() {
+            let tn = nvn.getType(None);
+            let nbv = tds.sygusToBuiltin(nvn, &tn);
+            let nbvr = self.base.d_rewriter.extendedRewrite(&nbv, None);
+            // if for any of the examples, it is not contained, then we can
+            // exclude
+            for i in 0..self.d_neg_con_indices.len() {
+                let ii = self.d_neg_con_indices[i] as usize;
+                Assert!(ii < self.d_exo.len());
+                let nbvre = tds.evaluateBuiltin(&tn, &nbvr, &self.d_ex[ii], None);
+                let out = self.d_exo[ii].clone();
+                let cont = out
+                    .getNodeManager()
+                    .mkNode(Kind::STRING_CONTAINS, (&out, &nbvre));
+                let contr = self.base.d_rewriter.extendedRewrite(&cont, None);
+                if !contr.isConst() {
+                    if self.d_isUniversal {
+                        return false;
+                    }
+                } else if *contr.getConst::<bool>() == self.d_isUniversal {
+                    return !self.d_isUniversal;
+                }
+            }
+        }
+        self.d_isUniversal
     }
 }

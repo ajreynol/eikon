@@ -20,8 +20,13 @@
 //! getConversionConditions, used by proof reconstruction
 //! (rewriter/basic_rewrite_rcons); hasAbstractSubterm, used by DSL proof
 //! reconstruction (rewriter/rewrite_db_proof_cons).
-//! Not yet ported: the other functions (`hasSubtermMulti`,
-//! `getFreeVariablesScope`, `hasFreeVariablesScope`, `getOperatorsMap`).
+//! hasFreeVariablesScope, used by the SyGuS solver (smt/sygus_solver).
+//! Left out: `getOperatorsMap`, whose only callers, in
+//! theory/quantifiers/sygus/sygus_interpol, safe mode never reaches
+//! (cvc5-changes.md, "Code that nothing reaches"), and `hasSubtermMulti`,
+//! whose only caller is the linearity check of `SygusSampler::checkVariables`,
+//! which only an expert option turns on (theory/quantifiers/sygus_sampler).
+//! Not yet ported: `getFreeVariablesScope`.
 //!
 //! Trace output (`Trace("bva")`) is not ported.
 
@@ -411,6 +416,15 @@ pub fn hasClosure(n: &Node) -> bool {
 pub fn getFreeVariables(n: &TNode, fvs: &mut HashSet<Node>) -> bool {
     let mut scope: HashSet<TNode> = HashSet::default();
     getVariablesInternal(n, fvs, &mut scope, None)
+}
+
+/// Return true if n has any free variables in the given scope.
+/// @param n The node under investigation
+/// @param scope The scope we are considering.
+/// @return true iff this node contains a free variable.
+pub fn hasFreeVariablesScope(n: &TNode, scope: &mut HashSet<TNode>) -> bool {
+    let mut fvs: HashSet<Node> = HashSet::default();
+    getVariablesInternal(n, &mut fvs, scope, Some(false))
 }
 
 /// Get all variables in n.

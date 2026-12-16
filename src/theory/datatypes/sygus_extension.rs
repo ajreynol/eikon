@@ -13,13 +13,8 @@
 //! `TraceIsOn` (tracing is not built), and with them `getCurrentTemplate`,
 //! which only such a block calls.
 //!
-//! Not yet ported: what concerns the synthesis conjecture of an enumerator,
-//! which waits for `SynthConjecture`. cvc5 keeps it in `d_anchor_to_conj`
-//! from `TermDbSygus::getConjectureForEnumerator`, and uses it for the
-//! conjecture-dependent symmetry-breaking predicates in
-//! `assertTesterInternal` and the equivalence up to examples in
-//! `registerSearchValue`. Until then no enumerator has a conjecture, and both
-//! do nothing, as in cvc5 for an enumerator without one.
+//! The conjecture of each anchor (`d_anchor_to_conj`, a raw pointer in
+//! cvc5) is a `Weak`, as the quantifiers engine owns the conjectures.
 //!
 //! Left out, for options safe mode never changes: `--sygus-sym-break-lazy`,
 //! `--sygus-sym-break-rlv` and `--sygus-fair-max` are expert, so safe mode
@@ -79,6 +74,7 @@ use crate::theory::inference_id::InferenceId;
 use crate::theory::quantifiers::sygus::sygus_invariance::{
     EquivSygusInvarianceTest, SygusInvarianceTest,
 };
+use crate::theory::quantifiers::sygus::synth_conjecture::SynthConjecture;
 use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::quantifiers::term_util::TermUtil;
 use crate::theory::theory_inference_manager::TheoryInferenceManager;
@@ -138,6 +134,8 @@ pub struct SygusExtension {
     /// Map from terms (selector chains) to their anchors. The anchor of a
     /// selector chain S1( ... Sn( x ) ... ) is x.
     d_term_to_anchor: RefCell<HashMap<Node, Node>>,
+    /// Map from anchors to the conjecture they are associated with.
+    d_anchor_to_conj: RefCell<BTreeMap<Node, Option<Weak<SynthConjecture>>>>,
     /// Map from selector chains to their depth. The depth of a selector chain
     /// S_1( ... S_n( x ) ... ) is:
     ///   weight( S_1 ) + ... + weight( S_n ),
@@ -258,6 +256,7 @@ impl SygusExtension {
             d_zero,
             d_true,
             d_term_to_anchor: RefCell::new(HashMap::default()),
+            d_anchor_to_conj: RefCell::new(BTreeMap::new()),
             d_term_to_depth: RefCell::new(HashMap::default()),
             d_is_top_level: RefCell::new(HashMap::default()),
             d_cache: RefCell::new(BTreeMap::new()),
@@ -420,8 +419,11 @@ impl SygusExtension {
                 self.d_term_to_anchor
                     .borrow_mut()
                     .insert(n.clone(), n.clone());
-                // eikon: cvc5 records the conjecture of the enumerator in
-                // d_anchor_to_conj here (see the header)
+                let conj = self
+                    .tds()
+                    .getConjectureForEnumerator(n)
+                    .map(|c| Rc::downgrade(&c));
+                self.d_anchor_to_conj.borrow_mut().insert(n.clone(), conj);
                 // this assertion fails if we have a sygus term in the search
                 // that is unmeasured
                 d = 0;
@@ -591,8 +593,21 @@ impl SygusExtension {
                     }
                 }
                 // static conjecture-dependent symmetry breaking
-                // eikon: not yet ported, as no enumerator has a conjecture
-                // (see the header)
+                let itc = self.d_anchor_to_conj.borrow().get(&a).cloned();
+                if let Some(conj) = itc
+                    && let Some(conj) = conj.and_then(|c| c.upgrade())
+                {
+                    let dpred = conj.getSymmetryBreakingPredicate(
+                        &Node::from(&x),
+                        &a,
+                        &ntn,
+                        tindex as u32,
+                        ds,
+                    );
+                    if !dpred.isNull() {
+                        sbLemmas.push((dpred, InferenceId::DATATYPES_SYGUS_CDEP_SYM_BREAK));
+                    }
+                }
             }
 
             // add the above symmetry breaking predicates to lemmas
@@ -1366,7 +1381,14 @@ impl SygusExtension {
             .insert(cnv.clone());
         if isNew {
             // get the root (for PBE symmetry breaking)
-            // eikon: cvc5 reads the conjecture of a here (see the header)
+            Assert!(self.d_anchor_to_conj.borrow().contains_key(a));
+            let aconj: Option<Rc<SynthConjecture>> = self
+                .d_anchor_to_conj
+                .borrow()
+                .get(a)
+                .cloned()
+                .flatten()
+                .and_then(|c| c.upgrade());
             let bv = tds.sygusToBuiltin(&cnv, &tn);
             let bvr = tds.rewriteNode(&bv);
             let mut sz = getSygusTermSize(&nv);
@@ -1377,8 +1399,21 @@ impl SygusExtension {
                 let scasv = sca.d_search_val.entry(tn.clone()).or_default();
                 if !scasv.contains_key(&bvr) {
                     // Is it equivalent under examples?
-                    // eikon: not yet ported, as no enumerator has a
-                    // conjecture (see the header)
+                    let mut bvr_equiv = Node::null();
+                    if let Some(aconj) = &aconj
+                        && self.base.options().borrow().datatypes().sygusSymBreakPbe
+                    {
+                        // If the enumerator has examples, see if it is
+                        // equivalent up to its examples with a previous
+                        // term.
+                        if let Some(eec) = aconj.getExampleEvalCache(a) {
+                            bvr_equiv = eec.addSearchVal(&tn, &bvr);
+                        }
+                    }
+                    if !bvr_equiv.isNull() && bvr_equiv != bvr {
+                        Assert!(scasv.contains_key(&bvr_equiv));
+                        bad_val_bvr = bvr_equiv;
+                    }
                     // store rewritten values, regardless of whether it will
                     // be considered
                     scasv.insert(bvr.clone(), nv.clone());
@@ -1424,7 +1459,7 @@ impl SygusExtension {
                 // generalize the explanation for why the analog of bad_val
                 // is equivalent to bvr
                 let mut eset = EquivSygusInvarianceTest::new(self.base.env().getRewriter());
-                eset.init(&tds, a, &bvr);
+                eset.init(&tds, aconj.as_ref(), a, &bvr);
 
                 self.registerSymBreakLemmaForValue(
                     a,

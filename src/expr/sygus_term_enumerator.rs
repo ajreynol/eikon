@@ -95,6 +95,7 @@ impl SygusTermEnumerator {
             env,
             None,
             sec,
+            None,
             Some(enumShapes.unwrap_or(false)),
             Some(enumAnyConstHoles.unwrap_or(false)),
             Some(numConstants.unwrap_or(5)),

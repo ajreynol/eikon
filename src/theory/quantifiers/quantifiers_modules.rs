@@ -12,13 +12,9 @@
 //! oracle engine (`d_oracleEngine`; `--oracles` is expert). Simplified, as
 //! safe mode fixes the option: `--pool-inst` is expert and on, so the pool
 //! strategy is always made.
-//!
-//! Not yet ported, and stopping with `Unimplemented!` when an option asks
-//! for it: the synthesis engine (`d_synth_e`). Its member is added with it.
 
 use std::rc::{Rc, Weak};
 
-use crate::Unimplemented;
 use crate::base::pointer::Pointer;
 use crate::options::QuantDSplitMode;
 use crate::smt::env::Env;
@@ -38,6 +34,7 @@ use crate::theory::quantifiers::quantifiers_inference_manager::QuantifiersInfere
 use crate::theory::quantifiers::quantifiers_registry::QuantifiersRegistry;
 use crate::theory::quantifiers::quantifiers_state::QuantifiersState;
 use crate::theory::quantifiers::relevant_domain::RelevantDomain;
+use crate::theory::quantifiers::sygus::synth_engine::SynthEngine;
 use crate::theory::quantifiers::sygus_inst::SygusInst;
 use crate::theory::quantifiers::term_registry::TermRegistry;
 
@@ -60,6 +57,8 @@ pub struct QuantifiersModules {
     pub(crate) d_bint: Option<Rc<BoundedIntegers>>,
     /// conflict find mechanism for quantifiers
     d_qcf: Option<Rc<QuantConflictFind>>,
+    /// ceg instantiation
+    pub(crate) d_synth_e: Option<Rc<SynthEngine>>,
     /// full saturation
     d_fs: Option<Rc<InstStrategyEnum>>,
     /// pool-based instantiation
@@ -83,6 +82,7 @@ impl QuantifiersModules {
             d_model_engine: None,
             d_bint: None,
             d_qcf: None,
+            d_synth_e: None,
             d_fs: None,
             d_ipool: None,
             d_i_cbqi: None,
@@ -134,7 +134,10 @@ impl QuantifiersModules {
             self.d_i_cbqi = Some(i_cbqi);
         }
         if options.quantifiers().sygus {
-            Unimplemented!("QuantifiersModules: the synthesis engine is not yet ported");
+            let synth_e = SynthEngine::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = synth_e.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_synth_e = Some(synth_e);
         }
         // bounded integer instantiation is used when the user requests it via
         // fmfBound, or if strings are enabled.

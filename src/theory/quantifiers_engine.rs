@@ -21,8 +21,7 @@
 //! - in the constructor, the test for `--fmf-mbqi=trust`: `--fmf-mbqi` is
 //!   expert, and cvc5 sets it only to `none`, so it is `fmc` or `none`.
 //!
-//! Not yet ported: `getSynthSolutions`, which waits for the synthesis
-//! engine. Trace output is omitted, as in the safe build.
+//! Trace output is omitted, as in the safe build.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -652,6 +651,29 @@ impl QuantifiersEngine {
     /// negation of that quantified formula.
     pub fn getSkolemTermVectors(&self, sks: &mut BTreeMap<Node, Vec<Node>>) {
         self.qim().getSkolemize().getSkolemTermVectors(sks);
+    }
+
+    /// get synth solutions
+    ///
+    /// This method returns true if there is a synthesis solution available.
+    /// This is the case if the last call to check satisfiability originated
+    /// in a check-synth call, and the synthesis engine module of this class
+    /// successfully found a solution for all active synthesis conjectures.
+    ///
+    /// This method adds entries to sol_map that map functions-to-synthesize
+    /// with their solutions, for all active conjectures. This should be
+    /// called immediately after the solver answers unsat for sygus input.
+    ///
+    /// For details on what is added to sol_map, see
+    /// SynthConjecture::getSynthSolutions.
+    pub fn getSynthSolutions(&self, sol_map: &mut BTreeMap<Node, BTreeMap<Node, Node>>) -> bool {
+        let synth_e = self
+            .d_qmodules
+            .borrow()
+            .as_ref()
+            .and_then(|m| m.d_synth_e.clone())
+            .expect("the synthesis engine");
+        synth_e.getSynthSolutions(sol_map)
     }
 
     /// Declare pool p with initial value initValue.
