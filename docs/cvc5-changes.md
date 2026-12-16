@@ -3004,6 +3004,23 @@ eikon leaves these out of its parser.
     default-grammar branch and `getOperatorsMap`, and keeps the option, as
     `get-option` reads it.
 
+  - `CandidateRewriteDatabase::initializeSygus`, `enableExtendedRewriter`
+    and `wasVerified`
+    ([candidate_rewrite_database.cpp:65-85](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L65-L85),
+    [candidate_rewrite_database.cpp:292-295](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L292-L295))
+    have no caller, so `d_using_sygus` and `d_useExtRewriter` stay false
+    and what only they enable never runs: the sygus analogs of terms
+    (`d_tds`, `d_candidate`), the extended rewriter, and the set
+    `d_verified`. The constructor's `rewAccel` is false at both callers
+    ([rcons_type_info.cpp:41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/rcons_type_info.cpp#L41),
+    [synth_finder.cpp:150-155](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L150-L155)),
+    and the branch it guards also needs `d_using_sygus`
+    ([candidate_rewrite_database.cpp:235](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L235)).
+    The expert option `--sygus-rr-synth-accel`, which the header names for
+    it
+    ([candidate_rewrite_database.h:46-50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.h#L46-L50)),
+    is read by nothing
+    ([quantifiers_options.toml:1494-1500](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/quantifiers_options.toml#L1494-L1500)).
   - The preprocessing pass `synth-rr`, `SynthRewRulesPass`: the registry
     registers it
     ([preprocessing_pass_registry.cpp:136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_registry.cpp#L136)),
