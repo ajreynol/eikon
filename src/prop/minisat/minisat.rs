@@ -319,7 +319,10 @@ impl CDCLTSatSolver for MinisatSatSolver {
     fn resetTrail(&self) {
         self.d_minisat.borrow_mut().cancelUntil(0);
         let backtracked = self.d_minisat.borrow_mut().takeBacktrackNotification();
-        if backtracked && let Some(proxy) = self.d_minisat.borrow().theoryProxy() {
+        // the proxy is taken first: a borrow in the `if let` would be held
+        // while preregistration calls back into the solver (preferPhase)
+        let proxy = self.d_minisat.borrow().theoryProxy();
+        if backtracked && let Some(proxy) = proxy {
             proxy.notifyBacktrack();
         }
     }

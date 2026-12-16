@@ -1507,6 +1507,68 @@ change, where eikon agrees; `--arith-msum` also runs the code at the pin and
 expects it to floor in twelve cases, and `--extended-rewriter` evaluates the
 equalities above and what they are rewritten to under the same values.
 
+## Subsolvers check proofs in safe mode after `disableChecking`
+
+Run the pinned safe build with `--check-proofs --sat-solver=minisat --mbqi
+-v -v` on
+
+```
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun P (U) Bool)
+(declare-fun a () U)
+(assert (forall ((x U)) (P x)))
+(check-sat)
+```
+
+Besides `sat`, it prints
+
+```
+SetDefaults: setting check-proofs-complete to true due to safe options with check-proofs
+SetDefaults: setting produce-proofs to true due to option requiring proofs
+SetDefaults: setting check-proofs to true due to checkProofsComplete
+SetDefaults: setting produce-proofs to true due to option requiring proofs
+```
+
+The last two lines are the subsolver of model-based instantiation, whose
+options `InstStrategyMbqi` copies from the solver's and then passes through
+`SetDefaults::disableChecking`
+([inst_strategy_mbqi.cpp:60-62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L60-L62)).
+`disableChecking` turns off `check-proofs`, `produce-proofs` and the other
+checks, but not `check-proofs-complete`
+([set_defaults.cpp:1951-1961](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1951-L1961)),
+which safe mode sets in the solver whenever it checks proofs
+([set_defaults.cpp:183-192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L183-L192)).
+The subsolver's own `setDefaultsPre` then takes it as implying
+`check-proofs`
+([set_defaults.cpp:199-203](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L199-L203)),
+and `check-proofs` implies `produce-proofs`. So in safe mode with
+`--check-proofs`, every subsolver that is meant to run without checks
+(those of model-based instantiation and its enumeration, of nested
+quantifier elimination, and the model and unsat-core checkers among
+others: all the callers of `disableChecking`) produces proofs, checks the
+proof of each `unsat` (`SolverEngine::checkSatInternal`,
+[solver_engine.cpp:848-855](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L848-L855)),
+and fails if that proof has a trusted step. On the input above with
+`--no-check-proofs`, none of the four lines is printed; with
+`--check-proofs --proof-granularity=theory-rewrite`, which keeps
+`check-proofs-complete` off, no `check-proofs` line is.
+
+**Suggested change**
+
+Have `disableChecking` also set `opts.write_proof().checkProofsComplete =
+false`.
+
+In eikon, which asks pathos for the proof of each `unsat` that a solver
+checks, the copy makes each `unsat` of an MBQI subsolver go to pathos: on
+regress1/quantifiers/ufdt-solve-model-built.smt2 with `--mbqi`, where cvc5
+and eikon without proofs answer `unknown`, eikon with proofs (its default)
+stops, as pathos's adapter cannot read the purification skolem of an
+uninterpreted sort value in the subsolver's query. eikon makes the
+suggested change in `SetDefaults::disableChecking`
+([src/smt/set_defaults.rs](../src/smt/set_defaults.rs)), and answers
+`unknown` there with proofs as without them.
+
 ## Code that nothing reaches
 
 - The `SEQ_NTH` arm of `Evaluator::evalInternal`
@@ -2705,6 +2767,37 @@ eikon leaves these out of its parser.
   **Suggested change:** delete the step, the methods and the members, and
   build the modules behind refused options only when their option is set.
   eikon leaves all of these out.
+
+- In model-based instantiation (`--mbqi`, `--mbqi-enum`) and the sygus
+  enumerator it uses:
+  - `SygusEnumerator::TermCache::d_cToCIndices`
+    ([sygus_enumerator.h:218-219](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.h#L218-L219)),
+    documented as constructor to indices: nothing reads or writes it.
+    `TermCache::d_enum`
+    ([sygus_enumerator.h:191-192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.h#L191-L192)) is
+    set by `initialize`
+    ([sygus_enumerator.cpp:194](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L194))
+    and never read; the enumerator's own `d_enum` is what is used.
+  - `MQuantInfo::d_quant`
+    ([mbqi_enum.h:123-124](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/mbqi_enum.h#L123-L124)),
+    documented as the quantified formula: `initialize` takes `q` as a
+    parameter and never stores it, and nothing reads the member.
+  - The locals `disj` and `visit` at the top of `InstStrategyMbqi::check`
+    ([inst_strategy_mbqi.cpp:135-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L135-L136)):
+    declared and never used (`process` has its own `disj`).
+  - `QuantifiersEngine::ppNotifyAssertions` notifies the MBQI module twice:
+    once in its loop over `d_modules`, to which `QuantifiersModules`
+    adds it
+    ([quantifiers_modules.cpp:122-126](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quantifiers_modules.cpp#L122-L126)),
+    and again under `options().quantifiers.mbqi`, "for mbqi-enum"
+    ([quantifiers_engine.cpp:179-189](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.cpp#L179-L189)).
+    The second call inserts the same symbols and the same (cached)
+    skolems into `d_globalSyms`, a set, and so changes nothing.
+
+  **Suggested change:** delete the members and locals, and the second
+  notification with its comment. eikon leaves out the members and locals;
+  it keeps the second notification, which has no effect, so that
+  `ppNotifyAssertions` reads as cvc5's.
 
 ## A misspelt argument name in an error message
 

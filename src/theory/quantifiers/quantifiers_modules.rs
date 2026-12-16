@@ -14,8 +14,7 @@
 //! strategy is always made.
 //!
 //! Not yet ported, and stopping with `Unimplemented!` when an option asks
-//! for them: the synthesis engine (`d_synth_e`) and model-based
-//! instantiation (`d_mbqi`). Their members are added with them.
+//! for it: the synthesis engine (`d_synth_e`). Its member is added with it.
 
 use std::rc::{Rc, Weak};
 
@@ -30,6 +29,7 @@ use crate::theory::quantifiers::fmf::bounded_integers::BoundedIntegers;
 use crate::theory::quantifiers::fmf::model_builder::QModelBuilder;
 use crate::theory::quantifiers::fmf::model_engine::ModelEngine;
 use crate::theory::quantifiers::inst_strategy_enumerative::InstStrategyEnum;
+use crate::theory::quantifiers::inst_strategy_mbqi::InstStrategyMbqi;
 use crate::theory::quantifiers::inst_strategy_pool::InstStrategyPool;
 use crate::theory::quantifiers::quant_conflict_find::QuantConflictFind;
 use crate::theory::quantifiers::quant_module::QuantifiersModule;
@@ -70,6 +70,8 @@ pub struct QuantifiersModules {
     d_qsplit: Option<Rc<QuantDSplit>>,
     /// SyGuS instantiation engine
     d_sygus_inst: Option<Rc<SygusInst>>,
+    /// model-based quantifier instantiation
+    pub(crate) d_mbqi: Option<Rc<InstStrategyMbqi>>,
 }
 
 impl QuantifiersModules {
@@ -86,6 +88,7 @@ impl QuantifiersModules {
             d_i_cbqi: None,
             d_qsplit: None,
             d_sygus_inst: None,
+            d_mbqi: None,
         }
     }
 
@@ -181,7 +184,10 @@ impl QuantifiersModules {
             self.d_sygus_inst = Some(sygus_inst);
         }
         if options.quantifiers().mbqi {
-            Unimplemented!("QuantifiersModules: model-based instantiation is not yet ported");
+            let mbqi = InstStrategyMbqi::new(env, qs, qim, qr, tr);
+            let m: Rc<dyn QuantifiersModule> = mbqi.clone();
+            modules.push(Rc::downgrade(&m));
+            self.d_mbqi = Some(mbqi);
         }
         // eikon: the oracle engine (oracles) is left out (see the header).
     }

@@ -706,6 +706,16 @@ how the comparisons treat them:
   justify"). Without proof checking eikon answers as cvc5 does. The three
   `alpha-card` regressions of regress0/strings show it, and compare-regress
   expects the difference.
+- With proofs checked (eikon's default, `--check-proofs` for cvc5), the
+  subsolvers that cvc5 means to run without checks (`disableChecking`:
+  model-based instantiation, nested quantifier elimination, SyGuS
+  verification, the model and unsat-core checkers) produce and check no
+  proofs in eikon, where cvc5's safe build turns `check-proofs` back on in
+  each ("Subsolvers check proofs in safe mode after `disableChecking`").
+  Answers do not change where cvc5's checker accepts its subsolvers'
+  proofs; eikon is spared sending them to pathos, which stopped it on
+  regress1/quantifiers/ufdt-solve-model-built.smt2 with `--mbqi` where
+  cvc5 answers `unknown`.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -2165,6 +2175,29 @@ time, which the hash order of counterexample-guided instantiation
 explains (above, "Hash tables iterate in their own order"). The three
 regressions written for `--sygus-inst` set no logic, so they stop at
 strings.
+With model-based instantiation (2026-12-16: `theory/quantifiers/
+inst_strategy_mbqi` and `mbqi_enum`, with the SyGuS enumerator they use:
+`theory/quantifiers/sygus/sygus_enumerator`, `sygus_enumerator_callback`
+and `enum_val_generator`, `expr/sygus_term_enumerator`, and
+`computeExpandedDefinitionForms` in `theory/datatypes/
+sygus_datatype_utils`), the 56 regressions of regress0 to regress2 that
+use `--mbqi` or `--mbqi-enum` give 44 the same as cvc5's and 12 refused,
+none differs, with proofs checked as without them. Only 10 of the 44 reach
+an answer: safe mode refuses the others' options too, among them
+`--mbqi --mbqi-enum` (two regular options), so no regression reaches
+`--mbqi-enum`. Run with `--mbqi` added, the 191 quantified inputs of
+regress0 and regress1 quantifiers and fmf without options give 179 the
+same, 8 refused and 4 different: 3 expected (two logic names and
+qe-closed-str-re, above) and issue8157-duplicate-conflicts, where eikon
+panicked in MiniSat's `resetTrail` when an MBQI subsolver was dropped (a
+borrow held across `notifyBacktrack`), now fixed: it answers `unknown` as
+cvc5 does. With `--mbqi-enum` they give 179 the same and 8 refused; cvc5
+runs out of 10 s on 2 (issue8157 and a logic name), and 2 differ as
+expected. With proofs checked, parametric-lists stops at pathos's adapter,
+as without model-based instantiation, and ufdt-solve-model-built did too
+until eikon stopped copying cvc5's subsolver proof checks ("What must
+match"); it now answers `unknown` as cvc5 does.
+issue11066-fresh-binders-err fails pathos with or without the options.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -3557,8 +3590,9 @@ Open:
   checks the proof of neither, also with `--check-proofs`, as the query
   does not go through `SolverEngine::checkSatInternal`. eikon follows it,
   so such an `unsat` does not reach pathos, and the subsolvers of nested
-  elimination check no proofs either, as cvc5's do not
-  (`SetDefaults::disableChecking`). Whether eikon should check the proof
+  elimination check no proofs either (`SetDefaults::disableChecking`;
+  cvc5's safe build does check them, which eikon does not copy: "What
+  must match"). Whether eikon should check the proof
   of the query's refutation (from the assertions and the negated formula)
   is for the maintainer to decide;
 - `get-timeout-core` (src/smt/timeout_core_manager.rs, 2026-12-16)

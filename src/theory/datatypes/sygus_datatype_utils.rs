@@ -12,11 +12,7 @@
 //! (docs/porting.md, "Safe mode decides the scope").
 //!
 //! Not ported: `getEliminateKind`, which cvc5 declares but does not define
-//! (docs/cvc5-changes.md, "Code that nothing reaches"). Not yet ported:
-//! `computeExpandedDefinitionForms`, which waits for `Env` (its top-level
-//! substitutions and rewriter), and `setExpandedDefinitionForm`, which only
-//! it calls, so that no operator has an expanded form yet and
-//! `getExpandedDefinitionForm` returns the operator itself.
+//! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::collections::BTreeMap;
 
@@ -31,6 +27,7 @@ use crate::expr::node_algorithm as expr;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::sygus_datatype::SygusDatatype;
 use crate::expr::type_node::TypeNode;
+use crate::smt::env::Env;
 use crate::stream;
 use crate::theory::datatypes::theory_datatypes_utils::{datatypeOf, indexOf};
 use crate::util::hash::{HashMap, HashSet};
@@ -629,6 +626,11 @@ pub fn getSygusTermSize(n: &Node) -> u32 {
 struct SygusExpDefFormAttributeId;
 attribute!(SygusExpDefFormAttribute = Attribute<SygusExpDefFormAttributeId, Node>);
 
+/// Set the expanded form of sygus operator op to eop.
+fn setExpandedDefinitionForm(op: &Node, eop: &Node) {
+    op.setAttribute(SygusExpDefFormAttribute, eop.clone());
+}
+
 /// Get the expanded definition form of sygus operator op, returns the
 /// expanded form if the above method has been called for op, or returns op
 /// otherwise.
@@ -636,4 +638,32 @@ pub fn getExpandedDefinitionForm(op: &Node) -> Node {
     let eop = op.getAttribute(SygusExpDefFormAttribute);
     // if not set, assume original
     if eop.isNull() { op.clone() } else { eop }
+}
+
+/// Compute the expanded definition form of all sygus operators in the sygus
+/// datatype type tn and the sygus datatypes types that it depends on,
+/// recursively. This ensures that getExpandedDefinitionForm can be called
+/// on the operators of tn and these types.
+pub fn computeExpandedDefinitionForms(env: &Env, tn: &TypeNode) {
+    let mut processed: HashSet<TypeNode> = HashSet::default();
+    let mut toProcess: Vec<TypeNode> = vec![tn.clone()];
+    while let Some(tnp) = toProcess.pop() {
+        Assert!(tnp.isSygusDatatype());
+        let dt = tnp.getDType();
+        let cons = dt.getConstructors().clone();
+        for c in &cons {
+            let op = c.getSygusOp();
+            let mut eop = env.getTopLevelSubstitutions().apply(&op, None);
+            eop = env.getRewriter().rewrite(&eop);
+            setExpandedDefinitionForm(&op, &eop);
+            // also must consider the arguments
+            for j in 0..c.getNumArgs() {
+                let tnc = c.getArgType(j);
+                if tnc.isSygusDatatype() && !processed.contains(&tnc) {
+                    toProcess.push(tnc.clone());
+                    processed.insert(tnc);
+                }
+            }
+        }
+    }
 }

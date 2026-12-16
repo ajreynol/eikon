@@ -67,6 +67,7 @@ pub mod subs;
 pub mod subtype_elim_node_converter;
 pub mod sygus_datatype;
 pub mod sygus_grammar;
+pub mod sygus_term_enumerator;
 pub mod term_canonize;
 pub mod term_context;
 pub mod term_context_node;

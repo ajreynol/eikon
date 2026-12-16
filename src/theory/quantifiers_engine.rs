@@ -22,9 +22,7 @@
 //!   expert, and cvc5 sets it only to `none`, so it is `fmc` or `none`.
 //!
 //! Not yet ported: `getSynthSolutions`, which waits for the synthesis
-//! engine, and the case of `--mbqi` in `ppNotifyAssertions`, which waits for
-//! model-based instantiation (stopping with `Unimplemented!`). Trace output
-//! is omitted, as in the safe build.
+//! engine. Trace output is omitted, as in the safe build.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -61,7 +59,7 @@ use crate::theory::theory_inference_manager::TheoryInferenceManager;
 use crate::theory::theory_state::TheoryState;
 use crate::theory::uf::equality_engine_iterator::{EqClassIterator, EqClassesIterator};
 use crate::util::statistics_stats::CodeTimer;
-use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, Unimplemented};
+use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind};
 
 /// The quantifiers engine, which is responsible for running the modules and
 /// utilities of the quantifiers theory.
@@ -252,9 +250,16 @@ impl QuantifiersEngine {
         }
         if self.base.options().borrow().quantifiers().mbqi {
             // may need to be notified of assertions, for mbqi-enum
-            Unimplemented!(
-                "QuantifiersEngine::ppNotifyAssertions: model-based instantiation is not yet ported"
-            );
+            // (the loop above has notified it already, and this second call
+            // changes nothing: docs/cvc5-changes.md, "Code that nothing
+            // reaches")
+            let mi = self
+                .d_qmodules
+                .borrow()
+                .as_ref()
+                .and_then(|m| m.d_mbqi.clone())
+                .expect("--mbqi makes the module");
+            mi.ppNotifyAssertions(assertions);
         }
     }
 

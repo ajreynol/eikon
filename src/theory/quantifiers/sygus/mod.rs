@@ -1,5 +1,8 @@
 //! cvc5's `src/theory/quantifiers/sygus/`.
 
+pub mod enum_val_generator;
+pub mod sygus_enumerator;
+pub mod sygus_enumerator_callback;
 pub mod sygus_eval_unfold;
 pub mod sygus_explain;
 pub mod sygus_grammar_cons;

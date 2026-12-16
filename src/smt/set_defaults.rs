@@ -229,6 +229,10 @@ impl SetDefaults {
         opts.write_smt().checkUnsatCores = false;
         opts.write_smt().produceProofs = false;
         opts.write_smt().checkProofs = false;
+        // eikon: cvc5 leaves checkProofsComplete, which the subsolver's
+        // SetDefaults then turns back into checkProofs (cvc5-changes.md,
+        // "Subsolvers check proofs in safe mode after disableChecking")
+        opts.write_proof().checkProofsComplete = false;
         opts.write_smt().debugCheckModels = false;
         opts.write_smt().checkModels = false;
         opts.write_smt().modelVerify = false;
