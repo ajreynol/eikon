@@ -1125,7 +1125,7 @@ impl BasicRewriteRCons {
                 // Corner case: if a nested quantified formula, it may have no relation
                 // to the original, in which case we treat it as a standalone literal.
                 // We use hasSubterm to check for this.
-                if !hasSubterm(&origBody, &d, None) {
+                if !hasSubterm(&origBody, d, None) {
                     newBodyDisj.push(Node::from(&d[1]));
                     for v in d[0].begin() {
                         if !newVars.iter().any(|nv| *nv == *v) {
@@ -1832,8 +1832,7 @@ impl BasicRewriteRCons {
                 return false;
             }
             // do not rewrite here, which can reintroduce mixed arithmetic
-            let nlit;
-            if k == Kind::GEQ {
+            let nlit = if k == Kind::GEQ {
                 let isUpperCurr = pol == (ires == 1);
                 if isUpperSet && isUpper != isUpperCurr {
                     return false;
@@ -1846,11 +1845,11 @@ impl BasicRewriteRCons {
                 if pol {
                     k = negateKind(k);
                 }
-                nlit = nm.mkNode(k, (elimVar.clone(), val));
+                nm.mkNode(k, (elimVar.clone(), val))
             } else {
                 Assert!(k == Kind::EQUAL && pol);
-                nlit = nm.mkNode(Kind::EQUAL, (elimVar.clone(), val)).notNode();
-            }
+                nm.mkNode(Kind::EQUAL, (elimVar.clone(), val)).notNode()
+            };
             normLits.push(nlit.clone());
             if negLit != nlit {
                 // should be provable by REFL or ARITH_POLY_NORM_REL

@@ -252,7 +252,7 @@ impl InstStrategyCegqi {
             if !ceBody.isNull() {
                 let qim = self.getInferenceManager();
                 // add counterexample lemma
-                let mut lem = nm.mkNode(Kind::OR, &vec![ceLit.negate(), ceBody.negate()]);
+                let mut lem = nm.mkNode(Kind::OR, vec![ceLit.negate(), ceBody.negate()]);
                 // require any decision on cel to be phase=true
                 qim.addPendingPhaseRequirement(&ceLit, true);
                 // add counterexample lemma
@@ -546,10 +546,10 @@ impl QuantifiersModule for InstStrategyCegqi {
                 let active = self.d_active_quant.borrow();
                 let children = self.d_children_quant.borrow();
                 for q in active.keys() {
-                    if let Some(cs) = children.get(q) {
-                        if cs.iter().any(|c| active.contains_key(c)) {
-                            ninner.push(q.clone());
-                        }
+                    if let Some(cs) = children.get(q)
+                        && cs.iter().any(|c| active.contains_key(c))
+                    {
+                        ninner.push(q.clone());
                     }
                 }
             }

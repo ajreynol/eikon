@@ -63,6 +63,10 @@ EXPECTED = {
         "the hash order of NlModel::solveEqualitySimple decides whether the "
         "model check succeeds; eikon or cvc5 runs out of time, depending on "
         "proofs (porting.md, \"Hash tables iterate in their own order\")",
+    "regress0/printer/block_model_out.smt2":
+        "ModelBlocker conjoins the literals it blocks in the order of a hash "
+        "set, so -o block-model prints them in another order (porting.md, "
+        "\"Hash tables iterate in their own order\")",
     "regress1/quantifiers/dd_verisec-dt-sygus.smt2":
         "the hash order in which CegInstantiator::registerCounterexampleLemma "
         "registers the skolems of a counterexample lemma differs once SyGuS "

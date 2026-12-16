@@ -567,7 +567,7 @@ impl SygusExtension {
         // dynamic symmetry breaking
         self.addSymBreakLemmasFor(&ntn, n, d);
 
-        let max_depth = if ssz >= d { ssz - d } else { 0 };
+        let max_depth = ssz.saturating_sub(d);
         let min_depth = *self
             .d_simple_proc
             .borrow_mut()

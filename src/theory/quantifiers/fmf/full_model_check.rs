@@ -115,17 +115,16 @@ impl EntryTrie {
             let ci = Node::from(&c[index as usize]);
             let tn = ci.getType(None);
             let st = m.getStar(&tn);
-            if let Some(ch) = self.d_child.get(&st) {
-                if ch.hasGeneralization(m, c, Some(index + 1)) {
-                    return true;
-                }
+            if let Some(ch) = self.d_child.get(&st)
+                && ch.hasGeneralization(m, c, Some(index + 1))
+            {
+                return true;
             }
-            if ci != st {
-                if let Some(ch) = self.d_child.get(&ci) {
-                    if ch.hasGeneralization(m, c, Some(index + 1)) {
-                        return true;
-                    }
-                }
+            if ci != st
+                && let Some(ch) = self.d_child.get(&ci)
+                && ch.hasGeneralization(m, c, Some(index + 1))
+            {
+                return true;
             }
             if tn.isUninterpretedSort() {
                 // for star: check if all children are defined and have generalizations
@@ -171,12 +170,12 @@ impl EntryTrie {
                 minIndex = ch.getGeneralizationIndex(m, inst, Some(index + 1));
             }
             let cc = &inst[index as usize];
-            if *cc != st {
-                if let Some(ch) = self.d_child.get(cc) {
-                    let gindex = ch.getGeneralizationIndex(m, inst, Some(index + 1));
-                    if minIndex == -1 || (gindex != -1 && gindex < minIndex) {
-                        minIndex = gindex;
-                    }
+            if *cc != st
+                && let Some(ch) = self.d_child.get(cc)
+            {
+                let gindex = ch.getGeneralizationIndex(m, inst, Some(index + 1));
+                if minIndex == -1 || (gindex != -1 && gindex < minIndex) {
+                    minIndex = gindex;
                 }
             }
             minIndex

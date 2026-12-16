@@ -51,10 +51,10 @@
 //!
 //! Not yet ported, and where eikon stops with `Unimplemented!` instead:
 //! printing a proof in the formats other than CPC (the printers of
-//! src/smt/proof_manager.rs); the theory engine's difficulty map; the model
-//! core builder (`--model-cores`); the SyGuS, find-synth, abduction and
-//! interpolation solvers; the timeout core manager; the model blocker; and
-//! the difficulty map. `addPlugin` waits for the plugins of `Env`.
+//! src/smt/proof_manager.rs); the theory engine's difficulty map; the SyGuS,
+//! find-synth, abduction and interpolation solvers; the timeout core
+//! manager; and the difficulty map. `addPlugin` waits for the plugins of
+//! `Env`.
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
@@ -100,6 +100,8 @@ use crate::smt::expand_definitions::ExpandDefs;
 use crate::smt::listeners::ResourceOutListener;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::smt::model::Model;
+use crate::smt::model_blocker::ModelBlocker;
+use crate::smt::model_core_builder::ModelCoreBuilder;
 use crate::smt::proof_manager::{PfManager, ProofScopeMode};
 use crate::smt::quant_elim_solver::QuantElimSolver;
 use crate::smt::set_defaults::SetDefaults;
@@ -846,9 +848,18 @@ impl SolverEngine {
         if self.d_env.getOptions().borrow().smt().modelCoresMode != ModelCoresMode::NONE
             && !m.isUsingModelCore()
         {
-            Unimplemented!(
-                "SolverEngine::getAvailableModel: the model core builder is not yet ported"
-            );
+            // If we enabled model cores, we compute a model core for m based on
+            // our (expanded) assertions using the model core builder utility.
+            // Notice that we get the assertions using the
+            // getAssertionsInternal, which does not impact whether we are in
+            // "sat" mode
+            let mut asserts = self.getAssertionsInternal();
+            self.d_smtSolver
+                .getPreprocessor()
+                .applySubstitutions_vec(&mut asserts);
+            let mcb = ModelCoreBuilder::new(&self.d_env);
+            let mode = self.d_env.getOptions().borrow().smt().modelCoresMode;
+            mcb.setModelCore(&asserts, &m, mode);
         }
 
         m
@@ -1436,9 +1447,20 @@ impl SolverEngine {
     ///
     /// This adds an assertion to the assertion stack that blocks the current
     /// model based on the current options configured by cvc5.
-    pub fn blockModel(&self, _mode: BlockModelsMode) {
-        let _m = self.getAvailableModel("block model");
-        Unimplemented!("SolverEngine::blockModel: the model blocker is not yet ported")
+    pub fn blockModel(&self, mode: BlockModelsMode) {
+        let m = self.getAvailableModel("block model");
+
+        // get expanded assertions
+        let eassertsProc = self.getSubstitutedAssertions();
+        let mb = ModelBlocker::new(&self.d_env);
+        let eblocker = mb.getModelBlocker(&eassertsProc, &m, mode, &[]);
+
+        // Must begin call now to ensure pops are processed. We cannot call this
+        // above since we are accessing the model.
+        self.beginCall(None);
+        self.assertFormulaInternal(&eblocker);
+        // the blocking formula invalidates the current model
+        self.d_state.notifyAssertion();
     }
 
     /// Block the current model values of (at least) the values in exprs.
@@ -1452,8 +1474,19 @@ impl SolverEngine {
     pub fn blockModelValues(&self, exprs: &[Node]) {
         self.ensureWellFormedTerms(exprs, "block model values");
 
-        let _m = self.getAvailableModel("block model values");
-        Unimplemented!("SolverEngine::blockModelValues: the model blocker is not yet ported")
+        let m = self.getAvailableModel("block model values");
+
+        // get expanded assertions
+        let eassertsProc = self.getSubstitutedAssertions();
+        // we always do block model values mode here
+        let mb = ModelBlocker::new(&self.d_env);
+        let eblocker = mb.getModelBlocker(&eassertsProc, &m, BlockModelsMode::VALUES, exprs);
+
+        // Call begin call here, for same reasons as above.
+        self.beginCall(None);
+        self.assertFormulaInternal(&eblocker);
+        // the blocking formula invalidates the current model
+        self.d_state.notifyAssertion();
     }
 
     /// Get assertions internal, which is only called after initialization. This

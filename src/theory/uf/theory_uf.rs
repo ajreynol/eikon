@@ -385,13 +385,13 @@ impl Theory for TheoryUF {
                 // call the distinct extension
                 self.d_distinct.assertDistinct(atom, pol, fact);
             }
-            Kind::CARDINALITY_CONSTRAINT | Kind::COMBINED_CARDINALITY_CONSTRAINT => {
-                if self.d_thss.get().is_none() {
-                    throw!(Exception::new(format!(
-                        "Cardinality constraint {} was asserted, but the logic does not allow it.\n",
-                        atom.toString()
-                    )));
-                }
+            Kind::CARDINALITY_CONSTRAINT | Kind::COMBINED_CARDINALITY_CONSTRAINT
+                if self.d_thss.get().is_none() =>
+            {
+                throw!(Exception::new(format!(
+                    "Cardinality constraint {} was asserted, but the logic does not allow it.\n",
+                    atom.toString()
+                )));
             }
             _ => {}
         }

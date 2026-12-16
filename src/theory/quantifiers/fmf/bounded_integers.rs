@@ -1109,7 +1109,7 @@ impl BoundedIntegers {
                     let mut tu = u.clone();
                     self.getBounds(q, v, rsi, &mut tl, &mut tu);
                     Assert!(!tl.isNull() && !tu.isNull());
-                    if rat < Rational::from(9999) {
+                    if rat < 9999 {
                         // if negative, elements are empty
                         if rat.sgn() >= 0 {
                             let rr = rat.getNumerator().getLong() + 1;

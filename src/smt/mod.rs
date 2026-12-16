@@ -11,6 +11,8 @@ pub mod illegal_checker;
 pub mod listeners;
 pub mod logic_exception;
 pub mod model;
+pub mod model_blocker;
+pub mod model_core_builder;
 pub mod model_verifier;
 pub mod preprocess_proof_generator;
 pub mod preprocessor;

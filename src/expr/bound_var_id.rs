@@ -6,7 +6,10 @@
 //! "Safe mode decides the scope"): `REAL_ALGEBRAIC_NUMBER_WITNESS` (real
 //! algebraic numbers, which only libpoly makes), `ARITH_TR_PURIFY`
 //! (transcendental functions), `BAGS_*` (bags and tables) and
-//! `SETS_FIRST_INDEX` (`set.fold` and relational aggregation); nor `NONE`,
+//! `SETS_FIRST_INDEX` (`set.fold` and relational aggregation);
+//! `STRINGS_RE_ELIM_CONCAT_INDEX` and `STRINGS_RE_ELIM_STAR_INDEX`, which only
+//! the elimination of regular expressions makes (`--re-elim`, which safe
+//! mode refuses as it does not support proofs); nor `NONE`,
 //! `STRINGS_VALUE_FOR_LENGTH` and `QUANT_DT_EXPAND`, which nothing uses
 //! (docs/cvc5-changes.md, "Code that nothing reaches"). The identifiers are
 //! numbered without them. cvc5's `default: return "?"`, which only `NONE`
@@ -18,11 +21,6 @@ use std::fmt;
 /// canonical free variables internally.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum BoundVarId {
-    /// Attributes used for constructing unique bound variables. The following
-    /// attributes are used to construct (deterministic) bound variables for
-    /// eliminations within eliminateConcat and eliminateStar respectively.
-    STRINGS_RE_ELIM_CONCAT_INDEX,
-    STRINGS_RE_ELIM_STAR_INDEX,
     /// A bound variable corresponding to the universally quantified integer
     /// variable used to range over the valid positions in a string, used
     /// for axiomatizing the behavior of some term.
@@ -74,8 +72,6 @@ impl BoundVarId {
     /// Converts a bound variable identifier to a string.
     pub fn toString(self) -> &'static str {
         match self {
-            BoundVarId::STRINGS_RE_ELIM_CONCAT_INDEX => "STRINGS_RE_ELIM_CONCAT_INDEX",
-            BoundVarId::STRINGS_RE_ELIM_STAR_INDEX => "STRINGS_RE_ELIM_STAR_INDEX",
             BoundVarId::STRINGS_INDEX => "STRINGS_INDEX",
             BoundVarId::STRINGS_LENGTH => "STRINGS_LENGTH",
             BoundVarId::STRINGS_REG_EXP_EQ => "STRINGS_REG_EXP_EQ",

@@ -887,15 +887,14 @@ impl BaseSolver {
         }
         let nm = self.base.nodeManager();
         // check if we need to split
-        let needsSplit;
-        if lr.isConst() {
+        let needsSplit = if lr.isConst() {
             // if constant, compare
             let mut cmp = nm.mkNode(
                 Kind::GEQ,
                 (lr, &nm.mkConstInt(&Rational::from(*lenNeed as i64))),
             );
             cmp = self.base.rewrite(&cmp);
-            needsSplit = !*cmp.getConst::<bool>();
+            !*cmp.getConst::<bool>()
         } else {
             // find the minimimum constant that we are unknown to be disequal
             // from, or otherwise stop if we increment such that cardinality
@@ -913,8 +912,8 @@ impl BaseSolver {
                     success = false;
                 }
             }
-            needsSplit = r < *lenNeed;
-        }
+            r < *lenNeed
+        };
         !needsSplit
     }
 
@@ -1031,10 +1030,10 @@ impl BaseSolver {
     /// Returns the constant that the equivalence class eqc is entailed to be
     /// equal to, or null if none exist.
     pub fn getConstantEqc(&self, eqc: &Node) -> Node {
-        if let Some(it) = self.d_eqcInfo.borrow().get(eqc) {
-            if it.d_bestContent.isConst() {
-                return it.d_bestContent.clone();
-            }
+        if let Some(it) = self.d_eqcInfo.borrow().get(eqc)
+            && it.d_bestContent.isConst()
+        {
+            return it.d_bestContent.clone();
         }
         Node::null()
     }

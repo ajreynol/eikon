@@ -43,6 +43,7 @@ pub mod smt_engine_subsolver;
 pub mod step;
 pub mod strategy;
 pub mod strings;
+pub mod subs_minimize;
 pub mod substitutions;
 pub mod term_registration_visitor;
 pub mod theory;

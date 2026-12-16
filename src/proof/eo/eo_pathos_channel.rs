@@ -56,7 +56,9 @@
 //!   agreeing, which the signature asks of every arithmetic operator here
 //!   (`T` is one type); an application whose arguments have different
 //!   types, as cvc5's mixed arithmetic has, is refused, since the front end
-//!   would not type it as eikon does;
+//!   would not type it as eikon does. `(_ divisible n)`, which the
+//!   converter applies to its index and then its argument, takes the index
+//!   as an ordinary `Int` argument, `(divisible n t)`;
 //!   The printer also applies an operator by name (a symbol of the converter
 //!   named by `smtKindString`), which is built the same way;
 //! - a bit-vector constant is a binary literal: the printer writes it as
@@ -430,6 +432,9 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         "=>" | "xor" | "=" => Attr::Binary,
         "to_real" | "to_int" | "is_int" | "abs" | "mod" | "mod_total" | "int.pow2" | "int.log2"
         | "int.ispow2" => Attr::None,
+        // `(_ divisible n)`, which the converter applies to its index and
+        // then its argument; the index is an ordinary argument
+        "divisible" => Attr::None,
         "+" => Attr::RightAssocNilArith(false),
         "*" => Attr::RightAssocNilArith(true),
         "-" => Attr::Minus,

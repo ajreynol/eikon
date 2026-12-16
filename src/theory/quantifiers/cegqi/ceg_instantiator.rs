@@ -1424,7 +1424,7 @@ impl CegInstantiator {
             if ArithMSum::getMonomialSum(&n, &mut msum) {
                 let mut msum_coeff: BTreeMap<Node, Node> = BTreeMap::new();
                 let mut msum_term: BTreeMap<Node, Node> = BTreeMap::new();
-                for (mk, _) in msum.iter() {
+                for mk in msum.keys() {
                     // check if in substitution
                     if let Some(index) = vars.iter().position(|v| v == mk) {
                         if prop[index].d_coeff.isNull() {
@@ -1456,11 +1456,11 @@ impl CegInstantiator {
                         let mc = msum_coeff.get(mk).cloned().unwrap_or_default();
                         if !mc.isNull() {
                             Assert!(mc.isConst());
-                            c_coeff = c_coeff / &*mc.getConst::<Rational>();
+                            c_coeff /= &*mc.getConst::<Rational>();
                         }
                         if !mc_v.isNull() {
                             Assert!(mc_v.isConst());
-                            c_coeff = c_coeff * &*mc_v.getConst::<Rational>();
+                            c_coeff *= &*mc_v.getConst::<Rational>();
                         }
                         let mut c = NodeManager::mkConstRealOrInt_type(&r#type, &c_coeff);
                         let v = msum_term.get(mk).cloned().unwrap_or_default();

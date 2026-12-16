@@ -215,17 +215,16 @@ impl TermRegistry {
             return;
         }
         self.d_termDb.addTerm(&Node::from(n));
-        if let Some(sygusTdb) = &self.d_sygusTdb {
-            if self
+        if let Some(sygusTdb) = &self.d_sygusTdb
+            && self
                 .base
                 .options()
                 .borrow()
                 .quantifiers()
                 .sygusEvalUnfoldMode
                 != SygusEvalUnfoldMode::NONE
-            {
-                sygusTdb.getEvalUnfold().registerEvalTerm(&Node::from(n));
-            }
+        {
+            sygusTdb.getEvalUnfold().registerEvalTerm(&Node::from(n));
         }
     }
 }

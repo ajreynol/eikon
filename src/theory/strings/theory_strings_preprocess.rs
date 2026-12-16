@@ -1273,10 +1273,10 @@ impl StringsPreprocess {
         // call the static reduce routine
         let alphaCard = self.base.options().borrow().strings().stringsAlphaCard;
         let retNode = Self::reduce(t, asserts, &self.d_sc, alphaCard as usize);
-        if *t != retNode {
-            if let Some(d_statReductions) = &self.d_statReductions {
-                d_statReductions.add(t.getKind());
-            }
+        if *t != retNode
+            && let Some(d_statReductions) = &self.d_statReductions
+        {
+            d_statReductions.add(t.getKind());
         }
         retNode
     }

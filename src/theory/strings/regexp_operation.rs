@@ -334,15 +334,13 @@ impl RegExpOpr {
             nm.mkNode(Kind::REGEXP_CONCAT, &nvec)
         };
         let s2r2 = nm.mkNode(Kind::STRING_IN_REGEXP, (&s2, &r2)).negate();
-        let conc;
         if !b1v.isNull() {
             let c = nm.mkNode(Kind::OR, &[guard1n, guard2n, s1r1, s2r2]);
             // must mark as an internal quantifier
-            conc = utils::mkForallInternal(nm, &b1v, &c);
+            utils::mkForallInternal(nm, &b1v, &c)
         } else {
-            conc = nm.mkNode(Kind::OR, (&s1r1, &s2r2));
+            nm.mkNode(Kind::OR, (&s1r1, &s2r2))
         }
-        conc
     }
 
     /// Return the unfolded form of mem of the form (str.in_re s r).

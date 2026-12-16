@@ -108,8 +108,8 @@ pub struct InstMatchGenerator_data {
     /// If d_match_patterm is a term of the form f( t1, ..., tn ), then for each
     /// index i, d_children[i] stores the type of node ti is, where:
     ///   >= 0 : variable (indicates its number),
-    ///   -1 : ground term,
-    ///   -2 : child term.
+    /// > -1 : ground term,
+    /// > -2 : child term.
     pub d_children_types: Vec<i64>,
     /// The next generator in the linked list
     /// that this generator is a part of.

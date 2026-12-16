@@ -361,17 +361,16 @@ impl InstStrategyAutoGenTriggers {
             *self.d_num_trigger_vars.entry(q.clone()).or_default() as usize
                 >= q[0].getNumChildren()
         );
-        let tindex: usize;
-        if tr.isMultiTrigger() {
+        let tindex: usize = if tr.isMultiTrigger() {
             // disable all other multi triggers
             let agt = self.d_auto_gen_trigger[1].entry(q.clone()).or_default();
             for v in agt.values_mut() {
                 v.1 = false;
             }
-            tindex = 1;
+            1
         } else {
-            tindex = 0;
-        }
+            0
+        };
         // making it during an instantiation round, so must reset
         let agt = self.d_auto_gen_trigger[tindex]
             .entry(q.clone())

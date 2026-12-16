@@ -184,7 +184,7 @@ impl FunDefEvaluator {
                         continue;
                     }
                     for cn in cur.begin() {
-                        let cv = visited.get(&cn).cloned();
+                        let cv = visited.get(cn).cloned();
                         Assert!(cv.as_ref().is_some_and(|c| !c.isNull()));
                         let cv = cv.unwrap_or_default();
                         childChanged = childChanged || *cn != *cv;

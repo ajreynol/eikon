@@ -132,35 +132,35 @@ impl ArithInstantiator {
         let mut vts_coeff: [Node; 2] = [Node::null(), Node::null()];
         let vts_sym = self.d_vts_sym.borrow().clone();
         for t in 0..2 {
-            if !vts_sym[t].isNull() {
-                if let Some(c) = msum.get(&vts_sym[t]).cloned() {
-                    vts_coeff[t] = c;
-                    if vts_coeff[t].isNull() {
-                        vts_coeff[t] =
-                            NodeManager::mkConstRealOrInt_type(self.d_type(), &Rational::from(1));
-                    }
-                    // negate if coefficient on variable is positive
-                    if let Some(itv) = msum.get(pv).cloned() {
-                        // multiply by the coefficient we will isolate for
-                        if itv.isNull() {
-                            vts_coeff[t] = self.negate(&vts_coeff[t]);
-                        } else if !pvtn.isInteger() {
-                            vts_coeff[t] = nm.mkNode(
-                                Kind::MULT,
-                                (
-                                    &nm.mkConstReal(
-                                        &(Rational::from(-1) / &*itv.getConst::<Rational>()),
-                                    ),
-                                    &vts_coeff[t],
-                                ),
-                            );
-                            vts_coeff[t] = self.rewrite(&vts_coeff[t]);
-                        } else if itv.getConst::<Rational>().sgn() == 1 {
-                            vts_coeff[t] = self.negate(&vts_coeff[t]);
-                        }
-                    }
-                    msum.remove(&vts_sym[t]);
+            if !vts_sym[t].isNull()
+                && let Some(c) = msum.get(&vts_sym[t]).cloned()
+            {
+                vts_coeff[t] = c;
+                if vts_coeff[t].isNull() {
+                    vts_coeff[t] =
+                        NodeManager::mkConstRealOrInt_type(self.d_type(), &Rational::from(1));
                 }
+                // negate if coefficient on variable is positive
+                if let Some(itv) = msum.get(pv).cloned() {
+                    // multiply by the coefficient we will isolate for
+                    if itv.isNull() {
+                        vts_coeff[t] = self.negate(&vts_coeff[t]);
+                    } else if !pvtn.isInteger() {
+                        vts_coeff[t] = nm.mkNode(
+                            Kind::MULT,
+                            (
+                                &nm.mkConstReal(
+                                    &(Rational::from(-1) / &*itv.getConst::<Rational>()),
+                                ),
+                                &vts_coeff[t],
+                            ),
+                        );
+                        vts_coeff[t] = self.rewrite(&vts_coeff[t]);
+                    } else if itv.getConst::<Rational>().sgn() == 1 {
+                        vts_coeff[t] = self.negate(&vts_coeff[t]);
+                    }
+                }
+                msum.remove(&vts_sym[t]);
             }
         }
 
@@ -182,11 +182,9 @@ impl ArithInstantiator {
             let mut useCoeff = false;
             let mut coeff = Integer::from(1);
             for (k, c) in msum.iter() {
-                if k.isNull() || k.getType(None).isInteger() {
-                    if !c.isNull() {
-                        coeff = coeff.lcm(&c.getConst::<Rational>().getDenominator());
-                        useCoeff = true;
-                    }
+                if (k.isNull() || k.getType(None).isInteger()) && !c.isNull() {
+                    coeff = coeff.lcm(&c.getConst::<Rational>().getDenominator());
+                    useCoeff = true;
                 }
             }
             // multiply everything by this coefficient
@@ -596,14 +594,13 @@ impl Instantiator for ArithInstantiator {
                 uires = if r == 0 { CEG_TT_UPPER } else { CEG_TT_LOWER };
             } else {
                 // disequalities are either strict upper or lower bounds
-                let is_upper: bool;
                 // disequality is a disjunction : only consider the bound in the
                 // direction of the model
                 // first check if there is an infinity...
-                if !vts_coeff_inf.isNull() {
+                let is_upper: bool = if !vts_coeff_inf.isNull() {
                     // coefficient or val won't make a difference, just compare with zero
                     Assert!(vts_coeff_inf.isConst());
-                    is_upper = vts_coeff_inf.getConst::<Rational>().sgn() == 1;
+                    vts_coeff_inf.getConst::<Rational>().sgn() == 1
                 } else {
                     let rhs_value = ci.getModelValue(&val);
                     let mut lhs_value = pv_prop.getModifiedTerm(&pv_value);
@@ -621,8 +618,8 @@ impl Instantiator for ArithInstantiator {
                     // We consider the bound to be an upper bound in this case.
                     let mut cmp = nm.mkNode(Kind::GEQ, (&lhs_value, &rhs_value));
                     cmp = self.rewrite(&cmp);
-                    is_upper = !cmp.isConst() || !*cmp.getConst::<bool>();
-                }
+                    !cmp.isConst() || !*cmp.getConst::<bool>()
+                };
                 Assert!(atom.getKind() == Kind::EQUAL && !pol);
                 if self.d_type().isInteger() {
                     uires = if is_upper { CEG_TT_LOWER } else { CEG_TT_UPPER };

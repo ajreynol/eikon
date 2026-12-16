@@ -307,7 +307,7 @@ impl SolverState {
         // length of an equivalence class is unknown.
         let mut eqc_to_strings: BTreeMap<u32, Vec<Node>> = BTreeMap::new();
         for eqc in n {
-            Assert!(ee.getRepresentative(&TNode::from(eqc)) == TNode::from(eqc));
+            Assert!(ee.getRepresentative(&TNode::from(eqc)) == *eqc);
             let ei = self.getOrMakeEqcInfo(eqc, Some(false));
             let lt = match &ei {
                 Some(ei) => ei.d_lengthTerm.get().clone(),

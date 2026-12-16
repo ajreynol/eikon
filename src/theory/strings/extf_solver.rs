@@ -782,7 +782,6 @@ impl ExtfSolver {
                         // the contains does not rewrite (and thus does not
                         // introduce new terms).
                         if conc == concOrig {
-                            let do_infer;
                             conc = conc.negate();
                             let pol2 = conc.getKind() != Kind::NOT;
                             let lit = if pol2 {
@@ -790,18 +789,16 @@ impl ExtfSolver {
                             } else {
                                 Node::from(&conc[0])
                             };
-                            if lit.getKind() == Kind::EQUAL {
-                                do_infer = if pol2 {
+                            let do_infer = if lit.getKind() == Kind::EQUAL {
+                                if pol2 {
                                     !state.areEqual(&lit[0], &lit[1])
                                 } else {
                                     !state.areDisequal(&lit[0], &lit[1])
-                                };
+                                }
                             } else {
-                                do_infer = !state.areEqual(
-                                    &lit,
-                                    if pol2 { &self.d_true } else { &self.d_false },
-                                );
-                            }
+                                !state
+                                    .areEqual(&lit, if pol2 { &self.d_true } else { &self.d_false })
+                            };
                             if do_infer {
                                 let mut exp_c: Vec<Node> = Vec::new();
                                 exp_c.extend_from_slice(&in_.d_exp);

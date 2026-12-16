@@ -1393,10 +1393,10 @@ impl QuantInfo {
     pub fn getCurrentRepVar(&self, v: usize) -> usize {
         Assert!(v < self.d_match.borrow().len());
         let m = self.d_match.borrow()[v].clone();
-        if !m.isNull() {
-            if let Some(&it) = self.d_var_num.get(&m) {
-                return self.getCurrentRepVar(it);
-            }
+        if !m.isNull()
+            && let Some(&it) = self.d_var_num.get(&m)
+        {
+            return self.getCurrentRepVar(it);
         }
         v
     }
@@ -1497,7 +1497,7 @@ impl QuantInfo {
                         }
                     }
                     self.unsetMatch(v);
-                    return 1;
+                    1
                 } else {
                     let isGroundRep = false;
                     let mut isGround = false;
@@ -1562,22 +1562,22 @@ impl QuantInfo {
                         }
                     }
                     if self.setMatch(v, &n, isGroundRep, isGround) {
-                        return 1;
+                        1
                     } else {
-                        return -1;
+                        -1
                     }
                 }
             } else {
-                return 0;
+                0
             }
         } else if vn == v as i32 {
-            return -1;
+            -1
         } else if doRemove {
             let mut cvd = self.d_curr_var_deq.borrow_mut();
             let e = cvd.entry(v).or_default();
             Assert!(e.contains_key(&n));
             e.remove(&n);
-            return 1;
+            1
         } else {
             let exists = self
                 .d_curr_var_deq
@@ -1599,9 +1599,9 @@ impl QuantInfo {
                     .entry(v)
                     .or_default()
                     .insert(n, v);
-                return 1;
+                1
             } else {
-                return 0;
+                0
             }
         }
     }
@@ -1876,10 +1876,10 @@ impl QuantInfo {
     }
 
     pub fn isConstrainedVar(&self, v: usize) -> bool {
-        if let Some(it) = self.d_curr_var_deq.borrow().get(&v) {
-            if !it.is_empty() {
-                return true;
-            }
+        if let Some(it) = self.d_curr_var_deq.borrow().get(&v)
+            && !it.is_empty()
+        {
+            return true;
         }
         let vv = self.getVar(v);
         if self.d_match.borrow().contains(&vv) {

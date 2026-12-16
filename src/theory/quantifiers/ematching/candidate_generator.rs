@@ -274,7 +274,7 @@ pub trait CandidateGeneratorQE: CandidateGenerator {
         } else if mode == cand_term_ident {
             let d = self.CandidateGeneratorQE_data_mut();
             if !d.d_eqc.isNull() {
-                let n = std::mem::replace(&mut d.d_eqc, Node::null());
+                let n = std::mem::take(&mut d.d_eqc);
                 if self.isLegalOpCandidate(&n) {
                     return n;
                 }

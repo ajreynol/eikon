@@ -125,14 +125,13 @@ impl BvInstantiator {
         // notice that this equality does not necessarily hold in the model,
         // and hence the corresponding instantiation strategy is not guaranteed
         // to be monotonic.
-        let ret = if !pol {
+        if !pol {
             s.eqNode(&TNode::from(&t))
         } else {
             let bv_one = utils::mkOne(&nm, utils::getSize(&TNode::from(&s)));
             nm.mkNode(Kind::BITVECTOR_ADD, (&s, &bv_one))
                 .eqNode(&TNode::from(&t))
-        };
-        ret
+        }
     }
 }
 
@@ -360,11 +359,8 @@ impl InstantiatorPreprocess for BvInstantiatorPreprocess {
             let mut children: Vec<Node> = Vec::new();
             for i in 1..boundaries.len() {
                 Assert!(boundaries[i - 1] > 0);
-                let ex = utils::mkExtract(
-                    &TNode::from(&*es_first),
-                    boundaries[i - 1] - 1,
-                    boundaries[i],
-                );
+                let ex =
+                    utils::mkExtract(&TNode::from(es_first), boundaries[i - 1] - 1, boundaries[i]);
                 let var = NodeManager::mkDummySkolem("ek", &ex.getType(None), None);
                 children.push(var.clone());
                 vars.push(var);
@@ -372,7 +368,7 @@ impl InstantiatorPreprocess for BvInstantiatorPreprocess {
 
             let conc = nm.mkNode(Kind::BITVECTOR_CONCAT, &children);
             AssertEqual!(conc.getType(None), es_first.getType(None));
-            let eq_lem = conc.eqNode(&TNode::from(&*es_first));
+            let eq_lem = conc.eqNode(&TNode::from(es_first));
             new_lems.push(eq_lem);
         }
 

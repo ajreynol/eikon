@@ -258,10 +258,10 @@ impl SygusSimpleSymBreak {
                         if pdcr.getNumArgs() == dc.getNumArgs() {
                             for i in 0..pdcr.getNumArgs() as u32 {
                                 let mut rk = reqk;
-                                if reqk == Kind::UNDEFINED_KIND {
-                                    if let Some(itr) = reqkc.get(&i) {
-                                        rk = *itr;
-                                    }
+                                if reqk == Kind::UNDEFINED_KIND
+                                    && let Some(itr) = reqkc.get(&i)
+                                {
+                                    rk = *itr;
                                 }
                                 if rk != Kind::UNDEFINED_KIND {
                                     rt.child(i).d_req_kind = rk;

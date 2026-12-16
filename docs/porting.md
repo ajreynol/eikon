@@ -812,6 +812,13 @@ one found that does is recorded here:
 - `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
   of a `CDHashSet`, so `get-learned-literals` can print them in another
   order than cvc5. Found by reading; it changes no answer.
+- `ModelBlocker::getModelBlocker` collects the literals to block in a hash
+  set and conjoins them in its order, so the formula that `block-model`
+  asserts, and what `-o block-model` prints, can list them in another order
+  than cvc5: regress0/printer/block_model_out.smt2 prints
+  `(and (= x 4) (> y 0))` where cvc5 prints `(and (> y 0) (= x 4))` (its
+  scrubber keeps only `block-model`; compare-regress expects it). The order
+  can change the search after the blocker is asserted, not the answer.
 - `ProofNodeManager::mkScope`, given an assumption twice (or asked to
   minimize), rebuilds the list of assumptions in the order of a hash set
   ([proof_node_manager.cpp:262-272](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L262-L272)).
