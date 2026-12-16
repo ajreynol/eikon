@@ -535,6 +535,50 @@ eikon's warning keeps the lengths and omits the option ("The model was
 computed to have strings of length 70000. We only allow strings up to
 length 65536").
 
+## `--strings-alpha-card` gives `unsat` answers that CPC proofs cannot justify
+
+`--strings-alpha-card` is a common option, so safe mode accepts it
+([strings_options.toml:165-172](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/strings_options.toml#L165-L172)).
+It changes the alphabet from SMT-LIB's 196608 characters, and so what is
+satisfiable. cvc5's own proof checker follows it: `STRING_EAGER_REDUCTION`
+and `STRING_REDUCTION` conclude with the option's cardinality
+([proof_checker.cpp:285-296](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/proof_checker.cpp#L285-L296)).
+CPC fixes the alphabet: `$mk_str_eager_reduction` bounds a code point by
+`$str_alpha_card`, `eo::max_code_point` + 1
+([programs/Strings.eo:114-116, 845-857](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Strings.eo#L114-L857)).
+So with another cardinality cvc5 answers `unsat`, accepts its own proof with
+`--check-proofs`, and prints a proof that a CPC checker rejects:
+
+```
+; regress0/strings/alpha-card-256-unsat.smt2
+(set-logic QF_SLIA)
+(declare-fun x () String)
+(assert (= (str.len x) 1))
+(assert (>= (str.to_code x) 256))
+(check-sat)
+```
+
+`cvc5 --strings-alpha-card=256 --check-proofs` prints `unsat`. Under
+SMT-LIB's semantics the input is satisfiable (the character with code point
+256). The proof printed by `--dump-proofs` concludes
+`(and (>= t 0) (< t 256))` with `string_eager_reduction`, and pathos at
+eikon's pin answers `incorrect`: the rule concludes `(< t 196608)`. A
+cardinality above the default (`regress0/strings/alpha-card-large.smt2`,
+`--strings-alpha-card=1114112`) is rejected the same way.
+
+Why it is wrong: safe mode is meant to give answers that a checked proof
+backs, and here an answer that holds only under an option's non-standard
+semantics passes cvc5's own check. Suggested change: in safe mode, refuse a
+value of `--strings-alpha-card` other than the default (making the option
+expert would do it), or make the reductions with another cardinality
+trusted steps, so that `--check-proofs` does not report them as checked.
+
+What eikon does: it accepts the option, as safe cvc5 does, and answers as
+cvc5 does with `--no-check-proofs`. With proofs checked (its default) pathos
+rejects such a proof, so eikon gives no `unsat`: it stops with an internal
+error where cvc5 answers `unsat`. compare-regress expects the difference on
+the three `alpha-card` regressions.
+
 ## Kinds that nothing builds
 
 Three kinds are declared and handled in places, but nothing constructs them:

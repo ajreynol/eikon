@@ -17,10 +17,6 @@
 //! use (ensureProofArithPolyNormRel, proveTransIneq, proveIneqWeaken,
 //! proveCong, doTheoryRewrite).
 //!
-//! Not yet ported, and stopping with `Unimplemented!` when reached: the
-//! strings macro rewrite elaborator (theory/strings/macro_rewrite_elaborator),
-//! so the member d_strRewElab is absent.
-//!
 //! Left out: proveSymm and proveDualImplication, which nothing calls (see
 //! "Code that nothing reaches" in docs/cvc5-changes.md). Trace output is
 //! omitted, as in the safe build.
@@ -56,10 +52,11 @@ use crate::theory::bv::theory_bv_utils::utils as bv_utils;
 use crate::theory::datatypes::theory_datatypes_utils as datatypes_utils;
 use crate::theory::quantifiers::quant_split::QuantDSplit;
 use crate::theory::quantifiers::quantifiers_rewriter::QuantifiersRewriter;
+use crate::theory::strings::macro_rewrite_elaborator::MacroRewriteElaborator as StrMacroRewriteElaborator;
 use crate::theory::theory_rewriter::TheoryRewriteCtx;
 use crate::util::hash::HashSet;
 use crate::util::statistics_stats::HistogramStat;
-use crate::{Assert, DebugUnhandled, Kind, ProofRewriteRule, ProofRule, Rational, Unimplemented};
+use crate::{Assert, DebugUnhandled, Kind, ProofRewriteRule, ProofRule, Rational};
 
 /// Mode for if/when to try THEORY_REWRITE.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -93,6 +90,8 @@ pub struct BasicRewriteRCons {
     d_theoryRewriteMacroExpand: HistogramStat<ProofRewriteRule>,
     /// The BV rewrite elaborator
     d_bvRewElab: MacroRewriteElaborator,
+    /// The strings rewrite elaborator
+    d_strRewElab: StrMacroRewriteElaborator,
 }
 
 impl BasicRewriteRCons {
@@ -102,10 +101,12 @@ impl BasicRewriteRCons {
             .statisticsRegistry()
             .registerHistogram::<ProofRewriteRule>("BasicRewriteRCons::macroExpandCount", None);
         let d_bvRewElab = MacroRewriteElaborator::new(env);
+        let d_strRewElab = StrMacroRewriteElaborator::new(env);
         Self {
             base,
             d_theoryRewriteMacroExpand,
             d_bvRewElab,
+            d_strRewElab,
         }
     }
 
@@ -312,9 +313,7 @@ impl BasicRewriteRCons {
             | P::MACRO_STR_COMPONENT_CTN
             | P::MACRO_STR_CONST_NCTN_CONCAT
             | P::MACRO_STR_IN_RE_INCLUSION => {
-                Unimplemented!(
-                    "BasicRewriteRCons: the strings macro rewrite elaborator (for {id}) is not yet ported"
-                );
+                handledMacro = self.d_strRewElab.ensureProofFor(cdp, id, eq);
             }
             P::MACRO_QUANT_MERGE_PRENEX => {
                 if self.ensureProofMacroQuantMergePrenex(cdp, eq) {

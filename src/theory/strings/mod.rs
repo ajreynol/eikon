@@ -18,6 +18,7 @@ pub mod extf_solver;
 pub mod infer_info;
 pub mod infer_proof_cons;
 pub mod inference_manager;
+pub mod macro_rewrite_elaborator;
 pub mod model_cons;
 pub mod model_cons_default;
 pub mod normal_form;

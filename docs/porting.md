@@ -697,8 +697,15 @@ how the comparisons treat them:
   asserted without `--incremental`"). Of cvc5's regressions,
   regress0/quantifiers/qe-closed-str-re.smt2 makes two `get-qe` queries
   without the option; cvc5's answers there are right, as its first query
-  leaves a satisfiable formula, and compare-regress expects the difference
-  (the regression stops at strings for now).
+  leaves a satisfiable formula, and compare-regress expects the difference.
+- With a `--strings-alpha-card` other than the default and proofs checked,
+  eikon gives no `unsat`, where cvc5 answers `unsat`: the eager reduction
+  that the answer rests on concludes the option's cardinality, which cvc5's
+  checker accepts and pathos rejects, as CPC fixes the alphabet
+  ("`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot
+  justify"). Without proof checking eikon answers as cvc5 does. The three
+  `alpha-card` regressions of regress0/strings show it, and compare-regress
+  expects the difference.
 
 **Random choices are libc++'s.** cvc5's `Random` and the `std::shuffle`
 it is given to draw from `std::mt19937_64`, whose numbers the C++ standard
@@ -3468,7 +3475,12 @@ datatypes, `declare-datatypes` blocks and parametric instances declared as
 pathos's adapter declares them, constructors and selectors looked up by
 name in the datatype of the term, `is`, `update`, `as` and tuples; and
 since sets, `Set`, the empty set as `set.empty` with its type, and the set
-operators, `set.insert` folded from the right). An
+operators, `set.insert` folded from the right; and since strings, `String`
+as `(Seq Char)`, `Seq`, `RegLan`, the empty sequence as `seq.empty` with its
+type, and the string, sequence and regular expression operators, `str.++`
+ending in the empty sequence of its first argument's type (`""` for
+`String`), as the front end computes its nil, and `re.++`, `re.inter` and
+`re.union` in `(str.to_re "")`, `re.all` and `re.none`). An
 arithmetic application whose arguments differ in type (cvc5's
 mixed arithmetic) is refused, since the front end would type it otherwise.
 A term outside that fragment is refused, so the

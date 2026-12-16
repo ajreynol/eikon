@@ -113,6 +113,26 @@
 //!   (`:right-assoc`), which, applied to more than two arguments, is folded
 //!   from the right, `(set.insert a b S)` being `(set.insert a (set.insert
 //!   b S))`, as the front end folds it;
+//! - `String` is `(Seq Char)`, as the signature defines it, `(Seq T)` the
+//!   operator `Seq` of the signature applied to `T`, and `RegLan` the
+//!   operator `RegLan`; a string constant is a string literal (above), and
+//!   the empty sequence, which the printer writes `(as seq.empty (Seq
+//!   T))`, is `seq.empty`, whose opaque parameter is the type `(Seq T)`, as
+//!   for `set.empty` (a sequence constant of elements is converted to a
+//!   concatenation of units before it gets here);
+//! - `str.++` (`:right-assoc-nil ($seq_empty (Seq T))`) conses its
+//!   arguments onto the empty sequence of the type of its first argument,
+//!   which the program `$seq_empty` makes the literal `""` for `String`
+//!   and `(as seq.empty (Seq T))` for another sequence type; `re.++`,
+//!   `re.inter` and `re.union` (`:right-assoc-nil`) cons theirs onto
+//!   `@re.empty`, which the signature defines as `(str.to_re "")`,
+//!   `re.all` and `re.none`; one argument is consed onto the nil as well.
+//!   `re.diff` (`:left-assoc`) is binary in cvc5, which it is left as.
+//!   `re.^` and `re.loop`, which the converter applies to their indices
+//!   and then their argument, have their indices as opaque parameters; the
+//!   other string and regular expression operators have no attribute, and
+//!   the printer names those of sequences `seq.`, which the signature
+//!   defines as the `str.` operators the kinds are converted to here;
 //! - `@list` is Ethos's list, `$eo_List_cons` onto `$eo_List_nil`;
 //! - `forall` and `exists` (`:binder @list`) are applied as any operator,
 //!   to the `@list` of their variables and the body: the front end reads
@@ -140,6 +160,7 @@ use pathos_compiled_checker::{Constructor, Limits, Store, Verdict};
 
 use crate::expr::dtype::DType;
 use crate::expr::node::{Node, TNode};
+use crate::expr::sequence::Sequence;
 use crate::expr::skolem_manager::SkolemManager;
 use crate::expr::type_node::TypeNode;
 use crate::proof::eo::eo_node_converter::{BaseEoNodeConverter, EoNodeConverter};
@@ -236,6 +257,22 @@ enum Attr {
     /// `@bv_empty`, or zero, one or all ones of the width of the type of the
     /// first argument.
     RightAssocNilBv(BvNil),
+    /// `:right-assoc-nil ($seq_empty (Seq T))`: the nil is the empty
+    /// sequence of the type of the first argument, `""` for `String`.
+    RightAssocNilSeq,
+    /// `:right-assoc-nil` with a regular expression nil.
+    RightAssocNilRe(ReNil),
+}
+
+/// The nil of a regular expression operator with `:right-assoc-nil`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReNil {
+    /// `@re.empty`, `(str.to_re "")`
+    Empty,
+    /// `re.all`
+    All,
+    /// `re.none`
+    None,
 }
 
 /// The nil of a bit-vector operator with `:right-assoc-nil`.
@@ -337,6 +374,46 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::SET_IS_EMPTY => "set.is_empty",
         Kind::SET_IS_SINGLETON => "set.is_singleton",
         Kind::SET_INSERT => "set.insert",
+        Kind::STRING_CONCAT => "str.++",
+        Kind::STRING_LENGTH => "str.len",
+        Kind::STRING_SUBSTR => "str.substr",
+        Kind::STRING_UPDATE => "str.update",
+        Kind::STRING_CONTAINS => "str.contains",
+        Kind::STRING_CHARAT => "str.at",
+        Kind::STRING_INDEXOF => "str.indexof",
+        Kind::STRING_INDEXOF_RE => "str.indexof_re",
+        Kind::STRING_REPLACE => "str.replace",
+        Kind::STRING_REPLACE_ALL => "str.replace_all",
+        Kind::STRING_REPLACE_RE => "str.replace_re",
+        Kind::STRING_REPLACE_RE_ALL => "str.replace_re_all",
+        Kind::STRING_TO_LOWER => "str.to_lower",
+        Kind::STRING_TO_UPPER => "str.to_upper",
+        Kind::STRING_REV => "str.rev",
+        Kind::STRING_PREFIX => "str.prefixof",
+        Kind::STRING_SUFFIX => "str.suffixof",
+        Kind::STRING_LEQ => "str.<=",
+        Kind::STRING_LT => "str.<",
+        Kind::STRING_FROM_CODE => "str.from_code",
+        Kind::STRING_TO_CODE => "str.to_code",
+        Kind::STRING_IS_DIGIT => "str.is_digit",
+        Kind::STRING_ITOS => "str.from_int",
+        Kind::STRING_STOI => "str.to_int",
+        Kind::STRING_IN_REGEXP => "str.in_re",
+        Kind::STRING_TO_REGEXP => "str.to_re",
+        Kind::REGEXP_NONE => "re.none",
+        Kind::REGEXP_ALL => "re.all",
+        Kind::REGEXP_ALLCHAR => "re.allchar",
+        Kind::REGEXP_CONCAT => "re.++",
+        Kind::REGEXP_UNION => "re.union",
+        Kind::REGEXP_INTER => "re.inter",
+        Kind::REGEXP_STAR => "re.*",
+        Kind::REGEXP_PLUS => "re.+",
+        Kind::REGEXP_OPT => "re.opt",
+        Kind::REGEXP_RANGE => "re.range",
+        Kind::REGEXP_COMPLEMENT => "re.comp",
+        Kind::REGEXP_DIFF => "re.diff",
+        Kind::SEQ_UNIT => "seq.unit",
+        Kind::SEQ_NTH => "seq.nth",
         _ => return None,
     })
 }
@@ -376,6 +453,20 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         "set.singleton" | "set.union" | "set.inter" | "set.minus" | "set.member" | "set.subset"
         | "set.choose" | "set.is_empty" | "set.is_singleton" => Attr::None,
         "set.insert" => Attr::RightAssoc,
+        "str.++" => Attr::RightAssocNilSeq,
+        "re.++" => Attr::RightAssocNilRe(ReNil::Empty),
+        "re.inter" => Attr::RightAssocNilRe(ReNil::All),
+        "re.union" => Attr::RightAssocNilRe(ReNil::None),
+        "re.diff" => Attr::Binary,
+        "str.len" | "str.substr" | "str.update" | "str.contains" | "str.at" | "str.indexof"
+        | "str.indexof_re" | "str.replace" | "str.replace_all" | "str.replace_re"
+        | "str.replace_re_all" | "str.to_lower" | "str.to_upper" | "str.rev" | "str.prefixof"
+        | "str.suffixof" | "str.<=" | "str.<" | "str.from_code" | "str.to_code"
+        | "str.is_digit" | "str.from_int" | "str.to_int" | "str.in_re" | "str.to_re"
+        | "re.none" | "re.all" | "re.allchar" | "re.*" | "re.+" | "re.opt" | "re.range"
+        | "re.comp" | "seq.unit" | "seq.nth" => Attr::None,
+        // indexed: the indices are the constructor's opaque fields
+        "re.^" | "re.loop" => Attr::None,
         _ => return None,
     })
 }
@@ -752,6 +843,15 @@ impl<'a> EoPathosChannel<'a> {
                 )))
                 .map_err(Self::refused)?;
             self.applyOperator("BitVec", &[width])?
+        } else if tn.isString() {
+            // (define String () (Seq Char))
+            let c = self.applyOperator("Char", &[])?;
+            self.applyOperator("Seq", &[c])?
+        } else if tn.isSequence() {
+            let elem = self.convertType(&tn.getSequenceElementType())?;
+            self.applyOperator("Seq", &[elem])?
+        } else if tn.isRegExp() {
+            self.applyOperator("RegLan", &[])?
         } else if tn.isTuple() {
             // (Tuple T1 ... Tn) (`:right-assoc-nil UnitTuple`) conses the
             // field types onto UnitTuple, one too, and is UnitTuple without
@@ -1194,6 +1294,19 @@ impl<'a> EoPathosChannel<'a> {
                 let tn = self.convertType(&n.getType(None))?;
                 return self.applyOperator("set.empty", &[tn]);
             }
+            Kind::CONST_SEQUENCE => {
+                // the converter makes a sequence of elements a concatenation
+                // of units, so this is the empty sequence, (as seq.empty
+                // (Seq T)), whose opaque parameter is the type
+                if !n.getConst::<Sequence>().empty() {
+                    return Err(format!(
+                        "the sequence {} is not yet ported to the adapter",
+                        n.toString()
+                    ));
+                }
+                let tn = self.convertType(&n.getType(None))?;
+                return self.applyOperator("seq.empty", &[tn]);
+            }
             Kind::VARIABLE => {
                 // a symbol of the input
                 self.d_numConsts += 1;
@@ -1389,6 +1502,57 @@ impl<'a> EoPathosChannel<'a> {
                 let nil = self.d_store.literal(nil).map_err(Self::refused)?;
                 self.consList(cons, nil, args)
             }
+            Attr::RightAssocNilSeq => {
+                // the nil is ($seq_empty (Seq T)) for the type of the first
+                // argument: "" for String, (as seq.empty (Seq T)) otherwise;
+                // one argument is consed onto it as well
+                if args.is_empty() {
+                    return Err(format!("{name} with no arguments"));
+                }
+                let cons = self.applyOperator(name, &[])?;
+                let nil = self.seqNil(&n[0].getType(None), n)?;
+                self.consList(cons, nil, args)
+            }
+            Attr::RightAssocNilRe(nil) => {
+                // the front end conses one argument onto the nil as well
+                if args.is_empty() {
+                    return Err(format!("{name} with no arguments"));
+                }
+                let cons = self.applyOperator(name, &[])?;
+                let nil = match nil {
+                    // (define @re.empty () (str.to_re ""))
+                    ReNil::Empty => {
+                        let empty = self
+                            .d_store
+                            .literal(cc::Lit::Str(cc::EoString::from_code_points(Vec::new())))
+                            .map_err(Self::refused)?;
+                        self.applyOperator("str.to_re", &[empty])?
+                    }
+                    ReNil::All => self.applyOperator("re.all", &[])?,
+                    ReNil::None => self.applyOperator("re.none", &[])?,
+                };
+                self.consList(cons, nil, args)
+            }
+        }
+    }
+
+    /// The nil of `str.++` for the type `tn` of its first argument,
+    /// `($seq_empty (Seq T))`: the literal `""` for `String`, and `(as
+    /// seq.empty (Seq T))`, whose opaque parameter is the type, for another
+    /// sequence type.
+    fn seqNil(&mut self, tn: &TypeNode, n: &Node) -> PathosResult<cc::Term> {
+        if tn.isString() {
+            self.d_store
+                .literal(cc::Lit::Str(cc::EoString::from_code_points(Vec::new())))
+                .map_err(Self::refused)
+        } else if tn.isSequence() {
+            let t = self.convertType(tn)?;
+            self.applyOperator("seq.empty", &[t])
+        } else {
+            Err(format!(
+                "the term {} is not yet ported to the adapter",
+                n.toString()
+            ))
         }
     }
 
