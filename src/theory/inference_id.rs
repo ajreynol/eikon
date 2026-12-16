@@ -14,8 +14,9 @@
 //! `int.star-contains` (`ARITH_LIA_STAR_*`); of relations, set cardinality and the set
 //! operators that safe mode excludes (`SETS_RELS_*`, `SETS_CARD_*`,
 //! `SETS_FILTER_*`, `SETS_MAP_*`, `SETS_FOLD`, `SETS_COMPREHENSION`,
-//! `SETS_UP_UNIV`); and of oracles
-//! (`QUANTIFIERS_ORACLE_*`). The rest stay until the files that make them are
+//! `SETS_UP_UNIV`); of oracles
+//! (`QUANTIFIERS_ORACLE_*`); and `UF_ARITH_BV_CONV_VALUE_REFINE`, which only
+//! `--model-based-arith-bv-conv` (expert, off) makes. The rest stay until the files that make them are
 //! ported, which will show whether safe mode reaches them.
 
 use std::fmt;
@@ -747,8 +748,6 @@ pub enum InferenceId {
     UF_ARITH_BV_CONV_RANGE,
     // reductions of an arithmetic/bit-vector conversion term
     UF_ARITH_BV_CONV_REDUCTION,
-    // value-based refinement of an arithmetic/bit-vector conversion term
-    UF_ARITH_BV_CONV_VALUE_REFINE,
     //-------------------------------------- end uf theory
     //-------------------------------------- lemma from modules
     // From the partition generator
@@ -1027,7 +1026,6 @@ impl InferenceId {
         Self::UF_CARD_SPLIT,
         Self::UF_ARITH_BV_CONV_RANGE,
         Self::UF_ARITH_BV_CONV_REDUCTION,
-        Self::UF_ARITH_BV_CONV_VALUE_REFINE,
         Self::PARTITION_GENERATOR_PARTITION,
         Self::PLUGIN_LEMMA,
         Self::UNKNOWN,
@@ -1326,7 +1324,6 @@ impl InferenceId {
             Self::UF_CARD_SPLIT => "UF_CARD_SPLIT",
             Self::UF_ARITH_BV_CONV_RANGE => "UF_ARITH_BV_CONV_RANGE",
             Self::UF_ARITH_BV_CONV_REDUCTION => "UF_ARITH_BV_CONV_REDUCTION",
-            Self::UF_ARITH_BV_CONV_VALUE_REFINE => "UF_ARITH_BV_CONV_VALUE_REFINE",
             Self::PARTITION_GENERATOR_PARTITION => "PARTITION_GENERATOR_PARTITION",
             Self::PLUGIN_LEMMA => "PLUGIN_LEMMA",
             Self::UNKNOWN => "?",

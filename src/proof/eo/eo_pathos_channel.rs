@@ -73,10 +73,10 @@
 //!   One argument is consed onto the nil as well, as a bit-blasted
 //!   bit-vector of one bit is `(@from_bools b)`. `bvult` (`:chainable and`) is binary in cvc5, which
 //!   it is left as. The indexed operators (`extract`, `repeat`,
-//!   `zero_extend`, `sign_extend`, `rotate_left`, `rotate_right` and
-//!   `@bit`), which the converter applies to their indices and then their
-//!   argument, have their indices as opaque parameters; the other operators
-//!   have no attribute. `(@bv v w)`, a symbolic constant, is a definition of
+//!   `zero_extend`, `sign_extend`, `rotate_left`, `rotate_right`, `@bit`
+//!   and `int_to_bv`), which the converter applies to their indices and
+//!   then their argument, have their indices as opaque parameters; the other
+//!   operators, `ubv_to_int` and `sbv_to_int` among them, have no attribute. `(@bv v w)`, a symbolic constant, is a definition of
 //!   the signature, `(int_to_bv w v)`, where `w` is the opaque parameter of
 //!   `int_to_bv`; the skolem `@bv_empty`, the nil of `concat` in cvc5's
 //!   n-ary terms, prints as its name, which the signature defines as the
@@ -364,6 +364,8 @@ fn kindOperator(k: Kind) -> Option<&'static str> {
         Kind::BITVECTOR_SLTBV => "bvsltbv",
         Kind::BITVECTOR_FROM_BOOLS => "@from_bools",
         Kind::BITVECTOR_SIZE => "@bvsize",
+        Kind::BITVECTOR_UBV_TO_INT => "ubv_to_int",
+        Kind::BITVECTOR_SBV_TO_INT => "sbv_to_int",
         Kind::SET_SINGLETON => "set.singleton",
         Kind::SET_UNION => "set.union",
         Kind::SET_INTER => "set.inter",
@@ -449,7 +451,8 @@ fn operatorAttr(name: &str) -> Option<Attr> {
         | "bvredand" | "bvite" | "bvultbv" | "bvsltbv" | "@bvsize" => Attr::None,
         // indexed: the indices are the constructor's opaque fields
         "extract" | "repeat" | "zero_extend" | "sign_extend" | "rotate_left" | "rotate_right"
-        | "@bit" => Attr::None,
+        | "@bit" | "int_to_bv" => Attr::None,
+        "ubv_to_int" | "sbv_to_int" => Attr::None,
         "set.singleton" | "set.union" | "set.inter" | "set.minus" | "set.member" | "set.subset"
         | "set.choose" | "set.is_empty" | "set.is_singleton" => Attr::None,
         "set.insert" => Attr::RightAssoc,

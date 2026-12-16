@@ -29,9 +29,8 @@
 //! (docs/cvc5-changes.md, "The cardinality extension's options have no
 //! effect in safe mode").
 //!
-//! Not yet ported: the conversions solver (`d_csolver`), which `int2bv` and
-//! `ubv_to_int` create. eikon stops with `Unimplemented!` where cvc5 creates
-//! it, so the calls on it are left out until it is ported.
+//! The conversions solver (`d_csolver`), which cvc5 makes when it
+//! preregisters the first `int2bv` or `ubv_to_int` term, is in a `OnceCell`.
 //!
 //! The maps of nodes are `BTreeMap`s; their order of destruction has not been
 //! audited (docs/porting.md, "Order of destruction").
@@ -57,7 +56,7 @@ use crate::theory::care_pair_argument_callback::CarePairArgumentCallback;
 use crate::theory::ee_setup_info::EeSetupInfo;
 use crate::theory::output_channel::OutputChannel;
 use crate::theory::skolem_lemma::SkolemLemma;
-use crate::theory::theory::{Effort, Theory, Theory_data};
+use crate::theory::theory::{EFFORT_LAST_CALL, Effort, Theory, Theory_data};
 use crate::theory::theory_engine::TheoryClass;
 use crate::theory::theory_eq_notify::TheoryEqNotifyClass;
 use crate::theory::theory_id::{THEORY_UF, TheoryId};
@@ -67,6 +66,7 @@ use crate::theory::theory_inference_manager::{
 use crate::theory::theory_rewriter::TheoryRewriter;
 use crate::theory::theory_state::{TheoryState, TheoryState_data};
 use crate::theory::uf::cardinality_extension::CardinalityExtension;
+use crate::theory::uf::conversions_solver::ConversionsSolver;
 use crate::theory::uf::diamonds_proof_generator::DiamondsProofGenerator;
 use crate::theory::uf::distinct_extension::DistinctExtension;
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
@@ -74,7 +74,7 @@ use crate::theory::uf::lambda_lift::LambdaLift;
 use crate::theory::uf::proof_checker::UfProofRuleChecker;
 use crate::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use crate::theory::valuation::{EqualityStatus, EqualityStatus::*, Valuation};
-use crate::{Assert, Unimplemented, throw};
+use crate::{Assert, throw};
 
 pub struct NotifyClass {
     base: TheoryEqNotifyClass,
@@ -128,6 +128,8 @@ pub struct TheoryUF {
     d_this: Weak<TheoryUF>,
     /// The associated cardinality extension (or nullptr if it does not exist)
     d_thss: OnceCell<Rc<CardinalityExtension>>,
+    /// The associated conversions solver (or nullptr if it does not exist)
+    d_csolver: OnceCell<ConversionsSolver>,
     /// Diamonds proof generator
     d_dpfgen: Rc<DiamondsProofGenerator>,
     /// All the function terms that the theory has seen
@@ -187,6 +189,7 @@ impl TheoryUF {
                 base,
                 d_this: this.clone(),
                 d_thss: OnceCell::new(),
+                d_csolver: OnceCell::new(),
                 d_dpfgen,
                 d_functionsTerms,
                 d_rewriter,
@@ -342,7 +345,9 @@ impl Theory for TheoryUF {
     fn needsCheckLastEffort(&self) -> bool {
         // last call effort needed if using finite model finding,
         // arithmetic/bit-vector conversions, or higher-order extension
-        self.d_thss.get().is_some() || self.d_distinct.needsCheckLastEffort()
+        self.d_thss.get().is_some()
+            || self.d_csolver.get().is_some()
+            || self.d_distinct.needsCheckLastEffort()
     }
 
     /// Post-check, called after the fact queue of the theory is processed.
@@ -355,6 +360,12 @@ impl Theory for TheoryUF {
             thss.check(level);
         }
         if !self.d_state.isInConflict() {
+            if level == EFFORT_LAST_CALL {
+                // check with conversions solver at last call effort
+                if let Some(csolver) = self.d_csolver.get() {
+                    csolver.check();
+                }
+            }
             self.d_distinct.check(level);
         }
     }
@@ -450,7 +461,15 @@ impl Theory for TheoryUF {
                 self.base.ee().addTerm(node);
                 self.d_functionsTerms.push_back(node);
                 // initialize the conversions solver if not already done so
-                Unimplemented!("the conversions solver of UF (int2bv and ubv_to_int)");
+                let csolver = self.d_csolver.get_or_init(|| {
+                    let state: Weak<dyn TheoryState> =
+                        Rc::downgrade(&self.d_state) as Weak<dyn TheoryState>;
+                    let im: Weak<dyn TheoryInferenceManager> =
+                        Rc::downgrade(&self.d_im) as Weak<dyn TheoryInferenceManager>;
+                    ConversionsSolver::new(&self.base.base.env(), &state, &im)
+                });
+                // call preregister
+                csolver.preRegisterTerm(node);
             }
             Kind::CARDINALITY_CONSTRAINT | Kind::COMBINED_CARDINALITY_CONSTRAINT => {
                 // do nothing

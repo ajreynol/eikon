@@ -2,6 +2,7 @@
 //! `cvc5::internal::theory::uf`.
 
 pub mod cardinality_extension;
+pub mod conversions_solver;
 pub mod diamonds_proof_generator;
 pub mod distinct_extension;
 pub mod eq_proof;
