@@ -202,8 +202,9 @@ impl<'a> dyn Parser<'a> + 'a {
         {
             let isSygus = lang == modes::InputLanguage::SYGUS_2_1;
             let mut parsingMode = ParsingMode::DEFAULT;
-            let mode = solver.getOption("parsing-mode");
-            if mode == "strict" {
+            // eikon: cvc5 reads parsing-mode, which is expert; only
+            // strict-parsing sets it, to strict.
+            if solver.getOption("strict-parsing") == "true" {
                 parsingMode = ParsingMode::STRICT;
             }
             Smt2Parser::new(solver, sm, Some(parsingMode), Some(isSygus))

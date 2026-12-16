@@ -20,9 +20,12 @@
 # declarations (`generate_iodecls`), and options_public.h with
 # options_public_template.cpp is options_public_template.rs, which imports
 # the option modules whole (`generate_public_includes` and
-# `generate_module_headers` are left out). In `set`, an option whose handler
-# or predicate is not ported, as safe mode reaches it only through expert
-# options (`UNPORTED_SETTERS`), is `Unreachable!`.
+# `generate_module_headers` are left out). eikon has no expert option
+# (docs/porting.md, "Safe mode decides the scope"), so the category `expert`
+# is an error, and what only expert options reach is left out: the
+# `(EXPERTS only)` of the help. The settings that cvc5 has as expert options
+# and sets itself are internal settings: undocumented options with no long
+# name, which get no conversion from a string and no command line option.
 # main/options_template.cpp, the command line, is main/options_template.rs,
 # which writes <dst>/main/options.rs for the package in src/main;
 # `generate_parsing` emits the arms of a Rust `match` for its `case`s, and
@@ -84,7 +87,8 @@ OPTION_ATTR_ALL = OPTION_ATTR_REQ + [
     'help_mode', 'no_support'
 ]
 
-CATEGORY_VALUES = ['common', 'expert', 'regular', 'undocumented']
+# eikon: without 'expert' (see the header).
+CATEGORY_VALUES = ['common', 'regular', 'undocumented']
 
 # legal values for the "no_support" field
 NO_SUPPORT_VALUES = ['proofs', 'models', 'unsat-cores']
@@ -416,31 +420,6 @@ def generate_getnames_impl(modules):
     return wrap_line(res, 4, break_on_hyphens=False)
 
 
-# eikon: what `set` reaches that is not ported, as safe mode reaches it only
-# through expert options, which it refuses to set and which nothing sets
-# internally: the handlers and predicates left out of options_handler.rs,
-# and the types whose `handleOption` options_public_template.rs leaves out.
-UNPORTED_SETTERS = {
-    'setErrStream', 'enableTraceTag', 'setResourceWeight', 'showTraceTags',
-    'double', 'ManagedIn', 'ManagedErr', 'ManagedOut'
-}
-
-
-def _set_unported(option):
-    """eikon: what `option`'s case of `set` calls that is not ported, if
-    anything. Checks that the option is expert."""
-    calls = list(option.predicates)
-    if option.handler:
-        calls.append(option.handler)
-    elif not option.mode:
-        calls.append(option.type)
-    unported = [c for c in calls if c in UNPORTED_SETTERS]
-    if unported and option.category != 'expert':
-        die("option '{}' needs {}, which is not ported, but is {}".format(
-            option, ', '.join(unported), option.category))
-    return unported
-
-
 def _option_lookup():
     """eikon: `auto it = NAME_TO_ENUM.find(name);` with its check."""
     return [
@@ -519,20 +498,14 @@ def generate_set_impl(modules):
         if not option.long:
             continue
         res.append('  OptionEnum::{} => {{'.format(option.enum_name()))
-        unported = _set_unported(option)
-        if unported:
-            res.append('    // eikon: not ported ({}).'.format(', '.join(unported)))
-            res.append('    Unreachable!("set {}: safe mode refuses to set this expert option");'
-                       .format(option.long_name))
-        else:
-            res.append('    let value = {};'.format(_set_handlers(option)))
-            for pred in _set_predicates(module, option):
-                res.append('    {}'.format(pred))
-            if option.name:
-                res.append('    opts.write_{module}().{name} = value;'.format(
-                    module=module.id, name=rust_ident(option.name)))
-                res.append('    opts.write_{module}().{name}WasSetByUser = true;'.format(
-                    module=module.id, name=option.name))
+        res.append('    let value = {};'.format(_set_handlers(option)))
+        for pred in _set_predicates(module, option):
+            res.append('    {}'.format(pred))
+        if option.name:
+            res.append('    opts.write_{module}().{name} = value;'.format(
+                module=module.id, name=rust_ident(option.name)))
+            res.append('    opts.write_{module}().{name}WasSetByUser = true;'.format(
+                module=module.id, name=option.name))
         res.append('  }')
     res.append('}')
     return '\n  '.join(res)
@@ -774,6 +747,10 @@ def generate_module_mode_impl(module):
                                             cases='\n      '.join(cases)))
 
         # Generate str-to-enum handler
+        # eikon: not for an internal setting, which has no long name, so that
+        # nothing parses its modes (see the header).
+        if not option.long:
+            continue
         names = set()
         cases = []
         for value, attrib in option.mode.items():
@@ -861,7 +838,8 @@ def generate_parsing(modules):
                 code.append('{} => solver.setOption("{}", &optionarg),'.format(
                     ' | '.join(values), option.long_name))
 
-        if option.alternate:
+        # eikon: not for an internal setting, which has no long name.
+        if option.alternate and option.long:
             assert option.type == 'bool'
             # bool option that wants a --no-*
             needs_impl = False
@@ -944,8 +922,6 @@ def generate_cli_help(modules):
             if option.category == 'undocumented':
                 continue
             msg = option.help
-            if option.category == 'expert':
-                msg += ' (EXPERTS only)'
             opts = _cli_help_format_options(option)
             if opts:
                 if option.alternate:

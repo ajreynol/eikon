@@ -1,28 +1,11 @@
 # Port of src/options/proof_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "PROOF"
 name   = "Proof"
-
-[[option]]
-  name       = "proofFormatMode"
-  category   = "expert"
-  long       = "proof-format-mode=MODE"
-  type       = "ProofFormatMode"
-  default    = "CPC"
-  help       = "select language of proof output"
-  help_mode  = "Proof format modes."
-[[option.mode.NONE]]
-  name       = "none"
-  help       = "Do not translate proof output"
-[[option.mode.DOT]]
-  name       = "dot"
-  help       = "Output DOT proof"
-[[option.mode.ALETHE]]
-  name       = "alethe"
-  help       = "Output Alethe proof"
-[[option.mode.CPC]]
-  name       = "cpc"
-  help       = "Output Cooperating Proof Calculus proof"
 
 [[option]]
   name       = "proofPrintConclusion"
@@ -32,13 +15,13 @@ name   = "Proof"
   default    = "false"
   help       = "Print conclusion of proof steps when printing AST"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --proof-elim-subtypes, and sets itself.
 [[option]]
   name       = "proofElimSubtypes"
-  category   = "expert"
-  long       = "proof-elim-subtypes"
+  category   = "undocumented"
   type       = "bool"
   default    = "true"
-  help       = "Eliminate subtypes (mixed arithmetic) in proofs"
 
 [[option]]
   name       = "proofCheck"
@@ -61,21 +44,13 @@ name   = "Proof"
   name       = "none"
   help       = "do not check rule applications"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --check-proofs-complete, and sets itself.
 [[option]]
   name       = "checkProofsComplete"
-  category   = "expert"
-  long       = "check-proofs-complete"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "treat an incomplete proof as a failure (enabled by default in safe builds)"
-
-[[option]]
-  name       = "proofPpMerge"
-  category   = "expert"
-  long       = "proof-pp-merge"
-  type       = "bool"
-  default    = "true"
-  help       = "merge subproofs in final proof post-processor"
 
 [[option]]
   name       = "proofGranularityMode"
@@ -134,22 +109,6 @@ name   = "Proof"
   help       = "Optimize resolution reconstruction to reduce proof size"
 
 [[option]]
-  name       = "proofPruneInput"
-  category   = "expert"
-  long       = "proof-prune-input"
-  type       = "bool"
-  default    = "false"
-  help       = "Prune unused input assumptions from final scope"
-
-[[option]]
-  name       = "checkProofSteps"
-  category   = "expert"
-  long       = "check-proof-steps"
-  type       = "bool"
-  default    = "false"
-  help       = "Check proof steps for satisfiability, for refutation soundness testing. Note this checks only steps for non-core proof rules"
-
-[[option]]
   name       = "proofPrintReference"
   category   = "common"
   long       = "proof-print-reference"
@@ -171,19 +130,3 @@ name   = "Proof"
 [[option.mode.SAT_EXTERNAL_PROVE]]
   name = "sat-external-prove"
   help = "A proof containing a step that will be proven externally."
-
-[[option]]
-  name       = "proofLog"
-  category   = "expert"
-  long       = "proof-log"
-  type       = "bool"
-  default    = "false"
-  help       = "Proof logging mode"
-
-[[option]]
-  name       = "proofPreSimpLookahead"
-  category   = "expert"
-  long       = "proof-pre-simp-lookahead=N"
-  type       = "uint64_t"
-  default    = "2"
-  help       = "the lookahead depth for merging proofs at previsit"

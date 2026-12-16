@@ -1,4 +1,8 @@
 # Port of src/options/prop_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "PROP"
 name   = "SAT Layer"
@@ -17,17 +21,6 @@ name   = "SAT Layer"
   name = "cadical"
 
 [[option]]
-  name       = "satRandomFreq"
-  alias      = ["random-frequency"]
-  category   = "expert"
-  long       = "random-freq=P"
-  type       = "double"
-  default    = "0.0"
-  minimum    = "0.0"
-  maximum    = "1.0"
-  help       = "sets the frequency of random decisions in the sat solver (P=0.0 by default)"
-
-[[option]]
   name       = "satRandomSeed"
   category   = "regular"
   long       = "sat-random-seed=N"
@@ -35,32 +28,20 @@ name   = "SAT Layer"
   default    = "0"
   help       = "sets the random seed for the sat solver"
 
-[[option]]
-  name       = "satRestartInc"
-  category   = "expert"
-  long       = "restart-int-inc=F"
-  type       = "double"
-  default    = "3.0"
-  minimum    = "0.0"
-  help       = "sets the restart interval increase factor for the sat solver (F=3.0 by default)"
-
+# eikon: an internal setting, which cvc5 has as the expert option
+# --minisat-simplification, and sets itself.
 [[option]]
   name       = "minisatSimpMode"
-  category   = "expert"
-  long       = "minisat-simplification=MODE"
+  category   = "undocumented"
   type       = "MinisatSimpMode"
   default    = "ALL"
-  help       = "Simplifications to be performed by Minisat."
   help_mode  = "Modes for Minisat simplifications."
 [[option.mode.ALL]]
   name = "all"
-  help = "Variable and clause elimination, plus other simplifications."
 [[option.mode.CLAUSE_ELIM]]
   name = "clause-elim"
-  help = "Caluse elimination and other simplifications, except variable elimination."
 [[option.mode.NONE]]
   name = "none"
-  help = "No simplifications."
 
 [[option]]
   name       = "preRegisterMode"

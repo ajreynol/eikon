@@ -9,7 +9,9 @@
 //! proof leave out the skolemizations"). Its parameter `getDebugInfo`, true
 //! only with `--dump-instantiations-debug`, which is expert, so safe mode
 //! never sets it, is left out, with the inference ids and proof arguments
-//! it reads (docs/porting.md, "Safe mode decides the scope").
+//! it reads (docs/porting.md, "Safe mode decides the scope"). So is
+//! `reduceUnsatCore`, which only `--minimal-unsat-cores` reaches, an expert
+//! option.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -26,13 +28,10 @@ use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::smt::print_benchmark::PrintBenchmark;
 use crate::smt::proof_manager::{PfManager, ProofScopeMode};
-use crate::smt::set_defaults::SetDefaults;
 use crate::smt::smt_solver::SmtSolver;
 use crate::theory::quantifiers::instantiation_list::{InstantiationList, InstantiationVec};
 use crate::theory::quantifiers::skolemize::Skolemize;
-use crate::theory::smt_engine_subsolver::{assertToSubsolver, initializeSubsolver_env};
 use crate::util::hash::HashSet;
-use crate::util::result::Status;
 use crate::{Assert, Kind, Node, ProofRule, stream};
 
 /// This class is responsible for managing the proof output of SolverEngine, as
@@ -172,10 +171,8 @@ impl UnsatCoreManager {
             }
         }
         core.extend(coreSet);
-        // reduce it if specified
-        if self.base.options().borrow().smt().minimalUnsatCores {
-            *core = self.reduceUnsatCore(&r#as, core);
-        }
+        // eikon: cvc5 reduces it with --minimal-unsat-cores, which is expert
+        // and off.
         // don't postprocess if this was an internal call
         if isInternal {
             return;
@@ -262,58 +259,6 @@ impl UnsatCoreManager {
             }
             visit.extend(cs);
         }
-    }
-
-    /// Reduce an unsatisfiable core to make it minimal.
-    fn reduceUnsatCore(&self, r#as: &Assertions, core: &[Node]) -> Vec<Node> {
-        Assert!(
-            self.base.options().borrow().smt().produceUnsatCores,
-            "cannot reduce unsat core if unsat cores are turned off"
-        );
-
-        {
-            let verbose = self.base.env().verbose(1);
-            stream!(
-                &mut *verbose.borrow_mut(),
-                "SolverEngine::reduceUnsatCore(): reducing unsat core",
-                endl
-            );
-        }
-        let mut removed: HashSet<Node> = HashSet::default();
-        let adefs = r#as.getCurrentAssertionListDefitions();
-        for skip in core {
-            let mut coreChecker = None;
-            initializeSubsolver_env(&mut coreChecker, &self.base.env(), None, None);
-            let coreChecker = coreChecker.expect("made by initializeSubsolver");
-            coreChecker.setLogic(&self.base.logicInfo());
-            // disable all proof options
-            SetDefaults::disableChecking(&mut coreChecker.getOptions().borrow_mut());
-            // add to removed set?
-            removed.insert(skip.clone());
-            // assert everything to the subsolver
-            assertToSubsolver(&coreChecker, core, &adefs, &removed);
-            let r = coreChecker.checkSat();
-
-            if r.getStatus() != Status::UNSAT {
-                removed.remove(skip);
-                if r.isUnknown() {
-                    let warning = self.base.env().warning();
-                    stream!(
-                        &mut *warning.borrow_mut(),
-                        "SolverEngine::reduceUnsatCore(): could not reduce unsat core due to \
-                         unknown result."
-                    );
-                }
-            }
-        }
-
-        if removed.is_empty() {
-            return core.to_vec();
-        }
-        core.iter()
-            .filter(|n| !removed.contains(*n))
-            .cloned()
-            .collect()
     }
 
     /// Parition core into ordinary assertions and definitions. This method is

@@ -625,16 +625,16 @@ impl TheoryArithPrivate {
             self.d_dioSolveResources
                 .set(self.d_dioSolveResources.get() - 1);
             if self.d_dioSolveResources.get() == 0 {
-                self.d_dioSolveResources
-                    .set(-(self.base.options().borrow().arith().rrTurns as i32));
+                // eikon: --rr-turns is expert, so its value is its default.
+                self.d_dioSolveResources.set(-3);
             }
             true
         } else {
             self.d_dioSolveResources
                 .set(self.d_dioSolveResources.get() + 1);
             if self.d_dioSolveResources.get() >= 0 {
-                self.d_dioSolveResources
-                    .set(self.base.options().borrow().arith().dioSolverTurns as i32);
+                // eikon: --dio-turns is expert, so its value is its default.
+                self.d_dioSolveResources.set(10);
             }
             false
         }
@@ -1169,7 +1169,9 @@ impl TheoryArithPrivate {
                     elim = self.base.nodeManager().mkConstInt(&r);
                 }
 
-                if right.size() > self.base.options().borrow().arith().ppAssertMaxSubSize as u32 {
+                // eikon: --pp-assert-max-sub-size is expert, so its value is its
+                // default.
+                if right.size() > 2 {
                     // eikon: cvc5 traces that the right hand side contains
                     // too many terms.
                 } else if self
@@ -1971,8 +1973,8 @@ impl TheoryArithPrivate {
         self.d_partialModel.processBoundsQueue(&utcb);
         self.d_linEq.startTrackingBoundCounts();
 
-        let noPivotLimit = <dyn Theory>::fullEffort(effortLevel)
-            || !self.base.options().borrow().arith().restrictedPivots;
+        // eikon: --restrict-pivots is expert, and true.
+        let noPivotLimit = <dyn Theory>::fullEffort(effortLevel);
 
         let simplex = self.selectSimplex(true);
 
@@ -2161,8 +2163,8 @@ impl TheoryArithPrivate {
             && <dyn Theory>::fullEffort(effortLevel)
             && !self.hasIntegerModel()
         {
-            let arithDioSolver = self.base.options().borrow().arith().arithDioSolver;
-            if !emmittedConflictOrSplit && arithDioSolver {
+            // eikon: --dio-solver is expert, and true.
+            if !emmittedConflictOrSplit {
                 let possibleConflict = self.callDioSolver();
                 if possibleConflict != Node::null() {
                     self.revertOutOfConflict();
@@ -2181,7 +2183,6 @@ impl TheoryArithPrivate {
 
             if !emmittedConflictOrSplit
                 && self.d_hasDoneWorkSinceCut.get()
-                && arithDioSolver
                 && self.getDioCuttingResource()
             {
                 let possibleLemma = self.dioCutting();
@@ -2239,9 +2240,8 @@ impl TheoryArithPrivate {
                 }
             }
 
-            if self.base.options().borrow().arith().maxCutsInContext as u32
-                <= *self.d_cutCount.get()
-            {
+            // eikon: --maxCutsInContext is expert, so its value is its default.
+            if 65535 <= *self.d_cutCount.get() {
                 // eikon: cvc5 first outputs the DIO solver's decomposition
                 // lemmas, which it makes only with --dio-decomps, an expert
                 // option (dio_solver.rs).
@@ -2957,9 +2957,9 @@ impl TheoryArithPrivate {
                 None
             };
             let nm = self.base.nodeManager();
-            if self.d_tableau.base.getRowLength(ridx) as u64
-                <= self.base.options().borrow().arith().arithPropAsLemmaLength
-            {
+            // eikon: --arith-prop-clauses is expert, so its value is its
+            // default.
+            if self.d_tableau.base.getRowLength(ridx) <= 8 {
                 let implication = imp.externalImplication(&nm, &explain);
                 let clause = flattenImplication(&implication);
 
@@ -3047,7 +3047,8 @@ impl TheoryArithPrivate {
 
         let mut success = false;
 
-        let arithPropagateMaxLength = self.base.options().borrow().arith().arithPropagateMaxLength;
+        // eikon: --prop-row-length is expert, so its value is its default.
+        let arithPropagateMaxLength: u64 = 16;
         if rowLength as u64 >= arithPropagateMaxLength
             && Random::getRandom()
                 .pickWithProb(1.0 - arithPropagateMaxLength as f64 / rowLength as f64)

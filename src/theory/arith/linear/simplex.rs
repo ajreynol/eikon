@@ -65,13 +65,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::base::pointer::Pointer;
-use crate::options::arith_options::ErrorSelectionRule;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::arith::linear::arithvar::ArithVar;
 use crate::theory::arith::linear::callbacks::{FarkasConflictBuilder, RaiseConflict};
 use crate::theory::arith::linear::constraint_forward::{ConstraintCP, NullConstraint};
-use crate::theory::arith::linear::error_set::ErrorSet;
+use crate::theory::arith::linear::error_set::{ErrorSelectionRule, ErrorSet};
 use crate::theory::arith::linear::linear_equality::LinearEqualityModule;
 use crate::theory::arith::linear::partial_model::ArithVariables;
 use crate::theory::arith::linear::tableau::Tableau;
@@ -134,14 +133,13 @@ impl SimplexDecisionProcedure_data {
         conflictChannel: RaiseConflict,
     ) -> SimplexDecisionProcedure_data {
         let base = EnvObj::new(env);
-        let (d_heuristicRule, d_varOrderPivotLimit) = {
-            let opts = base.options();
-            let opts = opts.borrow();
-            (
-                opts.arith().arithErrorSelectionRule,
-                opts.arith().arithStandardCheckVarOrderPivots,
-            )
-        };
+        // eikon: --error-selection-rule is expert, so the rule is its default.
+        let d_heuristicRule = ErrorSelectionRule::MINIMUM_AMOUNT;
+        let d_varOrderPivotLimit = base
+            .options()
+            .borrow()
+            .arith()
+            .arithStandardCheckVarOrderPivots;
         let d = SimplexDecisionProcedure_data {
             d_pivots: Rc::new(Cell::new(0)),
             d_conflictVariables: RefCell::new(DenseSet::default()),

@@ -229,6 +229,9 @@ pub mod modes {
         /// configured by --sygus-query-gen=MODE. Queries that are internally
         /// solved can be filtered by the option
         /// --sygus-query-gen-filter-solved.
+        ///
+        /// eikon: these options are expert, so eikon does not have them, and
+        /// generates queries with the default algorithm.
         QUERY,
     }
 
@@ -242,8 +245,8 @@ pub mod modes {
     pub enum OptionCategory {
         /// Option available to regular users
         REGULAR = 0,
-        /// Option available to expert users
-        EXPERT,
+        // eikon: not EXPERT, as eikon has no expert option (docs/porting.md,
+        // "Safe mode decides the scope").
         /// Common options
         COMMON,
         /// Undocumented options

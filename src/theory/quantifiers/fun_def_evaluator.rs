@@ -130,12 +130,9 @@ impl FunDefEvaluator {
         // to ensure all nodes are ref counted
         let mut keep: HashSet<Node> = HashSet::default();
         let funDefMap = self.d_funDefMap.borrow();
-        let evalLimit = self
-            .base
-            .options()
-            .borrow()
-            .quantifiers()
-            .sygusRecFunEvalLimit;
+        // eikon: --sygus-rec-fun-eval-limit is expert, so its value is its
+        // default.
+        let evalLimit: u64 = 1000;
         let mut visit: Vec<TNode> = vec![TNode::from(n)];
         while let Some(cur) = visit.pop() {
             match visited.get(&cur).cloned() {

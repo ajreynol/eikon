@@ -175,7 +175,8 @@ impl SynthFinder {
         }
 
         // initialize the sampler if necessary
-        let nsamples = self.base.options().borrow().quantifiers().sygusSamples;
+        // eikon: --sygus-samples is expert, so its value is its default.
+        let nsamples: u32 = 1000;
         // eikon: :query needs one only with the expert --sygus-query-gen's
         // sample-sat, which is not ported.
         let needsSampler =
@@ -183,7 +184,7 @@ impl SynthFinder {
         self.d_sampler = None;
         if needsSampler {
             let sampler = Rc::new(SygusSampler::new(&self.base.env()));
-            sampler.initializeSygus(gtn, nsamples as u32);
+            sampler.initializeSygus(gtn, nsamples);
             self.d_sampler = Some(sampler);
         }
 

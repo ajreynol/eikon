@@ -15,7 +15,11 @@
 //! "Safe mode decides the scope"): `setErrStream` (`--err`),
 //! `enableTraceTag` (`--trace`), `setResourceWeight` (`--rweight`) and
 //! `showTraceTags` (`--show-trace-tags`), with the helpers `printTags`,
-//! `suggestTags` and `selectTags`, which only they use.
+//! `suggestTags` and `selectTags`, which only they use; and `strictParsing`,
+//! the predicate of `--strict-parsing`, which only sets the expert
+//! `--parsing-mode` (src/options/parser_options.toml). The output stream
+//! `d_options->base.out` is the standard output, as `--out` is expert
+//! (src/smt/env.rs).
 
 use std::cell::RefCell;
 use std::fmt;
@@ -23,10 +27,10 @@ use std::rc::Rc;
 
 use crate::base::configuration::{Configuration, configuration};
 use crate::base::exception::{catch, rethrow};
-use crate::base::ostream::{cerr, endl, ostream, stringstream};
+use crate::base::ostream::{cerr, cout, endl, ostream, stringstream};
 use crate::base::output::{WarningChannel, null_os};
 use crate::options::io_utils;
-use crate::options::{BvSatSolverMode, OutputTag, ParsingMode};
+use crate::options::{BvSatSolverMode, OutputTag};
 use crate::{Assert, Language, OptionException, Options, language, stream, throw};
 
 /// Class that responds to command line options being set.
@@ -83,7 +87,7 @@ impl<'a> OptionsHandler<'a> {
     /// (src/options/language.rs).
     pub fn stringToLanguage(&mut self, flag: &str, optarg: &str) -> Language {
         if optarg == "help" {
-            let out = self.d_options.base().out.star();
+            let out = cout();
             stream!(
                 &mut *out.borrow_mut(),
                 r"
@@ -243,7 +247,7 @@ Languages currently supported as arguments to the --output-lang option:
         if !value {
             return;
         }
-        let out = self.d_options.base().out.star();
+        let out = cout();
         let o = &mut *out.borrow_mut();
         print_config(o, "package", &Configuration::getPackageName());
         print_config(o, "version", &Configuration::getVersionString());
@@ -290,7 +294,7 @@ Languages currently supported as arguments to the --output-lang option:
         if !value {
             return;
         }
-        let out = self.d_options.base().out.star();
+        let out = cout();
         stream!(&mut *out.borrow_mut(), Configuration::copyright(), endl);
     }
 
@@ -299,22 +303,12 @@ Languages currently supported as arguments to the --output-lang option:
         if !value {
             return;
         }
-        let out = self.d_options.base().out.star();
+        let out = cout();
         stream!(
             &mut *out.borrow_mut(),
             Configuration::aboutAndCopyright(),
             endl
         );
-    }
-
-    /***************************** parser options *******************************/
-
-    pub fn strictParsing(&mut self, _flag: &str, value: bool) {
-        if value {
-            self.d_options.write_parser().parsingMode = ParsingMode::STRICT;
-        } else if self.d_options.parser().parsingMode == ParsingMode::STRICT {
-            self.d_options.write_parser().parsingMode = ParsingMode::DEFAULT;
-        }
     }
 }
 

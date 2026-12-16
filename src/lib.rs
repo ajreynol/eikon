@@ -55,7 +55,6 @@ pub use crate::include::cvc5::cvc5_proof_rule::{AnnotationId, ProofRewriteRule, 
 pub use crate::include::cvc5::cvc5_skolem_id::{SkolemId, SkolemIdHashFunction};
 pub use crate::include::cvc5::cvc5_types::{UnknownExplanation, modes};
 pub use crate::options::language::{Language, language};
-pub use crate::options::managed_streams::{ManagedErr, ManagedIn, ManagedOut, ManagedStream};
 pub use crate::options::option_exception::{FatalOptionException, OptionException};
 pub use crate::options::options::Options;
 pub use crate::proof::unsat_core::UnsatCore;

@@ -441,13 +441,9 @@ impl TheoryStrings {
 
         let nm = self.base.base.nodeManager();
         let mee = m.getEqualityEngine().expect("the model's equality engine");
-        let maxLength = self
-            .base
-            .base
-            .options()
-            .borrow()
-            .strings()
-            .stringsModelMaxLength;
+        // eikon: --strings-model-max-len is expert, so its value is its
+        // default.
+        let maxLength: u64 = 65536;
         let mut processed: BTreeMap<Node, Node> = BTreeMap::new();
         // step 1 : get all values for known lengths
         let mut lts_values: Vec<Node> = Vec::new();

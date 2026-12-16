@@ -1,15 +1,19 @@
 # Port of src/options/arrays_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "ARRAYS"
 name   = "Arrays Theory"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --arrays-optimize-linear, and sets itself.
 [[option]]
   name       = "arraysOptimizeLinear"
-  category   = "expert"
-  long       = "arrays-optimize-linear"
+  category   = "undocumented"
   type       = "bool"
   default    = "true"
-  help       = "turn on optimization for linear array terms (see de Moura FMCAD 09 arrays paper)"
 
 [[option]]
   name       = "arraysEagerIndexSplitting"

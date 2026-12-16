@@ -46,8 +46,9 @@ impl SynthVerify {
         let mut d_subOptions = Options::default();
         d_subOptions.copyValues(&base.options().borrow());
         // limit the number of instantiation rounds on subcalls
-        d_subOptions.write_quantifiers().instMaxRounds =
-            d_subOptions.quantifiers().sygusVerifyInstMaxRounds;
+        // eikon: --sygus-verify-inst-max-rounds is expert, so its value is
+        // its default.
+        d_subOptions.write_quantifiers().instMaxRounds = 10;
         // Disable sygus on the subsolver. This is particularly important since
         // it ensures that recursive function definitions have the standard
         // ownership instead of being claimed by sygus in the subsolver.

@@ -1,4 +1,8 @@
 # Port of src/options/printer_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "PRINTER"
 name   = "Printing"
@@ -32,13 +36,13 @@ name   = "Printing"
   minimum    = "0"
   help       = "dagify common subexprs appearing > N times (1 == default, 0 == don't dagify)"
 
+# eikon: a stream flag (io_utils), which cvc5 has as the expert option
+# --flatten-ho-chains: the printers set it on their streams, and the user cannot.
 [[option]]
   name       = "flattenHOChains"
-  category   = "expert"
-  long       = "flatten-ho-chains"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "print (binary) application chains in a flattened way, e.g. (a b c) rather than ((a b) c)"
 
 [[option]]
   name       = "modelUninterpPrint"
@@ -69,18 +73,18 @@ name   = "Printing"
   default    = "false"
   help       = "print bit-vector constants in decimal (e.g. (_ bv1 4)) instead of binary (e.g. #b0001), applies to SMT-LIB 2.x"
 
+# eikon: a stream flag (io_utils), which cvc5 has as the expert option
+# --print-arith-lit-token: the printers set it on their streams, and the user cannot.
 [[option]]
   name       = "printArithLitToken"
-  category   = "expert"
-  long       = "print-arith-lit-token"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "print rationals and negative arithmetic literals as lexed tokens, e.g. 1/4, -1.5"
 
+# eikon: a stream flag (io_utils), which cvc5 has as the expert option
+# --print-skolem-definitions: the printers set it on their streams, and the user cannot.
 [[option]]
   name       = "printSkolemDefinitions"
-  category   = "expert"
-  long       = "print-skolem-definitions"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "print skolems based on their definitions e.g. @ARRAY_DIFF_N prints instead as (@array.diff A B)"

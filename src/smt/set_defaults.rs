@@ -20,18 +20,22 @@
 //!   the symmetry breaker, the word-level inversion of CEGQI for
 //!   bit-vectors (`cegqiBv`) and the entailed equalities of
 //!   `varEntEqElimQuant`;
-//! - the branches of expert options that the user cannot set in safe mode
-//!   and that cvc5 sets, if at all, only to their default:
-//!   `checkProofSteps`, `proofLog`, `proofFormatMode` (Alethe),
-//!   `freshBinders`, `globalNegate`, `bvAssertInput`, `deepRestartMode`,
-//!   `lemmaInprocess`, `computePartitions`, `solveIntAsBV`, `sortInference`,
-//!   `arithMLTrick`, `pbRewrites`, `doITESimp`, `arraysWeakEquivalence`,
-//!   `nlRlvMode`, `sygusInference`, `fmfFunWellDefinedRelevant` (and with it
+//! - the expert options, which eikon does not have: the branches for the
+//!   values that the user cannot give them in safe mode and that cvc5 does
+//!   not set (`checkProofSteps`, `proofLog`, `proofFormatMode` (Alethe),
+//!   `globalNegate`, `bvAssertInput`, `deepRestartMode`, `lemmaInprocess`,
+//!   `computePartitions`, `solveIntAsBV`, `sortInference`, `arithMLTrick`,
+//!   `pbRewrites`, `doITESimp`, `arraysWeakEquivalence`, `nlRlvMode`,
+//!   `sygusInference`, `fmfFunWellDefinedRelevant` (and with it
 //!   `fmfFunWellDefined`), `fmfBoundLazy`, `instMaxLevel`,
 //!   `mbqiEnumChoiceGrammar`, `cegqiAll`, `cbqiTConstraint`,
 //!   `quantInduction` (and with it `dtStcInduction` and `intWfInduction`),
-//!   `conjectureGenPerRound`, `fullSygusVerify`, `preSkolemQuantNested` set
-//!   by the user, and `unconstrainedSimp` set by the user;
+//!   `conjectureGenPerRound`, `fullSygusVerify`, `preSkolemQuantNested`,
+//!   `minimalUnsatCores`, `safeMode`), the settings to their default
+//!   (`cegqiMidpoint`, `cegqiUseInfInt`, `cegqiUseInfReal`), and the tests
+//!   of whether the user set one. Those that cvc5 sets itself are internal
+//!   settings, which `SET_INTERNAL!` sets without notifying (docs/porting.md,
+//!   "Safe mode decides the scope");
 //! - the branches of options without proof support, which safe mode refuses
 //!   from the user and which cvc5 sets, if at all, only to their default or
 //!   off in safe mode: `bvSolver` other than `bitblast-internal`,
@@ -59,7 +63,7 @@ use crate::options::options::Options;
 use crate::options::{
     BVSolver, BitblastMode, CegqiSingleInvMode, DecisionMode, EqEngineMode, FmfMbqiMode,
     InstWhenMode, MinisatSimpMode, MiniscopeQuantMode, NlExtMode, PrenexQuantMode, ProcessLoopMode,
-    ProofGranularityMode, ProofMode, QuantDSplitMode, SafeMode, SatSolverMode, SimplificationMode,
+    ProofGranularityMode, ProofMode, QuantDSplitMode, SatSolverMode, SimplificationMode,
     SygusFilterSolMode, SygusInvTemplMode, SygusUnifPiMode, TheoryOfMode, UnsatCoresMode,
 };
 use crate::smt::env::Env;
@@ -190,6 +194,18 @@ macro_rules! SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM {
     };
 }
 
+/// eikon: set domain.optName, an internal setting, to value. cvc5 has each
+/// internal setting as an expert option that it sets itself; eikon has no
+/// expert option (docs/porting.md, "Safe mode decides the scope"), so the
+/// setting has no name, the user cannot set it (its `WasSetByUser` is never
+/// true), and the change is not notified: cvc5 prints it with `-v` and
+/// `-o options-auto`.
+macro_rules! SET_INTERNAL {
+    ($opts:ident, $domain:ident, $optName:ident, $value:expr) => {
+        write_domain!($opts, $domain).$optName = $value;
+    };
+}
+
 /// Class for setting the default options of the SMT engine.
 pub struct SetDefaults {
     base: EnvObj,
@@ -236,8 +252,8 @@ impl SetDefaults {
         opts.write_smt().debugCheckModels = false;
         opts.write_smt().checkModels = false;
         opts.write_smt().modelVerify = false;
-        opts.write_proof().checkProofSteps = false;
-        opts.write_proof().proofLog = false;
+        // eikon: cvc5 also turns off --check-proof-steps and --proof-log,
+        // which are expert, and off.
     }
 
     /// Determine whether we will be solving a SyGuS problem.
@@ -297,14 +313,7 @@ impl SetDefaults {
             return true;
         }
         if opts.smt().unconstrainedSimp {
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                smt,
-                unconstrainedSimp,
-                false,
-                "incremental solving"
-            );
+            SET_INTERNAL!(opts, smt, unconstrainedSimp, false);
         }
         if opts.bv().bitblastMode == BitblastMode::EAGER && !logic.isPure(THEORY_BV) {
             reason.push_str("eager bit-blasting in non-QF_BV logic");
@@ -368,40 +377,11 @@ impl SetDefaults {
         if opts.smt().proofMode == ProofMode::FULL_STRICT {
             // these are always disabled by safe options, ok to silently change
             // CEGQI with deltas and infinities is not supported
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                quantifiers,
-                cegqiMidpoint,
-                true,
-                "full strict proofs"
-            );
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                quantifiers,
-                cegqiUseInfInt,
-                false,
-                "full strict proofs"
-            );
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                quantifiers,
-                cegqiUseInfReal,
-                false,
-                "full strict proofs"
-            );
+            // eikon: cvc5 sets --cegqi-midpoint true and --cegqi-inf-int and
+            // --cegqi-inf-real false; they are expert, and have these values.
             // this is an expert option, ok to silently change
             // shared selectors are not supported
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                datatypes,
-                dtSharedSelectors,
-                false,
-                "full strict proofs"
-            );
+            SET_INTERNAL!(opts, datatypes, dtSharedSelectors, false);
         }
         false
     }
@@ -472,40 +452,29 @@ impl SetDefaults {
             SET_AND_NOTIFY!(self, opts, smt, checkProofs, true, "eikon default");
         }
         // safe options
-        if self.base.options().borrow().base().safeMode != SafeMode::UNRESTRICTED {
-            // eikon: the theories, extensions and features that cvc5 disables
-            // here, with their options, are not in eikon.
-            if self.base.options().borrow().base().safeMode == SafeMode::SAFE {
-                // if we check proofs, we require that they are checked for
-                // completeness, unless the granularity is intentionally set to
-                // lower.
-                if opts.smt().checkProofs
-                    && !opts.proof().checkProofsCompleteWasSetByUser
-                    && (!opts.proof().proofGranularityModeWasSetByUser
-                        || opts.proof().proofGranularityMode >= ProofGranularityMode::DSL_REWRITE)
-                {
-                    SET_AND_NOTIFY!(
-                        self,
-                        opts,
-                        proof,
-                        checkProofsComplete,
-                        true,
-                        "safe options with check-proofs"
-                    );
-                }
-                // bv-solver must be bitblast-internal for proofs, note this is
-                // set even if proofs are not enabled so that we are
-                // consistent.
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    bv,
-                    bvSolver,
-                    BVSolver::BITBLAST_INTERNAL,
-                    "safe options"
-                );
-            }
+        // eikon: --safe-mode is expert, and safe: eikon is a safe build. The
+        // theories, extensions and features that cvc5 disables here, with
+        // their options, are not in eikon.
+        // if we check proofs, we require that they are checked for
+        // completeness, unless the granularity is intentionally set to
+        // lower.
+        if opts.smt().checkProofs
+            && (!opts.proof().proofGranularityModeWasSetByUser
+                || opts.proof().proofGranularityMode >= ProofGranularityMode::DSL_REWRITE)
+        {
+            SET_INTERNAL!(opts, proof, checkProofsComplete, true);
         }
+        // bv-solver must be bitblast-internal for proofs, note this is
+        // set even if proofs are not enabled so that we are
+        // consistent.
+        SET_AND_NOTIFY!(
+            self,
+            opts,
+            bv,
+            bvSolver,
+            BVSolver::BITBLAST_INTERNAL,
+            "safe options"
+        );
         // implied options
         if opts.proof().checkProofsComplete {
             SET_AND_NOTIFY!(self, opts, smt, checkProofs, true, "checkProofsComplete");
@@ -526,7 +495,6 @@ impl SetDefaults {
         if opts.smt().checkUnsatCores
             || opts.driver().dumpUnsatCores
             || opts.driver().dumpUnsatCoresLemmas
-            || opts.smt().minimalUnsatCores
             || opts.smt().unsatCoresMode != UnsatCoresMode::OFF
         {
             SET_AND_NOTIFY!(
@@ -545,14 +513,7 @@ impl SetDefaults {
         if (opts.smt().produceUnsatCores || opts.smt().unsatAssumptions)
             && opts.smt().unsatCoresMode == UnsatCoresMode::OFF
         {
-            SET_AND_NOTIFY!(
-                self,
-                opts,
-                smt,
-                unsatCoresMode,
-                UnsatCoresMode::ASSUMPTIONS,
-                "enabling unsat cores"
-            );
+            SET_INTERNAL!(opts, smt, unsatCoresMode, UnsatCoresMode::ASSUMPTIONS);
         }
         // if check-proofs, dump-proofs, dump-unsat-cores-lemmas, or
         // proof-mode=full, then proofs being fully enabled is implied
@@ -582,15 +543,7 @@ impl SetDefaults {
         if opts.smt().produceProofs {
             // if the user requested proofs, proof mode is (at least) full
             if opts.smt().proofMode < ProofMode::FULL {
-                SET_AND_NOTIFY_IF_NOT_USER!(
-                    self,
-                    opts,
-                    smt,
-                    proofMode,
-                    proofModeWasSetByUser,
-                    ProofMode::FULL,
-                    "enabling proofs"
-                );
+                SET_INTERNAL!(opts, smt, proofMode, ProofMode::FULL);
             }
             // Default granularity is DSL rewrite if we are intentionally using
             // proofs, otherwise it is MACRO (e.g. if produce unsat cores is
@@ -614,14 +567,7 @@ impl SetDefaults {
             {
                 SET_AND_NOTIFY!(self, opts, smt, produceUnsatCores, true, "enabling proofs");
                 // if full proofs are available, use them for unsat cores
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    smt,
-                    unsatCoresMode,
-                    UnsatCoresMode::SAT_PROOF,
-                    "enabling proofs"
-                );
+                SET_INTERNAL!(opts, smt, unsatCoresMode, UnsatCoresMode::SAT_PROOF);
             }
         }
         if !opts.smt().produceProofs {
@@ -636,14 +582,7 @@ impl SetDefaults {
                 SET_AND_NOTIFY!(self, opts, smt, produceProofs, true, "produce difficulty");
                 // ensure at least preprocessing proofs are enabled
                 if opts.smt().proofMode == ProofMode::OFF {
-                    SET_AND_NOTIFY_VAL_SYM!(
-                        self,
-                        opts,
-                        smt,
-                        proofMode,
-                        ProofMode::PP_ONLY,
-                        "produce difficulty"
-                    );
+                    SET_INTERNAL!(opts, smt, proofMode, ProofMode::PP_ONLY);
                 }
             }
             // if proofs weren't enabled by user, and we are producing unsat
@@ -653,41 +592,16 @@ impl SetDefaults {
                 if opts.smt().unsatCoresMode == UnsatCoresMode::SAT_PROOF {
                     // if requested to be based on proofs, we produce
                     // (preprocessing +) SAT proofs
-                    SET_AND_NOTIFY_VAL_SYM!(
-                        self,
-                        opts,
-                        smt,
-                        proofMode,
-                        ProofMode::SAT,
-                        "unsat cores SAT proof"
-                    );
+                    SET_INTERNAL!(opts, smt, proofMode, ProofMode::SAT);
                 } else if opts.smt().proofMode == ProofMode::OFF {
                     // otherwise, we always produce preprocessing proofs
-                    SET_AND_NOTIFY_VAL_SYM!(
-                        self,
-                        opts,
-                        smt,
-                        proofMode,
-                        ProofMode::PP_ONLY,
-                        "unsat cores"
-                    );
+                    SET_INTERNAL!(opts, smt, proofMode, ProofMode::PP_ONLY);
                 }
             }
         }
         // upgrade to full strict if safe options
-        if opts.smt().produceProofs
-            && self.base.options().borrow().base().safeMode == SafeMode::SAFE
-            && opts.smt().proofMode == ProofMode::FULL
-        {
-            SET_AND_NOTIFY_IF_NOT_USER!(
-                self,
-                opts,
-                smt,
-                proofMode,
-                proofModeWasSetByUser,
-                ProofMode::FULL_STRICT,
-                "safe options"
-            );
+        if opts.smt().produceProofs && opts.smt().proofMode == ProofMode::FULL {
+            SET_INTERNAL!(opts, smt, proofMode, ProofMode::FULL_STRICT);
         }
 
         // if unsat cores and unsat assumptions are disabled, then unsat cores
@@ -717,14 +631,7 @@ impl SetDefaults {
             // else the assumptions of their proofs would not match their
             // assertions.
             if opts.smt().produceProofs {
-                SET_AND_NOTIFY!(
-                    self,
-                    opts,
-                    proof,
-                    proofElimSubtypes,
-                    false,
-                    "internal subsolver"
-                );
+                SET_INTERNAL!(opts, proof, proofElimSubtypes, false);
             }
         }
     }
@@ -781,7 +688,7 @@ impl SetDefaults {
             } else if !opts.base().incrementalSolving {
                 // if not incremental, we rely on ackermann to eliminate other
                 // theories.
-                SET_AND_NOTIFY!(self, opts, smt, ackermann, true, "bit-blast eager");
+                SET_INTERNAL!(opts, smt, ackermann, true);
             } else if logic.isQuantified() || !logic.isPure(THEORY_BV) {
                 // requested bitblast=eager in incremental mode, must be QF_BV
                 // only.
@@ -802,7 +709,7 @@ impl SetDefaults {
                     "Ackermannization currently does not support model generation."
                 ));
             }
-            SET_AND_NOTIFY!(self, opts, smt, ackermann, false, "model generation");
+            SET_INTERNAL!(opts, smt, ackermann, false);
             // we are not relying on ackermann to eliminate theories in this
             // case
             Assert!(opts.bv().bitblastMode != BitblastMode::EAGER);
@@ -962,7 +869,7 @@ impl SetDefaults {
             }
         } else {
             // Turn on unconstrained simplification for QF_AUFBV
-            if !opts.smt().unconstrainedSimpWasSetByUser && !opts.base().incrementalSolving {
+            if !opts.base().incrementalSolving {
                 // It is also currently incompatible with arithmetic, force the
                 // option off.
                 let uncSimp = !opts.base().incrementalSolving
@@ -973,14 +880,7 @@ impl SetDefaults {
                     && logic.isTheoryEnabled(THEORY_ARRAYS)
                     && logic.isTheoryEnabled(THEORY_BV)
                     && !logic.isTheoryEnabled(THEORY_ARITH);
-                SET_AND_NOTIFY_VAL_SYM!(
-                    self,
-                    opts,
-                    smt,
-                    unconstrainedSimp,
-                    uncSimp,
-                    "logic and options"
-                );
+                SET_INTERNAL!(opts, smt, unconstrainedSimp, uncSimp);
             }
 
             // by default, nonclausal simplification is off for QF_SAT
@@ -1023,20 +923,17 @@ impl SetDefaults {
         }
 
         // Set the options for the theoryOf
-        if !opts.theory().theoryOfModeWasSetByUser
-            && logic.isSharingEnabled()
+        if logic.isSharingEnabled()
             && !logic.isTheoryEnabled(THEORY_BV)
             && !logic.isTheoryEnabled(THEORY_STRINGS)
             && !logic.isTheoryEnabled(THEORY_SETS)
             && !(logic.isTheoryEnabled(THEORY_ARITH) && !logic.isLinear() && !logic.isQuantified())
         {
-            SET_AND_NOTIFY_VAL_SYM!(
-                self,
+            SET_INTERNAL!(
                 opts,
                 theory,
                 theoryOfMode,
-                TheoryOfMode::THEORY_OF_TERM_BASED,
-                "logic"
+                TheoryOfMode::THEORY_OF_TERM_BASED
             );
         }
 
@@ -1051,13 +948,11 @@ impl SetDefaults {
             self.base.env().setUninterpretedSortOwner(THEORY_UF);
         }
 
-        if !opts.smt().simplifyWithCareEnabledWasSetByUser {
-            let qf_aufbv = !logic.isQuantified()
-                && logic.isTheoryEnabled(THEORY_ARRAYS)
-                && logic.isTheoryEnabled(THEORY_UF)
-                && logic.isTheoryEnabled(THEORY_BV);
-            SET_AND_NOTIFY_VAL_SYM!(self, opts, smt, simplifyWithCareEnabled, qf_aufbv, "logic");
-        }
+        let qf_aufbv = !logic.isQuantified()
+            && logic.isTheoryEnabled(THEORY_ARRAYS)
+            && logic.isTheoryEnabled(THEORY_UF)
+            && logic.isTheoryEnabled(THEORY_BV);
+        SET_INTERNAL!(opts, smt, simplifyWithCareEnabled, qf_aufbv);
         // Turn off array eager index splitting for QF_AUFLIA
         if !opts.arrays().arraysEagerIndexSplittingWasSetByUser
             && !logic.isQuantified()
@@ -1075,14 +970,12 @@ impl SetDefaults {
             );
         }
         // Turn on multiple-pass non-clausal simplification for QF_AUFBV
-        if !opts.smt().repeatSimpWasSetByUser {
-            let repeatSimp = !logic.isQuantified()
-                && (logic.isTheoryEnabled(THEORY_ARRAYS)
-                    && logic.isTheoryEnabled(THEORY_UF)
-                    && logic.isTheoryEnabled(THEORY_BV))
-                && !self.safeUnsatCores(opts);
-            SET_AND_NOTIFY_VAL_SYM!(self, opts, smt, repeatSimp, repeatSimp, "logic");
-        }
+        let repeatSimp = !logic.isQuantified()
+            && (logic.isTheoryEnabled(THEORY_ARRAYS)
+                && logic.isTheoryEnabled(THEORY_UF)
+                && logic.isTheoryEnabled(THEORY_BV))
+            && !self.safeUnsatCores(opts);
+        SET_INTERNAL!(opts, smt, repeatSimp, repeatSimp);
 
         // Turn on arith rewrite equalities only for pure arithmetic
         if !opts.arith().arithRewriteEqWasSetByUser {
@@ -1090,7 +983,7 @@ impl SetDefaults {
                 logic.isPure(THEORY_ARITH) && logic.isLinear() && !logic.isQuantified();
             SET_AND_NOTIFY_VAL_SYM!(self, opts, arith, arithRewriteEq, arithRewriteEq, "logic");
         }
-        if !opts.arith().arithHeuristicPivotsWasSetByUser {
+        {
             let mut heuristicPivots: i64 = 5;
             if logic.isPure(THEORY_ARITH) && !logic.isQuantified() {
                 if logic.isDifferenceLogic() {
@@ -1099,41 +992,25 @@ impl SetDefaults {
                     heuristicPivots = 0;
                 }
             }
-            SET_AND_NOTIFY_VAL_SYM!(
-                self,
-                opts,
-                arith,
-                arithHeuristicPivots,
-                heuristicPivots,
-                "logic"
-            );
+            SET_INTERNAL!(opts, arith, arithHeuristicPivots, heuristicPivots);
         }
-        if !opts.arith().arithPivotThresholdWasSetByUser {
+        {
             let mut pivotThreshold: u64 = 2;
             if logic.isPure(THEORY_ARITH) && !logic.isQuantified() && logic.isDifferenceLogic() {
                 pivotThreshold = 16;
             }
-            SET_AND_NOTIFY_VAL_SYM!(
-                self,
-                opts,
-                arith,
-                arithPivotThreshold,
-                pivotThreshold,
-                "logic"
-            );
+            SET_INTERNAL!(opts, arith, arithPivotThreshold, pivotThreshold);
         }
-        if !opts.arith().arithStandardCheckVarOrderPivotsWasSetByUser {
+        {
             let mut varOrderPivots: i64 = -1;
             if logic.isPure(THEORY_ARITH) && !logic.isQuantified() {
                 varOrderPivots = 200;
             }
-            SET_AND_NOTIFY_VAL_SYM!(
-                self,
+            SET_INTERNAL!(
                 opts,
                 arith,
                 arithStandardCheckVarOrderPivots,
-                varOrderPivots,
-                "logic"
+                varOrderPivots
             );
         }
         if logic.isPure(THEORY_ARITH) && !logic.areRealsUsed() {
@@ -1146,18 +1023,11 @@ impl SetDefaults {
                 "pure integer logic"
             );
         }
-        if !opts.arith().nlRlvAssertBoundsWasSetByUser {
+        {
             let val = !logic.isQuantified();
             // use bound inference to determine when bounds are irrelevant only
             // when the logic is quantifier-free
-            SET_AND_NOTIFY_VAL_SYM!(
-                self,
-                opts,
-                arith,
-                nlRlvAssertBounds,
-                val,
-                "non-quantified logic"
-            );
+            SET_INTERNAL!(opts, arith, nlRlvAssertBounds, val);
         }
 
         // set the default decision mode
@@ -1166,15 +1036,7 @@ impl SetDefaults {
         // set up of central equality engine
         if opts.theory().eeMode == EqEngineMode::CENTRAL {
             // use the arithmetic equality solver by default
-            SET_AND_NOTIFY_IF_NOT_USER!(
-                self,
-                opts,
-                arith,
-                arithEqSolver,
-                arithEqSolverWasSetByUser,
-                true,
-                "central equality engine"
-            );
+            SET_INTERNAL!(opts, arith, arithEqSolver, true);
         }
 
         // set all defaults in the quantifiers theory, which includes sygus
@@ -1183,16 +1045,10 @@ impl SetDefaults {
         // Shared selectors are generally not good to combine with standard
         // quantifier techniques e.g. E-matching.
         // We only enable them if SyGuS is enabled.
-        if self.isSygus(opts) {
-            SET_AND_NOTIFY_IF_NOT_USER!(
-                self,
-                opts,
-                datatypes,
-                dtSharedSelectors,
-                dtSharedSelectorsWasSetByUser,
-                true,
-                "SyGuS"
-            );
+        // eikon: `WasSetByUser` is set by the subsolvers that fix it
+        // (SynthVerify, CegSingleInv).
+        if self.isSygus(opts) && !opts.datatypes().dtSharedSelectorsWasSetByUser {
+            SET_INTERNAL!(opts, datatypes, dtSharedSelectors, true);
         }
 
         if opts.prop().minisatSimpMode == MinisatSimpMode::ALL {
@@ -1212,22 +1068,14 @@ impl SetDefaults {
                 || opts.smt().checkModels
                 || (logic.isTheoryEnabled(THEORY_ARITH) && !logic.isLinear())
             {
-                SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM!(
-                    self,
-                    opts,
-                    prop,
-                    minisatSimpMode,
-                    minisatSimpModeWasSetByUser,
-                    MinisatSimpMode::CLAUSE_ELIM,
-                    "non-basic logic"
-                );
+                SET_INTERNAL!(opts, prop, minisatSimpMode, MinisatSimpMode::CLAUSE_ELIM);
             }
         }
 
         // For now, these array theory optimizations do not support
         // model-building
         if opts.smt().produceModels || opts.smt().produceAssignments || opts.smt().checkModels {
-            SET_AND_NOTIFY!(self, opts, arrays, arraysOptimizeLinear, false, "models");
+            SET_INTERNAL!(opts, arrays, arraysOptimizeLinear, false);
         }
 
         if opts.strings().stringFMF {
@@ -1304,16 +1152,9 @@ impl SetDefaults {
             SET_AND_NOTIFY!(self, opts, base, preprocessOnly, true, "normalize output");
         }
         if logic.isQuantified() {
-            SET_AND_NOTIFY_IF_NOT_USER!(
-                self,
-                opts,
-                arith,
-                nlExtInitialSignLemmas,
-                nlExtInitialSignLemmasWasSetByUser,
-                false,
-                "Preemptive lemmas for incremental linearization are disabled when the \
-                 logic has quantifiers"
-            );
+            // Preemptive lemmas for incremental linearization are disabled when
+            // the logic has quantifiers
+            SET_INTERNAL!(opts, arith, nlExtInitialSignLemmas, false);
         }
     }
 
@@ -1367,24 +1208,8 @@ impl SetDefaults {
         // apply fmfBound options
         if opts.quantifiers().fmfBound {
             // if bounded integers are set, use no MBQI by default
-            SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM!(
-                self,
-                opts,
-                quantifiers,
-                fmfMbqiMode,
-                fmfMbqiModeWasSetByUser,
-                FmfMbqiMode::NONE,
-                "fmfBound"
-            );
-            SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM!(
-                self,
-                opts,
-                quantifiers,
-                prenexQuant,
-                prenexQuantWasSetByUser,
-                PrenexQuantMode::NONE,
-                "fmfBound"
-            );
+            SET_INTERNAL!(opts, quantifiers, fmfMbqiMode, FmfMbqiMode::NONE);
+            SET_INTERNAL!(opts, quantifiers, prenexQuant, PrenexQuantMode::NONE);
         }
 
         // now, have determined whether finite model find is on/off
@@ -1456,15 +1281,7 @@ impl SetDefaults {
             );
             // check whether we should apply full cbqi
             if logic.isPure(THEORY_BV) {
-                SET_AND_NOTIFY_IF_NOT_USER!(
-                    self,
-                    opts,
-                    quantifiers,
-                    cegqiFullEffort,
-                    cegqiFullEffortWasSetByUser,
-                    true,
-                    "pure BV logic"
-                );
+                SET_INTERNAL!(opts, quantifiers, cegqiFullEffort, true);
             }
         }
         if opts.quantifiers().cegqi && (logic.isPure(THEORY_ARITH) || logic.isPure(THEORY_BV)) {
@@ -1526,7 +1343,7 @@ impl SetDefaults {
     fn setDefaultsSygus(&self, opts: &mut Options) {
         SET_AND_NOTIFY!(self, opts, quantifiers, sygus, true, "enabling sygus");
         // must use Ferrante/Rackoff for real arithmetic
-        SET_AND_NOTIFY!(self, opts, quantifiers, cegqiMidpoint, true, "sygus");
+        // eikon: cvc5 sets --cegqi-midpoint, which is expert and true.
         if opts.quantifiers().sygusRepairConst {
             SET_AND_NOTIFY_IF_NOT_USER!(
                 self,
@@ -1567,15 +1384,7 @@ impl SetDefaults {
             "sygus"
         );
         // should use full effort cbqi for single invocation and repair const
-        SET_AND_NOTIFY_IF_NOT_USER!(
-            self,
-            opts,
-            quantifiers,
-            cegqiFullEffort,
-            cegqiFullEffortWasSetByUser,
-            true,
-            "sygus"
-        );
+        SET_INTERNAL!(opts, quantifiers, cegqiFullEffort, true);
         // Whether we must use "basic" sygus algorithms. A non-basic sygus
         // algorithm is one that is specialized for returning a single
         // solution. Non-basic sygus algorithms currently include the PBE
@@ -1584,14 +1393,11 @@ impl SetDefaults {
         let mut reqBasicSygus = false;
         if opts.smt().produceAbducts {
             // if doing abduction, we should filter strong solutions
-            SET_AND_NOTIFY_IF_NOT_USER_VAL_SYM!(
-                self,
+            SET_INTERNAL!(
                 opts,
                 quantifiers,
                 sygusFilterSolMode,
-                sygusFilterSolModeWasSetByUser,
-                SygusFilterSolMode::STRONG,
-                "produceAbducts"
+                SygusFilterSolMode::STRONG
             );
             // we must use basic sygus algorithms, since e.g. we require
             // checking a sygus side condition for consistency with axioms.

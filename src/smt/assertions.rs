@@ -328,7 +328,8 @@ impl Assertions {
     }
 
     fn ensureBoolean(&self, n: &Node) {
-        let check = self.base.options().borrow().expr().typeChecking;
+        // eikon: --type-checking is expert, and true.
+        let check = true;
         let r#type = n.getType(Some(check));
         if !r#type.isBoolean() {
             throw!(TypeCheckingExceptionPrivate::new(

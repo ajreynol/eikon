@@ -9,7 +9,6 @@
 //! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 pub mod language;
-pub mod managed_streams;
 pub mod option_exception;
 pub mod options_handler;
 

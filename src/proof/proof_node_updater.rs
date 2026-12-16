@@ -169,7 +169,9 @@ impl<'a> ProofNodeUpdater<'a> {
         if !self.d_mergeSubproofs {
             return;
         }
-        let depthLimit = self.base.options().borrow().proof().proofPreSimpLookahead;
+        // eikon: --proof-pre-simp-lookahead is expert, so its value is its
+        // default.
+        let depthLimit: u64 = 2;
         loop {
             let toMerge = match cur.getRule() {
                 ProofRule::ANNOTATE => return,

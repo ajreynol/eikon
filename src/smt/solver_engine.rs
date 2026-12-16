@@ -70,7 +70,7 @@ use crate::base::configuration::Configuration;
 use crate::base::exception::{Exception, IllegalArgumentException, catch, rethrow};
 use crate::base::listener::Listener;
 use crate::base::modal_exception::{ModalException, RecoverableModalException};
-use crate::base::ostream::{endl, ostream, stringstream};
+use crate::base::ostream::{cerr, endl, ostream, stringstream};
 use crate::expr::node::{Node, TypeCheckingExceptionPrivate};
 use crate::expr::node_algorithm::{getFreeVariables, hasFreeVar};
 use crate::expr::node_converter::NodeConverter;
@@ -84,8 +84,8 @@ use crate::options::base_options::OutputTag;
 use crate::options::option_exception::FatalOptionException;
 use crate::options::options::Options;
 use crate::options::{
-    self, Category, ModelCoresMode, ProofCheckMode, ProofFormatMode, ProofGranularityMode,
-    SafeMode, SimplificationMode, UnsatCoresMode,
+    self, Category, ModelCoresMode, ProofCheckMode, ProofGranularityMode, SimplificationMode,
+    UnsatCoresMode,
 };
 use crate::preprocessing::passes::synth_rew_rules::SynthRewRulesPass;
 use crate::proof::proof_node::Pf;
@@ -103,7 +103,7 @@ use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::smt::model::Model;
 use crate::smt::model_blocker::ModelBlocker;
 use crate::smt::model_core_builder::ModelCoreBuilder;
-use crate::smt::proof_manager::{PfManager, ProofScopeMode};
+use crate::smt::proof_manager::{PfManager, ProofFormatMode, ProofScopeMode};
 use crate::smt::quant_elim_solver::QuantElimSolver;
 use crate::smt::set_defaults::SetDefaults;
 use crate::smt::smt_driver::{SmtDriver, SmtDriverSingleCall};
@@ -650,7 +650,8 @@ impl SolverEngine {
     /// argument list is stored in formals. If this method returns normally,
     /// then formula has the type of the range of func's type.
     fn debugCheckFunctionBody(&self, formula: &Node, formals: &[Node], func: &Node) {
-        let typeChecking = self.d_env.getOptions().borrow().expr().typeChecking;
+        // eikon: --type-checking is expert, and true.
+        let typeChecking = true;
         let formulaType = formula.getType(Some(typeChecking));
         let funcType = func.getType(None);
         // We distinguish here between definitions of constants and functions,
@@ -1223,13 +1224,11 @@ impl SolverEngine {
                     endl
                 );
             }
-            let nvars = self
-                .options()
-                .borrow()
-                .quantifiers()
-                .sygusRewSynthInputNVars;
+            // eikon: --sygus-rr-synth-input-nvars is expert, so its value
+            // is its default.
+            let nvars: u64 = 3;
             let asserts = self.getAssertionsInternal();
-            gtnu = SynthRewRulesPass::getGrammarsFrom(&self.d_env, &asserts, nvars as u64);
+            gtnu = SynthRewRulesPass::getGrammarsFrom(&self.d_env, &asserts, nvars);
             if gtnu.is_empty() {
                 Warning!("Could not find grammar in find-synth :rewrite_input", endl);
                 return Node::null();
@@ -1693,7 +1692,8 @@ impl SolverEngine {
         stream!(out, "(", endl);
         // we print in the format based on the proof mode
         let mode = match proofFormat {
-            ProofFormat::DEFAULT => self.d_env.getOptions().borrow().proof().proofFormatMode,
+            // eikon: --proof-format-mode is expert, so the default is cpc.
+            ProofFormat::DEFAULT => ProofFormatMode::CPC,
             ProofFormat::NONE => ProofFormatMode::NONE,
             ProofFormat::DOT => ProofFormatMode::DOT,
             ProofFormat::ALETHE => ProofFormatMode::ALETHE,
@@ -2110,11 +2110,11 @@ impl SolverEngine {
 
     /// Print the proof fp to the output stream, in the format of the options.
     pub fn proofToString(&self, out: &mut dyn ostream, fp: &Pf) {
-        let format_mode = self.d_env.getOptions().borrow().proof().proofFormatMode;
+        // eikon: --proof-format-mode is expert, and cpc.
         self.pfManager().printProof(
             out,
             fp,
-            format_mode,
+            ProofFormatMode::CPC,
             ProofScopeMode::DEFINITIONS_AND_ASSERTIONS,
             &BTreeMap::new(),
         );
@@ -2494,7 +2494,7 @@ impl SolverEngine {
 
     /// Print statistics changes since the last query.
     pub fn printStatisticsDiff(&self) {
-        let err = self.d_env.getOptions().borrow().base().err.star();
+        let err = cerr();
         self.d_env
             .getStatisticsRegistry()
             .printDiff(&mut *err.borrow_mut());
@@ -2509,40 +2509,19 @@ impl SolverEngine {
     /// @throw OptionException, ModalException
     pub fn setOption(&self, key: &str, value: &str, fromUser: Option<bool>) {
         let fromUser = fromUser.unwrap_or(false);
-        let safeMode = self.options().borrow().base().safeMode;
-        if fromUser && safeMode != SafeMode::UNRESTRICTED {
-            let modeName = if safeMode == SafeMode::STABLE {
-                "stable mode"
-            } else {
-                "safe mode"
-            };
+        // eikon: --safe-mode is expert, and safe (src/options/options_template.rs).
+        if fromUser {
+            let modeName = "safe mode";
             // Note that a regression that sets such an option must be marked with
             // "REQUIRES: unrestricted-mode" (or "REQUIRES: no-safe-mode" if the
             // option is admissible in stable mode), as the regression testers do not
             // infer this from the output of cvc5.
-            if key == "trace" {
-                throw!(FatalOptionException::new(format!(
-                    "cannot use trace messages in {modeName}"
-                )));
-            }
+            // eikon: cvc5 refuses `trace` here, and expert options below; eikon
+            // has neither, and getInfo throws for an unknown option.
             // verify its a regular option
             let oinfo = options::getInfo(&self.getOptions().borrow(), key);
-            if oinfo.category == Category::EXPERT {
-                // option exception
-                let mut ss = format!("expert option {key} cannot be set in {modeName}.");
-                // If we are setting to a default value, the exception can be avoided
-                // by omitting the expert option.
-                if self.getOption(key) == value {
-                    // note this is not the case for options which safe mode explicitly
-                    // disables.
-                    ss += &format!(
-                        " The value for {key} is already its current value ({value}). Omitting \
-                         this option may avoid this exception."
-                    );
-                }
-                throw!(FatalOptionException::new(ss));
-            } else if oinfo.category == Category::REGULAR {
-                if safeMode == SafeMode::SAFE && !oinfo.noSupports.is_empty() {
+            if oinfo.category == Category::REGULAR {
+                if !oinfo.noSupports.is_empty() {
                     throw!(FatalOptionException::new(format!(
                         "cannot set option {key} in {modeName}, as this option does not support {}",
                         oinfo.noSupports.join(", ")

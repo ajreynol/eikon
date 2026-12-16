@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::base::configuration::Configuration;
-use crate::base::ostream::ostream;
+use crate::base::ostream::{cerr, cout, ostream};
 use crate::base::output::null_os;
 use crate::context::cdhashset::CDHashSet;
 use crate::context::context::{Context, UserContext};
@@ -220,7 +220,9 @@ impl Env {
 
     pub fn output(&self, tag: OutputTag) -> Rc<RefCell<dyn ostream>> {
         if self.isOutputOn(tag) {
-            self.d_options.borrow().base().out.star()
+            // eikon: cvc5's options().base.out; --out is expert, so it is the
+            // standard output (docs/porting.md, "Safe mode decides the scope").
+            cout()
         } else {
             null_os()
         }
@@ -232,7 +234,9 @@ impl Env {
 
     pub fn verbose(&self, level: i64) -> Rc<RefCell<dyn ostream>> {
         if self.isVerboseOn(level) {
-            self.d_options.borrow().base().err.star()
+            // eikon: cvc5's options().base.err; --err is expert, so it is the
+            // standard error.
+            cerr()
         } else {
             null_os()
         }

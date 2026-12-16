@@ -77,12 +77,10 @@ pub fn printUsageCategories(solver: &Solver, os: &mut dyn ostream) {
     let mut ssCommon = String::new();
     let mut ssRegular = String::new();
     let mut ssRegularNoSupport = String::new();
-    let mut ssExpert = String::new();
     for name in options_public::getNames() {
         let info = solver.getOptionInfo(&name);
-        if info.category == modes::OptionCategory::EXPERT {
-            ssExpert += &format!("- {name}\n");
-        } else if info.category == modes::OptionCategory::REGULAR {
+        // eikon: cvc5 also lists the expert options, of which eikon has none.
+        if info.category == modes::OptionCategory::REGULAR {
             if info.noSupports.is_empty() {
                 ssRegular += &format!("- {name}\n");
             } else {
@@ -109,8 +107,6 @@ pub fn printUsageCategories(solver: &Solver, os: &mut dyn ostream) {
     stream!(os, ssRegular);
     stream!(os, "Regular options with a no-support restriction:", endl);
     stream!(os, ssRegularNoSupport);
-    stream!(os, "Expert options:", endl);
-    stream!(os, ssExpert);
 }
 
 /// This is a table of long options.  By policy, each short option

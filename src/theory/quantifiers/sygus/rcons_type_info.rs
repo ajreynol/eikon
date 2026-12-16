@@ -109,11 +109,8 @@ impl RConsTypeInfo {
         sampler.initialize(stn, builtinVars, 0, None);
         crd.initialize(builtinVars, Some(&sampler));
         // initialize current probability to be the initial probability.
-        let p = env
-            .getOptions()
-            .borrow()
-            .quantifiers()
-            .cegqiSingleInvReconstructP;
+        // eikon: --sygus-si-rcons-p is expert, so its value is its default.
+        let p: f64 = 0.5;
         self.d_p.set(p);
         self.d_cp.set(p);
     }

@@ -126,7 +126,9 @@ impl SygusRandomEnumerator {
     fn incrementH(&self) -> Node {
         let nm = self.base.nodeManager();
         let rnd = Random::getRandom();
-        let p = self.base.options().borrow().quantifiers().sygusEnumRandomP;
+        // eikon: --sygus-enum-random-p is expert, so its value is its
+        // default.
+        let p: f64 = 0.5;
 
         let mainSkolem = NodeManager::mkDummySkolem("sygus_rand", &self.d_tn.borrow(), None);
         // List of skolems with no corresponding constructor.

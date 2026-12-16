@@ -137,16 +137,18 @@ impl EnumValueManager {
                 // variable agnostic or basic. The auto mode always prefers
                 // the optimized enumerator over the basic one.
                 Assert!(self.d_tds.isBasicEnumerator(e));
-                let (enumMode, rewriterMode, repairConst, numConsts) = {
+                let (enumMode, rewriterMode, repairConst) = {
                     let opts = self.base.options();
                     let opts = opts.borrow();
                     (
                         opts.quantifiers().sygusEnumMode,
                         opts.datatypes().sygusRewriter,
                         opts.quantifiers().sygusRepairConst,
-                        opts.quantifiers().sygusEnumFastNumConsts,
                     )
                 };
+                // eikon: --sygus-enum-fast-num-consts is expert, so its value
+                // is its default.
+                let numConsts: usize = 5;
                 if enumMode == SygusEnumMode::RANDOM {
                     Rc::new(SygusRandomEnumerator::new(&self.base.env(), &self.d_tds))
                 } else {
@@ -172,7 +174,7 @@ impl EnumValueManager {
                         Some(&self.d_stats),
                         Some(false),
                         Some(repairConst),
-                        Some(numConsts as usize),
+                        Some(numConsts),
                     )
                 }
             };

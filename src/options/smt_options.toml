@@ -1,15 +1,19 @@
 # Port of src/options/smt_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "SMT"
 name   = "SMT Layer"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --ackermann, and sets itself.
 [[option]]
   name       = "ackermann"
-  category   = "expert"
-  long       = "ackermann"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "eliminate functions by ackermannization"
 
 [[option]]
   name       = "simplificationMode"
@@ -77,13 +81,13 @@ name   = "SMT Layer"
   default    = "false"
   help       = "after SAT/INVALID/UNKNOWN, check that the generated model satisfies user and internal assertions"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --model-var-elim-uneval, and sets itself.
 [[option]]
   name       = "modelVarElimUneval"
-  category   = "expert"
-  long       = "model-var-elim-uneval"
+  category   = "undocumented"
   type       = "bool"
   default    = "true"
-  help       = "allow variable elimination based on unevaluatable terms to variables"
 
 [[option]]
   name       = "checkModelSubsolver"
@@ -127,29 +131,24 @@ name   = "SMT Layer"
   default    = "false"
   help       = "produce proofs, support check-proofs and get-proof"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --proof-mode, and sets itself.
 [[option]]
   name       = "proofMode"
-  category   = "expert"
-  long       = "proof-mode=MODE"
+  category   = "undocumented"
   type       = "ProofMode"
   default    = "OFF"
-  help       = "choose proof mode, see --proof-mode=help"
   help_mode  = "proof modes."
 [[option.mode.OFF]]
   name = "off"
-  help = "Do not produce proofs."
 [[option.mode.PP_ONLY]]
   name = "pp-only"
-  help = "Only produce proofs for preprocessing."
 [[option.mode.SAT]]
   name = "sat-proof"
-  help = "Produce proofs for preprocessing and for the SAT solver."
 [[option.mode.FULL]]
   name = "full-proof"
-  help = "Produce full proofs of preprocessing, SAT and theory lemmas."
 [[option.mode.FULL_STRICT]]
   name = "full-proof-strict"
-  help = "Produce full proofs of preprocessing, SAT and theory lemmas. Additionally disable techniques that will lead to incomplete proofs."
 
 [[option]]
   name       = "checkProofs"
@@ -167,31 +166,20 @@ name   = "SMT Layer"
   default    = "false"
   help       = "turn on unsat core generation. Unless otherwise specified, cores will be produced using SAT soving under assumptions and preprocessing proofs."
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --unsat-cores-mode, and sets itself.
 [[option]]
   name       = "unsatCoresMode"
-  category   = "expert"
-  long       = "unsat-cores-mode=MODE"
+  category   = "undocumented"
   type       = "UnsatCoresMode"
   default    = "OFF"
-  help       = "choose unsat core mode, see --unsat-cores-mode=help"
   help_mode  = "unsat cores modes."
 [[option.mode.OFF]]
   name = "off"
-  help = "Do not produce unsat cores."
 [[option.mode.SAT_PROOF]]
   name = "sat-proof"
-  help = "Produce unsat cores from the SAT proof and prepocessing proofs."
 [[option.mode.ASSUMPTIONS]]
   name = "assumptions"
-  help = "Produce unsat cores using solving under assumptions and preprocessing proofs."
-
-[[option]]
-  name       = "minimalUnsatCores"
-  category   = "expert"
-  long       = "minimal-unsat-cores"
-  type       = "bool"
-  default    = "false"
-  help       = "if an unsat core is produced, it is reduced to a minimal unsat core"
 
 [[option]]
   name       = "printCoresFull"
@@ -250,29 +238,29 @@ name   = "SMT Layer"
   default    = "true"
   help       = "keep an assertions list. Note this option is always enabled."
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --simp-with-care, and sets itself.
 [[option]]
   name       = "simplifyWithCareEnabled"
-  category   = "expert"
-  long       = "simp-with-care"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "enables simplifyWithCare in ite simplificiation"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --unconstrained-simp, and sets itself.
 [[option]]
   name       = "unconstrainedSimp"
-  category   = "expert"
-  long       = "unconstrained-simp"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "turn on unconstrained simplification (see Bruttomesso/Brummayer PhD thesis). Fully supported only in (subsets of) the logic QF_ABV."
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --repeat-simp, and sets itself.
 [[option]]
   name       = "repeatSimp"
-  category   = "expert"
-  long       = "repeat-simp"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "make multiple passes with nonclausal simplifier"
 
 [[option]]
   name       = "solveRealAsInt"
@@ -345,11 +333,3 @@ name   = "SMT Layer"
   type       = "uint64_t"
   default    = "10000"
   help       = "timeout (in milliseconds) for satisfiability checks for timeout cores"
-
-[[option]]
-  name       = "printDefs"
-  category   = "expert"
-  long       = "output-print-defs"
-  type       = "bool"
-  default    = "true"
-  help       = "print define-fun commands for top-level substitutions when dumping assertions"

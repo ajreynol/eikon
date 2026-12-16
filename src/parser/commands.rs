@@ -1218,7 +1218,8 @@ impl Cmd for ResetCommand {
             // restore them here.
             sm.setGlobalDeclarations(solver.getOption("global-declarations") == "true");
             sm.setFreshDeclarations(solver.getOption("fresh-declarations") == "true");
-            sm.setTermSortOverload(solver.getOption("term-sort-overload") == "true");
+            // eikon: cvc5 also restores term-sort-overload, which is expert,
+            // and true, as the symbol manager's is.
             self.base.setStatus(CommandSuccess::instance());
         }) {
             Ok(()) => {}
@@ -3511,7 +3512,9 @@ impl Cmd for DatatypeDeclarationCommand {
     fn invoke(&self, solver: &Solver, sm: &SymManager) {
         // Bind the datatype sorts, constructors, and selectors. We additionally
         // bind the legacy tester names is-C unless strict parsing is enabled.
-        let bindTesters = solver.getOption("parsing-mode") != "strict";
+        // eikon: cvc5 reads parsing-mode, which is expert; only
+        // strict-parsing sets it, to strict.
+        let bindTesters = solver.getOption("strict-parsing") != "true";
         if !sm.bindMutualDatatypeTypes(&self.d_datatypes, Some(bindTesters)) {
             // this should generally never happen since we look ahead to check whether
             // binding will succeed in Parser::mkMutualDatatypeTypes.

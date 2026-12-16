@@ -6,6 +6,10 @@
 //! `Trace` statements are not ported (docs/porting.md, "Not built"). The
 //! members are dropped in Rust's order, which the parser has not yet been
 //! audited for (docs/porting.md, "Order of destruction").
+//!
+//! Left out: `bindDummySortTerm` and `d_dummySortTerms`, which only the
+//! symbol manager reaches when the expert option `--term-sort-overload` is
+//! false; in eikon it is true (src/parser/sym_manager.rs).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -266,8 +270,6 @@ type TypeMap = CDHashMap<String, (Vec<Sort>, Sort)>;
 struct Implementation {
     /// The context manager for the scope maps.
     d_context: Rc<Context>,
-    /// The set of dummy sort terms we have bound.
-    d_dummySortTerms: CDHashSet<Term>,
     /// A map for expressions.
     d_exprMap: CDHashMap<String, Term>,
     /// A map for types.
@@ -285,7 +287,6 @@ impl Implementation {
     fn new() -> Implementation {
         let d_context = Context::new();
         Implementation {
-            d_dummySortTerms: CDHashSet::new(&d_context),
             d_exprMap: CDHashMap::new(&d_context),
             d_typeMap: CDHashMap::new(&d_context),
             d_nullTerm: Term::default(),
@@ -301,15 +302,6 @@ impl Implementation {
             return false;
         }
         self.d_exprMap.insert(&name.to_string(), obj);
-        true
-    }
-
-    fn bindDummySortTerm(&self, name: &str, t: &Term) -> bool {
-        if !self.bind(name, t, false) {
-            return false;
-        }
-        // remember that it is a dummy sort term
-        self.d_dummySortTerms.insert(t);
         true
     }
 
@@ -449,12 +441,6 @@ impl Implementation {
             // Note this is currently necessary to avoid rebinding symbols in
             // the symbol manager.
             if prev_bound_obj != *obj {
-                // If the previous overloaded symbol was a dummy symbol denoting a sort
-                // (as tracked by d_dummySortTerms), we fail unconditionally
-                // in this case.
-                if self.d_dummySortTerms.contains(&prev_bound_obj) {
-                    return false;
-                }
                 return self.d_overload_trie.bind(name, &prev_bound_obj, obj);
             }
         }
@@ -522,19 +508,6 @@ impl SymbolTable {
         self.d_implementation
             .borrow()
             .bind(name, obj, doOverload.unwrap_or(false))
-    }
-
-    /// This binds a "dummy" constant t to the given name for a user sort. This
-    /// ensures that this name is reserved for this sort. If it is already bound,
-    /// we throw an error. If any later term is given the name of t, we throw
-    /// an error.
-    /// @param name an identifier for a sort
-    /// @param t the expression to bind to <code>name</code>
-    /// @returns true iff name is successfully bound to t.
-    ///
-    /// Returns false if the binding was invalid.
-    pub fn bindDummySortTerm(&self, name: &str, t: &Term) -> bool {
-        self.d_implementation.borrow().bindDummySortTerm(name, t)
     }
 
     /// Bind a type to a name in the current scope.  If <code>name</code>

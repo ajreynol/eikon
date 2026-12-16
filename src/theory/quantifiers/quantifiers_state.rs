@@ -51,7 +51,8 @@ impl QuantifiersState {
         let base = TheoryState_data::new(env, val);
         let context = base.base.context();
         let d_statistics = QuantifiersStatistics::new(&base.base.statisticsRegistry());
-        let instWhenPhase = base.base.options().borrow().quantifiers().instWhenPhase;
+        // eikon: --inst-when-phase is expert, so its value is its default.
+        let instWhenPhase: i64 = 2;
         // allow theory combination to go first, once initially
         let d_ierCounter = 0;
         let this = Self {

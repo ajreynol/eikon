@@ -52,11 +52,10 @@ use std::rc::Rc;
 use crate::Assert;
 use crate::Unreachable;
 use crate::base::pointer::Pointer;
-use crate::options::arith_options::ErrorSelectionRule;
 use crate::smt::env::Env;
 use crate::theory::arith::linear::arithvar::ARITHVAR_SENTINEL;
 use crate::theory::arith::linear::callbacks::RaiseConflict;
-use crate::theory::arith::linear::error_set::ErrorSet;
+use crate::theory::arith::linear::error_set::{ErrorSelectionRule, ErrorSet};
 use crate::theory::arith::linear::linear_equality::{LinearEqualityModule, VarPreferenceFunction};
 use crate::theory::arith::linear::simplex::{
     SimplexDecisionProcedure, SimplexDecisionProcedure_data,
@@ -120,14 +119,9 @@ impl DualSimplexDecisionProcedure {
 
         exactResult |= d.d_varOrderPivotLimit.get() < 0;
 
-        let (checkPeriod, arithHeuristicPivots) = {
-            let opts = d.base.options();
-            let opts = opts.borrow();
-            (
-                opts.arith().arithSimplexCheckPeriod as u32,
-                opts.arith().arithHeuristicPivots,
-            )
-        };
+        // eikon: --simplex-check-period is expert, so its value is its default.
+        let checkPeriod: u32 = 200;
+        let arithHeuristicPivots = d.base.options().borrow().arith().arithHeuristicPivots;
         let numDifferencePivots: u32 = if arithHeuristicPivots < 0 {
             d.d_numVariables.get() + 1
         } else {

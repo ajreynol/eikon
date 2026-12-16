@@ -294,7 +294,14 @@ impl CegSingleInv {
         let siSmt = siSmt.expect("a subsolver");
         // do not use shared selectors in subsolver, since this leads to
         // solutions with non-user symbols
-        siSmt.setOption("dt-share-sel", "false", None);
+        // eikon: cvc5 sets the option "dt-share-sel", an internal setting in
+        // eikon, to false, as setting it does.
+        {
+            let opts = siSmt.getOptions();
+            let mut opts = opts.borrow_mut();
+            opts.write_datatypes().dtSharedSelectors = false;
+            opts.write_datatypes().dtSharedSelectorsWasSetByUser = true;
+        }
         siSmt.assertFormula(&siq);
         let r = siSmt.checkSat();
         let res = r.getStatus();
@@ -416,14 +423,15 @@ impl CegSingleInv {
         let mut sol = s.clone();
         let dt = stn.getDType();
 
-        let (rconsMode, rconsLimit) = {
-            let opts = self.base.options();
-            let opts = opts.borrow();
-            (
-                opts.quantifiers().cegqiSingleInvReconstruct,
-                opts.quantifiers().cegqiSingleInvReconstructLimit,
-            )
-        };
+        let rconsMode = self
+            .base
+            .options()
+            .borrow()
+            .quantifiers()
+            .cegqiSingleInvReconstruct;
+        // eikon: --sygus-si-rcons-limit is expert, so its value is its
+        // default.
+        let rconsLimit: i64 = 10000;
         // reconstruct the solution into sygus if necessary
         *reconstructed = 0;
         if rconsMode != CegqiSingleInvRconsMode::NONE

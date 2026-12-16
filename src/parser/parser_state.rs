@@ -13,7 +13,9 @@
 //!
 //! Not ported: `ParsingMode::LENIENT` and `lenientModeEnabled()`, as the
 //! mode is set by `--parsing-mode`, an expert option (only
-//! `--strict-parsing`, which is common, sets a mode other than the default);
+//! `--strict-parsing`, which is common, sets a mode other than the default),
+//! and `stripQuotes`, which only the values of the channel settings reach,
+//! expert options (src/parser/smt2/smt2_cmd_parser.rs);
 //! the branches for strings beyond SMT-LIB's alphabet are kept, as
 //! `--strings-alpha-card` is common. Also not ported, as nothing reaches
 //! them (docs/cvc5-changes.md, "Code that nothing reaches"):
@@ -1043,16 +1045,6 @@ pub trait ParserState<'a> {
         } else {
             s_smtlibMaxCodePoint
         }
-    }
-
-    /// Strip quotes off a string, or return a parse error otherwise.
-    fn stripQuotes(&self, s: &str) -> String {
-        if s.len() < 2 || !s.starts_with('"') || !s.ends_with('"') {
-            self.parseError(&format!(
-                "Expected a string delimited by quotes, got invalid string `{s}`."
-            ));
-        }
-        s[1..s.len() - 1].to_string()
     }
 
     /// Parse a non-negative numeral that must fit in uint32_t.

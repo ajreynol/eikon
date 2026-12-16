@@ -3,7 +3,7 @@
 //! `getOptionInfo`), which is not yet ported; until it is, these test
 //! `options::get`, `set`, `getInfo` and `getNames`, and the handlers of
 //! options_handler.rs, with what the reference binary prints for the same
-//! options: `(get-option :random-freq)` prints `0.000000`, and
+//! options: `(get-option :strings-alpha-card)` prints `196608`, and
 //! `--verbosity=1.5` is the error expected here.
 
 use eikon::base::configuration::Configuration;
@@ -11,12 +11,11 @@ use eikon::base::exception::catch;
 use eikon::base::ostream::stringstream;
 use eikon::base::output::WarningChannel;
 use eikon::options::{
-    self, Category, ModeInfo, NumberInfo, OptionInfo, OutputTag, ParsingMode, ValueInfo,
-    ValueInfoVariant, VoidInfo, io_utils,
+    self, Category, ModeInfo, NumberInfo, OptionInfo, OutputTag, ValueInfo, ValueInfoVariant,
+    VoidInfo, io_utils,
 };
 use eikon::{Language, OptionException, Options};
 
-use crate::ASSERT_DEATH;
 use crate::test::assert_stdout;
 
 /// The message, without its prefix, of the OptionException that `f` throws.
@@ -42,19 +41,12 @@ fn get_defaults() {
     // driver sets the output language from the input's; a fresh Options has
     // its default.
     for (name, value) in [
-        ("random-freq", "0.000000"),
-        ("restart-int-inc", "3.000000"),
-        ("diagnostic-output-channel", "stderr"),
-        ("regular-output-channel", "stdout"),
-        ("err", "stderr"),
-        ("in", "stdin"),
         ("verbosity", "0"),
         ("bv-sat-solver", "cadical"),
         ("strings-alpha-card", "196608"),
         ("tlimit", "0"),
         ("force-logic", ""),
         ("copyright", "false"),
-        ("safe-mode", "safe"),
         ("output-language", "LANG_AUTO"),
         ("lang", "LANG_AUTO"),
     ] {
@@ -67,7 +59,7 @@ fn get_errors() {
     let opts = Options::default();
     // An option without a name has no value: the binary prints `unsupported`
     // for each.
-    for name in ["verbose", "quiet", "output", "trace", "rweight"] {
+    for name in ["verbose", "quiet", "output"] {
         assert_eq!(
             option_error(|| {
                 options::get(&opts, name);
@@ -81,6 +73,28 @@ fn get_errors() {
         }),
         "Unrecognized option key or setting: foo"
     );
+    // eikon has no expert option (docs/porting.md, "Safe mode decides the
+    // scope"): their names are unknown, where the reference binary prints
+    // their values (`(get-option :heuristic-pivots)` prints `0` before
+    // check-sat) and refuses to set them in safe mode.
+    for name in [
+        "random-freq",
+        "err",
+        "safe-mode",
+        "trace",
+        "heuristic-pivots",
+    ] {
+        assert_eq!(
+            option_error(|| {
+                options::get(&opts, name);
+            }),
+            format!("Unrecognized option key or setting: {name}")
+        );
+        assert_eq!(
+            set_error(&mut Options::default(), name, "0"),
+            format!("Unrecognized option key or setting: {name}")
+        );
+    }
 }
 
 #[test]
@@ -213,13 +227,6 @@ fn set_bools_and_modes() {
     options::set(&mut opts, "output", "inst");
     assert!(opts.base().outputTagHolder[OutputTag::INST as usize]);
     assert!(!opts.base().outputTagHolder[OutputTag::SYGUS as usize]);
-    // `strict-parsing` sets the parsing mode, as `(get-option :parsing-mode)`
-    // shows on the binary.
-    options::set(&mut opts, "strict-parsing", "true");
-    assert_eq!(opts.parser().parsingMode, ParsingMode::STRICT);
-    assert_eq!(options::get(&opts, "parsing-mode"), "strict");
-    options::set(&mut opts, "strict-parsing", "false");
-    assert_eq!(options::get(&opts, "parsing-mode"), "default");
 }
 
 #[test]
@@ -321,26 +328,6 @@ fn set_unrecognized() {
 }
 
 #[test]
-fn set_unported() {
-    // Safe mode refuses these expert options from the user, and nothing sets
-    // them internally, so what would set them is not ported.
-    ASSERT_DEATH!(
-        1,
-        options::set(&mut Options::default(), "random-freq", "0.5"),
-        "Unreachable code reached set random-freq"
-    );
-    ASSERT_DEATH!(
-        2,
-        options::set(
-            &mut Options::default(),
-            "diagnostic-output-channel",
-            "stdout"
-        ),
-        "Unreachable code reached set err"
-    );
-}
-
-#[test]
 fn get_info() {
     let mut opts = Options::default();
     options::set(&mut opts, "dag-thresh", "5");
@@ -362,20 +349,8 @@ fn get_info() {
     );
     // An alias gives the option's info.
     assert_eq!(
-        options::getInfo(&opts, "random-frequency"),
-        OptionInfo {
-            name: "random-freq".to_string(),
-            aliases: vec!["random-frequency".to_string()],
-            noSupports: vec![],
-            setByUser: false,
-            category: Category::EXPERT,
-            valueInfo: ValueInfoVariant::NumberInfo_f64(NumberInfo {
-                defaultValue: 0.0,
-                currentValue: 0.0,
-                minimum: Some(0.0),
-                maximum: Some(1.0),
-            }),
-        }
+        options::getInfo(&opts, "input-language"),
+        options::getInfo(&opts, "lang")
     );
     assert_eq!(
         options::getInfo(&opts, "bv-sat-solver").valueInfo,
@@ -401,7 +376,7 @@ fn get_info() {
     );
     // An option without a name, or of a type that is neither a number, a
     // bool, a string nor a mode, has no value information.
-    for name in ["verbose", "lang", "err"] {
+    for name in ["verbose", "lang"] {
         assert_eq!(
             options::getInfo(&opts, name).valueInfo,
             ValueInfoVariant::VoidInfo(VoidInfo {}),
@@ -412,14 +387,6 @@ fn get_info() {
     assert_eq!(
         options::getInfo(&opts, "lang").aliases,
         vec!["input-language".to_string()]
-    );
-    // A safe build checks semantics by default (`DO_SEMANTIC_CHECKS_BY_DEFAULT`).
-    assert_eq!(
-        options::getInfo(&opts, "semantic-checks").valueInfo,
-        ValueInfoVariant::ValueInfo_bool(ValueInfo {
-            defaultValue: true,
-            currentValue: true,
-        })
     );
 }
 
@@ -435,7 +402,7 @@ fn get_names() {
         "verbose",
         "input-language",
         "lang",
-        "regular-output-channel",
+        "strict-parsing",
         "show-config",
     ] {
         assert!(names.iter().any(|n| n == name), "{name}");

@@ -451,6 +451,10 @@ pub struct GrammarHashFunction;
 /// after the solver object has been destroyed.
 pub struct DriverOptions<'a> {
     /// The underlying solver
+    ///
+    /// eikon: not read, as the streams are the standard ones: `err`, `in`
+    /// and `out` are expert (src/api/cpp/cvc5.rs).
+    #[allow(dead_code)]
     pub(crate) d_solver: &'a Solver,
 }
 

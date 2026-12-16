@@ -222,7 +222,8 @@ pub struct ModelManager_data {
 impl ModelManager_data {
     pub fn new(env: &Rc<Env>, te: &Rc<TheoryEngine>, eem: &Rc<dyn EqEngineManager>) -> Self {
         let base = EnvObj::new(env);
-        let assignFunctionValues = base.options().borrow().theory().assignFunctionValues;
+        // eikon: --assign-function-values is expert, and true.
+        let assignFunctionValues = true;
         let d_model: Rc<dyn TheoryModel> = Rc::new(TheoryModel_data::new(
             env,
             "DefaultModel",

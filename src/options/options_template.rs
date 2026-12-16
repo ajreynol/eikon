@@ -23,13 +23,12 @@ ${holder_mem_decls}$
 impl Default for Options {
   /// `Options()`
   fn default() -> Self {
-    let mut this = Options {
+    // CVC5_SAFE_MODE: eikon is a safe build. cvc5 sets --safe-mode, an
+    // expert option, to safe here; eikon has no expert option, and its code
+    // is that of safe mode (docs/porting.md, "Safe mode decides the scope").
+    Options {
 ${holder_mem_inits}$
-    };
-    // CVC5_SAFE_MODE: eikon is a safe build (`#elif CVC5_STABLE_MODE` is
-    // left out).
-    this.d_base.safeMode = options::SafeMode::SAFE;
-    this
+    }
   }
 }
 

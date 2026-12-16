@@ -4561,19 +4561,22 @@ impl<'a> DriverOptions<'a> {
         DriverOptions { d_solver: solver }
     }
 
+    // eikon: the streams of the options in, err and out, which are expert,
+    // so that they are the standard streams.
+
     /// Get the input stream to use.
     pub fn r#in(&self) -> Rc<RefCell<internal::base::istream::stdinstream>> {
-        self.d_solver.slv().getOptions().borrow().base().r#in.star()
+        internal::base::istream::cin()
     }
 
     /// Get the error output stream to use.
     pub fn err(&self) -> Rc<RefCell<internal::base::ostream::stdstream>> {
-        self.d_solver.slv().getOptions().borrow().base().err.star()
+        internal::base::ostream::cerr()
     }
 
     /// Get the output stream to use.
     pub fn out(&self) -> Rc<RefCell<internal::base::ostream::stdstream>> {
-        self.d_solver.slv().getOptions().borrow().base().out.star()
+        internal::base::ostream::cout()
     }
 }
 
@@ -6889,7 +6892,6 @@ impl fmt::Display for OptionInfo {
 fn convertOptionCategory(internalCategory: internal::options::Category) -> modes::OptionCategory {
     match internalCategory {
         internal::options::Category::REGULAR => modes::OptionCategory::REGULAR,
-        internal::options::Category::EXPERT => modes::OptionCategory::EXPERT,
         internal::options::Category::COMMON => modes::OptionCategory::COMMON,
         internal::options::Category::UNDOCUMENTED => modes::OptionCategory::UNDOCUMENTED,
     }

@@ -30,7 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
-use crate::base::ostream::{endl, stringstream};
+use crate::base::ostream::{cout, endl, stringstream};
 use crate::base::pointer::Pointer;
 use crate::expr::internal_skolem_id::InternalSkolemId;
 use crate::expr::node::{Node, TNode};
@@ -1241,7 +1241,7 @@ impl SynthConjecture {
         // always exclude if sygus stream is enabled
         let mut doExclude = sygusStream;
         let nm = self.base.nodeManager();
-        let out = self.base.options().borrow().base().out.star();
+        let out = cout();
         for i in 0..deq[0].getNumChildren() {
             let sol = &sols[i];
             if sol.isNull() {

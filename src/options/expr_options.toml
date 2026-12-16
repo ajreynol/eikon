@@ -1,20 +1,16 @@
 # Port of src/options/expr_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "EXPR"
 name   = "Expression"
 
-[[option]]
-  name       = "typeChecking"
-  category   = "expert"
-  long       = "type-checking"
-  type       = "bool"
-  default    = "DO_SEMANTIC_CHECKS_BY_DEFAULT"
-  help       = "type check expressions"
-
+# eikon: an internal setting, which cvc5 has as the expert option
+# --wf-checking, and sets itself.
 [[option]]
   name       = "wellFormedChecking"
-  category   = "expert"
-  long       = "wf-checking"
+  category   = "undocumented"
   type       = "bool"
   default    = "true"
-  help       = "check that terms passed to API methods are well formed (default false for text interface)"

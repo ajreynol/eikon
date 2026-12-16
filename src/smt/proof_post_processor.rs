@@ -1334,7 +1334,8 @@ impl ProofPostprocess {
     ) -> Self {
         let base = EnvObj::new(env);
         // the update merges subproofs if proofPpMerge is true
-        let d_mergeSubproofs = base.options().borrow().proof().proofPpMerge;
+        // eikon: --proof-pp-merge is expert, and true.
+        let d_mergeSubproofs = true;
         Self {
             d_cb: ProofPostprocessCallback::new(env, updateScopedAssumptions.unwrap_or(true)),
             d_ppdsl: rdb.map(|rdb| ProofPostprocessDsl::new(env, rdb)),

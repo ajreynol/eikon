@@ -110,8 +110,31 @@ developer finds everything else where cvc5 has it. In detail:
 - **Simplified:** code that can run only under option values safe mode
   never has. An option that safe mode fixes (an expert option, an option
   that does not support proofs, one that `setDefaultsPre` sets) has its one
-  value, and the branches for the others are deleted. The option itself is
-  kept, as `get-option` reads it (`safe-mode` is `safe`), unless it belongs
+  value, and the branches for the others are deleted.
+  **eikon has no expert option** (decided by the maintainer, 2026-12-16:
+  never keep one). Safe mode refuses every expert option from the user, so
+  in cvc5's safe build each is either fixed at its default or set by cvc5
+  itself. A fixed one is not in eikon: the code that reads it uses its
+  value, with a comment naming cvc5's option (`// eikon: --dio-turns is
+  expert, so its value is its default.`), and its other values' branches
+  go. One that cvc5 sets itself (the proof and unsat-core modes, the
+  simplex pivot settings, `dt-share-sel`, `wf-checking`, ...) is an
+  internal setting (decided by Claude, 2026-12-16): an `undocumented` entry
+  of its options file with no long name, help or alias, and a comment
+  naming cvc5's option. No name reaches it (`set-option`, `get-option`,
+  `getOptionInfo`, the command line, `--help`), mkoptions.py makes no
+  conversion from a string for its modes, and SetDefaults sets it with
+  `SET_INTERNAL!`, which notifies nothing, so `-v` and `-o options-auto`
+  print no line for it. Its `WasSetByUser` is never true, except that the
+  subsolvers that fix `dt-share-sel` set it, as cvc5's do. The three stream
+  flags of the printer that are expert (`--flatten-ho-chains`,
+  `--print-arith-lit-token`, `--print-skolem-definitions`) are internal
+  settings too: the printers apply them to their streams (io_utils). Where a
+  mode's type is needed without its option, it is declared where it is
+  used: `ErrorSelectionRule` (src/theory/arith/linear/error_set.rs) and
+  `ProofFormatMode` (src/smt/proof_manager.rs). mkoptions.py refuses the
+  category `expert`, and the API's `OptionCategory` has no `EXPERT`. The
+  option itself is otherwise kept, as `get-option` reads it, unless it belongs
   to what safe mode disables: the options of the expert extensions of
   theories that the safe options turn off (`--arith-exp`, `--uf-ho-exp`,
   ...), of the features without proof support that safe mode turns off
@@ -127,20 +150,16 @@ developer finds everything else where cvc5 has it. In detail:
   where cvc5 prints `options::BVSolver::BITBLAST_INTERNAL`); the one
   regression with that output, printer/print_options_auto, scrubs those
   lines, and compare-regress expects the difference. An option also goes when nothing
-  reads it. So the managed streams of `--out`, `--err` and `--in`,
-  expert options, are always the standard streams, and what opens a file
-  for them is not ported
-  ([src/options/managed_streams.rs](../src/options/managed_streams.rs)).
-  Likewise for setting options: safe mode refuses every expert option from
-  the user (`SolverEngine::setOption`), and cvc5 itself sets only six
-  options, by name (`produce-models`, `produce-unsat-cores`, `sygus`,
-  `miniscope-quant`, `dt-share-sel` and `output-language`), so a handler
-  that only other expert options reach is not ported: `handleOption<double>`
+  reads it. The managed streams of `--out`, `--err` and `--in`, expert
+  options, are the standard streams (`Env::output`, `Env::verbose`,
+  `DriverOptions`), and managed_streams.{h,cpp} is not ported. Of what sets
+  options, only what regular options reach is ported: `handleOption<double>`
   (every double option is expert), the opening of a managed stream, and
-  the predicates of `--err`, `--trace`, `--rweight` and `--show-trace-tags`.
-  The generated `options::set` keeps a case for every option, and those
-  cases are `Unreachable!`; mkoptions.py checks that each is an expert
-  option ([src/options/options_public_template.rs](../src/options/options_public_template.rs)).
+  the predicates of `--err`, `--trace`, `--rweight`, `--show-trace-tags`
+  and `--strict-parsing` (which sets only the expert `--parsing-mode`) are
+  not ([src/options/options_public_template.rs](../src/options/options_public_template.rs)).
+  cvc5 sets `dt-share-sel` and `wf-checking` by name (the single invocation
+  solver, the driver); eikon writes the internal settings.
   A branch for an option value that safe mode never has when the handler
   runs goes too (`checkBvSatSolver`'s check of a bit-vector solver other
   than `bitblast`, as `--bv-solver` does not support proofs). An option
@@ -152,7 +171,10 @@ developer finds everything else where cvc5 has it. In detail:
   the parser,
   the lenient parsing mode (`--parsing-mode=lenient`) and the skolem
   symbols (`--parse-skolem-definitions`) go, as both options are expert;
-  `--strict-parsing`, a common option, keeps the strict mode.
+  `--strict-parsing`, a common option, keeps the strict mode, which the
+  parser reads from it where cvc5 reads `parsing-mode`. `--term-sort-overload`
+  is expert and true, so the dummy terms that the symbol manager binds when
+  it is false go, and `--fresh-binders` is expert and false.
   In the linear arithmetic solver (decided by Claude, 2026-12-15, to
   confirm), only the dual simplex runs. The FC and SOI simplex procedures
   need `--use-fcsimplex` or `--use-soi`, and the approximate simplex
@@ -382,6 +404,16 @@ holds no code, option or name for what safe mode excludes, not even to
 refuse it as cvc5 does. So is an input that cvc5 lets through although
 safe mode means to exclude it (above), which eikon, lacking the feature,
 refuses.
+
+**Expert options are unknown to eikon** (decided by the maintainer,
+2026-12-16; "Safe mode decides the scope", above). cvc5's safe build
+refuses to set one, which eikon does too, as an unknown option, but answers
+`get-option` and `getOptionInfo` for one, which eikon does not:
+`(get-option :heuristic-pivots)` prints `0` on the reference binary and
+`unsupported` in eikon, as for any unknown option, and `getOptionInfo`
+throws. No regression that safe mode runs reads an expert option
+(cli/regress0/options/stream-printing, which reads the channels, requires
+unrestricted mode).
 
 **Not compared:** the text of proofs (eikon's need only be accepted by
 pathos), statistics, timing, and trace and debug output.
@@ -836,8 +868,8 @@ statistics, without tracing or the portfolio, which belongs to the driver.
 Messages that name cvc5 as a build ("requires a Kissat build of cvc5") keep
 cvc5's words. `std::to_string` of a `double` (`get-option` of a double
 option) rounds a tie of the seventh decimal as Rust's formatting does, which
-may differ from `printf`'s; only the defaults of those options, all expert,
-can be read in safe mode, and none is such a tie.
+may differ from `printf`'s; those options are all expert, so eikon has
+none, and nothing prints a `double` this way.
 
 **Hash tables iterate in their own order** (decided by the maintainer,
 2026-12-09: low-level details need not match). eikon's `HashMap` and

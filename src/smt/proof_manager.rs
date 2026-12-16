@@ -23,11 +23,11 @@ use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::base::ostream::{endl, ostream};
+use crate::base::ostream::ostream;
 use crate::expr::node_converter::NodeConverter;
 use crate::expr::subtype_elim_node_converter::SubtypeElimNodeConverter;
 use crate::options::base_options::OutputTag;
-use crate::options::proof_options::{ProofFormatMode, ProofGranularityMode};
+use crate::options::proof_options::ProofGranularityMode;
 use crate::proof::eo::eo_node_converter::{BaseEoNodeConverter, EoNodeConverter};
 use crate::proof::eo::eo_pathos_channel::checkRefutation;
 use crate::proof::eo::eo_printer::EoPrinter;
@@ -47,7 +47,23 @@ use crate::smt::preprocess_proof_generator::PreprocessProofGenerator;
 use crate::smt::proof_final_callback::ProofFinalCallback;
 use crate::smt::proof_post_processor::ProofPostprocess;
 use crate::util::hash::HashSet;
-use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unimplemented, Unreachable, Warning};
+use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unimplemented, Unreachable};
+
+/// eikon: `options::ProofFormatMode`, which cvc5 generates for the option
+/// `--proof-format-mode`. That option is expert, so eikon does not have it
+/// (docs/porting.md, "Safe mode decides the scope"): proofs are printed in
+/// its default format, `CPC`, unless the API asks for another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProofFormatMode {
+    /// Do not translate proof output
+    NONE,
+    /// Output DOT proof
+    DOT,
+    /// Output Alethe proof
+    ALETHE,
+    /// Output Cooperating Proof Calculus proof
+    CPC,
+}
 
 /// Modes for global Proof scopes introducing definitions and assertions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -106,13 +122,8 @@ impl PfManager {
             let isNormalOut = base.isOutputOn(OutputTag::RARE_DB);
             let isExpertOut = base.isOutputOn(OutputTag::RARE_DB_EXPERT);
             if isNormalOut || isExpertOut {
-                if opts.borrow().proof().proofFormatMode != ProofFormatMode::CPC {
-                    Warning!(
-                        "WARNING: Assuming --proof-format=cpc when printing the RARE ",
-                        "database with -o rare-db(-expert)",
-                        endl
-                    );
-                }
+                // eikon: cvc5 warns here if --proof-format-mode, which is
+                // expert, is not cpc, which it is.
                 let atp: Rc<dyn BaseEoNodeConverter> =
                     Rc::new(EoNodeConverter::new(&base.nodeManager()));
                 let eop = EoPrinter::new(env, &atp, d_rewriteDb.as_ref(), None);
@@ -200,11 +211,12 @@ impl PfManager {
         // Note that incremental mode is enabled by default for API users,
         // hence this applies to them even if they never call push, similar
         // to setting the assertions in connectProofToAssertions.
-        let isAlethe = opts.proof().proofFormatMode == ProofFormatMode::ALETHE;
+        // eikon: cvc5 also disables it for Alethe proofs, which
+        // --proof-format-mode selects; that option is expert, and cpc.
         let mut pfpp = ProofPostprocess::new(
             &env,
             self.d_rewriteDb.as_ref(),
-            Some(!isAlethe && !opts.base().incrementalSolving),
+            Some(!opts.base().incrementalSolving),
         );
 
         // add rules to eliminate here
@@ -216,14 +228,13 @@ impl PfManager {
             pfpp.setEliminateRule(ProofRule::MACRO_SR_PRED_TRANSFORM);
             // Alethe does not require chain multiset resolution to be
             // expanded.
-            if !isAlethe && !opts.proof().proofChainMRes {
+            // eikon: the format is not Alethe (see above).
+            if !opts.proof().proofChainMRes {
                 pfpp.setEliminateRule(ProofRule::CHAIN_M_RESOLUTION);
             }
             // The Alethe translation handles this macro directly via
             // la_generic
-            if !isAlethe {
-                pfpp.setEliminateRule(ProofRule::MACRO_ARITH_SCALE_SUM_UB);
-            }
+            pfpp.setEliminateRule(ProofRule::MACRO_ARITH_SCALE_SUM_UB);
             if granularity != ProofGranularityMode::REWRITE {
                 pfpp.setEliminateRule(ProofRule::SUBS);
                 pfpp.setEliminateRule(ProofRule::MACRO_REWRITE);
@@ -419,11 +430,9 @@ impl PfManager {
         let mut assertions = Vec::new();
         Self::getAssertions(r#as, &mut assertions);
 
-        let (incrementalSolving, proofPruneInput) = {
-            let opts = self.base.options();
-            let opts = opts.borrow();
-            (opts.base().incrementalSolving, opts.proof().proofPruneInput)
-        };
+        let incrementalSolving = self.base.options().borrow().base().incrementalSolving;
+        // eikon: --proof-prune-input is expert, and false.
+        let proofPruneInput = false;
         {
             let mut pfpp = self.pfpp();
             // Note that in incremental mode, we cannot set assertions here, as

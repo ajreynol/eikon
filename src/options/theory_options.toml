@@ -1,30 +1,24 @@
 # Port of src/options/theory_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "THEORY"
 name   = "Theory Layer"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --theoryof-mode, and sets itself.
 [[option]]
   name       = "theoryOfMode"
-  category   = "expert"
-  long       = "theoryof-mode=MODE"
+  category   = "undocumented"
   type       = "TheoryOfMode"
   default    = "THEORY_OF_TYPE_BASED"
-  help       = "mode for Theory::theoryof()"
   help_mode  = "Defines how we associate theories with terms."
 [[option.mode.THEORY_OF_TYPE_BASED]]
   name = "type"
-  help = "Type variables, constants and equalities by type."
 [[option.mode.THEORY_OF_TERM_BASED]]
   name = "term"
-  help = "Type variables as uninterpreted, type constants by theory, equalities by the parametric theory."
-
-[[option]]
-  name       = "assignFunctionValues"
-  category   = "expert"
-  long       = "assign-function-values"
-  type       = "bool"
-  default    = "true"
-  help       = "assign values for uninterpreted functions in models"
 
 [[option]]
   name       = "condenseFunctionValues"

@@ -275,10 +275,8 @@ impl<'a> InputParser<'a> {
         if info.setByUser {
             sm.setFreshDeclarations(info.boolValue());
         }
-        info = self.d_solver.getOptionInfo("term-sort-overload");
-        if info.setByUser {
-            sm.setTermSortOverload(info.boolValue());
-        }
+        // eikon: cvc5 also passes on term-sort-overload if the user set it;
+        // it is expert, so the user cannot.
         // notice that we don't create the parser object until the input is set.
     }
 

@@ -25,13 +25,11 @@
 // `OptionInfo` returned after `getInfo`'s, are left out: a `match` names
 // every option, and `get`'s ends in the one for the options it cannot get.
 //
-// Not ported, as safe mode reaches them only through expert options that it
-// refuses to set and that nothing sets internally (docs/porting.md, "Safe
-// mode decides the scope"): `handleOption<double>` (all of the double
-// options are expert), and `handleOption` of `ManagedIn`, `ManagedErr` and
-// `ManagedOut`, which open files (src/options/managed_streams.rs). The cases
-// of `set` that would call them, or the handlers left out of
-// options_handler.rs, are `Unreachable!`.
+// Not ported, as only expert options reach them and eikon has none
+// (docs/porting.md, "Safe mode decides the scope"): `handleOption<double>`
+// (all of cvc5's double options are expert), and `handleOption` of
+// `ManagedIn`, `ManagedErr` and `ManagedOut`, the streams of the options
+// in, err and out.
 
 #[allow(unused_imports)]
 use std::collections::HashMap;
@@ -82,9 +80,11 @@ pub struct OptionInfo {
 
 /// `OptionInfo::Category`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// eikon: not `EXPERT`, as eikon has no expert option (docs/porting.md,
+/// "Safe mode decides the scope").
 pub enum Category {
   COMMON,
-  EXPERT,
   REGULAR,
   UNDOCUMENTED,
 }

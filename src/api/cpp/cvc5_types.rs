@@ -103,7 +103,6 @@ impl fmt::Display for OptionCategory {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OptionCategory::REGULAR => out.write_str("regular"),
-            OptionCategory::EXPERT => out.write_str("expert"),
             OptionCategory::COMMON => out.write_str("common"),
             OptionCategory::UNDOCUMENTED => out.write_str("undocumented"),
         }

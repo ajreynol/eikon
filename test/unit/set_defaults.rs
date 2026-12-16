@@ -16,6 +16,11 @@
 //! ```
 //!
 //! The binary's driver runs without incremental solving, as the test does.
+//!
+//! Some of the options are internal settings in eikon, which cvc5 has as
+//! expert options and sets itself (docs/porting.md, "Safe mode decides the
+//! scope"): `get-option` names them on the binary, and the test reads their
+//! fields (`internalValue`).
 
 use eikon::NodeManager;
 use eikon::Options;
@@ -124,6 +129,29 @@ const ROWS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The value of the internal setting that cvc5 names `name`, as cvc5's
+/// `get-option` prints it, or None if `name` is an option of eikon's.
+fn internalValue(opts: &Options, name: &str) -> Option<String> {
+    Some(match name {
+        "proof-mode" => opts.smt().proofMode.to_string(),
+        "unsat-cores-mode" => opts.smt().unsatCoresMode.to_string(),
+        "repeat-simp" => opts.smt().repeatSimp.to_string(),
+        "unconstrained-simp" => opts.smt().unconstrainedSimp.to_string(),
+        "ackermann" => opts.smt().ackermann.to_string(),
+        "theoryof-mode" => opts.theory().theoryOfMode.to_string(),
+        "minisat-simplification" => opts.prop().minisatSimpMode.to_string(),
+        "check-proofs-complete" => opts.proof().checkProofsComplete.to_string(),
+        "heuristic-pivots" => opts.arith().arithHeuristicPivots.to_string(),
+        "pivot-threshold" => opts.arith().arithPivotThreshold.to_string(),
+        "standard-effort-variable-order-pivots" => {
+            opts.arith().arithStandardCheckVarOrderPivots.to_string()
+        }
+        "nl-rlv-assert-bounds" => opts.arith().nlRlvAssertBounds.to_string(),
+        "arrays-optimize-linear" => opts.arrays().arraysOptimizeLinear.to_string(),
+        _ => return None,
+    })
+}
+
 /// The values of OPTS after SetDefaults on logic, with the user's options
 /// given as (name, value).
 fn valuesAfterSetDefaults(logicName: &str, userOptions: &[(&str, &str)]) -> String {
@@ -139,7 +167,7 @@ fn valuesAfterSetDefaults(logicName: &str, userOptions: &[(&str, &str)]) -> Stri
     logic.lock();
     SetDefaults::new(&env, false).setDefaults(&mut logic, &mut opts);
     OPTS.iter()
-        .map(|name| options::get(&opts, name))
+        .map(|name| internalValue(&opts, name).unwrap_or_else(|| options::get(&opts, name)))
         .collect::<Vec<_>>()
         .join(" ")
 }

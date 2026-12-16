@@ -1,37 +1,10 @@
 # Port of src/options/base_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have
+# (docs/porting.md, "Safe mode decides the scope").
 
 id     = "BASE"
 name   = "Base"
-
-[[option]]
-  name       = "err"
-  category   = "expert"
-  long       = "err=erroutput"
-  type       = "ManagedErr"
-  default    = '{}'
-  alias      = ["diagnostic-output-channel"]
-  predicates = ["setErrStream"]
-  includes   = ["<iostream>", "options/managed_streams.h"]
-  help       = "Set the error (or diagnostic) output channel. Writes to stderr for \"stderr\" or \"--\", stdout for \"stdout\" or the given filename otherwise."
-
-[[option]]
-  name       = "in"
-  category   = "expert"
-  long       = "in=input"
-  type       = "ManagedIn"
-  default    = '{}'
-  includes   = ["<iostream>", "options/managed_streams.h"]
-  help       = "Set the input channel. Reads from stdin for \"stdin\" or \"--\" and the given filename otherwise."
-
-[[option]]
-  name       = "out"
-  category   = "expert"
-  long       = "out=output"
-  type       = "ManagedOut"
-  default    = '{}'
-  alias      = ["regular-output-channel"]
-  includes   = ["<iostream>", "options/managed_streams.h"]
-  help       = "Set the regular output channel. Writes to stdout for \"stdout\" or \"--\", stderr for \"stderr\" or the given filename otherwise."
 
 [[option]]
   name       = "inputLanguage"
@@ -133,14 +106,6 @@ name   = "Base"
   type       = "bool"
   default    = "false"
   help       = "exit after preprocessing input"
-
-[[option]]
-  category   = "expert"
-  short      = "t"
-  long       = "trace=TAG"
-  type       = "std::string"
-  predicates = ["enableTraceTag"]
-  help       = "trace something (e.g. -t pushpop), can repeat and may contain wildcards like (e.g. -t theory::*)"
 
 [[option]]
   short      = "o"
@@ -329,41 +294,8 @@ name   = "Base"
   default    = "0"
   help       = "set resource limit per query"
 
-# --rweight is used to override the default of one particular resource weight.
-# It can be given multiple times to override multiple weights. When options are
-# parsed, the resource manager might now be created yet, and it is not clear
-# how an option handler would access it in a reasonable way. The option handler
-# thus merely puts the data in another option that holds a vector of strings.
-# This other option "resourceWeightHolder" has the sole purpose of storing
-# this data in a way so that the resource manager can access it in its
-# constructor.
-[[option]]
-  category   = "expert"
-  long       = "rweight=VAL=N"
-  type       = "std::string"
-  predicates = ["setResourceWeight"]
-  help       = "set a single resource weight"
-
 [[option]]
   name       = "resourceWeightHolder"
   category   = "undocumented"
   type       = "std::vector<std::string>"
   default    = '{}'
-
-[[option]]
-  name       = "safeMode"
-  category   = "expert"
-  long       = "safe-mode=MODE"
-  type       = "SafeMode"
-  default    = "UNRESTRICTED"
-  help       = "modes for restricting expert options and theories"
-  help_mode  = "Modes for restricting expert options and theories."
-[[option.mode.UNRESTRICTED]]
-  name = "unrestricted"
-  help = "Do not restrict options or theories."
-[[option.mode.SAFE]]
-  name = "safe"
-  help = "Do not allow using expert options or theories, more than one regular option, or any feature that does not have full proof and model support."
-[[option.mode.STABLE]]
-  name = "stable"
-  help = "Do not allow using expert options or theories, or more than one regular option. May allow incomplete proofs or models."

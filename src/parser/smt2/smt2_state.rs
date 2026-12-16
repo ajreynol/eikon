@@ -86,7 +86,9 @@ impl<'a> Smt2State<'a> {
         isSygus: Option<bool>,
     ) -> Smt2State<'a> {
         let base = ParserState_data::new(psc, solver, sm, parsingMode);
-        let d_freshBinders = base.d_solver.getOption("fresh-binders") == "true";
+        // eikon: cvc5 reads the option fresh-binders, which is expert, and
+        // false.
+        let d_freshBinders = false;
         Smt2State {
             base,
             d_isSygus: isSygus.unwrap_or(false),

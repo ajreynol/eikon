@@ -656,22 +656,23 @@ pub fn Cegis_initialize<C: Cegis + ?Sized>(
     }
     *d.d_base_body.borrow_mut() = base_body.clone();
 
-    let (cegisSample, sygusSamples, evalUnfoldMode) = {
+    let (cegisSample, evalUnfoldMode) = {
         let opts = d.base.base.options();
         let opts = opts.borrow();
         (
             opts.quantifiers().cegisSample,
-            opts.quantifiers().sygusSamples,
             opts.quantifiers().sygusEvalUnfoldMode,
         )
     };
+    // eikon: --sygus-samples is expert, so its value is its default.
+    let sygusSamples: u32 = 1000;
     // assign the cegis sampler if applicable
     if cegisSample != CegisSampleMode::NONE {
         let bt = base_body.getType(None);
         d.d_cegis_sampler.borrow_mut().initialize(
             &bt,
             &d.d_base_vars.borrow()[..],
-            sygusSamples as u32,
+            sygusSamples,
             None,
         );
     }

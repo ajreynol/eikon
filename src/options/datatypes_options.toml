@@ -1,15 +1,19 @@
 # Port of src/options/datatypes_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "DATATYPES"
 name   = "Datatypes Theory"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --dt-share-sel, and sets itself.
 [[option]]
   name       = "dtSharedSelectors"
-  category   = "expert"
-  long       = "dt-share-sel"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "internally use shared selectors across multiple constructors"
 
 [[option]]
   name       = "sygusSimpleSymBreak"

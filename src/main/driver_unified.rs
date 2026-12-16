@@ -156,9 +156,15 @@ pub fn runCvc5<'a>(
             }
             // we don't need to check that terms passed to API methods are well
             // formed, since this should be an invariant of the parser
-            if !solver.getOptionInfo("wf-checking").setByUser {
-                executor.setOptionInternal("wf-checking", "false");
-            }
+            // eikon: cvc5 sets the option wf-checking with setOptionInternal
+            // unless the user set it; in eikon it is an internal setting,
+            // which the user cannot set.
+            solver
+                .slv()
+                .getOptions()
+                .borrow_mut()
+                .write_expr()
+                .wellFormedChecking = false;
             // now store options as original
             executor.storeOptionsAsOriginal();
 

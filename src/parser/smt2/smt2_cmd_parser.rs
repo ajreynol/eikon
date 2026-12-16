@@ -750,20 +750,11 @@ impl<'a> Smt2CmdParser<'a> {
                     let sexpr = d_tparser.parseSymbolicExpr();
                     ss = sexprToString(&sexpr);
                 }
-                // special case: for channel settings, we are expected to parse e.g.
-                // `"stdin"` which should be treated as `stdin`
-                // Note we could consider a more general solution where knowing whether
-                // this special case holds can be queried via OptionInfo.
-                if key == "diagnostic-output-channel"
-                    || key == "regular-output-channel"
-                    || key == "in"
-                    || key == "out"
-                {
-                    ss = d_state.stripQuotes(&ss);
-                } else if key == "use-portfolio" {
-                    // we don't allow setting portfolio via the command line
-                    d_lex.parseError("Can only enable use-portfolio via the command line", None);
-                }
+                // eikon: cvc5 strips the quotes of the value of the channel
+                // settings (diagnostic-output-channel, regular-output-channel,
+                // in and out), and refuses use-portfolio here. These options
+                // are expert, so eikon does not have them, and setting them is
+                // an error as any unknown option is.
                 let cmd = Box::new(SetOptionCommand::new(&key, &ss));
                 // Ugly that this changes the state of the parser; but
                 // global-declarations affects parsing, so we can't hold off
@@ -776,9 +767,9 @@ impl<'a> Smt2CmdParser<'a> {
                     d_state
                         .getSymbolManager()
                         .setFreshDeclarations(ss == "true");
-                } else if key == "term-sort-overload" {
-                    d_state.getSymbolManager().setTermSortOverload(ss == "true");
                 }
+                // eikon: cvc5 also sets term-sort-overload in the symbol manager,
+                // before the command fails, as the option is expert.
                 cmd
             }
             // (simplify <term>)

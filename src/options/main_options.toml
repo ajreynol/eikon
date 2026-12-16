@@ -1,5 +1,8 @@
 # Port of src/options/main_options.toml, without the two options of TPTP
 # models (below).
+#
+# eikon: without cvc5's expert options, which eikon does not have
+# (docs/porting.md, "Safe mode decides the scope").
 
 id     = "DRIVER"
 name   = "Driver"
@@ -150,14 +153,6 @@ name   = "Driver"
   type       = "bool"
   default    = "false"
   help       = "dump the difficulty measure after every response to check-sat"
-
-[[option]]
-  name       = "usePortfolio"
-  category   = "expert"
-  long       = "use-portfolio"
-  type       = "bool"
-  default    = "false"
-  help       = "Use internal portfolio mode based on the logic"
 
 [[option]]
   name       = "printSuccess"

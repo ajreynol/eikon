@@ -7,6 +7,12 @@
 //! statements are not ported (docs/porting.md, "Not built"). The members
 //! are dropped in Rust's order, which the parser has not yet been audited
 //! for (docs/porting.md, "Order of destruction").
+//!
+//! Left out, as safe mode reaches them only through the expert option
+//! `--term-sort-overload` (docs/porting.md, "Safe mode decides the scope"):
+//! `d_termSortOverload`, which is true, with `setTermSortOverload`,
+//! `getTermSortOverload` and the dummy terms that `bindType` binds when it
+//! is false. `isUser` is kept in `bindType`'s signature.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -49,8 +55,6 @@ pub struct SymManager {
     /// Whether the fresh declarations option is enabled. By default, its value is
     /// true.
     d_freshDeclarations: Cell<bool>,
-    /// Whether --term-sort-overload is enabled
-    d_termSortOverload: Cell<bool>,
     /// Whether the logic has been forced with --force-logic.
     d_logicIsForced: Cell<bool>,
     /// Whether the logic has been set
@@ -271,7 +275,6 @@ impl SymManager {
             d_implementation: Box::new(Implementation::new()),
             d_globalDeclarations: Cell::new(false),
             d_freshDeclarations: Cell::new(true),
-            d_termSortOverload: Cell::new(true),
             d_logicIsForced: Cell::new(false),
             d_logicIsSet: Cell::new(false),
             d_logic: RefCell::new(String::new()),
@@ -319,20 +322,7 @@ impl SymManager {
     /// @param t the type to bind to <code>name</code>
     /// @param isUser does this correspond to a user sort?
     /// @return false if the binding was invalid.
-    pub fn bindType(&self, name: &str, t: &Sort, isUser: bool) -> bool {
-        if isUser && !self.d_termSortOverload.get() {
-            // if a user sort and d_termSortOverload is false, we bind a dummy constant
-            // to the term symbol table.
-            let dummyType = self.d_tm.mkUninterpretedSort(Some("Type"));
-            let ts = self.d_tm.mkConst(&dummyType, Some(name));
-            if !self
-                .d_implementation
-                .getSymbolTable()
-                .bindDummySortTerm(name, &ts)
-            {
-                return false;
-            }
-        }
+    pub fn bindType(&self, name: &str, t: &Sort, _isUser: bool) -> bool {
         self.d_implementation.getSymbolTable().bindType(name, t);
         true
     }
@@ -403,20 +393,7 @@ impl SymManager {
     /// @param t the type to bind to <code>name</code>
     /// @param isUser does this correspond to a user sort?
     /// @return false if the binding was invalid.
-    pub fn bindType_params(&self, name: &str, params: &[Sort], t: &Sort, isUser: bool) -> bool {
-        if isUser && !self.d_termSortOverload.get() {
-            // if a user sort and d_termSortOverload is false, we bind a dummy symbol
-            // to the term symbol table.
-            let dummyType = self.d_tm.mkUninterpretedSort(Some("Type"));
-            let ts = self.d_tm.mkConst(&dummyType, Some(name));
-            if !self
-                .d_implementation
-                .getSymbolTable()
-                .bindDummySortTerm(name, &ts)
-            {
-                return false;
-            }
-        }
+    pub fn bindType_params(&self, name: &str, params: &[Sort], t: &Sort, _isUser: bool) -> bool {
         self.d_implementation
             .getSymbolTable()
             .bindType_params(name, params, t);
@@ -574,16 +551,6 @@ impl SymManager {
     /// Get fresh declarations flag.
     pub fn getFreshDeclarations(&self) -> bool {
         self.d_freshDeclarations.get()
-    }
-
-    /// Set term sort overloading to the value flag.
-    pub fn setTermSortOverload(&self, flag: bool) {
-        self.d_termSortOverload.set(flag);
-    }
-
-    /// Get term sort overloading flag.
-    pub fn getTermSortOverload(&self) -> bool {
-        self.d_termSortOverload.get()
     }
 
     /// Set the last abduct or interpolant to synthesize had the given name. This

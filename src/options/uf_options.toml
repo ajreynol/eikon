@@ -1,4 +1,7 @@
 # Port of src/options/uf_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have
+# (docs/porting.md, "Safe mode decides the scope").
 
 id     = "UF"
 name   = "Uninterpreted Functions Theory"

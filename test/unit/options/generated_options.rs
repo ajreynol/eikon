@@ -5,7 +5,7 @@
 //! reference binary where it shows them.
 
 use eikon::base::exception::catch;
-use eikon::options::{self, ModelUninterpPrintMode, SafeMode, printer};
+use eikon::options::{self, ModelUninterpPrintMode, printer};
 use eikon::{Language, OptionException, Options, language};
 
 use crate::ASSERT_DEATH;
@@ -13,10 +13,6 @@ use crate::ASSERT_DEATH;
 #[test]
 fn defaults() {
     let opts = Options::default();
-    // A safe build starts, and stays, in safe mode (`(get-option :safe-mode)`
-    // prints `safe`).
-    assert_eq!(opts.base().safeMode, SafeMode::SAFE);
-    assert!(!opts.base().safeModeWasSetByUser);
     assert_eq!(opts.printer().dagThresh, 1);
     assert_eq!(opts.printer().nodeDepth, -1);
     assert_eq!(opts.printer().outputLanguage, Language::LANG_AUTO);
@@ -24,9 +20,6 @@ fn defaults() {
         opts.printer().modelUninterpPrint,
         ModelUninterpPrintMode::None
     );
-    assert_eq!(opts.base().out.to_string(), "stdout");
-    assert_eq!(opts.base().err.to_string(), "stderr");
-    assert_eq!(opts.base().r#in.to_string(), "stdin");
     assert!(opts.base().outputTagHolder.iter().all(|t| !t));
     assert_eq!(
         opts.base().outputTagHolder.len(),
@@ -55,8 +48,7 @@ fn write_and_copy() {
 fn long_names() {
     assert_eq!(printer::longName::dagThresh, "dag-thresh");
     assert_eq!(printer::longName::nodeDepth, "expr-depth");
-    assert_eq!(options::base::longName::r#in, "in");
-    assert_eq!(options::base::longName::safeMode, "safe-mode");
+    assert_eq!(options::base::longName::inputLanguage, "lang");
 }
 
 #[test]
@@ -74,7 +66,6 @@ fn modes() {
         ModelUninterpPrintMode::__MAX_VALUE,
         ModelUninterpPrintMode::None
     );
-    assert_eq!(SafeMode::SAFE.to_string(), "safe");
     // As `cvc5 --model-u-print=foo` reports it.
     match catch(|| options::stringToModelUninterpPrintMode("foo")) {
         Ok(m) => panic!("parsed foo as {m}"),

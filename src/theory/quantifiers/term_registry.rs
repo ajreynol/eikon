@@ -204,14 +204,8 @@ impl TermRegistry {
     /// @param withinQuant whether n occurs within a quantified formula body
     fn addTermInternal(&self, n: &TNode, withinQuant: bool) {
         // don't add terms in quantifier bodies
-        if withinQuant
-            && !self
-                .base
-                .options()
-                .borrow()
-                .quantifiers()
-                .registerQuantBodyTerms
-        {
+        // eikon: --register-quant-body-terms is expert, and false.
+        if withinQuant {
             return;
         }
         self.d_termDb.addTerm(&Node::from(n));

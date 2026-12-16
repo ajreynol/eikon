@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use crate::base::ostream::endl;
+use crate::base::ostream::{cout, endl};
 use crate::expr::node::Node;
 use crate::expr::type_node::TypeNode;
 use crate::include::cvc5::cvc5_types::modes::FindSynthTarget;
@@ -86,7 +86,7 @@ impl FindSynthSolver {
             if !ret.isNull() {
                 let sygusStream = self.base.options().borrow().quantifiers().sygusStream;
                 if sygusStream {
-                    let out = self.base.options().borrow().base().out.star();
+                    let out = cout();
                     stream!(
                         &mut *out.borrow_mut(),
                         "(",

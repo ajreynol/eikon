@@ -1,4 +1,7 @@
 # Port of src/options/parallel_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have
+# (docs/porting.md, "Safe mode decides the scope").
 
 id     = "PARALLEL"
 name   = "Parallel"

@@ -53,8 +53,8 @@
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};
 
+use crate::Assert;
 use crate::base::pointer::Pointer;
-use crate::options::arith_options::ErrorSelectionRule;
 use crate::theory::arith::delta_rational::DeltaRational;
 use crate::theory::arith::linear::arithvar::{ARITHVAR_SENTINEL, ArithVar, ArithVarVec};
 use crate::theory::arith::linear::constraint_forward::{ConstraintP, NullConstraint};
@@ -63,7 +63,20 @@ use crate::util::bin_heap::{BinaryHeap, CmpFcn, handle};
 use crate::util::dense_map::DenseMap;
 use crate::util::statistics_registry::StatisticsRegistry;
 use crate::util::statistics_stats::IntStat;
-use crate::{Assert, Unreachable};
+
+/// eikon: `options::ErrorSelectionRule`, which cvc5 generates for the option
+/// `--error-selection-rule`. That option is expert, so eikon does not have it
+/// (docs/porting.md, "Safe mode decides the scope"): simplex selects with the
+/// option's default, `MINIMUM_AMOUNT`, and with `VAR_ORDER`, which it sets
+/// itself. `MAXIMUM_AMOUNT` and `SUM_METRIC`, which only the option selects,
+/// are left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorSelectionRule {
+    /// The minimum abs() value of the variable's violation of its bound.
+    MINIMUM_AMOUNT,
+    /// The variable order.
+    VAR_ORDER,
+}
 
 #[derive(Clone)]
 pub struct ComparatorPivotRule {
@@ -97,10 +110,6 @@ impl CmpFcn<ArithVar> for ComparatorPivotRule {
                 let uamt = es.getAmount(*u);
                 let cmp = vamt.cmp(&uamt);
                 if cmp == 0 { v > u } else { cmp > 0 }
-            }
-            ErrorSelectionRule::MAXIMUM_AMOUNT | ErrorSelectionRule::SUM_METRIC => {
-                // eikon: safe mode never has these rules.
-                Unreachable!()
             }
         }
     }
@@ -291,10 +300,6 @@ impl ErrorSet {
             ErrorSelectionRule::VAR_ORDER => {
                 // do nothing
             }
-            ErrorSelectionRule::MAXIMUM_AMOUNT | ErrorSelectionRule::SUM_METRIC => {
-                // eikon: safe mode never has these rules.
-                Unreachable!()
-            }
         }
     }
 
@@ -312,10 +317,6 @@ impl ErrorSet {
                 }
                 ErrorSelectionRule::VAR_ORDER => {
                     // do nothing
-                }
-                ErrorSelectionRule::MAXIMUM_AMOUNT | ErrorSelectionRule::SUM_METRIC => {
-                    // eikon: safe mode never has these rules.
-                    Unreachable!()
                 }
             }
         }
@@ -358,10 +359,6 @@ impl ErrorSet {
             }
             ErrorSelectionRule::VAR_ORDER => {
                 // do nothing
-            }
-            ErrorSelectionRule::MAXIMUM_AMOUNT | ErrorSelectionRule::SUM_METRIC => {
-                // eikon: safe mode never has these rules.
-                Unreachable!()
             }
         }
         self.d_errInfo.borrow_mut().get(v).setInFocus(true);

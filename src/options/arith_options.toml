@@ -1,85 +1,44 @@
 # Port of src/options/arith_options.toml.
+#
+# eikon: without cvc5's expert options, which eikon does not have; those
+# that cvc5 sets itself are internal settings, marked below (docs/porting.md,
+# "Safe mode decides the scope").
 
 id     = "ARITH"
 name   = "Arithmetic Theory"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --heuristic-pivots, and sets itself.
 [[option]]
   name       = "arithHeuristicPivots"
-  category   = "expert"
-  long       = "heuristic-pivots=N"
+  category   = "undocumented"
   type       = "int64_t"
   default    = "0"
-  help       = "the number of times to apply the heuristic pivot rule; if N < 0, this defaults to the number of variables; if this is unset, this is tuned by the logic selection"
 
 
 # The maximum number of variable order pivots to do per invocation of simplex.
 # If this is negative, the number of pivots done is unlimited.
 # If this is not set by the user, different logics are free to chose different
 # defaults.
+# eikon: an internal setting, which cvc5 has as the expert option
+# --standard-effort-variable-order-pivots, and sets itself.
 [[option]]
   name       = "arithStandardCheckVarOrderPivots"
-  category   = "expert"
-  long       = "standard-effort-variable-order-pivots=N"
+  category   = "undocumented"
   type       = "int64_t"
   default    = "-1"
-  help       = "limits the number of pivots in a single invocation of check() at a non-full effort level using Bland's pivot rule"
-
-[[option]]
-  name       = "arithErrorSelectionRule"
-  category   = "expert"
-  long       = "error-selection-rule=RULE"
-  type       = "ErrorSelectionRule"
-  default    = "MINIMUM_AMOUNT"
-  help       = "change the pivot rule for the basic variable (default is 'min', see --pivot-rule help)"
-  help_mode  = "This decides on the rule used by simplex during heuristic rounds for deciding the next basic variable to select."
-[[option.mode.MINIMUM_AMOUNT]]
-  name = "min"
-  help = "The minimum abs() value of the variable's violation of its bound."
-[[option.mode.VAR_ORDER]]
-  name = "varord"
-  help = "The variable order."
-[[option.mode.MAXIMUM_AMOUNT]]
-  name = "max"
-  help = "The maximum violation the bound."
-[[option.mode.SUM_METRIC]]
-  name = "sum"
-
-# The number of pivots before simplex rechecks every basic variable for a conflict
-[[option]]
-  name       = "arithSimplexCheckPeriod"
-  category   = "expert"
-  long       = "simplex-check-period=N"
-  type       = "uint64_t"
-  default    = "200"
-  help       = "the number of pivots to do in simplex before rechecking for a conflict on all variables"
 
 # This is the pivots per basic variable that can be done using heuristic choices
 # before variable order must be used.
 # If this is not set by the user, different logics are free to chose different
 # defaults.
+# eikon: an internal setting, which cvc5 has as the expert option
+# --pivot-threshold, and sets itself.
 [[option]]
   name       = "arithPivotThreshold"
-  category   = "expert"
-  long       = "pivot-threshold=N"
+  category   = "undocumented"
   type       = "uint64_t"
   default    = "2"
-  help       = "sets the number of pivots using --pivot-rule per basic variable per simplex instance before using variable order"
-
-[[option]]
-  name       = "arithPropagateMaxLength"
-  category   = "expert"
-  long       = "prop-row-length=N"
-  type       = "uint64_t"
-  default    = "16"
-  help       = "sets the maximum row length to be used in propagation"
-
-[[option]]
-  name       = "arithDioSolver"
-  category   = "expert"
-  long       = "dio-solver"
-  type       = "bool"
-  default    = "true"
-  help       = "turns on Linear Diophantine Equation solver (Griggio, JSAT 2012)"
 
 # Whether to split (= x y) into (and (<= x y) (>= x y)) in
 # arithmetic preprocessing.
@@ -90,54 +49,6 @@ name   = "Arithmetic Theory"
   type       = "bool"
   default    = "false"
   help       = "turns on the preprocessing rewrite turning equalities into a conjunction of inequalities"
-
-[[option]]
-  name       = "maxCutsInContext"
-  category   = "expert"
-  long       = "maxCutsInContext=N"
-  type       = "uint64_t"
-  default    = "65535"
-  help       = "maximum cuts in a given context before signalling a restart"
-
-[[option]]
-  name       = "restrictedPivots"
-  category   = "expert"
-  long       = "restrict-pivots"
-  type       = "bool"
-  default    = "true"
-  help       = "have a pivot cap for simplex at effort levels below fullEffort"
-
-[[option]]
-  name       = "arithPropAsLemmaLength"
-  category   = "expert"
-  long       = "arith-prop-clauses=N"
-  type       = "uint64_t"
-  default    = "8"
-  help       = "rows shorter than this are propagated as clauses"
-
-[[option]]
-  name       = "dioSolverTurns"
-  category   = "expert"
-  long       = "dio-turns=N"
-  type       = "int64_t"
-  default    = "10"
-  help       = "turns in a row dio solver cutting gets"
-
-[[option]]
-  name       = "rrTurns"
-  category   = "expert"
-  long       = "rr-turns=N"
-  type       = "int64_t"
-  default    = "3"
-  help       = "round robin turn"
-
-[[option]]
-  name       = "ppAssertMaxSubSize"
-  category   = "expert"
-  long       = "pp-assert-max-sub-size=N"
-  type       = "uint64_t"
-  default    = "2"
-  help       = "threshold for substituting an equality in ppAssert"
 
 [[option]]
   name       = "nlExt"
@@ -157,13 +68,13 @@ name   = "Arithmetic Theory"
   name = "full"
   help = "Use all lemma schemes"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --nl-rlv-assert-bounds, and sets itself.
 [[option]]
   name       = "nlRlvAssertBounds"
-  category   = "expert"
-  long       = "nl-rlv-assert-bounds"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "use bound inference utility to prune when an assertion is entailed by another"
 
 [[option]]
   name       = "nlExtFactor"
@@ -213,13 +124,13 @@ name   = "Arithmetic Theory"
   default    = "true"
   help       = "do context-dependent simplification based on rewrites in non-linear solver"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --nl-ext-initial-sign-lemmas, and sets itself.
 [[option]]
   name       = "nlExtInitialSignLemmas"
-  category   = "expert"
-  long       = "nl-ext-initial-sign-lemmas"
+  category   = "undocumented"
   type       = "bool"
   default    = "true"
-  help       = "preemptively add monomial zero-sign lemmas (v = 0 => a = 0 for each factor v of monomial a) before model-based refinement"
 
 [[option]]
   name       = "brabTest"
@@ -229,13 +140,13 @@ name   = "Arithmetic Theory"
   default    = "true"
   help       = "whether to use simple rounding, similar to a unit-cube test, for integers"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --arith-eq-solver, and sets itself.
 [[option]]
   name       = "arithEqSolver"
-  category   = "expert"
-  long       = "arith-eq-solver"
+  category   = "undocumented"
   type       = "bool"
   default    = "false"
-  help       = "whether to use the equality solver in the theory of arithmetic"
 
 [[option]]
   name       = "arithStaticLearning"
