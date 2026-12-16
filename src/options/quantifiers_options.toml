@@ -90,14 +90,6 @@ name   = "Quantifiers"
   help       = "enable variable elimination based on infinite projection of unbound arithmetic variables"
 
 [[option]]
-  name       = "dtVarExpandQuant"
-  category   = "expert"
-  long       = "dt-var-exp-quant"
-  type       = "bool"
-  default    = "true"
-  help       = "expand datatype variables bound to one constructor in quantifiers"
-
-[[option]]
   name       = "iteLiftQuant"
   category   = "regular"
   long       = "ite-lift-quant=MODE"
@@ -114,32 +106,6 @@ name   = "Quantifiers"
 [[option.mode.ALL]]
   name = "all"
   help = "Lift if-then-else in quantified formulas."
-
-[[option]]
-  name       = "condVarSplitQuant"
-  category   = "expert"
-  long       = "cond-var-split-quant=MODE"
-  type       = "CondVarSplitQuantMode"
-  default    = "ON"
-  help       = "split quantified formulas that lead to variable eliminations"
-  help_mode  = "Modes for splitting quantified formulas that lead to variable eliminations."
-[[option.mode.OFF]]
-  name = "off"
-  help = "Do not split quantified formulas."
-[[option.mode.ON]]
-  name = "on"
-  help = "Split quantified formulas that lead to variable eliminations."
-[[option.mode.AGG]]
-  name = "agg"
-  help = "Aggressively split quantified formulas that lead to variable eliminations."
-  
-[[option]]
-  name       = "iteDtTesterSplitQuant"
-  category   = "expert"
-  long       = "ite-dtt-split-quant"
-  type       = "bool"
-  default    = "false"
-  help       = "split ites with dt testers as conditions"
 
 [[option]]
   name       = "preSkolemQuant"
@@ -205,28 +171,12 @@ name   = "Quantifiers"
   help       = "use model-based quantifier instantiation"
 
 [[option]]
-  name       = "mbqiNestedCheck"
-  category   = "expert"
-  long       = "mbqi-nested-check"
-  type       = "bool"
-  default    = "true"
-  help       = "check nested quantified formulas in MBQI"
-
-[[option]]
   name       = "mbqiCheckTimeout"
   category   = "common"
   long       = "mbqi-check-timeout=N"
   type       = "uint64_t"
   default    = "500"
   help       = "timeout (in milliseconds) for verifying subcalls for model-based instantiation (0 == no limit)"
-
-[[option]]
-  name       = "leibnizEqElim"
-  category   = "expert"
-  long       = "leibniz-elim"
-  type       = "bool"
-  default    = "false"
-  help       = "Leibniz equality elimination for quantified formulas"
 
 [[option]]
   name       = "mbqiEnum"
@@ -237,46 +187,12 @@ name   = "Quantifiers"
   help       = "use fast enumeration to augment instantiations from MBQI"
 
 [[option]]
-  name       = "mbqiEnumExtVarsGrammar"
-  category   = "expert"
-  long       = "mbqi-enum-ext-vars-grammar"
-  type       = "bool"
-  default    = "true"
-  help       = "include variables defined in terms of others in grammars for fast enumerative mbqi"
-
-[[option]]
-  name       = "mbqiEnumFreeSymsGrammar"
-  category   = "expert"
-  long       = "mbqi-enum-free-syms-grammar"
-  type       = "bool"
-  default    = "true"
-  help       = "include free symbols from the body of the quantified formula in grammars for fast enumerative mbqi"
-
-[[option]]
-  name       = "mbqiEnumGlobalSymGrammar"
-  category   = "expert"
-  long       = "mbqi-enum-global-syms-grammar"
-  type       = "bool"
-  default    = "true"
-  help       = "include global symbols from all available assertions in grammars for fast enumerative mbqi"
-
-[[option]]
   name       = "mbqiEnumChoiceGrammar"
   category   = "expert"
   long       = "mbqi-enum-choice-grammar"
   type       = "bool"
   default    = "false"
   help       = "use choice in fast enumeration to augment instantiations from MBQI"
-
-[[option]]
-  name       = "mbqiEnumChoiceGrammarAll"
-  category   = "expert"
-  long       = "mbqi-enum-choice-grammar-all"
-  type       = "bool"
-  default    = "false"
-  help       = "use choice in fast enumeration to augment instantiations from MBQI, all non-terminals"
-  
-#### E-matching options
 
 [[option]]
   name       = "eMatching"
@@ -319,38 +235,6 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "false"
   help       = "prefer triggers that are more relevant based on SInE style analysis"
-
-[[option]]
-  name       = "relationalTriggers"
-  category   = "expert"
-  long       = "relational-triggers"
-  type       = "bool"
-  default    = "false"
-  help       = "choose relational triggers such as x = f(y), x >= f(y)"
-
-[[option]]
-  name       = "purifyTriggers"
-  category   = "expert"
-  long       = "purify-triggers"
-  type       = "bool"
-  default    = "false"
-  help       = "purify triggers, e.g. f( x+1 ) becomes f( y ), x mapsto y-1"
-
-[[option]]
-  name       = "partialTriggers"
-  category   = "expert"
-  long       = "partial-triggers"
-  type       = "bool"
-  default    = "false"
-  help       = "use triggers that do not contain all free variables"
-
-[[option]]
-  name       = "consExpandTriggers"
-  category   = "expert"
-  long       = "cons-exp-triggers"
-  type       = "bool"
-  default    = "false"
-  help       = "use constructor expansion for single constructor datatypes triggers"
 
 [[option]]
   name       = "multiTriggerWhenSingle"
@@ -443,24 +327,6 @@ name   = "Quantifiers"
   help = "Consider all subterms that meet criteria for triggers."
 
 [[option]]
-  name       = "triggerActiveSelMode"
-  category   = "expert"
-  long       = "trigger-active-sel=MODE"
-  type       = "TriggerActiveSelMode"
-  default    = "ALL"
-  help       = "selection mode to activate triggers"
-  help_mode  = "Trigger active selection modes."
-[[option.mode.ALL]]
-  name = "all"
-  help = "Make all triggers active."
-[[option.mode.MIN]]
-  name = "min"
-  help = "Activate triggers with minimal ground terms."
-[[option.mode.MAX]]
-  name = "max"
-  help = "Activate triggers with maximal ground terms."
-
-[[option]]
   name       = "userPatternsQuant"
   category   = "regular"
   long       = "user-pat=MODE"
@@ -486,14 +352,6 @@ name   = "Quantifiers"
 [[option.mode.INTERLEAVE]]
   name = "interleave"
   help = "Alternate between use/resort."
-
-[[option]]
-  name       = "incrementTriggers"
-  category   = "expert"
-  long       = "increment-triggers"
-  type       = "bool"
-  default    = "true"
-  help       = "generate additional triggers as needed during search"
 
 [[option]]
   name       = "instWhenMode"
@@ -570,24 +428,6 @@ name   = "Quantifiers"
   help       = "maximum number of instantiation rounds (-1 == no limit, default)"
 
 [[option]]
-  name       = "quantRepMode"
-  category   = "expert"
-  long       = "quant-rep-mode=MODE"
-  type       = "QuantRepMode"
-  default    = "FIRST"
-  help       = "selection mode for representatives in quantifiers engine"
-  help_mode  = "Modes for quantifiers representative selection."
-[[option.mode.EE]]
-  name = "ee"
-  help = "Let equality engine choose representatives."
-[[option.mode.FIRST]]
-  name = "first"
-  help = "Choose terms that appear first."
-[[option.mode.DEPTH]]
-  name = "depth"
-  help = "Choose terms that are of minimal depth."
-
-[[option]]
   name       = "fullSaturateQuant"
   category   = "common"
   long       = "full-saturate-quant"
@@ -604,36 +444,12 @@ name   = "Quantifiers"
   help       = "enumerative instantiation: instantiate with ground terms from relevant domain, then arbitrary ground terms before answering unknown"
 
 [[option]]
-  name       = "enumInstRd"
-  category   = "expert"
-  long       = "enum-inst-rd"
-  type       = "bool"
-  default    = "true"
-  help       = "whether to use relevant domain first for enumerative instantiation strategy"
-
-[[option]]
-  name       = "enumInstLimit"
-  category   = "expert"
-  long       = "enum-inst-limit=N"
-  type       = "int64_t"
-  default    = "-1"
-  help       = "maximum number of rounds of enumerative instantiation to apply (-1 means no limit)"
-  
-[[option]]
   name       = "enumInstInterleave"
   category   = "regular"
   long       = "enum-inst-interleave"
   type       = "bool"
   default    = "false"
   help       = "interleave enumerative instantiation with other techniques"
-
-[[option]]
-  name       = "enumInstStratify"
-  category   = "expert"
-  long       = "enum-inst-stratify"
-  type       = "bool"
-  default    = "false"
-  help       = "stratify effort levels in enumerative instantiation, which favors speed over fairness"
 
 [[option]]
   name       = "enumInstSum"
@@ -644,51 +460,12 @@ name   = "Quantifiers"
   help       = "enumerating tuples of quantifiers by increasing the sum of indices, rather than the maximum"
 
 [[option]]
-  name       = "literalMatchMode"
-  category   = "expert"
-  long       = "literal-matching=MODE"
-  type       = "LiteralMatchMode"
-  default    = "USE"
-  help       = "choose literal matching mode"
-  help_mode  = "Literal match modes."
-[[option.mode.NONE]]
-  name = "none"
-  help = "Do not use literal matching."
-[[option.mode.USE]]
-  name = "use"
-  help = "Consider phase requirements of triggers conservatively. For example, the trigger P( x ) in forall( x ). ( P( x ) V ~Q( x ) ) will not be matched with terms in the equivalence class of true, and likewise Q( x ) will not be matched terms in the equivalence class of false. Extends to equality."
-[[option.mode.AGG_PREDICATE]]
-  name = "agg-predicate"
-  help = "Consider phase requirements aggressively for predicates. In the above example, only match P( x ) with terms that are in the equivalence class of false."
-[[option.mode.AGG]]
-  name = "agg"
-  help = "Consider the phase requirements aggressively for all triggers."
-
-[[option]]
   name       = "poolInst"
   category   = "expert"
   long       = "pool-inst"
   type       = "bool"
   default    = "true"
   help       = "pool-based instantiation: instantiate with ground terms occurring in user-specified pools"
-
-[[option]]
-  name       = "userPoolQuant"
-  category   = "expert"
-  long       = "user-pool=MODE"
-  type       = "UserPoolMode"
-  default    = "TRUST"
-  help       = "policy for handling user-provided pools for quantifier instantiation"
-  help_mode  = "These modes determine how user provided pools are used in combination with other instantiation techniques."
-[[option.mode.USE]]
-  name = "use"
-  help = "Use both user-provided pool and other instantiation strategies when pools are provided for a quantified formula."
-[[option.mode.TRUST]]
-  name = "trust"
-  help = "When provided, use only user-provided pool for a quantified formula."
-[[option.mode.IGNORE]]
-  name = "ignore"
-  help = "Ignore user-provided pool."
 
 [[option]]
   name       = "oracles"
@@ -707,14 +484,6 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "false"
   help       = "use finite model finding heuristic for quantifier instantiation"
-
-[[option]]
-  name       = "quantFunWellDefined"
-  category   = "expert"
-  long       = "quant-fun-wd"
-  type       = "bool"
-  default    = "false"
-  help       = "assume that function defined by quantifiers are well defined"
 
 [[option]]
   name       = "fmfFunWellDefined"
@@ -759,14 +528,6 @@ name   = "Quantifiers"
   help       = "only add one instantiation per quantifier per round for mbqi"
 
 [[option]]
-  name       = "mbqiInterleave"
-  category   = "expert"
-  long       = "mbqi-interleave"
-  type       = "bool"
-  default    = "false"
-  help       = "interleave model-based quantifier instantiation with other techniques"
-
-[[option]]
   name       = "fmfBound"
   category   = "regular"
   long       = "fmf-bound"
@@ -789,16 +550,6 @@ name   = "Quantifiers"
   type       = "int64_t"
   default    = "1000"
   help       = "the maximum cardinality of an interpreted type for which exhaustive enumeration in finite model finding is attempted"
-
-[[option]]
-  name       = "fmfBoundBlast"
-  category   = "expert"
-  long       = "fmf-bound-blast"
-  type       = "bool"
-  default    = "false"
-  help       = "send all instantiations for bounded ranges in a single round"
-
-### Conflict-based instantiation options
 
 [[option]]
   name       = "conflictBasedInst"
@@ -838,22 +589,6 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "false"
   help       = "add all available conflicting instances during conflict-based instantiation"
-
-[[option]]
-  name       = "cbqiVoExp"
-  category   = "expert"
-  long       = "cbqi-vo-exp"
-  type       = "bool"
-  default    = "false"
-  help       = "cbqi experimental variable ordering"
-
-[[option]]
-  name       = "cbqiSkipRd"
-  category   = "expert"
-  long       = "cbqi-skip-rd"
-  type       = "bool"
-  default    = "false"
-  help       = "optimization, skip instances based on possibly irrelevant portions of quantified formulas"
 
 [[option]]
   name       = "instNoEntail"
@@ -939,24 +674,6 @@ name   = "Quantifiers"
   type       = "int64_t"
   default    = "1"
   help       = "number of conjectures to generate per instantiation round"
-
-[[option]]
-  name       = "conjectureGenGtEnum"
-  category   = "expert"
-  long       = "conjecture-gen-gt-enum=N"
-  type       = "int64_t"
-  default    = "50"
-  help       = "number of ground terms to generate for model filtering"
-
-[[option]]
-  name       = "conjectureGenMaxDepth"
-  category   = "expert"
-  long       = "conjecture-gen-max-depth=N"
-  type       = "int64_t"
-  default    = "3"
-  help       = "maximum depth of terms to consider for conjectures"
-
-### Synthesis options
 
 [[option]]
   name       = "sygusInference"
@@ -1075,17 +792,6 @@ name   = "Quantifiers"
   help       = "abort if synthesis conjecture is not single invocation"
 
 [[option]]
-  name       = "sygusConstRepairAbort"
-  category   = "expert"
-  long       = "sygus-crepair-abort"
-  type       = "bool"
-  default    = "false"
-  help       = "abort if constant repair techniques are not applicable"
-
-# Modes for piecewise-independent unification for synthesis (see Barbosa et al
-# FMCAD 2019).
-#
-[[option]]
   name       = "sygusUnifPi"
   category   = "regular"
   long       = "sygus-unif-pi=MODE"
@@ -1105,38 +811,6 @@ name   = "Quantifiers"
 [[option.mode.CENUM_IGAIN]]
   name = "cond-enum-igain"
   help = "Same as cond-enum, but additionally uses an information gain heuristic when doing decision tree learning."
-
-[[option]]
-  name       = "sygusUnifShuffleCond"
-  category   = "expert"
-  long       = "sygus-unif-shuffle-cond"
-  type       = "bool"
-  default    = "false"
-  help       = "Shuffle condition pool when building solutions (may change solutions sizes)"
-
-[[option]]
-  name       = "sygusUnifCondIndNoRepeatSol"
-  category   = "expert"
-  long       = "sygus-unif-cond-independent-no-repeat-sol"
-  type       = "bool"
-  default    = "true"
-  help       = "Do not try repeated solutions when using independent synthesis of conditions in unification-based function synthesis"
-
-[[option]]
-  name       = "sygusBoolIteReturnConst"
-  category   = "expert"
-  long       = "sygus-bool-ite-return-const"
-  type       = "bool"
-  default    = "true"
-  help       = "Only use Boolean constants for return values in unification-based function synthesis"
-
-[[option]]
-  name       = "sygusQePreproc"
-  category   = "expert"
-  long       = "sygus-qe-preproc"
-  type       = "bool"
-  default    = "false"
-  help       = "use quantifier elimination as a preprocessing step for sygus"
 
 [[option]]
   name       = "sygusRepairConst"
@@ -1221,14 +895,6 @@ name   = "Quantifiers"
   help       = "statically add constants appearing in conjecture to grammars"
 
 [[option]]
-  name       = "sygusGrammarNorm"
-  category   = "expert"
-  long       = "sygus-grammar-norm"
-  type       = "bool"
-  default    = "false"
-  help       = "statically normalize sygus grammars based on flattening (linearization)"
-
-[[option]]
   name       = "sygusGrammarConsMode"
   category   = "regular"
   long       = "sygus-grammar-cons=MODE"
@@ -1276,44 +942,12 @@ name   = "Quantifiers"
   help = "Synthesize invariant based on strengthening of postcondition."
 
 [[option]]
-  name       = "sygusInvTemplWhenSyntax"
-  category   = "expert"
-  long       = "sygus-inv-templ-when-sg"
-  type       = "bool"
-  default    = "false"
-  help       = "use invariant templates (with solution reconstruction) for syntax guided problems"
-
-[[option]]
-  name       = "sygusInvAutoUnfold"
-  category   = "expert"
-  long       = "sygus-auto-unfold"
-  type       = "bool"
-  default    = "true"
-  help       = "enable approach which automatically unfolds transition systems for directly solving invariant synthesis problems"
-
-[[option]]
   name       = "sygusUnifPbe"
   category   = "regular"
   long       = "sygus-pbe"
   type       = "bool"
   default    = "true"
   help       = "enable approach which unifies conditional solutions, specialized for programming-by-examples (pbe) conjectures"
-
-[[option]]
-  name       = "sygusPbeMultiFair"
-  category   = "expert"
-  long       = "sygus-pbe-multi-fair"
-  type       = "bool"
-  default    = "false"
-  help       = "when using multiple enumerators, ensure that we only register value of minimial term size"
-
-[[option]]
-  name       = "sygusPbeMultiFairDiff"
-  category   = "expert"
-  long       = "sygus-pbe-multi-fair-diff=N"
-  type       = "int64_t"
-  default    = "0"
-  help       = "when using multiple enumerators, ensure that we only register values of minimial term size plus this value (default 0)"
 
 [[option]]
   name       = "sygusEvalUnfoldMode"
@@ -1363,14 +997,6 @@ name   = "Quantifiers"
   help = "Trust that when a solution for a conjecture is always true under sampling, then it is indeed a solution. Note this option may print out spurious solutions for synthesis conjectures."
 
 [[option]]
-  name       = "sygusArgRelevant"
-  category   = "expert"
-  long       = "sygus-arg-relevant"
-  type       = "bool"
-  default    = "false"
-  help       = "static inference techniques for computing whether arguments of functions-to-synthesize are relevant"
-
-[[option]]
   name       = "sygusRecFun"
   category   = "expert"
   long       = "sygus-rec-fun"
@@ -1385,14 +1011,6 @@ name   = "Quantifiers"
   type       = "uint64_t"
   default    = "1000"
   help       = "use a hard limit for how many times in a given evaluator call a recursive function can be evaluated (so infinite loops can be avoided)"
-
-[[option]]
-  name       = "sygusRecFunInfer"
-  category   = "expert"
-  long       = "sygus-rec-fun-infer"
-  type       = "bool"
-  default    = "true"
-  help       = "automatically infer recursive definitions for sygus"
 
 [[option]]
   name       = "sygusVerifyInstMaxRounds"
@@ -1421,68 +1039,12 @@ name   = "Quantifiers"
 # Internal uses of sygus
 
 [[option]]
-  name       = "sygusRewSynthFilterOrder"
-  category   = "expert"
-  long       = "sygus-rr-synth-filter-order"
-  type       = "bool"
-  default    = "true"
-  help       = "filter candidate rewrites based on variable ordering"
-
-[[option]]
-  name       = "sygusRewSynthFilterMatch"
-  category   = "expert"
-  long       = "sygus-rr-synth-filter-match"
-  type       = "bool"
-  default    = "true"
-  help       = "filter candidate rewrites based on matching"
-
-[[option]]
-  name       = "sygusRewSynthFilterCong"
-  category   = "expert"
-  long       = "sygus-rr-synth-filter-cong"
-  type       = "bool"
-  default    = "true"
-  help       = "filter candidate rewrites based on congruence"
-
-[[option]]
-  name       = "sygusRewSynthFilterNonLinear"
-  category   = "expert"
-  long       = "sygus-rr-synth-filter-nl"
-  type       = "bool"
-  default    = "false"
-  help       = "filter non-linear candidate rewrites"
-
-[[option]]
   name       = "sygusSamples"
   category   = "expert"
   long       = "sygus-samples=N"
   type       = "int64_t"
   default    = "1000"
   help       = "number of points to consider when doing sygus rewriter sample testing"
-
-[[option]]
-  name       = "sygusSampleGrammar"
-  category   = "expert"
-  long       = "sygus-sample-grammar"
-  type       = "bool"
-  default    = "true"
-  help       = "when applicable, use grammar for choosing sample points"
-
-[[option]]
-  name       = "sygusRewSynthAccel"
-  category   = "expert"
-  long       = "sygus-rr-synth-accel"
-  type       = "bool"
-  default    = "false"
-  help       = "add dynamic symmetry breaking clauses based on candidate rewrites"
-
-[[option]]
-  name       = "sygusRewSynthCheck"
-  category   = "expert"
-  long       = "sygus-rr-synth-check"
-  type       = "bool"
-  default    = "true"
-  help       = "use satisfiability check to verify correctness of candidate rewrites"
 
 [[option]]
   name       = "sygusRewSynthInputNVars"
@@ -1501,66 +1063,6 @@ name   = "Quantifiers"
   help       = "timeout (in milliseconds) for satisfiability checks in expression miners"
 
 [[option]]
-  name       = "sygusRewSynthRec"
-  category   = "expert"
-  long       = "sygus-rr-synth-rec"
-  type       = "bool"
-  default    = "false"
-  help       = "synthesize rewrite rules over all sygus grammar types recursively"
-
-[[option]]
-  name       = "sygusQueryGen"
-  category   = "expert"
-  long       = "sygus-query-gen=MODE"
-  type       = "SygusQueryGenMode"
-  default    = "BASIC"
-  help       = "mode for generating interesting satisfiability queries using SyGuS, for internal fuzzing"
-  help_mode  = "Modes for generating interesting satisfiability queries using SyGuS."
-[[option.mode.BASIC]]
-  name = "basic"
-  help = "Generate all queries using SyGuS enumeration of the given grammar"
-[[option.mode.SAMPLE_SAT]]
-  name = "sample-sat"
-  help = "Generate interesting SAT queries based on sampling, for e.g. soundness testing."
-[[option.mode.UNSAT]]
-  name = "unsat"
-  help = "Generate interesting UNSAT queries, for e.g. proof testing."
-
-[[option]]
-  name       = "sygusQueryFilterSolved"
-  category   = "expert"
-  long       = "sygus-query-gen-filter-solved"
-  type       = "bool"
-  default    = "false"
-  help       = "do not print queries that are solved"
-
-[[option]]
-  name       = "sygusQueryGenThresh"
-  category   = "expert"
-  long       = "sygus-query-gen-thresh=N"
-  type       = "uint64_t"
-  default    = "5"
-  help       = "number of points that we allow to be equal for enumerating satisfiable queries with sygus-query-gen"
-
-[[option]]
-  name       = "sygusQueryGenDumpFiles"
-  category   = "expert"
-  long       = "sygus-query-gen-dump-files=MODE"
-  type       = "SygusQueryDumpFilesMode"
-  default    = "NONE"
-  help       = "mode for dumping external files corresponding to interesting satisfiability queries with sygus-query-gen"
-  help_mode  = "Query file options."
-[[option.mode.NONE]]
-  name = "none"
-  help = "Do not dump query files when using --sygus-query-gen."
-[[option.mode.ALL]]
-  name = "all"
-  help = "Dump all query files."
-[[option.mode.UNSOLVED]]
-  name = "unsolved"
-  help = "Dump query files that the subsolver did not solve."
-
-[[option]]
   name       = "sygusFilterSolMode"
   category   = "expert"
   long       = "sygus-filter-sol=MODE"
@@ -1577,16 +1079,6 @@ name   = "Quantifiers"
 [[option.mode.WEAK]]
   name = "weak"
   help = "Filter solutions that are logically weaker than others."
-
-[[option]]
-  name       = "sygusFilterSolRevSubsume"
-  category   = "expert"
-  long       = "sygus-filter-sol-rev"
-  type       = "bool"
-  default    = "false"
-  help       = "compute backwards filtering to compute whether previous solutions are filtered based on later ones"
-
-# CEGQI applied to general quantified formulas
 
 [[option]]
   name       = "cegqi"
@@ -1656,36 +1148,12 @@ name   = "Quantifiers"
   help       = "use real infinity for vts in counterexample-based quantifier instantiation"
 
 [[option]]
-  name       = "cegqiMinBounds"
-  category   = "expert"
-  long       = "cegqi-min-bounds"
-  type       = "bool"
-  default    = "false"
-  help       = "use minimally constrained lower/upper bound for counterexample-based quantifier instantiation"
-
-[[option]]
-  name       = "cegqiRoundUpLowerLia"
-  category   = "expert"
-  long       = "cegqi-round-up-lia"
-  type       = "bool"
-  default    = "false"
-  help       = "round up integer lower bounds in substitutions for counterexample-based quantifier instantiation"
-
-[[option]]
   name       = "cegqiMidpoint"
   category   = "expert"
   long       = "cegqi-midpoint"
   type       = "bool"
   default    = "true"
   help       = "choose substitutions based on midpoints of lower and upper bounds for counterexample-based quantifier instantiation"
-
-[[option]]
-  name       = "cegqiNopt"
-  category   = "expert"
-  long       = "cegqi-nopt"
-  type       = "bool"
-  default    = "true"
-  help       = "non-optimal bounds for counterexample-based quantifier instantiation"
 
 [[option]]
   name       = "cegqiBvIneqMode"
@@ -1704,16 +1172,6 @@ name   = "Quantifiers"
 [[option.mode.KEEP]]
   name = "keep"
   help = "Solve for the inequality directly using side conditions for invertibility."
-
-[[option]]
-  name       = "cegqiBvRmExtract"
-  category   = "expert"
-  long       = "cegqi-bv-rm-extract"
-  type       = "bool"
-  default    = "true"
-  help       = "replaces extract terms with variables for counterexample-guided instantiation for bit-vectors"
-
-### Reduction options
 
 [[option]]
   name       = "quantAlphaEquiv"
@@ -1788,57 +1246,3 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "false"
   help       = "Enable SyGuS instantiation quantifiers module"
-
-[[option]]
-  name       = "sygusInstScope"
-  category   = "expert"
-  long       = "sygus-inst-scope=MODE"
-  type       = "SygusInstScope"
-  default    = "IN"
-  help       = "select scope of ground terms"
-  help_mode  = "scope for collecting ground terms for the grammar."
-[[option.mode.IN]]
-  name = "in"
-  help = "use ground terms inside given quantified formula only."
-[[option.mode.OUT]]
-  name = "out"
-  help = "use ground terms outside of quantified formulas only."
-[[option.mode.BOTH]]
-  name = "both"
-  help = "combines inside and outside."
-
-[[option]]
-  name       = "sygusInstTermSel"
-  category   = "expert"
-  long       = "sygus-inst-term-sel=MODE"
-  type       = "SygusInstTermSelMode"
-  default    = "MIN"
-  help       = "granularity for ground terms"
-  help_mode  = "Ground term selection modes."
-[[option.mode.MIN]]
-  name = "min"
-  help = "collect minimal ground terms only."
-[[option.mode.MAX]]
-  name = "max"
-  help = "collect maximal ground terms only."
-[[option.mode.BOTH]]
-  name = "both"
-  help = "combines minimal and maximal ."
-
-[[option]]
-  name       = "sygusInstMode"
-  category   = "expert"
-  long       = "sygus-inst-mode=MODE"
-  type       = "SygusInstMode"
-  default    = "PRIORITY_INST"
-  help       = "select instantiation lemma mode"
-  help_mode  = "SyGuS instantiation lemma modes."
-[[option.mode.PRIORITY_INST]]
-  name = "priority-inst"
-  help = "add instantiation lemmas first, add evaluation unfolding if instantiation fails."
-[[option.mode.PRIORITY_EVAL]]
-  name = "priority-eval"
-  help = "add evaluation unfolding lemma first, add instantiation lemma if unfolding lemmas already added."
-[[option.mode.INTERLEAVE]]
-  name = "interleave"
-  help = "add instantiation and evaluation unfolding lemmas in the same step."

@@ -28,14 +28,6 @@ name   = "SMT Layer"
   help = "Save up all ASSERTions; run nonclausal simplification and clausal (MiniSat) propagation for all of them only after reaching a querying command (CHECKSAT or QUERY or predicate SUBTYPE declaration)."
 
 [[option]]
-  name       = "simplificationBoolConstProp"
-  category   = "expert"
-  long       = "simplification-bcp"
-  type       = "bool"
-  default    = "false"
-  help       = "apply Boolean constant propagation as a substitution during simplification"
-
-[[option]]
   name       = "staticLearning"
   category   = "regular"
   long       = "static-learning"
@@ -234,24 +226,6 @@ name   = "SMT Layer"
   help       = "enable tracking of difficulty."
 
 [[option]]
-  name       = "difficultyMode"
-  category   = "expert"
-  long       = "difficulty-mode=MODE"
-  type       = "DifficultyMode"
-  default    = "LEMMA_LITERAL_ALL"
-  help       = "choose output mode for get-difficulty, see --difficulty-mode=help"
-  help_mode  = "difficulty output modes."
-[[option.mode.LEMMA_LITERAL]]
-  name = "lemma-literal"
-  help = "Difficulty of an assertion is how many lemmas (at full effort) use a literal that the assertion depends on to be satisfied."
-[[option.mode.LEMMA_LITERAL_ALL]]
-  name = "lemma-literal-all"
-  help = "Difficulty of an assertion is how many lemmas use a literal that the assertion depends on to be satisfied."
-[[option.mode.MODEL_CHECK]]
-  name = "model-check"
-  help = "Difficulty of an assertion is how many times it was not satisfied in a candidate model."
-
-[[option]]
   name       = "checkSynthSol"
   category   = "common"
   long       = "check-synth-sol"
@@ -285,14 +259,6 @@ name   = "SMT Layer"
   help       = "turn on ite simplification (Kim (and Somenzi) et al., SAT 2009)"
 
 [[option]]
-  name       = "doITESimpOnRepeat"
-  category   = "expert"
-  long       = "on-repeat-ite-simp"
-  type       = "bool"
-  default    = "false"
-  help       = "do the ite simplification pass again if repeating simplification"
-
-[[option]]
   name       = "extRewPrep"
   category   = "expert"
   long       = "ext-rew-prep=MODE"
@@ -317,14 +283,6 @@ name   = "SMT Layer"
   type       = "bool"
   default    = "false"
   help       = "enables simplifyWithCare in ite simplificiation"
-
-[[option]]
-  name       = "compressItes"
-  category   = "expert"
-  long       = "simp-ite-compress"
-  type       = "bool"
-  default    = "false"
-  help       = "enables compressing ites after ite simplification"
 
 [[option]]
   name       = "earlyIteRemoval"
@@ -357,14 +315,6 @@ name   = "SMT Layer"
   type       = "bool"
   default    = "false"
   help       = "calculate sort inference of input problem, convert the input based on monotonic sorts"
-
-[[option]]
-  name       = "abstractValues"
-  category   = "expert"
-  long       = "abstract-values"
-  type       = "bool"
-  default    = "false"
-  help       = "in models, output arrays (and in future, maybe others) using abstract values, as required by the SMT-LIB standard"
 
 [[option]]
   name       = "foreignTheoryRewrite"
@@ -478,16 +428,6 @@ name   = "SMT Layer"
 [[option.mode.ALL]]
   name = "all"
   help = "learn all literals"
-
-[[option]]
-  name       = "deepRestartFactor"
-  category   = "expert"
-  long       = "deep-restart-factor=F"
-  type       = "double"
-  default    = "3.0"
-  minimum    = "0.0"
-  maximum    = "1000.0"
-  help       = "sets the threshold for average assertions per literal before a deep restart"
 
 [[option]]
   name       = "toCoreTimeout"

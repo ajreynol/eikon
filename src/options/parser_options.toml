@@ -83,25 +83,9 @@ name   = "Parser"
 # for reading or writing and thus leak information from an existing file, or
 # overwrite an existing file with malicious content.
 [[option]]
-  name       = "filesystemAccess"
-  category   = "expert"
-  long       = "filesystem-access"
-  type       = "bool"
-  default    = "true"
-  help       = "limits the file system access if set to false"
-
-[[option]]
   name       = "forceLogicString"
   category   = "common"
   long       = "force-logic=LOGIC"
   type       = "std::string"
   default    = '""'
   help       = "set the logic, and override all further user attempts to change it"
-
-[[option]]
-  name       = "parseSkolemDefinitions"
-  category   = "expert"
-  long       = "parse-skolem-definitions"
-  type       = "bool"
-  default    = "false"
-  help       = "allows the parsing of skolems in the input file"

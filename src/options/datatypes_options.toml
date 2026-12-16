@@ -104,22 +104,6 @@ name   = "Datatypes Theory"
   help       = "sygus symmetry breaking lemmas based on pbe conjectures"
 
 [[option]]
-  name       = "sygusSymBreakLazy"
-  category   = "expert"
-  long       = "sygus-sym-break-lazy"
-  type       = "bool"
-  default    = "true"
-  help       = "lazily add symmetry breaking lemmas for terms"
-
-[[option]]
-  name       = "sygusSymBreakRlv"
-  category   = "expert"
-  long       = "sygus-sym-break-rlv"
-  type       = "bool"
-  default    = "true"
-  help       = "add relevancy conditions to symmetry breaking lemmas"
-
-[[option]]
   name       = "sygusFair"
   category   = "regular"
   long       = "sygus-fair=MODE"
@@ -142,14 +126,6 @@ name   = "Datatypes Theory"
 [[option.mode.NONE]]
   name = "none"
   help = "Do not enforce fairness."
-
-[[option]]
-  name       = "sygusFairMax"
-  category   = "expert"
-  long       = "sygus-fair-max"
-  type       = "bool"
-  default    = "true"
-  help       = "use max instead of sum for multi-function sygus conjectures"
 
 [[option]]
   name       = "sygusAbortSize"

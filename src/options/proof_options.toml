@@ -33,37 +33,12 @@ name   = "Proof"
   help       = "Print conclusion of proof steps when printing AST"
 
 [[option]]
-  name       = "proofAnnotateTheoryLemmas"
-  category   = "expert"
-  long       = "proof-annotate-theory-lemmas"
-  type       = "bool"
-  default    = "false"
-  help       = "Wrap asserted theory lemma proofs in ANNOTATE steps"
-
-[[option]]
-  name       = "proofDagGlobal"
-  category   = "expert"
-  long       = "proof-dag-global"
-  type       = "bool"
-  default    = "true"
-  help       = "Dagify terms in proofs using global definitions"
-
-[[option]]
   name       = "proofElimSubtypes"
   category   = "expert"
   long       = "proof-elim-subtypes"
   type       = "bool"
   default    = "true"
   help       = "Eliminate subtypes (mixed arithmetic) in proofs"
-
-[[option]]
-  name       = "proofPedantic"
-  category   = "expert"
-  long       = "proof-pedantic=N"
-  type       = "uint64_t"
-  default    = "0"
-  maximum    = "100"
-  help       = "assertion failure for any incorrect rule application or untrusted lemma having pedantic level <=N with proof"
 
 [[option]]
   name       = "proofCheck"
@@ -167,46 +142,6 @@ name   = "Proof"
   help       = "Prune unused input assumptions from final scope"
 
 [[option]]
-  name       = "proofAletheDefineSkolems"
-  category   = "expert"
-  long       = "proof-alethe-define-skolems"
-  type       = "bool"
-  default    = "false"
-  help       = "In Alethe proofs, use define-funs in proof preamble for Skolemization terms"
-
-[[option]]
-  name       = "proofAletheResPivots"
-  category   = "expert"
-  long       = "proof-alethe-res-pivots"
-  type       = "bool"
-  default    = "false"
-  help       = "Add pivots to Alethe resolution steps"
-
-[[option]]
-  name       = "proofAletheTesting"
-  category   = "expert"
-  long       = "proof-alethe-testing"
-  type       = "bool"
-  default    = "false"
-  help       = "If testing, do not support experimental features such as BV, Strings, Datatypes, and print holes coming from the CPC proof with an \"undefined\" rule to help identify it."
-
-[[option]]
-  name       = "printDotAsDAG"
-  category   = "expert"
-  long       = "proof-dot-dag"
-  type       = "bool"
-  default    = "false"
-  help       = "Indicates if the dot proof will be printed as a DAG or as a tree"
-
-[[option]]
-  name       = "printDotClusters"
-  category   = "expert"
-  long       = "print-dot-clusters"
-  type       = "bool"
-  default    = "false"
-  help       = "Whether the proof node clusters (e.g. SAT, CNF, INPUT) will be printed when using the dot format or not."
-
-[[option]]
   name       = "checkProofSteps"
   category   = "expert"
   long       = "check-proof-steps"
@@ -215,28 +150,12 @@ name   = "Proof"
   help       = "Check proof steps for satisfiability, for refutation soundness testing. Note this checks only steps for non-core proof rules"
 
 [[option]]
-  name       = "proofDefineFunQuant"
-  category   = "expert"
-  long       = "proof-define-fun-quant"
-  type       = "bool"
-  default    = "true"
-  help       = "In proofs for logics that are not higher-order, justify function definitions (define-fun) by the quantified formula forall x. (f x) = t, whose instances justify expanding applications of f"
-
-[[option]]
   name       = "proofPrintReference"
   category   = "common"
   long       = "proof-print-reference"
   type       = "bool"
   default    = "false"
   help       = "Print reference to original file instead of redeclaring"
-
-[[option]]
-  name       = "satProofMinDimacs"
-  category   = "expert"
-  long       = "sat-proof-min-dimacs"
-  type       = "bool"
-  default    = "true"
-  help       = "Minimize the DIMACs emitted when prop-proof-mode is set to sat-external-prove"
 
 [[option]]
   name       = "propProofMode"
@@ -252,14 +171,6 @@ name   = "Proof"
 [[option.mode.SAT_EXTERNAL_PROVE]]
   name = "sat-external-prove"
   help = "A proof containing a step that will be proven externally."
-
-[[option]]
-  name       = "proofAllowTrust"
-  category   = "expert"
-  long       = "proof-allow-trust"
-  type       = "bool"
-  default    = "true"
-  help       = "Whether to allow trust in the proof printer (when applicable)"
 
 [[option]]
   name       = "proofLog"

@@ -53,14 +53,6 @@ name   = "Theory Layer"
   help = "The default value is equal to a distinguished variable."
 
 [[option]]
-  name       = "relevanceFilter"
-  category   = "expert"
-  long       = "relevance-filter"
-  type       = "bool"
-  default    = "false"
-  help       = "enable analysis of relevance of asserted literals with respect to the input formula"
-
-[[option]]
   name       = "eeMode"
   category   = "regular"
   long       = "ee-mode=MODE"
@@ -74,36 +66,6 @@ name   = "Theory Layer"
 [[option.mode.CENTRAL]]
   name = "central"
   help = "All applicable theories use the central equality engine."
-
-[[option]]
-  name       = "tcMode"
-  category   = "expert"
-  long       = "tc-mode=MODE"
-  type       = "TcMode"
-  default    = "CARE_GRAPH"
-  help       = "mode for theory combination"
-  help_mode  = "Defines mode for theory combination."
-[[option.mode.CARE_GRAPH]]
-  name = "care-graph"
-  help = "Use care graphs for theory combination."
-
-[[option]]
-  name       = "conflictProcessMode"
-  category   = "expert"
-  long       = "conflict-process=MODE"
-  type       = "ConflictProcessMode"
-  default    = "NONE"
-  help       = "mode for processing theory conflicts"
-  help_mode  = "Defines mode for processing theory conflicts."
-[[option.mode.NONE]]
-  name = "none"
-  help = "Do not post-process conflicts from theory solvers."
-[[option.mode.MINIMIZE]]
-  name = "min"
-  help = "Do simple minimization for conflicts from theory solvers."
-[[option.mode.MINIMIZE_EXT]]
-  name = "min-ext"
-  help = "Do minimization for conflicts from theory solvers, relying on the extended rewriter."
 
 [[option]]
   name       = "lemmaInprocess"
@@ -122,26 +84,3 @@ name   = "Theory Layer"
 [[option.mode.NONE]]
   name = "none"
   help = "No inprocessing."
-
-[[option]]
-  name       = "lemmaInprocessSubsMode"
-  category   = "expert"
-  long       = "lemma-inprocess-subs=MODE"
-  type       = "LemmaInprocessSubsMode"
-  default    = "SIMPLE"
-  help       = "Modes for substitutions for inprocessing lemmas."
-  help_mode  = "Modes for substitutions for inprocessing lemmas."
-[[option.mode.ALL]]
-  name = "all"
-  help = "All substitutions."
-[[option.mode.SIMPLE]]
-  name = "simple"
-  help = "Simple substitutions."
-
-[[option]]
-  name       = "lemmaInprocessInferEqLit"
-  category   = "expert"
-  long       = "lemma-inprocess-infer-eq-lit"
-  type       = "bool"
-  default    = "false"
-  help       = "Infer equivalent literals when using lemma inprocess"

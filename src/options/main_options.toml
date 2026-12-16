@@ -146,14 +146,6 @@ name   = "Driver"
   help       = "output instantiations of quantified formulas after every UNSAT/VALID response"
 
 [[option]]
-  name       = "dumpInstantiationsDebug"
-  category   = "expert"
-  long       = "dump-instantiations-debug"
-  type       = "bool"
-  default    = "false"
-  help       = "output instantiations of quantified formulas after every UNSAT/VALID response, with debug information"
-
-[[option]]
   name       = "dumpUnsatCores"
   category   = "regular"
   long       = "dump-unsat-cores"
@@ -178,36 +170,12 @@ name   = "Driver"
   help       = "dump the difficulty measure after every response to check-sat"
 
 [[option]]
-  name       = "forceNoLimitCpuWhileDump"
-  category   = "expert"
-  long       = "force-no-limit-cpu-while-dump"
-  type       = "bool"
-  default    = "false"
-  help       = "Force no CPU limit when dumping models and proofs"
-
-[[option]]
   name       = "usePortfolio"
   category   = "expert"
   long       = "use-portfolio"
   type       = "bool"
   default    = "false"
   help       = "Use internal portfolio mode based on the logic"
-
-[[option]]
-  name       = "portfolioDryRun"
-  category   = "expert"
-  long       = "portfolio-dry-run"
-  type       = "bool"
-  default    = "false"
-  help       = "Print the strategies that would be run with --use-portfolio, without executing them"
-
-[[option]]
-  name       = "portfolioJobs"
-  category   = "expert"
-  long       = "portfolio-jobs=n"
-  type       = "uint64_t"
-  default    = "1"
-  help       = "Number of parallel jobs the portfolio engine can run"
 
 [[option]]
   name       = "printSuccess"

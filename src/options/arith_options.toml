@@ -4,53 +4,6 @@ id     = "ARITH"
 name   = "Arithmetic Theory"
 
 [[option]]
-  name       = "arithUnateLemmaMode"
-  category   = "expert"
-  long       = "unate-lemmas=MODE"
-  type       = "ArithUnateLemmaMode"
-  default    = "ALL"
-  help       = "determines which lemmas to add before solving (default is 'all', see --unate-lemmas=help)"
-  help_mode  = "Unate lemmas are generated before SAT search begins using the relationship of constant terms and polynomials."
-[[option.mode.ALL]]
-  name = "all"
-  help = "A combination of inequalities and equalities."
-[[option.mode.EQUALITY]]
-  name = "eqs"
-  help = "Outputs lemmas of the general forms (= p c) implies (<= p d) for c < d, or (= p c) implies (not (= p d)) for c != d."
-[[option.mode.INEQUALITY]]
-  name = "ineqs"
-  help  = "Outputs lemmas of the general form (<= p c) implies (<= p d) for c < d."
-[[option.mode.NO]]
-  name = "none"
-  help  = "Do not add unate lemmas."
-
-[[option]]
-  name       = "arithPropagationMode"
-  category   = "expert"
-  long       = "arith-prop=MODE"
-  type       = "ArithPropagationMode"
-  default    = "BOTH_PROP"
-  help       = "turns on arithmetic propagation (default is 'old', see --arith-prop=help)"
-  help_mode  = "This decides on kind of propagation arithmetic attempts to do during the search."
-[[option.mode.NO_PROP]]
-  name = "none"
-[[option.mode.UNATE_PROP]]
-  name = "unate"
-  help = "Use constraints to do unate propagation."
-[[option.mode.BOUND_INFERENCE_PROP]]
-  name = "bi"
-  help  = "(Bounds Inference) infers bounds on basic variables using the upper and lower bounds of the non-basic variables in the tableau."
-[[option.mode.BOTH_PROP]]
-  name = "both"
-  help = "Use bounds inference and unate."
-
-
-
-# The maximum number of difference pivots to do per invocation of simplex.
-# If this is negative, the number of pivots done is the number of variables.
-# If this is not set by the user, different logics are free to chose different
-# defaults.
-[[option]]
   name       = "arithHeuristicPivots"
   category   = "expert"
   long       = "heuristic-pivots=N"
@@ -147,60 +100,12 @@ name   = "Arithmetic Theory"
   help       = "turns on the preprocessing step of attempting to infer bounds on miplib problems"
 
 [[option]]
-  name       = "arithMLTrickSubstitutions"
-  category   = "expert"
-  long       = "miplib-trick-subs=N"
-  type       = "uint64_t"
-  default    = "1"
-  help       = "do substitution for miplib 'tmp' vars if defined in <= N eliminated vars"
-
-[[option]]
-  name       = "doCutAllBounded"
-  category   = "expert"
-  long       = "cut-all-bounded"
-  type       = "bool"
-  default    = "false"
-  help       = "turns on the integer solving step of periodically cutting all integer variables that have both upper and lower bounds"
-
-[[option]]
   name       = "maxCutsInContext"
   category   = "expert"
   long       = "maxCutsInContext=N"
   type       = "uint64_t"
   default    = "65535"
   help       = "maximum cuts in a given context before signalling a restart"
-
-[[option]]
-  name       = "revertArithModels"
-  category   = "expert"
-  long       = "revert-arith-models-on-unsat"
-  type       = "bool"
-  default    = "false"
-  help       = "revert the arithmetic model to a known safe model on unsat if one is cached"
-
-[[option]]
-  name       = "havePenalties"
-  category   = "expert"
-  long       = "fc-penalties"
-  type       = "bool"
-  default    = "false"
-  help       = "turns on degenerate pivot penalties"
-
-[[option]]
-  name       = "useFC"
-  category   = "expert"
-  long       = "use-fcsimplex"
-  type       = "bool"
-  default    = "false"
-  help       = "use focusing and converging simplex (FMCAD 2013 submission)"
-
-[[option]]
-  name       = "useSOI"
-  category   = "expert"
-  long       = "use-soi"
-  type       = "bool"
-  default    = "false"
-  help       = "use sum of infeasibility simplex (FMCAD 2013 submission)"
 
 [[option]]
   name       = "restrictedPivots"
@@ -211,78 +116,12 @@ name   = "Arithmetic Theory"
   help       = "have a pivot cap for simplex at effort levels below fullEffort"
 
 [[option]]
-  name       = "collectPivots"
-  category   = "expert"
-  long       = "collect-pivot-stats"
-  type       = "bool"
-  default    = "false"
-  help       = "collect the pivot history"
-
-[[option]]
-  name       = "useApprox"
-  category   = "expert"
-  long       = "use-approx"
-  type       = "bool"
-  default    = "false"
-  help       = "attempt to use an approximate solver"
-
-[[option]]
-  name       = "maxApproxDepth"
-  category   = "expert"
-  long       = "approx-branch-depth=N"
-  type       = "int64_t"
-  default    = "200"
-  minimum    = "0"
-  maximum    = "2147483647"
-  help       = "maximum branch depth the approximate solver is allowed to take"
-
-[[option]]
-  name       = "exportDioDecompositions"
-  category   = "expert"
-  long       = "dio-decomps"
-  type       = "bool"
-  default    = "false"
-  help       = "let skolem variables for integer divisibility constraints leak from the dio solver"
-
-[[option]]
-  name       = "newProp"
-  category   = "expert"
-  long       = "new-prop"
-  type       = "bool"
-  default    = "true"
-  help       = "use the new row propagation system"
-
-[[option]]
   name       = "arithPropAsLemmaLength"
   category   = "expert"
   long       = "arith-prop-clauses=N"
   type       = "uint64_t"
   default    = "8"
   help       = "rows shorter than this are propagated as clauses"
-
-[[option]]
-  name       = "soiQuickExplain"
-  category   = "expert"
-  long       = "soi-qe"
-  type       = "bool"
-  default    = "false"
-  help       = "use quick explain to minimize the sum of infeasibility conflicts"
-
-[[option]]
-  name       = "trySolveIntStandardEffort"
-  category   = "expert"
-  long       = "se-solve-int"
-  type       = "bool"
-  default    = "false"
-  help       = "attempt to use the approximate solve integer method on standard effort"
-
-[[option]]
-  name       = "replayFailureLemma"
-  category   = "expert"
-  long       = "lemmas-on-replay-failure"
-  type       = "bool"
-  default    = "false"
-  help       = "attempt to use external lemmas if approximate solve integer failed"
 
 [[option]]
   name       = "dioSolverTurns"
@@ -299,40 +138,6 @@ name   = "Arithmetic Theory"
   type       = "int64_t"
   default    = "3"
   help       = "round robin turn"
-
-[[option]]
-  name       = "replayEarlyCloseDepths"
-  category   = "expert"
-  long       = "replay-early-close-depth=N"
-  type       = "int64_t"
-  default    = "1"
-  minimum    = "1"
-  maximum    = "2147483647"
-  help       = "multiples of the depths to try to close the approx log eagerly"
-
-[[option]]
-  name       = "replayNumericFailurePenalty"
-  category   = "expert"
-  long       = "replay-num-err-penalty=N"
-  type       = "int64_t"
-  default    = "4194304"
-  help       = "number of solve integer attempts to skips after a numeric failure"
-
-[[option]]
-  name       = "replayRejectCutSize"
-  category   = "expert"
-  long       = "replay-reject-cut=N"
-  type       = "uint64_t"
-  default    = "25500"
-  help       = "maximum complexity of any coefficient while replaying cuts"
-
-[[option]]
-  name       = "lemmaRejectCutSize"
-  category   = "expert"
-  long       = "replay-lemma-reject-cut=N"
-  type       = "uint64_t"
-  default    = "25500"
-  help       = "maximum complexity of any coefficient while outputting replaying cut lemmas"
 
 [[option]]
   name       = "ppAssertMaxSubSize"
@@ -377,14 +182,6 @@ name   = "Arithmetic Theory"
   help       = "use bound inference utility to prune when an assertion is entailed by another"
 
 [[option]]
-  name       = "nlExtResBound"
-  category   = "expert"
-  long       = "nl-ext-rbound"
-  type       = "bool"
-  default    = "false"
-  help       = "use resolution-style inference for inferring new bounds in non-linear incremental linearization solver"
-
-[[option]]
   name       = "nlExtFactor"
   category   = "regular"
   long       = "nl-ext-factor"
@@ -425,14 +222,6 @@ name   = "Arithmetic Theory"
   help       = "use non-terminating tangent plane strategy for transcendental functions for non-linear incremental linearization solver"
 
 [[option]]
-  name       = "nlExtEntailConflicts"
-  category   = "expert"
-  long       = "nl-ext-ent-conf"
-  type       = "bool"
-  default    = "false"
-  help       = "check for entailed conflicts in non-linear solver"
-
-[[option]]
   name       = "nlExtRewrites"
   category   = "regular"
   long       = "nl-ext-rewrite"
@@ -449,28 +238,12 @@ name   = "Arithmetic Theory"
   help       = "purify non-linear terms at preprocess"
 
 [[option]]
-  name       = "nlExtSplitZero"
-  category   = "expert"
-  long       = "nl-ext-split-zero"
-  type       = "bool"
-  default    = "false"
-  help       = "initial splits on zero for all variables"
-
-[[option]]
   name       = "nlExtInitialSignLemmas"
   category   = "expert"
   long       = "nl-ext-initial-sign-lemmas"
   type       = "bool"
   default    = "true"
   help       = "preemptively add monomial zero-sign lemmas (v = 0 => a = 0 for each factor v of monomial a) before model-based refinement"
-
-[[option]]
-  name       = "nlExtIncPrecision"
-  category   = "expert"
-  long       = "nl-ext-inc-prec"
-  type       = "bool"
-  default    = "true"
-  help       = "whether to increment the precision for irrational function constraints"
 
 [[option]]
   name       = "nlRlvMode"
@@ -499,14 +272,6 @@ name   = "Arithmetic Theory"
   help       = "whether to use simple rounding, similar to a unit-cube test, for integers"
 
 [[option]]
-  name       = "nlICP"
-  category   = "expert"
-  long       = "nl-icp"
-  type       = "bool"
-  default    = "false"
-  help       = "whether to use ICP-style propagations for non-linear arithmetic"
-
-[[option]]
   name       = "arithEqSolver"
   category   = "expert"
   long       = "arith-eq-solver"
@@ -521,35 +286,3 @@ name   = "Arithmetic Theory"
   type       = "bool"
   default    = "true"
   help       = "do arithmetic static learning for ite terms based on bounds when static learning is enabled"
-
-[[option]]
-  name       = "arithLiaStarModelValue"
-  category   = "expert"
-  long       = "arith-liastar-model-value"
-  type       = "bool"
-  default    = "true"
-  help       = "check whether the current model satisfies int.star-contains before solving"
-
-[[option]]
-  name       = "arithLiaStarSubSolver"
-  category   = "expert"
-  long       = "arith-liastar-subsolver"
-  type       = "bool"
-  default    = "true"
-  help       = "remove unsat conjunctions from DNF representation"
-
-[[option]]
-  name       = "arithLiaStarNormalizAsSubSolver"
-  category   = "expert"
-  long       = "arith-liastar-subsolver-normaliz-as-subsolver"
-  type       = "bool"
-  default    = "false"
-  help       = "whether to use Normaliz or cvc5 as a subsolver when arithLiaStarSubSolver is enabled"
-
-[[option]]
-  name       = "arithLiaStarAssumeNonnegative"
-  category   = "expert"
-  long       = "arith-liastar-assume-nonnegative"
-  type       = "bool"
-  default    = "false"
-  help       = "assume every star-contains summand vector is nonnegative"

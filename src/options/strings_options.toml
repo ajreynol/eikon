@@ -29,30 +29,6 @@ name   = "Strings Theory"
   help       = "perform string preprocessing lazily"
 
 [[option]]
-  name       = "stringLenNorm"
-  category   = "expert"
-  long       = "strings-len-norm"
-  type       = "bool"
-  default    = "true"
-  help       = "strings length normalization lemma"
-
-[[option]]
-  name       = "stringInferSym"
-  category   = "expert"
-  long       = "strings-infer-sym"
-  type       = "bool"
-  default    = "true"
-  help       = "generalized inferences in strings based on proxy symbols"
-
-[[option]]
-  name       = "stringEagerReg"
-  category   = "expert"
-  long       = "strings-eager-reg"
-  type       = "bool"
-  default    = "true"
-  help       = "do registration lemmas for terms during preregistration. If false, do registration lemmas for terms when they appear in asserted literals"
-
-[[option]]
   name       = "stringCheckEntailLen"
   category   = "regular"
   long       = "strings-check-entail-len"
@@ -85,22 +61,6 @@ name   = "Strings Theory"
   help = "Abort if looping word equations are encountered."
 
 [[option]]
-  name       = "stringInferAsLemmas"
-  category   = "expert"
-  long       = "strings-infer-as-lemmas"
-  type       = "bool"
-  default    = "false"
-  help       = "always send lemmas out instead of making internal inferences"
-
-[[option]]
-  name       = "stringRExplainLemmas"
-  category   = "expert"
-  long       = "strings-rexplain-lemmas"
-  type       = "bool"
-  default    = "true"
-  help       = "regression explanations for string lemmas"
-
-[[option]]
   name       = "stringModelBasedReduction"
   category   = "regular"
   long       = "strings-mbr"
@@ -126,35 +86,6 @@ name   = "Strings Theory"
 [[option.mode.AGG]]
   name = "agg"
   help = "Use aggressive regular expression elimination."
-
-[[option]]
-  name       = "stringFlatForms"
-  category   = "expert"
-  long       = "strings-ff"
-  type       = "bool"
-  default    = "true"
-  help       = "do flat form inferences"
-
-[[option]]
-  name       = "stringRegExpInterMode"
-  category   = "expert"
-  long       = "re-inter-mode=MODE"
-  type       = "RegExpInterMode"
-  default    = "NONE"
-  help       = "determines which regular expressions intersections to compute"
-  help_mode  = "Regular expression intersection modes."
-[[option.mode.ALL]]
-  name = "all"
-  help = "Compute intersections for all regular expressions."
-[[option.mode.CONSTANT]]
-  name = "constant"
-  help = "Compute intersections only between regular expressions that do not contain re.allchar or re.range."
-[[option.mode.ONE_CONSTANT]]
-  name = "one-constant"
-  help = "Compute intersections only between regular expressions such that at least one side does not contain re.allchar or re.range."
-[[option.mode.NONE]]
-  name = "none"
-  help = "Do not compute intersections for regular expressions."
 
 [[option]]
   name       = "stringEagerEval"
@@ -207,24 +138,6 @@ name   = "Strings Theory"
   help       = "use regular expression inclusion for finding conflicts and avoiding regular expression unfolding"
 
 [[option]]
-  name       = "seqArray"
-  category   = "expert"
-  long       = "seq-array=MODE"
-  type       = "SeqArrayMode"
-  default    = "NONE"
-  help       = "use array-inspired solver for sequence updates in eager or lazy mode"
-  help_mode  = "use array-inspired solver for sequence updates in eager or lazy mode"
-[[option.mode.LAZY]]
-  name = "lazy"
-  help = "use array-inspired solver for sequence updates in lazy mode"
-[[option.mode.EAGER]]
-  name = "eager"
-  help = "use array-inspired solver for sequence updates in eager mode"
-[[option.mode.NONE]]
-  name = "none"
-  help = "do not use array-inspired solver for sequence updates"
-
-[[option]]
   name       = "stringsModelMaxLength"
   category   = "expert"
   long       = "strings-model-max-len=N"
@@ -232,35 +145,3 @@ name   = "Strings Theory"
   default    = "65536"
   maximum    = "2147483647"
   help       = "The maximum size of string values in models"
-
-[[option]]
-  name       = "stringRegexpPosConcatEager"
-  category   = "expert"
-  long       = "strings-re-posc-eager"
-  type       = "bool"
-  default    = "false"
-  help       = "eager reduction of positive membership into concatenation"
-
-[[option]]
-  name       = "stringRegexpDeriveConflicts"
-  category   = "expert"
-  long       = "strings-re-derive-conf"
-  type       = "bool"
-  default    = "false"
-  help       = "use regular expression derive for conflict finding"
-
-[[option]]
-  name       = "stringRecArithApprox"
-  category   = "expert"
-  long       = "strings-rec-arith-approx"
-  type       = "bool"
-  default    = "false"
-  help       = "use possibly recursive reasoning when finding approximations for arithmetic string terms"
-
-[[option]]
-  name       = "regExpFirstClass"
-  category   = "expert"
-  long       = "re-first-class"
-  type       = "bool"
-  default    = "false"
-  help       = "allow regular expressions as first class terms"

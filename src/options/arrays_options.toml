@@ -26,27 +26,3 @@ name   = "Arrays Theory"
   type       = "bool"
   default    = "true"
   help       = "turn on eager index splitting for generated array lemmas"
-
-[[option]]
-  name       = "arraysEagerLemmas"
-  category   = "expert"
-  long       = "arrays-eager-lemmas"
-  type       = "bool"
-  default    = "false"
-  help       = "turn on eager lemma generation for arrays"
-
-[[option]]
-  name       = "arraysReduceSharing"
-  category   = "expert"
-  long       = "arrays-reduce-sharing"
-  type       = "bool"
-  default    = "false"
-  help       = "use model information to reduce size of care graph for arrays"
-
-[[option]]
-  name       = "arraysPropagate"
-  category   = "expert"
-  long       = "arrays-prop=N"
-  type       = "int64_t"
-  default    = "2"
-  help       = "propagation effort for arrays: 0 is none, 1 is some, 2 is full"

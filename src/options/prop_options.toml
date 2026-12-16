@@ -36,32 +36,6 @@ name   = "SAT Layer"
   help       = "sets the random seed for the sat solver"
 
 [[option]]
-  name       = "satVarDecay"
-  category   = "expert"
-  type       = "double"
-  default    = "0.95"
-  minimum    = "0.0"
-  maximum    = "1.0"
-  help       = "variable activity decay factor for Minisat"
-
-[[option]]
-  name       = "satClauseDecay"
-  category   = "expert"
-  type       = "double"
-  default    = "0.999"
-  minimum    = "0.0"
-  maximum    = "1.0"
-  help       = "clause activity decay factor for Minisat"
-
-[[option]]
-  name       = "satRestartFirst"
-  category   = "expert"
-  long       = "restart-int-base=N"
-  type       = "uint64_t"
-  default    = "25"
-  help       = "sets the base restart interval for the sat solver (N=25 by default)"
-
-[[option]]
   name       = "satRestartInc"
   category   = "expert"
   long       = "restart-int-inc=F"
@@ -87,14 +61,6 @@ name   = "SAT Layer"
 [[option.mode.NONE]]
   name = "none"
   help = "No simplifications."
-
-[[option]]
-  name       = "minisatDumpDimacs"
-  category   = "expert"
-  long       = "minisat-dump-dimacs"
-  type       = "bool"
-  default    = "false"
-  help       = "instead of solving minisat dumps the asserted clauses in Dimacs format"
 
 [[option]]
   name       = "preRegisterMode"
