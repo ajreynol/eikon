@@ -1061,6 +1061,63 @@ problems by examples reach this function by default (`--sygus-pbe` is on, and
 change
 ([src/theory/quantifiers/sygus/sygus_unif.rs](../src/theory/quantifiers/sygus/sygus_unif.rs)).
 
+## find-synth :rewrite_unsound skips the terms that rewriting makes redundant
+
+`find-synth :rewrite_unsound` enumerates the terms of a grammar and tests
+each against its rewritten form on sample points, to find unsound rewrites.
+For it, `SynthFinder` makes a callback, `SygusEnumeratorCallbackNoSym`,
+that keeps the enumerator from dropping a term whose rewritten form it has
+already seen: such a term is where an unsound rewrite would hide. But
+`SynthFinder::initialize` makes the enumerator with `d_ecb.get()` first
+([synth_finder.cpp:54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L54)),
+and only then calls `initializeInternal`, which makes the callback
+([synth_finder.cpp:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L57),
+[synth_finder.cpp:134-140](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L134-L140)).
+`FindSynthSolver::findSynth` makes a new `SynthFinder` for each call
+([find_synth_solver.cpp:37-41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/find_synth_solver.cpp#L37-L41)), so
+`d_ecb` is always null when the enumerator is made. The enumerator then
+makes its default callback, which drops every term whose extended rewrite
+it has seen
+([sygus_enumerator.cpp:56-62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L56-L62)),
+and `SygusEnumeratorCallbackNoSym` is never used.
+
+The safe build shows it. With
+
+```smt2
+(set-logic BV)
+(declare-const s (_ BitVec 4))
+(find-synth :rewrite_unsound ((Start (_ BitVec 4))) ((Start (_ BitVec 4) (s #x0 (bvlshr Start Start)))))
+```
+
+`cvc5 -v --tlimit=2000` prints no warning from the rewrite verifier (the
+evaluator does not evaluate `bvlshr`, so a term that rewrites differently
+is reported at verbosity 1 as evaluating to "different (non-constant)
+values"). `--sygus-rewriter=none`, which leaves the enumerator with no
+callback at all and so keeps the terms as the intended callback does, makes
+it print 650 such warnings, the first
+
+```
+Warning: (bvlshr s #b0000) and s evaluate to different (non-constant) values on point:
+  s -> #b0101
+```
+
+`(bvlshr s #b0000)` rewrites to `s`, which the enumerator has already
+produced, so by default the verifier never sees it.
+
+Why it is wrong: `:rewrite_unsound` exists to find unsound rewrites. It
+tests a term only when the term's rewritten form is new, which skips the
+terms that an unsound rewrite would map onto an earlier term.
+
+**Suggested change:** in `SynthFinder::initialize`, make `d_ecb` (the lines
+of `initializeInternal` that do, moved) before the enumerator, which must
+still come before `initializeInternal` as it computes the expanded
+definition forms that the sampler uses. eikon makes this change
+([src/theory/quantifiers/sygus/synth_finder.rs](../src/theory/quantifiers/sygus/synth_finder.rs)).
+On the input above it prints the warnings that cvc5 prints with
+`--sygus-rewriter=none`. No regression that safe mode admits reaches the
+verifier: those of regress1/rr-verify require unrestricted mode, and safe
+mode refuses regress3/regex-rrv.sy's expert `--sygus-samples`.
+
 ## `mkPurifySkolem` splits a symbolic expression
 
 `mkPurifySkolem(t)` makes its skolem with `mkSkolemFunction(SkolemId::PURIFY,
@@ -2947,8 +3004,24 @@ eikon leaves these out of its parser.
     default-grammar branch and `getOperatorsMap`, and keeps the option, as
     `get-option` reads it.
 
+  - The preprocessing pass `synth-rr`, `SynthRewRulesPass`: the registry
+    registers it
+    ([preprocessing_pass_registry.cpp:136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_registry.cpp#L136)),
+    nothing applies it, and its `applyInternal` does nothing
+    ([synth_rew_rules.cpp:44-48](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/synth_rew_rules.cpp#L44-L48)).
+    Only its static `getGrammarsFrom` is used, by `find-synth :rewrite_input`
+    ([solver_engine.cpp:1092-1093](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1092-L1093)).
+    Its class comment still describes the pass it was: it rewrites the input
+    into a sygus conjecture and names an option
+    `--sygus-rr-synth-input-bool`, which no longer exists
+    ([synth_rew_rules.h:23-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/synth_rew_rules.h#L23-L58)).
+    eikon registers the pass, as the registry is cvc5's, and keeps the
+    comment.
+
   **Suggested change:** delete them (for `--interpolants-mode`, as said
-  above). eikon leaves them out.
+  above; for `synth-rr`, move `getGrammarsFrom` and
+  `constructTopLevelGrammar` to free functions and fix the comment). eikon
+  leaves them out, except `synth-rr`.
 
 ## A misspelt argument name in an error message
 

@@ -7,8 +7,8 @@
 //!
 //! eikon: a pass is registered here once it is ported; until then,
 //! `ProcessAssertions::applyPass` on its name is `Unimplemented!`. Not yet
-//! ported: normalize, and synth-rr, whose
-//! `getGrammarsFrom` `find-synth` uses (ProcessAssertions never applies it).
+//! ported: normalize. synth-rr, whose `getGrammarsFrom` `find-synth` uses,
+//! is registered as in cvc5, which never applies it.
 //!
 //! Left out, as safe mode never applies them (docs/porting.md, "Safe mode
 //! decides the scope"; src/smt/process_assertions.rs lists the option that
@@ -31,6 +31,7 @@ use crate::preprocessing::passes::real_to_int::RealToInt;
 use crate::preprocessing::passes::rewrite::Rewrite;
 use crate::preprocessing::passes::static_learning::StaticLearning;
 use crate::preprocessing::passes::static_rewrite::StaticRewrite;
+use crate::preprocessing::passes::synth_rew_rules::SynthRewRulesPass;
 use crate::preprocessing::passes::theory_preprocess::TheoryPreprocess;
 use crate::preprocessing::passes::unconstrained_simplifier::UnconstrainedSimplifier;
 use crate::preprocessing::preprocessing_pass::PreprocessingPass;
@@ -109,6 +110,7 @@ impl PreprocessingPassRegistry {
         };
         reg.registerPassInfo("apply-substs", |c| Box::new(ApplySubsts::new(c)));
         reg.registerPassInfo("static-learning", |c| Box::new(StaticLearning::new(c)));
+        reg.registerPassInfo("synth-rr", |c| Box::new(SynthRewRulesPass::new(c)));
         reg.registerPassInfo("real-to-int", |c| Box::new(RealToInt::new(c)));
         reg.registerPassInfo("rewrite", |c| Box::new(Rewrite::new(c)));
         reg.registerPassInfo("bv-eager-atoms", |c| Box::new(BvEagerAtoms::new(c)));

@@ -46,7 +46,7 @@ use crate::smt::env_obj::EnvObj;
 use crate::smt::logic_exception::LogicException;
 use crate::theory::datatypes::theory_datatypes_utils as dt_utils;
 use crate::theory::quantifiers::sygus::enum_val_generator::EnumValGenerator;
-use crate::theory::quantifiers::sygus::sygus_enumerator_callback::SygusEnumeratorCallback;
+use crate::theory::quantifiers::sygus::sygus_enumerator_callback::SygusEnumeratorCallback_data;
 use crate::theory::quantifiers::sygus::sygus_stats::SygusStatistics;
 use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
 use crate::theory::quantifiers::sygus::type_node_id_trie::TypeNodeIdTrie;
@@ -258,12 +258,13 @@ impl EnumValGenerator for SygusEnumerator {
             && self.base.options().borrow().datatypes().sygusRewriter != SygusRewriterMode::NONE
         {
             let tds = self.d_tds.as_ref().map(Pointer::get);
-            let secd: Rc<dyn SygusTermEnumeratorCallback> = Rc::new(SygusEnumeratorCallback::new(
-                &self.base.env(),
-                tds.as_ref(),
-                self.d_stats.as_ref(),
-                None,
-            ));
+            let secd: Rc<dyn SygusTermEnumeratorCallback> =
+                Rc::new(SygusEnumeratorCallback_data::new(
+                    &self.base.env(),
+                    tds.as_ref(),
+                    self.d_stats.as_ref(),
+                    None,
+                ));
             *self.d_sec.borrow_mut() = Some(Rc::downgrade(&secd));
             *self.d_secd.borrow_mut() = Some(secd);
         }

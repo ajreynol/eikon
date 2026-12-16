@@ -8,6 +8,7 @@ pub mod difficulty_post_processor;
 pub mod env;
 pub mod env_obj;
 pub mod expand_definitions;
+pub mod find_synth_solver;
 pub mod illegal_checker;
 pub mod interpolation_solver;
 pub mod listeners;

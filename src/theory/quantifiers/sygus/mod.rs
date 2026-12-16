@@ -38,6 +38,7 @@ pub mod sygus_unif_strat;
 pub mod sygus_utils;
 pub mod synth_conjecture;
 pub mod synth_engine;
+pub mod synth_finder;
 pub mod synth_verify;
 pub mod template_infer;
 pub mod term_database_sygus;

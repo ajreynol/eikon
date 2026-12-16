@@ -271,10 +271,13 @@ and the models and values they print. The `NodeManager` makes one node per
 operator kind first, so every later node id is smaller than cvc5's by the
 same number (126 at the pin), and the order of terms is unchanged; ids are
 printed only for unnamed variables (`var_<id>`), which have not been seen in
-a model or a value, and in the names of the non-terminals of default SyGuS
+a model or a value, in the names of the non-terminals of default SyGuS
 grammars (`A_Int_<id>`), which `-o sygus-grammar` prints:
 regress0/sygus/print-grammar.sy prints the same grammar with other numbers,
-and compare-regress expects it. cvc5 also turns some of these numbers into terms:
+and compare-regress expects it, and in the names of unnamed bound variables
+(`BOUND_VARIABLE_<id>`), as in the rewrites that `find-synth :rewrite_input`
+prints for Boolean subterms of the input (none of the find-synth
+regressions shows them). cvc5 also turns some of these numbers into terms:
 internal skolems carry their `InternalSkolemId`
 (`SkolemManager::mkInternalSkolemFunction`) and quantifier attributes theirs
 (`QuantAttributes::mkAttrInternal`), and proofs carry kinds, theories,
@@ -737,6 +740,14 @@ how the comparisons treat them:
   random index within the conditions ("`SygusUnif::constructBestConditional`
   checks its index one too high"). cvc5 reads past them only on a draw of
   1.0, about once in 2^54, so no comparison sees the difference.
+- `find-synth :rewrite_unsound` gives its enumerator the callback that
+  keeps terms whose rewritten form it has seen, which cvc5 makes too late
+  to use ("find-synth :rewrite_unsound skips the terms that rewriting makes
+  redundant"). The rewrite verifier then tests more terms: on a grammar
+  with `bvlshr`, which the evaluator does not evaluate, eikon prints at
+  `-v` the warnings that cvc5 prints only with `--sygus-rewriter=none`. An
+  unsound rewrite of cvc5's that only those terms show would also be found
+  by eikon alone. No regression that safe mode admits reaches the verifier.
 - With `--produce-difficulty` or `--dump-difficulty`, the difficulty
   manager walks each lemma as a DAG, counting the times cvc5's walk of it
   as a tree meets each literal, where cvc5's walk takes time and memory
@@ -2255,13 +2266,25 @@ expression miner and solution filter; and abduction and interpolation,
 `smt/abduction_solver`, `smt/interpolation_solver`, `sygus_abduct` and
 `sygus_interpol`), compare-regress, which now runs the `.sy` regressions
 too, gives on regress0/sygus 59 the same as cvc5's, 1 expected
-(print-grammar, above) and 1 unported (find-synth); on regress1/sygus 205
-the same, 9 refused and 6 unported (find-synth); on regress2/sygus all 27
+(print-grammar, above) and 1 unported (find-synth, since ported and the
+same: below); on regress1/sygus 205 the same, 9 refused and 6 unported
+(find-synth, likewise); on regress2/sygus all 27
 runs the same; and on the 39 regressions
 of regress0 to regress2 that ask for abducts or interpolants, 37 the same,
 2 refused and 1 expected (issue13082-interpol-ensure-literal, above). They
 run without proofs only: cvc5 refuses SyGuS with proofs ("sygus not
 supported with proofs or unsat cores"), and so does eikon.
+With find-synth (2026-12-16: `smt/find_synth_solver`,
+`theory/quantifiers/sygus/synth_finder`, `rewrite_verifier`,
+`query_generator` with its basic generator, and the grammars of
+`preprocessing/passes/synth_rew_rules`), the 20 regressions of regress0
+to regress3 that call find-synth give 19 runs the same as cvc5's (the 6 of
+regress1/rr-verify stop at the same error on an expert option) and 3
+refused by both; none differs. On hand-written inputs for each target, with and without
+`-o sygus-sol-gterm` and `--sygus-stream`, the output is cvc5's, up to the
+ids of bound variables (above) and, for `--sygus-stream` under a time
+limit, how far each gets; `:rewrite_unsound` differs as "What must match"
+says.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

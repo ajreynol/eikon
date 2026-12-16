@@ -29,7 +29,7 @@ use crate::theory::quantifiers::sygus::enum_stream_substitution::EnumStreamConcr
 use crate::theory::quantifiers::sygus::enum_val_generator::EnumValGenerator;
 use crate::theory::quantifiers::sygus::example_eval_cache::ExampleEvalCache;
 use crate::theory::quantifiers::sygus::sygus_enumerator::SygusEnumerator;
-use crate::theory::quantifiers::sygus::sygus_enumerator_callback::SygusEnumeratorCallback;
+use crate::theory::quantifiers::sygus::sygus_enumerator_callback::SygusEnumeratorCallback_data;
 use crate::theory::quantifiers::sygus::sygus_random_enumerator::SygusRandomEnumerator;
 use crate::theory::quantifiers::sygus::sygus_stats::SygusStatistics;
 use crate::theory::quantifiers::sygus::term_database_sygus::TermDbSygus;
@@ -154,7 +154,7 @@ impl EnumValueManager {
                     // create the enumerator callback
                     if rewriterMode != SygusRewriterMode::NONE {
                         let secd: Rc<dyn SygusTermEnumeratorCallback> =
-                            Rc::new(SygusEnumeratorCallback::new(
+                            Rc::new(SygusEnumeratorCallback_data::new(
                                 &self.base.env(),
                                 Some(&self.d_tds),
                                 Some(&self.d_stats),

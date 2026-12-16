@@ -49,10 +49,9 @@
 //! checked it as cvc5's does, to pathos's checker, whose `correct` alone
 //! lets `unsat` stand (docs/porting.md, "The rule for `unsat`").
 //!
-//! Not yet ported, and where eikon stops with `Unimplemented!` instead:
-//! printing a proof in the formats other than CPC (the printers of
-//! src/smt/proof_manager.rs); and the find-synth solver. `addPlugin` waits
-//! for the plugins of `Env`.
+//! Not yet ported: printing a proof in the formats other than CPC, where
+//! the printers of src/smt/proof_manager.rs stop with `Unimplemented!`.
+//! `addPlugin` waits for the plugins of `Env`.
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no
@@ -88,6 +87,7 @@ use crate::options::{
     self, Category, ModelCoresMode, ProofCheckMode, ProofFormatMode, ProofGranularityMode,
     SafeMode, SimplificationMode, UnsatCoresMode,
 };
+use crate::preprocessing::passes::synth_rew_rules::SynthRewRulesPass;
 use crate::proof::proof_node::Pf;
 use crate::proof::trust_id::TrustId;
 use crate::proof::unsat_core::UnsatCore;
@@ -96,6 +96,7 @@ use crate::smt::check_models::CheckModels;
 use crate::smt::context_manager::ContextManager;
 use crate::smt::env::Env;
 use crate::smt::expand_definitions::ExpandDefs;
+use crate::smt::find_synth_solver::FindSynthSolver;
 use crate::smt::interpolation_solver::InterpolationSolver;
 use crate::smt::listeners::ResourceOutListener;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
@@ -113,6 +114,7 @@ use crate::smt::solver_engine_stats::SolverEngineStatistics;
 use crate::smt::sygus_solver::SygusSolver;
 use crate::smt::timeout_core_manager::TimeoutCoreManager;
 use crate::smt::unsat_core_manager::UnsatCoreManager;
+use crate::theory::datatypes::sygus_datatype_utils as dt_sygus_utils;
 use crate::theory::logic_info::LogicInfo;
 use crate::theory::quantifiers::instantiation_list::{
     InstantiationList, InstantiationVec, SkolemList,
@@ -132,8 +134,8 @@ use crate::util::statistics_stats::CodeTimer;
 use crate::util::synth_result::SynthResult;
 use crate::util::utility::container_to_stream;
 use crate::{
-    AlwaysAssert, Assert, InternalError, InternalSkolemId, Kind, Language, NodeManager,
-    Unimplemented, Warning, stream, throw,
+    AlwaysAssert, Assert, InternalError, InternalSkolemId, Kind, Language, NodeManager, Warning,
+    stream, throw,
 };
 
 /// eikon: the moment the first SolverEngine was made, from which `get-info
@@ -171,6 +173,8 @@ pub struct SolverEngine {
     d_tcm: RefCell<Option<TimeoutCoreManager>>,
     /// The solver for sygus queries
     d_sygusSolver: SygusSolver,
+    /// The solver for find-synth queries, made by the first find-synth.
+    d_findSynthSolver: RefCell<Option<FindSynthSolver>>,
     /// The solver for abduction queries, made by finishInit when abducts are
     /// produced.
     d_abductSolver: RefCell<Option<AbductionSolver>>,
@@ -256,6 +260,7 @@ impl SolverEngine {
                 d_ucManager: RefCell::new(None),
                 d_tcm: RefCell::new(None),
                 d_sygusSolver,
+                d_findSynthSolver: RefCell::new(None),
                 d_abductSolver: RefCell::new(None),
                 d_interpolSolver: RefCell::new(None),
                 d_quantElimSolver,
@@ -1197,9 +1202,62 @@ impl SolverEngine {
     }
 
     /// Find synth for the given target and grammar.
-    pub fn findSynth(&self, _fst: FindSynthTarget, _gtn: &TypeNode) -> Node {
+    pub fn findSynth(&self, fst: FindSynthTarget, gtn: &TypeNode) -> Node {
         let _call = ResourceLimitedCall::new(self);
-        Unimplemented!("SolverEngine::findSynth: the find-synth solver is not yet ported")
+        // The grammar(s) we will use. This may be more than one if doing
+        // rewrite rule synthesis from input or if no grammar is specified,
+        // indicating we wish to use grammars for each function-to-synthesize.
+        let mut gtnu: Vec<TypeNode> = Vec::new();
+        if !gtn.isNull() {
+            // Must generalize the free symbols in the grammar to variables.
+            // Otherwise, certain algorithms (e.g. sampling) will fail to treat
+            // the free symbols of the grammar as inputs to the term to find.
+            let ggtn = dt_sygus_utils::generalizeSygusType(gtn);
+            gtnu.push(ggtn);
+        }
+        // if synthesizing rewrite rules from input, we infer the grammar here
+        if fst == FindSynthTarget::REWRITE_INPUT {
+            if !gtn.isNull() {
+                Warning!(
+                    "Ignoring grammar provided to find-synth :rewrite_input",
+                    endl
+                );
+            }
+            let nvars = self
+                .options()
+                .borrow()
+                .quantifiers()
+                .sygusRewSynthInputNVars;
+            let asserts = self.getAssertionsInternal();
+            gtnu = SynthRewRulesPass::getGrammarsFrom(&self.d_env, &asserts, nvars as u64);
+            if gtnu.is_empty() {
+                Warning!("Could not find grammar in find-synth :rewrite_input", endl);
+                return Node::null();
+            }
+        }
+        if gtnu.is_empty() {
+            // if no type provided, and the sygus solver exists,
+            let funs = self.d_sygusSolver.getSynthFunctions();
+            for f in &funs {
+                if !f.1.isNull() {
+                    gtnu.push(f.1.clone());
+                }
+            }
+        }
+        if gtnu.is_empty() {
+            throw!(RecoverableModalException::new(
+                "No grammar available in call to find-synth. Either provide one or ensure \
+                 synth-fun has been called."
+            ));
+        }
+        // initialize find synthesis solver if not done so already
+        let ret = self
+            .d_findSynthSolver
+            .borrow_mut()
+            .get_or_insert_with(|| FindSynthSolver::new(&self.d_env))
+            .findSynth(fst, &gtnu);
+        self.d_state.notifyFindSynth(!ret.isNull());
+        ret
     }
 
     /// Find synth for the given target and grammar.
@@ -1211,7 +1269,14 @@ impl SolverEngine {
                  find-synth(-next)."
             ));
         }
-        Unimplemented!("SolverEngine::findSynthNext: the find-synth solver is not yet ported")
+        let ret = self
+            .d_findSynthSolver
+            .borrow_mut()
+            .as_mut()
+            .expect("made by findSynth, as the mode is FIND_SYNTH")
+            .findSynthNext();
+        self.d_state.notifyFindSynth(!ret.isNull());
+        ret
     }
 
     // --------------------------------------------------------------------------
