@@ -63,6 +63,11 @@ EXPECTED = {
         "the hash order of NlModel::solveEqualitySimple decides whether the "
         "model check succeeds; eikon or cvc5 runs out of time, depending on "
         "proofs (porting.md, \"Hash tables iterate in their own order\")",
+    "regress1/quantifiers/dd_verisec-dt-sygus.smt2":
+        "the hash order in which CegInstantiator::registerCounterexampleLemma "
+        "registers the skolems of a counterexample lemma differs once SyGuS "
+        "instantiation makes other nodes; cvc5 runs out of time where eikon "
+        "answers unsat (porting.md, \"Hash tables iterate in their own order\")",
     "regress1/quantifiers/smtlibe99bbe.smt2":
         "--relevant-triggers takes effect in eikon, where cvc5 counts no "
         "symbols; eikon takes about a minute (cvc5-changes.md, "

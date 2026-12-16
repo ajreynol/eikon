@@ -819,8 +819,17 @@ one found that does is recorded here:
   the nested formulas. Like them, but not a hash table:
   `constructInstantiation` post-processes the solved variables in the order of their instantiators'
   addresses (an `std::map<Instantiator*, Node>`). The order of the
-  variables can change the instances found, and so the search. Found by
-  reading, not yet shown on an input.
+  variables can change the instances found, and so the search. Shown on
+  regress1/quantifiers/dd_verisec-dt-sygus.smt2, in nonlinear integer
+  arithmetic, where SyGuS instantiation runs beside it: the counterexample
+  lemma has three purification skolems (of `div` terms), which cvc5
+  registers in the order of their ids and eikon in another, so the first
+  instance differs (the model values it reads are the same up to there);
+  cvc5 runs out of time and eikon answers `unsat`, which pathos accepts.
+  Registering them in cvc5's order (tried, not kept) makes eikon run out of
+  time too. With `--no-sygus-inst`, which makes fewer nodes, the orders
+  agree and so do the 36 lemmas of both. compare-regress lists the
+  regression as expected.
 - `NlModel::solveEqualitySimple`, checking a model of nonlinear
   arithmetic, fixes the first unconstrained factor of a product in the
   order of a hash set and solves the equality for the others, so it can
@@ -2122,8 +2131,10 @@ quantified nonlinear integer arithmetic, all 38 quantified `NIA`, `NIRA`
 and `UFNIA` regressions of regress0 and regress1 run, with proofs checked:
 37 give cvc5's answers, and on regress1/quantifiers/dd_verisec-dt-sygus
 eikon answers `unsat` (pathos accepts the proof) where cvc5 runs out of
-time. The three regressions written for `--sygus-inst` set no logic, so
-they stop at strings.
+time, which the hash order of counterexample-guided instantiation
+explains (above, "Hash tables iterate in their own order"). The three
+regressions written for `--sygus-inst` set no logic, so they stop at
+strings.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
