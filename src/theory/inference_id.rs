@@ -15,7 +15,9 @@
 //! operators that safe mode excludes (`SETS_RELS_*`, `SETS_CARD_*`,
 //! `SETS_FILTER_*`, `SETS_MAP_*`, `SETS_FOLD`, `SETS_COMPREHENSION`,
 //! `SETS_UP_UNIV`); of oracles
-//! (`QUANTIFIERS_ORACLE_*`); and `UF_ARITH_BV_CONV_VALUE_REFINE`, which only
+//! (`QUANTIFIERS_ORACLE_*`); `QUANTIFIERS_MBQI_ENUM_CHOICE`, which only the
+//! choice grammar of `--mbqi-enum` makes (`--mbqi-enum-choice-grammar`,
+//! expert); and `UF_ARITH_BV_CONV_VALUE_REFINE`, which only
 //! `--model-based-arith-bv-conv` (expert, off) makes. The rest stay until the files that make them are
 //! ported, which will show whether safe mode reaches them.
 
@@ -291,9 +293,6 @@ pub enum InferenceId {
     QUANTIFIERS_CEGQI_VTS_UB_DELTA,
     // infinity > c
     QUANTIFIERS_CEGQI_VTS_LB_INF,
-    //-------------------- mbqi
-    // a choice axiom when enuemrating a choice in mbqi-enum
-    QUANTIFIERS_MBQI_ENUM_CHOICE,
     //-------------------- syntax-guided instantiation
     // a counterexample lemma
     QUANTIFIERS_SYQI_CEX,
@@ -874,7 +873,6 @@ impl InferenceId {
         Self::QUANTIFIERS_CEGQI_VTS_LB_DELTA,
         Self::QUANTIFIERS_CEGQI_VTS_UB_DELTA,
         Self::QUANTIFIERS_CEGQI_VTS_LB_INF,
-        Self::QUANTIFIERS_MBQI_ENUM_CHOICE,
         Self::QUANTIFIERS_SYQI_CEX,
         Self::QUANTIFIERS_SYQI_EVAL_UNFOLD,
         Self::QUANTIFIERS_SYGUS_ENUM_ACTIVE_GUARD_SPLIT,
@@ -1152,7 +1150,6 @@ impl InferenceId {
             Self::QUANTIFIERS_CEGQI_VTS_LB_DELTA => "QUANTIFIERS_CEGQI_VTS_LB_DELTA",
             Self::QUANTIFIERS_CEGQI_VTS_UB_DELTA => "QUANTIFIERS_CEGQI_VTS_UB_DELTA",
             Self::QUANTIFIERS_CEGQI_VTS_LB_INF => "QUANTIFIERS_CEGQI_VTS_LB_INF",
-            Self::QUANTIFIERS_MBQI_ENUM_CHOICE => "QUANTIFIERS_MBQI_ENUM_CHOICE",
             Self::QUANTIFIERS_SYQI_CEX => "QUANTIFIERS_SYQI_CEX",
             Self::QUANTIFIERS_SYQI_EVAL_UNFOLD => "QUANTIFIERS_SYQI_EVAL_UNFOLD",
             Self::QUANTIFIERS_SYGUS_ENUM_ACTIVE_GUARD_SPLIT => {

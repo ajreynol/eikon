@@ -3,7 +3,9 @@
 //! Internal skolem function identifier, and the flags of skolem creation.
 //!
 //! eikon: not `HO_TYPE_MATCH_PRED`, since safe mode excludes higher-order
-//! logic; the identifiers after it are one less than in cvc5.
+//! logic, nor `MBQI_CHOICE_FUN`, which only the choice grammar of
+//! `--mbqi-enum` makes (`--mbqi-enum-choice-grammar`, expert); the identifiers
+//! after each are one less than in cvc5.
 
 use std::fmt;
 use std::ops::{BitAnd, BitOr};
@@ -30,8 +32,6 @@ pub enum InternalSkolemId {
     QUANTIFIERS_SYNTH_FUN_EMBED,
     /// Input variables for MBQI
     MBQI_INPUT,
-    /// Choice functions for mbqi-enum
-    MBQI_CHOICE_FUN,
     /// abstract value for a term t
     ABSTRACT_VALUE,
     /// Input variables for quantifier elimination of closed formulas
@@ -56,7 +56,6 @@ impl InternalSkolemId {
             InternalSkolemId::SYGUS_ANY_CONSTANT,
             InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED,
             InternalSkolemId::MBQI_INPUT,
-            InternalSkolemId::MBQI_CHOICE_FUN,
             InternalSkolemId::ABSTRACT_VALUE,
             InternalSkolemId::QE_CLOSED_INPUT,
             InternalSkolemId::QUANTIFIERS_ATTRIBUTE_INTERNAL,
@@ -75,7 +74,6 @@ impl InternalSkolemId {
             InternalSkolemId::SYGUS_ANY_CONSTANT => "SYGUS_ANY_CONSTANT",
             InternalSkolemId::QUANTIFIERS_SYNTH_FUN_EMBED => "QUANTIFIERS_SYNTH_FUN_EMBED",
             InternalSkolemId::MBQI_INPUT => "MBQI_INPUT",
-            InternalSkolemId::MBQI_CHOICE_FUN => "MBQI_CHOICE_FUN",
             InternalSkolemId::ABSTRACT_VALUE => "ABSTRACT_VALUE",
             InternalSkolemId::QE_CLOSED_INPUT => "QE_CLOSED_INPUT",
             InternalSkolemId::QUANTIFIERS_ATTRIBUTE_INTERNAL => "QUANTIFIERS_ATTRIBUTE_INTERNAL",
