@@ -780,6 +780,18 @@ how the comparisons treat them:
   `-v` the warnings that cvc5 prints only with `--sygus-rewriter=none`. An
   unsound rewrite of cvc5's that only those terms show would also be found
   by eikon alone. No regression that safe mode admits reaches the verifier.
+- The SyGuS sampler keeps its sample points distinct, where cvc5's check
+  for duplicates never finds one ("`SygusSampler::PtTrie::add` accepts
+  duplicate sample points"). A duplicate is drawn again, which can move
+  later random draws and so the rewrites that `find-synth :rewrite`
+  reports; no regression's output changes.
+- Grammar normalization compares a constructor that is not a plain lambda
+  by the extended rewrite of its generic term, where cvc5 compares the
+  term unrewritten ("Redundant grammar constructors are compared
+  unrewritten unless their operator is a plain lambda"). eikon drops more
+  redundant constructors, such as `(<= 0 I)` beside `(>= I 0)`, so
+  `-o sygus-grammar` prints smaller grammars and the enumeration order can
+  change. No regression's output changes.
 - With `--produce-difficulty` or `--dump-difficulty`, the difficulty
   manager walks each lemma as a DAG, counting the times cvc5's walk of it
   as a tree meets each literal, where cvc5's walk takes time and memory

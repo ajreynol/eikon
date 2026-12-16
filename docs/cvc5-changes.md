@@ -1139,13 +1139,19 @@ comment says ("returns true if pt is not a duplicate",
 [sygus_sampler.h:174-183](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.h#L174-L183)).
 
 **Suggested change:** have `add` mark the end of a point (a flag in the
-node, set at the end of the walk) and answer whether it was not yet set.
-This draws a new point for each duplicate, so later random draws, and the
-candidate rewrites that `find-synth :rewrite` reports, change.
+node, set at the end of the walk) and answer whether it was not yet set,
+and clear the trie in `initializeSamples` along with `d_samples`, as
+`initialize` and `initializeSygus` both call it. This draws a new point
+for each duplicate, which can move later random draws, and with them the
+candidate rewrites that `find-synth :rewrite` reports.
 
-What eikon does: as cvc5, for now, as the change moves the random sample
-points away from cvc5's and so every comparison of sampled output
+What eikon does: the suggested change
 ([src/theory/quantifiers/sygus_sampler.rs](../src/theory/quantifiers/sygus_sampler.rs)).
+No output on cvc5's regressions changes: eikon's output stays the same as
+cvc5's on regress0/1/2's sygus directories, the find-synth and
+abduction/interpolation regressions, and regress1/rr-verify. A
+`find-synth :rewrite` over two Boolean variables, `and`, `or` and `not`
+also prints the same with and without the change.
 
 ## Redundant grammar constructors are compared unrewritten unless their operator is a plain lambda
 
@@ -1188,12 +1194,16 @@ and the enumerator spends its effort on them. The answers stay right.
 
 **Suggested change:** in the `else` branch, push `extendedRewrite(g)`.
 This changes the grammars of such inputs, and with them the order of
-enumeration and the solutions that SyGuS finds.
+enumeration, and so possibly the solutions that SyGuS finds.
 
-What eikon does: as cvc5, for now, as the change makes eikon's SyGuS
-solutions differ from cvc5's on the regressions whose grammars have such
-constructors
+What eikon does: the suggested change
 ([src/theory/quantifiers/sygus/sygus_grammar_red.rs](../src/theory/quantifiers/sygus/sygus_grammar_red.rs)).
+On the input above, `-o sygus-grammar` prints the grammar of `B` as
+`((>= I I) (>= I 0) (not B))`, and the second grammar loses `(+ x 0)`. The
+solutions are cvc5's. No output on cvc5's regressions changes: eikon's
+output stays the same as cvc5's on regress0/1/2's sygus directories, the
+find-synth and abduction/interpolation regressions, and
+regress1/rr-verify.
 
 ## `mkPurifySkolem` splits a symbolic expression
 

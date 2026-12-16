@@ -162,13 +162,18 @@ pub struct SygusSampler {
 struct PtTrie {
     /// the children of this node
     d_children: BTreeMap<Node, PtTrie>,
+    /// eikon: whether a point added ends at this node (cvc5-changes.md,
+    /// "SygusSampler::PtTrie::add accepts duplicate sample points").
+    d_isPoint: bool,
 }
 
 impl PtTrie {
     /// add pt to this trie, returns true if pt is not a duplicate.
     ///
-    /// As in cvc5, no node is marked as the end of a point, so this returns
-    /// true for every point of the same length as those added before
+    /// eikon: cvc5 answers whether the node the point ends at has no
+    /// children, which is true for every point, as all of a sampler's points
+    /// have the same length, so it never finds a duplicate. eikon marks the
+    /// end of each point and answers whether it was not marked yet
     /// (cvc5-changes.md, "SygusSampler::PtTrie::add accepts duplicate sample
     /// points").
     fn add(&mut self, pt: &[Node]) -> bool {
@@ -176,7 +181,15 @@ impl PtTrie {
         for p in pt {
             curr = curr.d_children.entry(p.clone()).or_default();
         }
-        curr.d_children.is_empty()
+        !std::mem::replace(&mut curr.d_isPoint, true)
+    }
+
+    /// eikon: forget the points added, as `initializeSamples` forgets the
+    /// samples (cvc5-changes.md, "SygusSampler::PtTrie::add accepts
+    /// duplicate sample points").
+    fn clear(&mut self) {
+        self.d_children.clear();
+        self.d_isPoint = false;
     }
 }
 
@@ -355,6 +368,10 @@ impl SygusSampler {
     /// Adds nsamples sample points to d_samples.
     fn initializeSamples(&self, nsamples: u32) {
         self.d_samples.borrow_mut().clear();
+        // eikon: and the trie of their points, which cvc5 keeps
+        // (cvc5-changes.md, "SygusSampler::PtTrie::add accepts duplicate
+        // sample points").
+        self.d_samples_trie.borrow_mut().clear();
         let d_vars = self.d_vars.borrow().clone();
         let mut types: Vec<TypeNode> = Vec::new();
         for v in &d_vars {
