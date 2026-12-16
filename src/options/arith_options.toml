@@ -92,14 +92,6 @@ name   = "Arithmetic Theory"
   help       = "turns on the preprocessing rewrite turning equalities into a conjunction of inequalities"
 
 [[option]]
-  name       = "arithMLTrick"
-  category   = "expert"
-  long       = "miplib-trick"
-  type       = "bool"
-  default    = "false"
-  help       = "turns on the preprocessing step of attempting to infer bounds on miplib problems"
-
-[[option]]
   name       = "maxCutsInContext"
   category   = "expert"
   long       = "maxCutsInContext=N"
@@ -146,14 +138,6 @@ name   = "Arithmetic Theory"
   type       = "uint64_t"
   default    = "2"
   help       = "threshold for substituting an equality in ppAssert"
-
-[[option]]
-  name       = "pbRewrites"
-  category   = "expert"
-  long       = "pb-rewrites"
-  type       = "bool"
-  default    = "false"
-  help       = "apply pseudo boolean rewrites"
 
 [[option]]
   name       = "nlExt"
@@ -230,14 +214,6 @@ name   = "Arithmetic Theory"
   help       = "do context-dependent simplification based on rewrites in non-linear solver"
 
 [[option]]
-  name       = "nlExtPurify"
-  category   = "expert"
-  long       = "nl-ext-purify"
-  type       = "bool"
-  default    = "false"
-  help       = "purify non-linear terms at preprocess"
-
-[[option]]
   name       = "nlExtInitialSignLemmas"
   category   = "expert"
   long       = "nl-ext-initial-sign-lemmas"
@@ -245,24 +221,6 @@ name   = "Arithmetic Theory"
   default    = "true"
   help       = "preemptively add monomial zero-sign lemmas (v = 0 => a = 0 for each factor v of monomial a) before model-based refinement"
 
-[[option]]
-  name       = "nlRlvMode"
-  category   = "expert"
-  long       = "nl-rlv=MODE"
-  type       = "NlRlvMode"
-  default    = "NONE"
-  help       = "choose mode for using relevance of assertions in non-linear arithmetic"
-  help_mode  = "Modes for using relevance of assertions in non-linear arithmetic."
-[[option.mode.NONE]]
-  name = "none"
-  help = "Do not use relevance."
-[[option.mode.INTERLEAVE]]
-  name = "interleave"
-  help = "Alternate rounds using relevance."
-[[option.mode.ALWAYS]]
-  name = "always"
-  help = "Always use relevance."
-  
 [[option]]
   name       = "brabTest"
   category   = "regular"

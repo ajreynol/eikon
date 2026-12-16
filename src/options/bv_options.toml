@@ -35,30 +35,6 @@ name   = "Bitvector Theory"
   help = "Bitblast eagerly to bit-vector SAT solver."
 
 [[option]]
-  name       = "bitwiseEq"
-  category   = "expert"
-  long       = "bitwise-eq"
-  type       = "bool"
-  default    = "false"
-  help       = "lift equivalence with one-bit bit-vectors to be boolean operations"
-
-[[option]]
-  name       = "bvIntroducePow2"
-  category   = "expert"
-  long       = "bv-intro-pow2"
-  type       = "bool"
-  default    = "false"
-  help       = "introduce bitvector powers of two as a preprocessing pass"
-
-[[option]]
-  name       = "bvGaussElim"
-  category   = "expert"
-  long       = "bv-gauss-elim"
-  type       = "bool"
-  default    = "false"
-  help       = "simplify formula via Gaussian Elimination if applicable"
-
-[[option]]
   name       = "bvSolver"
   category   = "regular"
   long       = "bv-solver=MODE"
@@ -73,22 +49,6 @@ name   = "Bitvector Theory"
 [[option.mode.BITBLAST_INTERNAL]]
   name = "bitblast-internal"
   help = "Enables bitblasting to internal SAT solver with proof support."
-
-[[option]]
-  name       = "bvAssertInput"
-  category   = "expert"
-  long       = "bv-assert-input"
-  type       = "bool"
-  default    = "false"
-  help       = "assert input assertions on user-level 0 instead of assuming them in the bit-vector SAT solver"
-
-[[option]]
-  name       = "rwExtendEq"
-  category   = "expert"
-  long       = "bv-rw-extend-eq"
-  type       = "bool"
-  default    = "false"
-  help       = "enable additional rewrites over sign extend over equalities with constants (useful on BV/2017-Preiner-scholl-smt08)"
 
 [[option]]
   name       = "bvEagerEval"

@@ -4,54 +4,6 @@ id     = "DATATYPES"
 name   = "Datatypes Theory"
 
 [[option]]
-  name       = "dtPoliteOptimize"
-  category   = "expert"
-  long       = "dt-polite-optimize"
-  type       = "bool"
-  default    = "true"
-  help       = "turn on optimization for polite combination"
-
-[[option]]
-  name       = "dtBinarySplit"
-  category   = "expert"
-  long       = "dt-binary-split"
-  type       = "bool"
-  default    = "false"
-  help       = "do binary splits for datatype constructor types"
-
-[[option]]
-  name       = "dtCyclic"
-  category   = "expert"
-  long       = "dt-cyclic"
-  type       = "bool"
-  default    = "true"
-  help       = "do cyclicity check for datatypes"
-
-[[option]]
-  name       = "dtInferAsLemmas"
-  category   = "expert"
-  long       = "dt-infer-as-lemmas"
-  type       = "bool"
-  default    = "false"
-  help       = "always send lemmas out instead of making internal inferences"
-
-[[option]]
-  name       = "dtBlastSplits"
-  category   = "expert"
-  long       = "dt-blast-splits"
-  type       = "bool"
-  default    = "false"
-  help       = "when applicable, blast splitting lemmas for all variables at once"
-
-[[option]]
-  name       = "dtNestedRec"
-  category   = "expert"
-  long       = "dt-nested-rec"
-  type       = "bool"
-  default    = "false"
-  help       = "allow nested recursion in datatype definitions"
-
-[[option]]
   name       = "dtSharedSelectors"
   category   = "expert"
   long       = "dt-share-sel"

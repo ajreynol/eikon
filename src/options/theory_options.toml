@@ -66,21 +66,3 @@ name   = "Theory Layer"
 [[option.mode.CENTRAL]]
   name = "central"
   help = "All applicable theories use the central equality engine."
-
-[[option]]
-  name       = "lemmaInprocess"
-  category   = "expert"
-  long       = "lemma-inprocess=MODE"
-  type       = "LemmaInprocessMode"
-  default    = "NONE"
-  help       = "Modes for inprocessing lemmas."
-  help_mode  = "Modes for inprocessing lemmas."
-[[option.mode.FULL]]
-  name = "full"
-  help = "Full inprocessing."
-[[option.mode.LIGHT]]
-  name = "light"
-  help = "Light inprocessing."
-[[option.mode.NONE]]
-  name = "none"
-  help = "No inprocessing."

@@ -2,21 +2,3 @@
 
 id     = "PARALLEL"
 name   = "Parallel"
-
-[[option]]
-  name       = "computePartitions"
-  category   = "expert"
-  long       = "compute-partitions=N"
-  type       = "uint64_t"
-  default    = "0"
-  help       = "make n partitions. n <2 disables computing partitions entirely"
-
-[[option]]
-  name       = "partitionsOut"
-  alias      = ["partitions-out"]
-  category   = "expert"
-  long       = "write-partitions-to=output"
-  type       = "ManagedOut"
-  default    = "ManagedOut()"
-  includes   = ["<iostream>", "options/managed_streams.h"]
-  help       = "set the output channel for writing partitions"

@@ -130,14 +130,6 @@ name   = "Quantifiers"
 # For example, forall x. ( P( x ) => (exists y. f( y ) = x) ) will be rewritten to
 #   forall x. P( x ) => f( S( x ) ) = x
 [[option]]
-  name       = "preSkolemQuantNested"
-  category   = "expert"
-  long       = "pre-skolem-quant-nested"
-  type       = "bool"
-  default    = "true"
-  help       = "apply skolemization to nested quantified formulas"
-
-[[option]]
   name       = "elimTautQuant"
   category   = "regular"
   long       = "elim-taut-quant"
@@ -153,14 +145,6 @@ name   = "Quantifiers"
   default    = "false"
   no_support = ["proofs"]
   help       = "apply extended rewriting to bodies of quantified formulas"
-
-[[option]]
-  name       = "globalNegate"
-  category   = "expert"
-  long       = "global-negate"
-  type       = "bool"
-  default    = "false"
-  help       = "do global negation of input formula"
 
 [[option]]
   name       = "mbqi"
@@ -185,14 +169,6 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "false"
   help       = "use fast enumeration to augment instantiations from MBQI"
-
-[[option]]
-  name       = "mbqiEnumChoiceGrammar"
-  category   = "expert"
-  long       = "mbqi-enum-choice-grammar"
-  type       = "bool"
-  default    = "false"
-  help       = "use choice in fast enumeration to augment instantiations from MBQI"
 
 [[option]]
   name       = "eMatching"
@@ -412,14 +388,6 @@ name   = "Quantifiers"
   help       = "print instantiations for formulas that do not have given identifiers"
 
 [[option]]
-  name       = "instMaxLevel"
-  category   = "expert"
-  long       = "inst-max-level=N"
-  type       = "int64_t"
-  default    = "-1"
-  help       = "maximum inst level of terms used to instantiate quantified formulas with (-1 == no limit, default)"
-
-[[option]]
   name       = "instMaxRounds"
   category   = "regular"
   long       = "inst-max-rounds=N"
@@ -468,38 +436,12 @@ name   = "Quantifiers"
   help       = "pool-based instantiation: instantiate with ground terms occurring in user-specified pools"
 
 [[option]]
-  name       = "oracles"
-  category   = "expert"
-  long       = "oracles"
-  type       = "bool"
-  default    = "false"
-  help       = "Enable interface to external oracles"
-
-### Finite model finding options
-
-[[option]]
   name       = "finiteModelFind"
   category   = "regular"
   long       = "finite-model-find"
   type       = "bool"
   default    = "false"
   help       = "use finite model finding heuristic for quantifier instantiation"
-
-[[option]]
-  name       = "fmfFunWellDefined"
-  category   = "expert"
-  long       = "fmf-fun"
-  type       = "bool"
-  default    = "false"
-  help       = "find models for recursively defined functions, assumes functions are admissible"
-
-[[option]]
-  name       = "fmfFunWellDefinedRelevant"
-  category   = "expert"
-  long       = "fmf-fun-rlv"
-  type       = "bool"
-  default    = "false"
-  help       = "find models for recursively defined functions, assumes functions are admissible, allows empty type when function is irrelevant"
 
 [[option]]
   name       = "fmfMbqiMode"
@@ -536,14 +478,6 @@ name   = "Quantifiers"
   help       = "finite model finding on bounded quantification"
 
 [[option]]
-  name       = "fmfBoundLazy"
-  category   = "expert"
-  long       = "fmf-bound-lazy"
-  type       = "bool"
-  default    = "false"
-  help       = "enforce bounds for bounded quantification lazily via use of proxy variables"
-
-[[option]]
   name       = "fmfTypeCompletionThresh"
   category   = "regular"
   long       = "fmf-type-completion-thresh=N"
@@ -573,14 +507,6 @@ name   = "Quantifiers"
 [[option.mode.PROP_EQ]]
   name = "prop-eq"
   help = "Apply QCF algorithm to propagate equalities as well as conflicts."
-
-[[option]]
-  name       = "cbqiTConstraint"
-  category   = "expert"
-  long       = "cbqi-tconstraint"
-  type       = "bool"
-  default    = "false"
-  help       = "enable entailment checks for t-constraints in cbqi algorithm"
 
 [[option]]
   name       = "cbqiAllConflict"
@@ -635,65 +561,6 @@ name   = "Quantifiers"
 
 ### Induction options
 
-[[option]]
-  name       = "quantInduction"
-  category   = "expert"
-  long       = "quant-ind"
-  type       = "bool"
-  default    = "false"
-  help       = "use all available techniques for inductive reasoning"
-
-[[option]]
-  name       = "dtStcInduction"
-  category   = "expert"
-  long       = "dt-stc-ind"
-  type       = "bool"
-  default    = "false"
-  help       = "apply strengthening for existential quantification over datatypes based on structural induction"
-
-[[option]]
-  name       = "intWfInduction"
-  category   = "expert"
-  long       = "int-wf-ind"
-  type       = "bool"
-  default    = "false"
-  help       = "apply strengthening for integers based on well-founded induction"
-
-[[option]]
-  name       = "conjectureGen"
-  category   = "expert"
-  long       = "conjecture-gen"
-  type       = "bool"
-  default    = "false"
-  help       = "generate candidate conjectures for inductive proofs"
-
-[[option]]
-  name       = "conjectureGenPerRound"
-  category   = "expert"
-  long       = "conjecture-gen-per-round=N"
-  type       = "int64_t"
-  default    = "1"
-  help       = "number of conjectures to generate per instantiation round"
-
-[[option]]
-  name       = "sygusInference"
-  category   = "expert"
-  long       = "sygus-inference=MODE"
-  type       = "SygusInferenceMode"
-  default    = "OFF"
-  help       = "mode for preprocessing arbitrary inputs to sygus conjectures"
-  help_mode  = "Modes  for preprocessing arbitrary inputs to sygus conjectures."
-[[option.mode.OFF]]
-  name = "off"
-  help = "Do not use sygus inference techniques."
-[[option.mode.TRY]]
-  name = "try"
-  help = "Try to use sygus inference techniques but resort to ordinary SMT solving if it does not apply."
-[[option.mode.ON]]
-  name = "on"
-  help = "Try to sygus inference and abort if it does not apply."
-
-# this is set to true for sygus inputs
 [[option]]
   name       = "sygus"
   category   = "regular"
@@ -1029,16 +896,6 @@ name   = "Quantifiers"
   help       = "timeout (in milliseconds) for verifying satisfiability of synthesized terms (0 == no limit)"
 
 [[option]]
-  name       = "fullSygusVerify"
-  category   = "expert"
-  long       = "full-sygus-verify"
-  type       = "bool"
-  default    = "false"
-  help       = "resort to full effort techniques instead of answering unknown when checking sygus candidates"
-
-# Internal uses of sygus
-
-[[option]]
   name       = "sygusSamples"
   category   = "expert"
   long       = "sygus-samples=N"
@@ -1097,22 +954,6 @@ name   = "Quantifiers"
   help       = "turns on full effort counterexample-based quantifier instantiation, which may resort to model-value instantiation"
 
 [[option]]
-  name       = "cegqiAll"
-  category   = "expert"
-  long       = "cegqi-all"
-  type       = "bool"
-  default    = "false"
-  help       = "apply counterexample-based instantiation to all quantified formulas"
-
-[[option]]
-  name       = "cegqiMultiInst"
-  category   = "expert"
-  long       = "cegqi-multi-inst"
-  type       = "bool"
-  default    = "false"
-  help       = "when applicable, do multi instantiations per quantifier per round in counterexample-based quantifier instantiation"
-
-[[option]]
   name       = "cegqiInnermost"
   category   = "regular"
   long       = "cegqi-innermost"
@@ -1154,24 +995,6 @@ name   = "Quantifiers"
   type       = "bool"
   default    = "true"
   help       = "choose substitutions based on midpoints of lower and upper bounds for counterexample-based quantifier instantiation"
-
-[[option]]
-  name       = "cegqiBvIneqMode"
-  category   = "expert"
-  long       = "cegqi-bv-ineq=MODE"
-  type       = "CegqiBvIneqMode"
-  default    = "EQ_BOUNDARY"
-  help       = "choose mode for handling bit-vector inequalities with counterexample-guided instantiation"
-  help_mode  = "Modes for handling bit-vector inequalities in counterexample-guided instantiation."
-[[option.mode.EQ_SLACK]]
-  name = "eq-slack"
-  help = "Solve for the inequality using the slack value in the model, e.g., t > s becomes t = s + ( t-s )^M."
-[[option.mode.EQ_BOUNDARY]]
-  name = "eq-boundary"
-  help = "Solve for the boundary point of the inequality, e.g., t > s becomes t = s+1."
-[[option.mode.KEEP]]
-  name = "keep"
-  help = "Solve for the inequality directly using side conditions for invertibility."
 
 [[option]]
   name       = "quantAlphaEquiv"

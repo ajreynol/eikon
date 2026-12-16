@@ -251,46 +251,12 @@ name   = "SMT Layer"
   help       = "keep an assertions list. Note this option is always enabled."
 
 [[option]]
-  name       = "doITESimp"
-  category   = "expert"
-  long       = "ite-simp"
-  type       = "bool"
-  default    = "false"
-  help       = "turn on ite simplification (Kim (and Somenzi) et al., SAT 2009)"
-
-[[option]]
-  name       = "extRewPrep"
-  category   = "expert"
-  long       = "ext-rew-prep=MODE"
-  type       = "ExtRewPrepMode"
-  default    = "OFF"
-  help       = "mode for using extended rewriter as a preprocessing pass, see --ext-rew-prep=help"
-  help_mode  = "extended rewriter preprocessing pass modes."
-[[option.mode.OFF]]
-  name = "off"
-  help = "do not use extended rewriter as a preprocessing pass."
-[[option.mode.USE]]
-  name = "use"
-  help = "use extended rewriter as a preprocessing pass."
-[[option.mode.AGG]]
-  name = "agg"
-  help = "use aggressive extended rewriter as a preprocessing pass."
-
-[[option]]
   name       = "simplifyWithCareEnabled"
   category   = "expert"
   long       = "simp-with-care"
   type       = "bool"
   default    = "false"
   help       = "enables simplifyWithCare in ite simplificiation"
-
-[[option]]
-  name       = "earlyIteRemoval"
-  category   = "expert"
-  long       = "early-ite-removal"
-  type       = "bool"
-  default    = "false"
-  help       = "remove ITEs early in preprocessing"
 
 [[option]]
   name       = "unconstrainedSimp"
@@ -307,39 +273,6 @@ name   = "SMT Layer"
   type       = "bool"
   default    = "false"
   help       = "make multiple passes with nonclausal simplifier"
-
-[[option]]
-  name       = "sortInference"
-  category   = "expert"
-  long       = "sort-inference"
-  type       = "bool"
-  default    = "false"
-  help       = "calculate sort inference of input problem, convert the input based on monotonic sorts"
-
-[[option]]
-  name       = "foreignTheoryRewrite"
-  category   = "expert"
-  long       = "foreign-theory-rewrite"
-  type       = "bool"
-  default    = "false"
-  help       = "Cross-theory rewrites"
-
-[[option]]
-  name       = "distinctElimThreshold"
-  category   = "expert"
-  long       = "distinct-elim-threshold=N"
-  type       = "uint64_t"
-  default    = "0"
-  help       = "if this option is set, run a preprocessing pass that eagerly eliminates (blasts) distinct terms with at most N children into pairwise disequalities; 0 means no limit, i.e. all distinct terms are eliminated. Note the rewriter already eliminates distinct terms with at most 10 children, so values 1 to 10 have no effect; use 0 or a value greater than 10"
-
-[[option]]
-  name       = "solveIntAsBV"
-  category   = "expert"
-  long       = "solve-int-as-bv=N"
-  type       = "uint64_t"
-  default    = "0"
-  maximum    = "4294967295"
-  help       = "attempt to solve a pure integer satisfiable problem by bitblasting in sufficient bitwidth (experimental)"
 
 [[option]]
   name       = "solveRealAsInt"
@@ -404,30 +337,6 @@ name   = "SMT Layer"
   type       = "bool"
   default    = "false"
   help       = "checks whether produced solutions to get-abduct are correct"
-
-[[option]]
-  name       = "deepRestartMode"
-  category   = "expert"
-  long       = "deep-restart=MODE"
-  type       = "DeepRestartMode"
-  default    = "NONE"
-  help       = "mode for deep restarts"
-  help_mode  = "Mode for deep restarts"
-[[option.mode.NONE]]
-  name = "none"
-  help = "do not use deep restart"
-[[option.mode.INPUT]]
-  name = "input"
-  help = "learn literals that appear in the input"
-[[option.mode.INPUT_AND_SOLVABLE]]
-  name = "input-and-solvable"
-  help = "learn literals that appear in the input and those that can be solved for variables that appear in the input"
-[[option.mode.INPUT_AND_PROP]]
-  name = "input-and-prop"
-  help = "learn literals that appear in the input and those that can be solved for variables, or correspond to constant propagations for terms that appear in the input"
-[[option.mode.ALL]]
-  name = "all"
-  help = "learn all literals"
 
 [[option]]
   name       = "toCoreTimeout"

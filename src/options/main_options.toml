@@ -75,16 +75,6 @@ name   = "Driver"
   help       = "seed for random number generator"
 
 [[option]]
-  name       = "showTraceTags"
-  category   = "expert"
-  long       = "show-trace-tags"
-  type       = "bool"
-  default    = "false"
-  predicates = ["showTraceTags"]
-  alternate  = false
-  help       = "show all available tags for tracing"
-
-[[option]]
   name       = "earlyExit"
   category   = "common"
   long       = "early-exit"
@@ -107,14 +97,6 @@ name   = "Driver"
   type       = "std::string"
   default    = '""'
   help       = "filename of the input"
-
-[[option]]
-  name       = "segvSpin"
-  category   = "expert"
-  long       = "segv-spin"
-  type       = "bool"
-  default    = "false"
-  help       = "spin on segfault/other crash waiting for gdb"
 
 [[option]]
   name       = "dumpModels"

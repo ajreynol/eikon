@@ -2,11 +2,3 @@
 
 id     = "SETS"
 name   = "Sets Theory"
-
-[[option]]
-  name       = "setsProxyLemmas"
-  category   = "expert"
-  long       = "sets-proxy-lemmas"
-  type       = "bool"
-  default    = "false"
-  help       = "introduce proxy variables eagerly to shorten lemmas"

@@ -12,14 +12,6 @@ name   = "Arrays Theory"
   help       = "turn on optimization for linear array terms (see de Moura FMCAD 09 arrays paper)"
 
 [[option]]
-  name       = "arraysWeakEquivalence"
-  category   = "expert"
-  long       = "arrays-weak-equiv"
-  type       = "bool"
-  default    = "false"
-  help       = "use algorithm from Christ/Hoenicke (SMT 2014)"
-
-[[option]]
   name       = "arraysEagerIndexSplitting"
   category   = "regular"
   long       = "arrays-eager-index"
