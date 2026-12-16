@@ -413,6 +413,7 @@ impl CoreSolver {
     /// flat form interferences in the reverse direction of the flat forms
     /// (note: `d_flat_form` and `d_flat_form_index` must be in reverse order
     /// if `isRev` is true). For more details, see checkFlatForms below.
+    #[allow(clippy::needless_range_loop)]
     fn checkFlatForm(&self, eqc: &[Node], start: usize, isRev: bool) {
         let state = self.state();
         let im = self.im();
@@ -1139,6 +1140,7 @@ impl CoreSolver {
     ///
     /// stype is the string-like type of the equivalence class we are
     /// processing.
+    #[allow(clippy::map_entry, clippy::needless_range_loop)]
     fn processNEqc(
         &self,
         eqc: &Node,
@@ -1312,7 +1314,7 @@ impl CoreSolver {
     /// processing.
     ///
     /// @return true if the normal forms are equal
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
     fn processSimpleNEq(
         &self,
         nfi: &mut NormalForm,
@@ -1884,6 +1886,7 @@ impl CoreSolver {
     }
 
     //--------------------------for checkNormalFormsEq with loops
+    #[allow(clippy::needless_range_loop)]
     fn detectLoop(
         &self,
         nfi: &NormalForm,
@@ -2482,6 +2485,7 @@ impl CoreSolver {
     /// @param isRev This should be true if the normal forms are reversed,
     ///              false otherwise
     /// @return true if the disequality is satisfied, false otherwise
+    #[allow(clippy::needless_range_loop)]
     fn processSimpleDeq(
         &self,
         nfi: &mut Vec<Node>,
@@ -2665,8 +2669,8 @@ impl CoreSolver {
         //             ( seq.nth(A, d) != seq.nth(B, d) ^ 0 <= d < seq.len(A) ) )
         // Note that we take A != B verbatim, and do not explain it.
         self.im().sendInference_noExplain(
-            &[deq.clone()],
-            &[deq],
+            std::slice::from_ref(&deq),
+            std::slice::from_ref(&deq),
             &conc,
             InferenceId::STRINGS_DEQ_EXTENSIONALITY,
             Some(false),

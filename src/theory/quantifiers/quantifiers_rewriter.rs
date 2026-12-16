@@ -509,6 +509,7 @@ impl QuantifiersRewriter {
         Node::null()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn getVarElimLit(
         &self,
         body: &Node,

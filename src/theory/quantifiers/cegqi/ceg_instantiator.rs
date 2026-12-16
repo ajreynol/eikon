@@ -1017,10 +1017,7 @@ impl CegInstantiator {
                 }
             }
         }
-        if vinst.processAssertions(self, sf, pv, self.d_effort.get()) {
-            return true;
-        }
-        false
+        vinst.processAssertions(self, sf, pv, self.d_effort.get())
     }
 
     //------------------------------interface for instantiators
@@ -1748,10 +1745,10 @@ impl CegInstantiator {
     pub fn registerCounterexampleLemma(
         &self,
         lem: &Node,
-        ceVars: &mut Vec<Node>,
+        ceVars: &mut [Node],
         auxLems: &mut Vec<Node>,
     ) {
-        *self.d_input_vars.borrow_mut() = ceVars.clone();
+        *self.d_input_vars.borrow_mut() = ceVars.to_vec();
 
         // Assert( d_vars.empty() );
         self.d_vars.borrow_mut().clear();

@@ -223,13 +223,13 @@ impl QuantifiersEngine {
     }
     //---------------------- end utilities
 
-    /// !!!!!!!!!!!!!! temporary (project #15)
+    // !!!!!!!!!!!!!! temporary (project #15)
 
     /// get the sygus term database, if there is one
     pub fn getTermDatabaseSygus(&self) -> Option<Rc<TermDbSygus>> {
         self.treg().getTermDatabaseSygus()
     }
-    /// !!!!!!!!!!!!!!
+    // !!!!!!!!!!!!!!
 
     /// presolve
     pub fn presolve(&self) {

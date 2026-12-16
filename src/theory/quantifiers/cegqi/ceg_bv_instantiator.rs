@@ -161,6 +161,7 @@ impl Instantiator for BvInstantiator {
     /// - eq-slack: s = t + ( s^M - t^M )
     /// - eq-boundary: s = t + ( s^M > t^M ? 1 : -1 )
     /// - keep: (not) s <> t, i.e. unchanged.
+    ///
     /// Additionally for eq-boundary, inequalities s != t become s < t or t < s.
     /// This is the method project_* from Figure 3 of Niemetz et al, CAV 2018.
     fn hasProcessAssertion_lit(

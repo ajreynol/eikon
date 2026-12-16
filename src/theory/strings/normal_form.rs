@@ -50,6 +50,7 @@ pub struct NormalForm {
     /// - true maps to an (ideally maximal) index relative to the end of d_nf
     ///   such that L is required for explaining why d_base has a suffix that
     ///   includes the term at that index.
+    ///
     /// We call these the forward and backwards dependency indices.
     ///
     /// In the above example:

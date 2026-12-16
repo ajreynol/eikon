@@ -194,6 +194,7 @@ impl InferProofCons {
     /// @param pf The proof to add to.
     /// @return true if we successfully added a proof of conc to pf, whose
     /// free assumptions are a subset of exp.
+    #[allow(clippy::if_same_then_else)]
     pub fn convert(
         env: &Rc<Env>,
         infer: InferenceId,
@@ -1066,7 +1067,12 @@ impl InferProofCons {
                         for i in 0..concE.getNumChildren() {
                             if concE[i] == **conc {
                                 let ni = nm.mkConstInt(&Rational::from(i as i64));
-                                psb.addStep(ProofRule::AND_ELIM, &[concE.clone()], &[ni], conc);
+                                psb.addStep(
+                                    ProofRule::AND_ELIM,
+                                    std::slice::from_ref(&concE),
+                                    &[ni],
+                                    conc,
+                                );
                                 useBuffer = true;
                                 break;
                             }
@@ -1087,7 +1093,7 @@ impl InferProofCons {
                 let pconc = psb.tryStep(
                     ProofRule::STRING_EAGER_REDUCTION,
                     &[],
-                    &[ctn.clone()],
+                    std::slice::from_ref(&ctn),
                     &null,
                 );
                 let pelim =
@@ -1163,7 +1169,7 @@ impl InferProofCons {
                     let red = psb.tryStep(
                         ProofRule::STRING_EAGER_REDUCTION,
                         &[],
-                        &[ctn.clone()],
+                        std::slice::from_ref(ctn),
                         &null,
                     );
                     if red.isNull() {
@@ -1171,7 +1177,7 @@ impl InferProofCons {
                     }
                     let mut eq = psb.applyPredElim(
                         &red,
-                        &[ctn.clone()],
+                        std::slice::from_ref(ctn),
                         Some(MethodId::SB_LITERAL),
                         None,
                         None,
@@ -1360,7 +1366,12 @@ impl InferProofCons {
                 if CDProof::isSame(&sn, tgt) {
                     let snn = src[0][i].notNode();
                     let ni = nm.mkConstInt(&Rational::from(i as i64));
-                    psb.addStep(ProofRule::NOT_OR_ELIM, &[src.clone()], &[ni], &snn);
+                    psb.addStep(
+                        ProofRule::NOT_OR_ELIM,
+                        std::slice::from_ref(src),
+                        &[ni],
+                        &snn,
+                    );
                     // double negation elimination if necessary
                     if snn != sn {
                         psb.addStep(ProofRule::NOT_NOT_ELIM, &[snn], &[], &sn);
@@ -1376,7 +1387,7 @@ impl InferProofCons {
                     let ni = nm.mkConstInt(&Rational::from(i as i64));
                     psb.addStep(
                         ProofRule::AND_ELIM,
-                        &[src.clone()],
+                        std::slice::from_ref(src),
                         &[ni],
                         &Node::from(&src[i]),
                     );
@@ -1602,11 +1613,7 @@ impl InferProofCons {
                 let curr = if lens > lent { &currS } else { &currT };
                 let index = if lens > lent { si } else { ti };
                 let smallLen = if lens > lent { lent } else { lens };
-                let diffLen = if lens > lent {
-                    lens - lent
-                } else {
-                    lent - lens
-                };
+                let diffLen = lens.abs_diff(lent);
                 vec[index] = if isRev {
                     Word::suffix(curr, smallLen)
                 } else {

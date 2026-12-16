@@ -473,6 +473,7 @@ impl MatchGen {
         true
     }
 
+    #[allow(clippy::if_same_then_else)]
     pub fn reset(&mut self, tgt: bool) {
         let qi = self.qi();
         let parent = self.parent();
@@ -1281,6 +1282,7 @@ impl QuantInfo {
         }
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     fn flatten(&mut self, n: &Node, beneathQuant: bool) {
         if expr::hasBoundVar(&TNode::from(n)) && !self.d_var_num.contains_key(&TNode::from(n)) {
             self.d_var_num.insert(TNode::from(n), self.d_vars.len());

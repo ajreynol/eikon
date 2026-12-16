@@ -44,9 +44,10 @@ use crate::util::rational::Rational;
 /// This implements a selection function for arithmetic, which is based on
 /// variants of:
 /// - Loos/Weispfenning's method (virtual term substitution) for linear real
-///    arithmetic,
+///   arithmetic,
 /// - Ferrante/Rackoff's method (interior points) for linear real arithmetic,
 /// - Cooper's method for linear arithmetic.
+///
 /// For details, see Reynolds et al, "Solving Linear Arithmetic Using
 /// Counterexample-Guided Instantiation", FMSD 2017.
 ///
@@ -112,6 +113,7 @@ impl ArithInstantiator {
     ///   CEG_TT_LOWER if <> in the above equation is >=,
     ///   CEG_TT_UPPER if <> in the above equation is <=, or
     ///   CEG_TT_EQUAL if <> in the above equation is =.
+    #[allow(clippy::too_many_arguments)]
     fn solve_arith(
         &self,
         ci: &CegInstantiator,
@@ -778,9 +780,7 @@ impl Instantiator for ArithInstantiator {
                         }
                     }
                     if new_best {
-                        for t in 0..3 {
-                            best_bound_value[t] = value[t].clone();
-                        }
+                        best_bound_value.clone_from_slice(&value);
                         best = j as i32;
                     }
                 }

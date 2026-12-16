@@ -76,6 +76,7 @@ impl StringsPreprocess {
     /// @param sc The skolem cache for generating new variables,
     /// @param alphaCard The cardinality of the alphabet
     /// @return The reduced form of t.
+    #[allow(clippy::vec_init_then_push)]
     pub fn reduce(t: &Node, asserts: &mut Vec<Node>, sc: &SkolemCache, alphaCard: usize) -> Node {
         let mut retNode = t.clone();
         let nm = t.getNodeManager();

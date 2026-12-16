@@ -466,8 +466,8 @@ impl TermTupleEnumeratorBase for TermTupleEnumeratorBasic {
                 let gt = tdb.getTypeGroundTerm(&type_node, j);
                 if !TermUtil::hasInstConstAttr(&gt) {
                     let rep = Node::from(&qs.getRepresentative(&TNode::from(&gt)));
-                    if !repsFound.contains_key(&rep) {
-                        repsFound.insert(rep, gt.clone());
+                    if let std::collections::btree_map::Entry::Vacant(e) = repsFound.entry(rep) {
+                        e.insert(gt.clone());
                         self.d_termDbList
                             .entry(type_node.clone())
                             .or_default()

@@ -75,12 +75,12 @@ impl QuantElimSolver {
     ///   - ret is quantifier-free formula containing
     ///     only free variables in y1...yn,
     ///   - If Q is exists, let A^Q_n be the formula
-    ///       A ^ ~ret^Q_1 ^ ... ^ ~ret^Q_n
+    ///     A ^ ~ret^Q_1 ^ ... ^ ~ret^Q_n
     ///     where for each i=1,...n, formula ret^Q_i
     ///     is the result of calling doQuantifierElimination
     ///     for q with the set of assertions A^Q_{i-1}.
     ///     Similarly, if Q is forall, then let A^Q_n be
-    ///       A ^ ret^Q_1 ^ ... ^ ret^Q_n
+    ///     A ^ ret^Q_1 ^ ... ^ ret^Q_n
     ///     where ret^Q_i is the same as above.
     ///     In either case, we have that ret^Q_j will
     ///     eventually be true or false, for some finite j.

@@ -406,6 +406,7 @@ impl InferenceManager {
     /// Called when ii is ready to be processed as a conflict. This makes a
     /// trusted node whose generator is the underlying proof equality engine
     /// (if it exists), and sends it on the output channel.
+    #[allow(clippy::needless_range_loop)]
     pub fn processConflict(&self, ii: &InferInfo) {
         Assert!(!self.state().isInConflict());
         if ii.getId() == InferenceId::STRINGS_PREFIX_CONFLICT {

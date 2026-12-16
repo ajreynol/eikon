@@ -84,16 +84,9 @@ impl RepBoundExt for QRepBoundExt {
             return true;
         }
         Assert!(owner.getKind() == Kind::FORALL);
-        if !self.d_qbi.get().getBoundElements(
-            rsi,
-            initial,
-            owner,
-            &Node::from(&owner[0][i]),
-            elements,
-        ) {
-            return false;
-        }
-        true
+        self.d_qbi
+            .get()
+            .getBoundElements(rsi, initial, owner, &Node::from(&owner[0][i]), elements)
     }
 
     /// initialize representative set for type

@@ -227,10 +227,7 @@ impl SygusInst {
         // ignore internal quantifiers
         let qr = self.getQuantifiersRegistry();
         let qattr = qr.getQuantAttributes();
-        if qattr.isQuantBounded(q) {
-            return false;
-        }
-        true
+        !qattr.isQuantBounded(q)
     }
 
     /// Lookup counterexample literal or create a new one for quantifier 'q'.

@@ -548,7 +548,7 @@ impl RegExpSolver {
                 Assert!(atom == self.base.rewrite(&atom));
                 let x = Node::from(&atom[0]);
                 let mut r = Node::from(&atom[1]);
-                Assert!(*rep == Node::from(&self.d_state.get().getRepresentative(&x)));
+                Assert!(*rep == self.d_state.get().getRepresentative(&x));
                 // The following code takes normal forms into account for the
                 // purposes of simplifying a regular expression membership x
                 // in R. For example, if x = "A" in the current context, then

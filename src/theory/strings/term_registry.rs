@@ -404,7 +404,7 @@ impl TermRegistry {
                     &eagerRedLemma,
                     ProofRule::STRING_EAGER_REDUCTION,
                     &[],
-                    &[n.clone()],
+                    std::slice::from_ref(n),
                     false,
                 );
             } else {
@@ -498,7 +498,7 @@ impl TermRegistry {
                 &ret,
                 ProofRule::MACRO_SR_PRED_INTRO,
                 &[],
-                &[ret.clone()],
+                std::slice::from_ref(&ret),
                 false,
             );
         }
@@ -665,7 +665,7 @@ impl TermRegistry {
                 &lenLemma,
                 ProofRule::STRING_LENGTH_POS,
                 &[],
-                &[n.clone()],
+                std::slice::from_ref(n),
                 false,
             );
         }

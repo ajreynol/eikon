@@ -171,10 +171,7 @@ impl InstantiationEngine {
         }
         // also ignore internal quantifiers
         let qattr = qreg.getQuantAttributes();
-        if qattr.isQuantBounded(q) {
-            return false;
-        }
-        true
+        !qattr.isQuantBounded(q)
     }
 }
 

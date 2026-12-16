@@ -63,9 +63,10 @@ impl CandidateGenerator_data {
 /// terms. This includes:
 /// - Generating a stream of all ground terms with a given operator,
 /// - Generating a stream of all ground terms with a given operator in a
-/// particular equivalence class,
+///   particular equivalence class,
 /// - Generating a stream of all terms of a particular type,
 /// - Generating all terms that are disequal from a fixed ground term,
+///
 /// and so on.
 ///
 /// A typical use case of an instance cg of this class is the following. Given

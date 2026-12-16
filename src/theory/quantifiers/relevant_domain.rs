@@ -423,8 +423,10 @@ impl RelevantDomain {
         n: &Node,
     ) -> RDomainLit {
         let nm = self.base.nodeManager();
-        let mut rdl = RDomainLit::default();
-        rdl.d_merge = false;
+        let mut rdl = RDomainLit {
+            d_merge: false,
+            ..Default::default()
+        };
         let mut varCount: usize = 0;
         let mut varCh: usize = 0;
         Assert!(n.getNumChildren() == 2);

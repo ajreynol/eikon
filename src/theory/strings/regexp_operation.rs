@@ -344,6 +344,7 @@ impl RegExpOpr {
     }
 
     /// Return the unfolded form of mem of the form (str.in_re s r).
+    #[allow(clippy::only_used_in_recursion)]
     pub fn reduceRegExpPos(
         nm: &NodeManager,
         mem: &Node,

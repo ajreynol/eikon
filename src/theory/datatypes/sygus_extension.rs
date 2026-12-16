@@ -808,6 +808,7 @@ impl SygusExtension {
     ///
     /// The latter options are used to determine whether we need to apply
     /// symmetry breaking lemmas.
+    #[allow(clippy::needless_range_loop)]
     fn getSimpleSymBreakPred(
         &self,
         e: &Node,
@@ -1292,6 +1293,7 @@ impl SygusExtension {
     /// This function returns null if it registered a symmetry breaking lemma
     /// template for a, otherwise it returns nv, or the reconstruction of nv
     /// from its children if any child was replaced.
+    #[allow(clippy::only_used_in_recursion)]
     fn registerSearchValue(
         &self,
         a: &Node,

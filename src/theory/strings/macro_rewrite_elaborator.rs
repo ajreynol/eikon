@@ -184,7 +184,7 @@ impl MacroRewriteElaborator {
             cdp.addStep(
                 &equivs,
                 ProofRule::SYMM,
-                &[equiv.clone()],
+                std::slice::from_ref(&equiv),
                 &[],
                 false,
                 CDPOverwrite::ASSUME_ONLY,
@@ -2498,17 +2498,14 @@ impl MacroRewriteElaborator {
         } else {
             ProofRule::ARITH_POLY_NORM_REL
         };
-        if !cdp.addStep(
+        cdp.addStep(
             eq,
             rrule,
             std::slice::from_ref(&premise),
             std::slice::from_ref(eq),
             false,
             CDPOverwrite::ASSUME_ONLY,
-        ) {
-            return false;
-        }
-        true
+        )
     }
 
     /// Prove that any string term is in a regular expression that characterizes

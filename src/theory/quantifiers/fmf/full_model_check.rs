@@ -182,6 +182,7 @@ impl EntryTrie {
         }
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     pub fn addEntry(
         &mut self,
         m: &FirstOrderModelFmc,
@@ -863,7 +864,7 @@ impl FullModelChecker {
         self.doUninterpretedCompose_def(fm, f, d, &df, dc, 0, &mut cond, &mut val);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::needless_range_loop, clippy::too_many_arguments)]
     fn doUninterpretedCompose_def(
         &self,
         fm: &FirstOrderModelFmc,
@@ -959,7 +960,7 @@ impl FullModelChecker {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::only_used_in_recursion, clippy::too_many_arguments)]
     fn doInterpretedCompose(
         &self,
         fm: &FirstOrderModelFmc,
@@ -968,7 +969,7 @@ impl FullModelChecker {
         n: &Node,
         dc: &[Def],
         index: usize,
-        cond: &mut Vec<Node>,
+        cond: &mut [Node],
         val: &mut Vec<Node>,
     ) {
         if index == dc.len() {
@@ -979,7 +980,7 @@ impl FullModelChecker {
             let vtn = n.getType(None);
             for i in 0..dc[index].d_cond.len() {
                 if self.isCompat(fm, cond, &dc[index].d_cond[i]) != 0 {
-                    let mut new_cond: Vec<Node> = cond.clone();
+                    let mut new_cond: Vec<Node> = cond.to_vec();
                     if self.doMeet(fm, &mut new_cond, &dc[index].d_cond[i]) {
                         let mut process = true;
                         if vtn.isBoolean() {
