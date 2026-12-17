@@ -4327,8 +4327,16 @@ variables (`resizeVars`) but not the queue. A lemma queued during a
 `updateLemmas` adds it at the next solve.
 [Queue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L450-L463) · [Restart](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1618-L1628) · [Budget](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1761-L1767) · [`Solver::pop`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1944-L1994) · [`updateLemmas`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1996-L2140)
 
-We found no input that reaches this in the safe build. Only arithmetic
-implements `notifyRestart`, and it sends no lemma. The lemmas a theory sends
+We found no input that reaches this in the safe build, but
+[cvc5 issue #13345](https://github.com/cvc5/cvc5/issues/13345) reports one:
+after `check-sat-assuming` is cut off by `--tlimit-per`, with
+`--incremental --produce-unsat-assumptions`, the next `check-sat` corrupts
+the heap in release builds, and fails `var(p) < nVars()` in debug builds.
+[Pull request #13347](https://github.com/cvc5/cvc5/pull/13347) (open)
+takes the second change suggested below: it empties the queue before
+`solve_` returns, by adding the lemmas still queued, at level zero. Only
+arithmetic implements
+`notifyRestart`, and it sends no lemma. The lemmas a theory sends
 when a term is preregistered (strings' `RE_EQ_ELIM` equivalence and constant
 sequence purification, sets' `set.choose` axiom, quantifier preregistration)
 are cached for the user context. Reregistration after a backtrack sends
@@ -4771,12 +4779,48 @@ before variables with activities 5 and 3. The heap is rebuilt only when
 decides in this order. We have not shown a whole run whose answer or model
 depends on it.
 
-**Suggested change**
+Why it is wrong: the comparator reads past the end of `activity`, which is
+undefined behaviour that works only because `vec::shrink` keeps the
+memory, and the heap no longer orders the variables by activity, so after
+a pop MiniSat decides by scores of variables that no longer exist. The
+test `next >= nVars()` in `pickBranchLit` works around one symptom. This
+is a sibling of "MiniSat keeps queued lemmas across a user pop" (below):
+in both, a user pop leaves the removed variables in a structure of the
+solver.
 
-Remove retired variables from `order_heap` in `resizeVars`, or rebuild the
-heap after a pop. eikon reproduces cvc5's order, and it keeps the old
-activities so that its comparisons stay within bounds (docs/porting.md,
-"MiniSat clause storage").
+**Suggested change**, which eikon makes
+([src/prop/minisat/core/solver.rs](../src/prop/minisat/core/solver.rs),
+`Solver::pop`): in `resizeVars`, before `activity` shrinks, rebuild
+`order_heap` from the variables in it that remain:
+
+```cpp
+if (newSize < nVars()) {
+  // remove the variables that go from the decision heap
+  vec<int> kept;
+  for (int i = 0; i < order_heap.size(); i++)
+  {
+    if (order_heap[i] < newSize)
+    {
+      kept.push(order_heap[i]);
+    }
+  }
+  if (kept.size() < order_heap.size())
+  {
+    order_heap.build(kept);
+  }
+  ...
+```
+
+The comparator then reads only the scores of variables that remain, and a
+new variable is inserted with its own score. The test `next >= nVars()` in
+`pickBranchLit` can become an assertion. A pop costs one pass over the
+heap.
+
+What eikon does: the suggested change. No output changes on the 1060
+regressions of regress0 and regress1 that pop, check assumptions or run
+incrementally, with `--sat-solver=minisat`, with and without
+`--check-proofs`: as noted above, the wrong order lasts only
+until the next `rebuildOrderHeap`.
 
 ## Comments in the strings solver say something else
 

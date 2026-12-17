@@ -749,6 +749,12 @@ how the comparisons treat them:
   input of `get-timeout-core`, or in a `simplify` or `get-value` term. Under
   `--incremental` an assertion with one is refused at the `push` after it,
   where cvc5 refuses it at the next `check-sat`.
+- A user pop removes the variables it retires from MiniSat's decision heap,
+  where cvc5 keeps them, so that the heap orders the remaining variables by
+  their own scores ("A user pop leaves retired variables in MiniSat's
+  decision heap"). Decisions after a pop can then differ from cvc5's; no
+  output differs on the 1060 regressions of regress0 and regress1 that pop,
+  check assumptions or run incrementally, with or without proofs.
 - After `get-timeout-core`, `get-value` and `get-model` apply this solver's
   top-level substitutions before asking the subsolver that answered, so a
   symbol that preprocessing solved has its solved value, where cvc5 gives
@@ -3367,10 +3373,11 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   rebuilds the order heap in cvc5 and after it here, which changes nothing,
   since neither reads what the other changes. Heap comparisons and occurrence deletion tests
   are passed to the operations that need them so they can borrow the
-  solver's current state. After a user pop, the activity vector retains
-  scores for retired variables that still have heap entries. Selection
-  skips those entries until a variable is reintroduced, preserving cvc5's
-  decision order while keeping heap comparisons within allocated storage.
+  solver's current state. A user pop removes the variables it retires from
+  the decision heap and drops their scores, where cvc5 keeps them in the
+  heap and its comparisons read their scores past the end of `activity`
+  ("What must match"; cvc5-changes.md, "A user pop leaves retired
+  variables in MiniSat's decision heap").
   The solver owns the assignment vector and the adapter reads it through
   a weak reference. With a theory proxy, search returns to the adapter at
   each callback that can reach back into the SAT solver (a decision request,

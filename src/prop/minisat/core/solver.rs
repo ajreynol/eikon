@@ -423,14 +423,8 @@ impl Solver {
         self.vardata
             .push(VarData::unassigned(self.getAssertionLevel()));
         self.theory.push(isTheoryAtom);
-        // The heap can still contain variables from a popped scope. Keep
-        // their old scores available until the heap discards those entries.
-        let x = v as usize;
-        if x == self.activity.len() {
-            self.activity.push(0.0);
-        } else {
-            self.activity[x] = 0.0;
-        }
+        Assert!(v as usize == self.activity.len());
+        self.activity.push(0.0);
         self.seen.push(false);
         self.polarity.push(Polarity {
             sign,
@@ -1819,6 +1813,21 @@ impl Solver {
         self.polarity.truncate(scope.nvars);
         self.decision.truncate(scope.nvars);
         self.seen.truncate(scope.nvars);
+        // eikon: the removed variables leave the decision heap, and their
+        // scores go. cvc5 keeps them in the heap, whose comparisons then read
+        // the scores past the end of `activity`, and a new variable that
+        // takes the index of one keeps its old place in the heap with score
+        // 0 (docs/cvc5-changes.md, "A user pop leaves retired variables in
+        // MiniSat's decision heap").
+        if (0..self.order_heap.size()).any(|i| self.order_heap[i] >= scope.nvars) {
+            let kept: Vec<usize> = (0..self.order_heap.size())
+                .map(|i| self.order_heap[i])
+                .filter(|&x| x < scope.nvars)
+                .collect();
+            self.order_heap
+                .build(&kept, |a, b| self.activity[a] > self.activity[b]);
+        }
+        self.activity.truncate(scope.nvars);
         // cvc5 keeps the whole queue, so a lemma can refer to variables the
         // pop removes (docs/cvc5-changes.md, "MiniSat keeps queued lemmas
         // across a user pop"). eikon drops those above the popped level.
