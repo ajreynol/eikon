@@ -5681,3 +5681,191 @@ format other than `DEFAULT`, `CPC` and `NONE` with an API exception
 
 What eikon does: its `modes::ProofFormat` has no `DOT` and no `ALETHE`, and
 it has neither printer, so a program cannot ask for them.
+
+## The nonlinear model check fixes a factor chosen in hash order
+
+With MiniSat, the safe build gives no answer within 180 seconds on
+[regress0/nl/issue10990-subst-model.smt2](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/nl/issue10990-subst-model.smt2),
+whose expected answer is `sat`:
+
+```
+(set-logic ALL)
+(set-option :check-models true)
+(declare-fun a () Real)
+(define-fun b () Real 1.0)
+(declare-fun c () Real)
+(assert (and (> b 0.0) (= 0.0 (* b (+ 1.0 (* a a c a))))))
+(check-sat)
+```
+
+`cvc5 --sat-solver=minisat --tlimit=180000` prints `cvc5 interrupted by
+timeout.` Declaring `c` before `a` makes it answer `sat` at once. With
+CaDiCaL, the default, it answers `sat` at once in both orders, so cvc5's
+test suite does not see this.
+
+`-o lemmas` shows where the run is decided. After 16 lemmas, the model
+check calls `NlModel::solveEqualitySimple` on the equality, whose monomial
+`(* a a a c)` makes `a` and `c` the unconstrained factors. It collects
+them in a `std::unordered_set` and fixes the first one it iterates to its
+value in the model, then tries again
+([nl_model.cpp:420-446](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.cpp#L420-L446),
+[nl_model.cpp:505-528](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.cpp#L505-L528)). Fixing `a` leaves
+`1 + a0^3 * c = 0`, which is linear in `c` and is solved, and the model
+check succeeds. Fixing `c` leaves `a^3`, which it cannot solve, so the
+check fails, and the search goes on with tangent planes without end. On
+the safe build the set iterates in the reverse of insertion, so the last
+factor of the monomial, `c`, is fixed first. Declaring `c` first makes the
+monomial `(* c a a a)`, so `a` is fixed first.
+
+eikon, a port of this code whose hash table iterates in another order,
+shows how much rides on that order. It answers `sat` at once on the
+regression, but gives no answer when 1, 3, 5, 6 or 7 unused Boolean
+constants are declared first. A build of eikon that fixes the last factor
+first gives cvc5's result on all 19 variants we tried; one that fixes the
+first factor first answers `sat` on all of them.
+
+Why it is wrong: whether the model check succeeds depends on the
+iteration order of a `std::unordered_set`, which the C++ standard leaves
+unspecified, and here it decides between `sat` at once and no answer.
+The choice also ignores which factor could be solved for once the others
+are fixed.
+
+**Suggested change:** iterate over the factors in a fixed order (keep
+them in a vector, in the order of the monomial), and fix first a factor
+that occurs more than once in a monomial, so that a factor of degree one,
+when there is one, is left to be solved for. On the input above this
+fixes `a` and solves for `c` whatever the declaration order.
+
+What eikon does: as cvc5, with its own hash order (porting.md, "Hash
+tables iterate in their own order"), for now. compare-regress expects the
+difference on this regression.
+
+## `find-synth` orders the grammar's variables by hash order
+
+`SolverEngine::findSynth` turns the free symbols of a grammar into
+variables with `generalizeSygusType`, which collects them in a
+`std::unordered_set` and makes the grammar's variable list in its order
+([sygus_datatype_utils.cpp:574-590](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.cpp#L574-L590)). That
+list is the sampler's order of variables
+([sygus_sampler.cpp:155-163](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L155-L163)), and with
+`find-synth :rewrite` it decides which candidate rewrites are reported:
+`CandidateRewriteFilter::filterPair` drops a pair when neither side has
+its variables in that order
+([sygus_sampler.cpp:335-365](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L335-L365),
+[candidate_rewrite_filter.cpp:73-117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_filter.cpp#L73-L117)).
+On
+
+```
+(set-logic ALL)
+(declare-fun x () Bool)
+(declare-fun y () Bool)
+(find-synth :rewrite ((S Bool)) ((S Bool (x y (and S S) (not S)))))
+(find-synth-next)
+(find-synth-next)
+```
+
+the safe build prints the same three rewrites with `x` and `y` declared
+in either order, and with up to seven unused declarations before them (as
+it does with a third variable `z`): there, a set this small iterates in
+the reverse of the order the grammar first mentions the symbols. eikon,
+whose hash table iterates in another order, reports three other rewrites,
+each of them correct, and reports cvc5's when `y` is declared before `x`.
+
+Why it is wrong: which rewrites `find-synth` reports depends on the
+iteration order of a `std::unordered_set`, which the C++ standard leaves
+unspecified, so another standard library, another hash function or a
+larger grammar can change them.
+
+**Suggested change:** collect the free symbols in a vector, in the order
+in which the grammar first mentions them (or sort them by node id), and
+make the variables in that order. Either changes the rewrites reported on
+inputs like the one above.
+
+What eikon does: as cvc5, with its own hash order, for now (porting.md,
+"Hash tables iterate in their own order"). No regression shows the
+difference.
+
+## Constant functions print with numbered variable names
+
+```
+(set-logic UFLIA)
+(set-option :produce-models true)
+(define-fun f ((x Int)) Int 7)
+(check-sat)
+(get-value (f))
+```
+
+prints `((f (lambda ((BOUND_VARIABLE_358 Int)) 7)))` on the safe build,
+and `BOUND_VARIABLE_360` with two unused constants declared before `f`. A
+function whose body is not constant keeps its variable: with
+`(+ x 1)` it prints `(lambda ((x Int)) (+ 1 x))`. The rewriter turns a
+constant lambda into a `FUNCTION_ARRAY_CONST`, and the printer prints that
+through `FunctionConst::toLambda`
+([smt2_printer.cpp:382-388](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L382-L388)), which makes new
+bound variables without names
+([function_const.cpp:36-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/function_const.cpp#L36-L73)); such a variable
+prints as `BOUND_VARIABLE_` and its node id.
+
+Why it is wrong: the printed model depends on how many nodes were made
+before, so it changes with unrelated declarations and with changes to
+cvc5's internals, such as a new kind. The regression
+[regress0/define-fun-model.smt2](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/define-fun-model.smt2)
+needs a scrubber for it. The models of declared functions name their
+arguments `_arg_1`, `_arg_2`, ... instead
+([theory_model.cpp:845-848](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L845-L848)).
+
+**Suggested change:** in `FunctionConst::toLambda`, give the variables
+names, `_arg_1`, `_arg_2`, ... as the model does, with the overload of
+`BoundVarManager::mkBoundVar` that takes a name.
+
+What eikon does: as cvc5, for now. Its node ids are smaller than cvc5's
+(porting.md, "That changes node ids"), so it prints
+`BOUND_VARIABLE_225` for the input above. compare-regress expects the
+difference on regress0/define-fun-model.smt2.
+
+## Proofs declare their symbols in hash order
+
+The CPC proof printer collects the symbols to declare with
+`PrintBenchmark`, but asks it not to sort them, "to reduce overhead"
+([eo_printer.cpp:995-1005](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L995-L1005)).
+`printDeclarationsFrom` then declares them in the order of a
+`std::unordered_set`, which its own comment says should be avoided ("We
+want to print declarations in a deterministic order, independent of the
+implementation of data structures",
+[print_benchmark.cpp:241-257](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L241-L257)). Every other user of
+`PrintBenchmark` sorts. On
+
+```
+(set-logic QF_UF)
+(declare-sort U 0)
+(declare-fun p () U)
+(declare-fun q () U)
+(declare-fun r () U)
+(declare-fun s () U)
+(declare-fun f (U) U)
+(assert (= p q))
+(assert (= q r))
+(assert (= r s))
+(assert (not (= (f p) (f s))))
+(check-sat)
+(get-proof)
+```
+
+with `--produce-proofs`, the safe build's proof declares `s`, `r`, `f`,
+`p`, `q`, in neither the input's order nor id order. eikon, whose hash
+table iterates in another order, declares `q`, `f`, `s`, `r`, `p`.
+
+Why it is wrong: the text of a proof depends on the iteration order of a
+`std::unordered_set`, which the C++ standard leaves unspecified, so it
+can change with the standard library or the hash function. Tools that
+compare or cache proofs see spurious differences.
+
+**Suggested change:** construct the printer's `PrintBenchmark` with
+sorting, its default. The cost is one sort of the declared symbols per
+proof printed.
+
+What eikon does: as cvc5, with its own hash order, for now (porting.md,
+"Hash tables iterate in their own order"). Its proofs on
+regress0/proofs/scope.smt2 and regress0/proofs/issue10278-pf-clone.smt2
+declare their symbols in another order than cvc5's, and pathos accepts
+both; compare-regress expects the difference.

@@ -308,7 +308,9 @@ regress0/sygus/print-grammar.sy prints the same grammar with other numbers,
 and compare-regress expects it, and in the names of unnamed bound variables
 (`BOUND_VARIABLE_<id>`), as in the rewrites that `find-synth :rewrite_input`
 prints for Boolean subterms of the input. In regress0/define-fun-model.smt2
-the unnamed argument of the constant function `f` has a different number.
+the unnamed argument of the constant function `f` has a different number,
+which compare-regress expects (cvc5-changes.md, "Constant functions print
+with numbered variable names").
 Both models return 7 for every argument. cvc5 also turns some of these
 numbers into terms:
 internal skolems carry their `InternalSkolemId`
@@ -940,7 +942,17 @@ one found that does is recorded here:
   and `(declare-fun y () Bool)` and the grammar
   `((S Bool (x y (and S S) (not S))))`, eikon reports other rewrites than
   cvc5; declaring `y` before `x` makes eikon's output cvc5's. Each
-  rewrite reported is an equivalence that holds. No regression shows it.
+  rewrite reported is an equivalence that holds. No regression shows it
+  (cvc5-changes.md, "`find-synth` orders the grammar's variables by hash
+  order").
+- `NlModel::solveEqualitySimple` fixes the factors of a nonlinear monomial
+  to their model values in the order of a hash set, and whether the rest
+  can be solved depends on which is fixed first (cvc5-changes.md, "The
+  nonlinear model check fixes a factor chosen in hash order"). With
+  MiniSat, eikon answers `sat` at once on
+  regress0/nl/issue10990-subst-model.smt2 where cvc5 runs out of time;
+  with 1, 3, 5, 6 or 7 unused declarations before it, eikon runs out of
+  time too. compare-regress expects the difference.
 - `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
   of a `CDHashSet`, so `get-learned-literals` can print them in another
   order than cvc5. Found by reading; it changes no answer.
@@ -967,7 +979,9 @@ one found that does is recorded here:
   so a printed proof can declare them in another order than cvc5 (31 of
   the 54 regress0 proofs above). It changes no answer, and pathos accepts
   either order. This accounts for all output differences on
-  regress0/proofs/scope.smt2 and regress0/proofs/issue10278-pf-clone.smt2.
+  regress0/proofs/scope.smt2 and regress0/proofs/issue10278-pf-clone.smt2,
+  which compare-regress expects (cvc5-changes.md, "Proofs declare their
+  symbols in hash order").
   The pathos CLI accepts all three printed proofs from each solver.
 - `PropPfManager::getProofLeaves` returns the used proofs of input and
   lemma clauses. cvc5 iterates the clause sets in

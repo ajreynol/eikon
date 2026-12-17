@@ -117,6 +117,20 @@ EXPECTED = {
         "-o sygus-grammar prints the default grammar's non-terminals with "
         "node ids in their names, which differ (porting.md, \"That changes "
         "node ids\")",
+    "regress0/define-fun-model.smt2":
+        "a constant function's variable prints with its node id, which "
+        "differs (cvc5-changes.md, \"Constant functions print with numbered "
+        "variable names\")",
+    "regress0/proofs/scope.smt2":
+        "the proof declares its symbols in hash order (cvc5-changes.md, "
+        "\"Proofs declare their symbols in hash order\")",
+    "regress0/proofs/issue10278-pf-clone.smt2":
+        "the proofs declare their symbols in hash order (cvc5-changes.md, "
+        "\"Proofs declare their symbols in hash order\")",
+    "regress0/nl/issue10990-subst-model.smt2":
+        "with MiniSat, the model check fixes the factor that hash order picks; "
+        "eikon answers sat where cvc5 runs out of time (cvc5-changes.md, "
+        "\"The nonlinear model check fixes a factor chosen in hash order\")",
     "regress0/printer/normalize.smt2":
         "eikon has no -o normalize, which cvc5's safe build accepts "
         "(cvc5-changes.md, \"`-o normalize` gets past safe mode\")",
