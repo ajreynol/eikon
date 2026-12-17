@@ -21,7 +21,8 @@
 //!   end reads as literals, the rational in lowest terms;
 //! - a symbol of the input is `($emb_UConst n T)` and an uninterpreted sort
 //!   is `($emb_USort n)`, where `n` numbers the symbols (the sorts) one to
-//!   one as they are met: equal numbers are the same symbol;
+//!   one as they are met. Each fully applied sort constructor is a sort
+//!   of its own, as in pathos's `is_sort` and `sort_of`;
 //! - `Bool` is `$emb_Bool`, and a function type is curried `$emb_FunType`;
 //!   `Int` and `Real` are the operators `Int` and `Real` of the signature;
 //!   `(Array T U)` is the operator `Array` of the signature applied to `T`
@@ -822,7 +823,9 @@ impl<'a> EoPathosChannel<'a> {
             self.applyOperator("Int", &[])?
         } else if tn.isReal() {
             self.applyOperator("Real", &[])?
-        } else if tn.isUninterpretedSort() && tn.getNumChildren() == 0 {
+        } else if tn.isUninterpretedSort() {
+            // TypeNode keys include the constructor and all its arguments.
+            // A bare sort constructor is not an uninterpreted sort.
             self.d_numSorts += 1;
             let id = self.nat(self.d_numSorts)?;
             self.named("$emb_USort", &[id])?
@@ -1606,6 +1609,18 @@ impl<'a> EoPathosChannel<'a> {
         args: &[cc::Term],
     ) -> PathosResult<cc::Term> {
         match name {
+            // The explicit application (_ f a1 ... an), e.g. when f is
+            // (as C T). Pathos binds _ to APPLY in pathos-elab's State.
+            "_" => {
+                let Some((&f, rest)) = args.split_first() else {
+                    return Err("explicit application requires an operator".to_owned());
+                };
+                let mut acc = f;
+                for &a in rest {
+                    acc = self.apply(acc, a)?;
+                }
+                Ok(acc)
+            }
             "@list" => {
                 let cons = self.applyOperator("$eo_List_cons", &[])?;
                 let nil = self.applyOperator("$eo_List_nil", &[])?;

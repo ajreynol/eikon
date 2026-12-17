@@ -2214,8 +2214,8 @@ with datatypes above give 45 the same (40 before), 2 expected, and 3 stop
 regress0/bv and regress1/bv give 17 the same, 3 refused, and 2 stop at
 strings. Of the 31 quantified inputs in the logics listed above on which
 both answer `unsat` with `--finite-model-find` added, pathos accepts
-eikon's proof of 30; the other stops at the adapter's sort constructors
-(below, "The rule for `unsat`", open).
+eikon's proof of 30. The other stopped at the adapter's sort constructors,
+since added (below, "The rule for `unsat`").
 With the enumerative strategy and the relevant domain (2026-12-15:
 `inst_strategy_enumerative`, `relevant_domain`, the relevant domain's tuple
 enumerator in `term_tuple_enumerator`, and `PolarityTermContext` in
@@ -3674,9 +3674,19 @@ as `(Seq Char)`, `Seq`, `RegLan`, the empty sequence as `seq.empty` with its
 type, and the string, sequence and regular expression operators, `str.++`
 ending in the empty sequence of its first argument's type (`""` for
 `String`), as the front end computes its nil, and `re.++`, `re.inter` and
-`re.union` in `(str.to_re "")`, `re.all` and `re.none`). An
-arithmetic application whose arguments differ in type (cvc5's
-mixed arithmetic) is refused, since the front end would type it otherwise.
+`re.union` in `(str.to_re "")`, `re.all` and `re.none`). An explicit
+application `(_ f a ...)` is curried like any other, including when
+`f` is a constructor annotated with its type. Each distinct application
+of a user sort constructor gets its own uninterpreted sort, as in
+pathos's `is_sort` and `sort_of`.
+
+The adapter still requires arithmetic arguments of a single type. Internal
+subsolvers keep mixed arithmetic in their assertions and proofs. For
+pathos, `PfManager::checkWithPathos` eliminates subtypes from both the
+assertions and a copy of the proof, then reconstructs newly introduced
+trusted steps with the same DSL postprocessor as a top-level solver.
+The scope is checked against the converted input and any remaining
+trusted step fails the check.
 A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.
@@ -3724,11 +3734,6 @@ on cvc5's.
 
 Open:
 
-- sort constructors: the adapter declares the uninterpreted sorts of arity
-  0 only, so it refuses a proof that mentions an instance of
-  `(declare-sort S n)` with n > 0. regress1/quantifiers/inst-max-level-segf,
-  run with `--finite-model-find`, stops there (`(Set (Loc Node))`, both
-  user sorts);
 - a comparison of the adapter with pathos's front end, term for term: the
   terms the adapter builds for a proof against those pathos's adapter builds
   from its text. pathos's adapter is in its binary crate, with no library
@@ -3753,10 +3758,9 @@ Open:
   answers `unsat` when the last of its subsolvers, given a subset of the
   preprocessed assertions with the top-level substitutions applied, answers
   `unsat`. The subsolver inherits this solver's options, so with proofs
-  checked its refutation goes to pathos as any check-sat's does (on
-  regress0/proofs/issue12630-timeout-core-mixed-arith.smt2 the adapter
-  refuses its mixed arithmetic, and eikon stops with an error where cvc5
-  answers `unsat`); but what pathos checks is a refutation of the formulas
+  checked its refutation goes to pathos as any check-sat's does, including
+  regress0/proofs/issue12630-timeout-core-mixed-arith.smt2. What pathos
+  checks is a refutation of the formulas
   the subsolver was given, and the preprocessing that made them from the
   input is not checked. Whether eikon should instead check a proof from the
   input (of the core converted to input assertions, say) is for the

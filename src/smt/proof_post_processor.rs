@@ -1372,6 +1372,12 @@ impl ProofPostprocess {
                 .expect("proofs are enabled")
                 .updateNode_proof(pf, &pfc.expect("the converted proof"));
         }
+        self.reconstructTrusted(pf);
+    }
+
+    /// Subtype elimination can introduce new trusted steps, including when
+    /// exporting a subsolver's proof for pathos after postprocessing.
+    pub(super) fn reconstructTrusted(&mut self, pf: &Pf) {
         if self.d_elimTrustedRules
             && let Some(ppdsl) = &mut self.d_ppdsl
         {

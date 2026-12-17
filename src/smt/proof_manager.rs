@@ -34,9 +34,11 @@ use crate::proof::eo::eo_printer::EoPrinter;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
-use crate::proof::proof_node::Pf;
+use crate::proof::proof_node::{Pf, ProofNode};
+use crate::proof::proof_node_converter::ProofNodeConverter;
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_node_updater::ProofNodeUpdater;
+use crate::proof::subtype_elim_proof_converter::SubtypeElimConverterCallback;
 use crate::rewriter::rewrite_db::RewriteDb;
 use crate::rewriter::rewrite_proof_rule::Level;
 use crate::smt::assertions::Assertions;
@@ -309,12 +311,26 @@ impl PfManager {
     pub fn checkWithPathos(&self, pfn: &Pf, r#as: &Assertions) -> Result<(), String> {
         let mut assertions = Vec::new();
         Self::getAssertions(r#as, &mut assertions);
-        checkRefutation(
-            &self.base.env(),
-            self.d_rewriteDb.as_ref(),
-            pfn,
-            &assertions,
-        )
+        let env = self.base.env();
+        // Internal subsolvers keep mixed arithmetic in both their assertions
+        // and their proofs. Export both with explicit casts as a top-level
+        // solver would, leaving the subsolver's own proof untouched.
+        let converted;
+        let pf = if self.base.options().borrow().proof().proofElimSubtypes {
+            pfn
+        } else {
+            let senc = SubtypeElimNodeConverter::new(&self.base.nodeManager());
+            for a in &mut assertions {
+                *a = senc.convert(a, None);
+            }
+            let mut cb = SubtypeElimConverterCallback::new(&env);
+            converted = ProofNodeConverter::new(&env, &mut cb, None)
+                .process(&ProofNode::clone(pfn))
+                .ok_or("failed to eliminate arithmetic subtypes from the proof")?;
+            self.pfpp().reconstructTrusted(&converted);
+            &converted
+        };
+        checkRefutation(&env, self.d_rewriteDb.as_ref(), pf, &assertions)
     }
 
     /// Translate difficulty map. This takes a mapping dmap from preprocessed
