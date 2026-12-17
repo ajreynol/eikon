@@ -594,7 +594,7 @@ impl NlModel {
             let degree = |x: &Node| -> usize {
                 msum.keys()
                     .filter(|m| !m.isNull() && m.getKind() == Kind::NONLINEAR_MULT)
-                    .map(|m| m.begin().filter(|c| Node::from(*c) == *x).count())
+                    .map(|m| m.begin().filter(|c| **c == *x).count())
                     .max()
                     .unwrap_or(1)
             };
