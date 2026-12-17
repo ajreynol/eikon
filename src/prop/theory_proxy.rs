@@ -9,7 +9,8 @@
 //! `d_stopSearch`, which only the learner sets, and
 //! `getLearnedZeroLevelLiteralsForRestart` are not ported, nor are
 //! `inprocessLemma` and `d_lemip`. The notification of SAT clauses to
-//! plugins (`notifySatClause`, with `d_inSolve`) is not ported yet. MiniSat
+//! plugins (`notifySatClause`, with `d_inSolve`) is left out
+//! (docs/porting.md, "User plugins are not supported"). MiniSat
 //! calls `getNode` only in traces, and spends its resources through the
 //! resource manager itself, as `TheoryEngine::spendResource` does, so
 //! neither is ported. The proxy points at the PropEngine that owns it with a

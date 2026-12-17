@@ -1,8 +1,9 @@
 //! Partial port of src/prop/minisat/core/Solver.{h,cc}: clause insertion,
 //! watched propagation, conflict learning, CDCL(T) search with theory checks,
 //! propagations and lemmas, user scopes, and the calls to the SAT proof
-//! manager (src/prop/minisat/sat_proof_manager.rs). Not yet ported: the
-//! notification of learned clauses to plugins. (The zero-level learner asks
+//! manager (src/prop/minisat/sat_proof_manager.rs). The notification of
+//! learned clauses to plugins is left out
+//! (docs/porting.md, "User plugins are not supported"). (The zero-level learner asks
 //! the search to stop only for a deep restart, which safe mode leaves out.)
 //! A unit clause added outside search propagates only on
 //! the clauses: cvc5 calls `propagate(CHECK_WITHOUT_THEORY)`, which first adds

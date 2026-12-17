@@ -2,7 +2,8 @@
 //!
 //! The solver environment owns the contexts and shared rewriting, evaluation,
 //! options, and resource state. The solver registers the theory rewriters.
-//! Shutdown and plugin support wait for their respective ports. The oracle checker and
+//! Shutdown support waits for its port. User plugins are left out
+//! (docs/porting.md, "User plugins are not supported"). The oracle checker and
 //! separation-logic heap are excluded by safe mode.
 
 use std::cell::{Cell, RefCell};

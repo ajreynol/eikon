@@ -49,9 +49,7 @@
 //! checked it as cvc5's does, to pathos's checker, whose `correct` alone
 //! lets `unsat` stand (docs/porting.md, "The rule for `unsat`").
 //!
-//! Not yet ported: printing a proof in the formats other than CPC, where
-//! the printers of src/smt/proof_manager.rs stop with `Unimplemented!`.
-//! `addPlugin` waits for the plugins of `Env`.
+//! `addPlugin` is left out (docs/porting.md, "User plugins are not supported").
 //!
 //! The overload of `getInstantiationTermVectors` for all quantified formulas
 //! is `getInstantiationTermVectors_all`. `getRelevantQuantTermVectors` has no

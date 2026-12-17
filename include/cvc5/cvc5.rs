@@ -31,12 +31,11 @@
 //! need libpoly (`isRealAlgebraicNumber` and its accessors), oracles
 //! (`declareOracleFun`), and codatatypes (the parameter `isCoDatatype` of
 //! `mkDatatypeDecl` and of `DatatypeDecl`'s constructors, which is false in
-//! every datatype eikon makes, and `Datatype::isCodatatype`). Not ported
-//! yet: `Plugin` and `Solver::addPlugin` (they wait for the theory engine's
-//! plugins), `printStatisticsSafe`, which writes to a file descriptor from a
-//! signal handler, which eikon does not install (src/main/signal_handlers.rs). `Solver::getInstantiations` and
-//! `Proof::getArgumentToString` stop with `Unimplemented!`: they wait for
-//! `SolverEngine::printInstantiations` and `ProofNodeToSExpr`.
+//! every datatype eikon makes, and `Datatype::isCodatatype`). Nor `Plugin`
+//! and `Solver::addPlugin`, which eikon does not support (docs/porting.md,
+//! "User plugins are not supported"). Not ported yet: `printStatisticsSafe`,
+//! which writes to a file descriptor from a signal handler, which eikon does
+//! not install (src/main/signal_handlers.rs).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -625,7 +624,7 @@ pub struct Statistics_iterator<'a> {
 /* Plugin                                                                     */
 /* -------------------------------------------------------------------------- */
 
-// eikon: `Plugin` is not ported yet (above).
+// eikon: `Plugin` is left out (above).
 
 /* -------------------------------------------------------------------------- */
 /* Terminator                                                                 */

@@ -433,6 +433,14 @@ throws. No regression that safe mode runs reads an expert option
 (cli/regress0/options/stream-printing, which reads the channels, requires
 unrestricted mode).
 
+**User plugins are not supported** (decided by the maintainer,
+2026-12-17, for now). eikon's API has no `Plugin` and no
+`Solver::addPlugin`, and nothing in eikon calls a plugin: `Env` holds
+none, and the notifications of SAT clauses and learned clauses that cvc5
+sends to plugins (`TheoryProxy::notifySatClause`, MiniSat's learned
+clauses) are left out. Only the API reaches plugins; the command line
+cannot.
+
 **Not compared:** the text of proofs (eikon's need only be accepted by
 pathos), statistics, timing, and trace and debug output.
 
@@ -923,6 +931,16 @@ one found that does is recorded here:
   and others), that is the order of `addLocalAssertions`, and so of the
   next decisions: an asserted `(= (ite c1 x y) (ite c2 u v))` activates two
   definitions at once. Found by reading, not yet shown on an input.
+- `generalizeSygusType` turns the free symbols of a `find-synth` grammar
+  into variables in the order of a hash set
+  ([sygus_datatype_utils.cpp:574-590](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.cpp#L574-L590)),
+  and that order is the sampler's order of variables, which decides which
+  candidate rewrites `find-synth :rewrite` keeps as "ordered"
+  (`CandidateRewriteFilter::filterPair`). With `(declare-fun x () Bool)`
+  and `(declare-fun y () Bool)` and the grammar
+  `((S Bool (x y (and S S) (not S))))`, eikon reports other rewrites than
+  cvc5; declaring `y` before `x` makes eikon's output cvc5's. Each
+  rewrite reported is an equivalence that holds. No regression shows it.
 - `LearnedDb::getLearnedLiterals` lists the literals of a type in the order
   of a `CDHashSet`, so `get-learned-literals` can print them in another
   order than cvc5. Found by reading; it changes no answer.

@@ -33,7 +33,7 @@
 //! nothing reaches it (docs/cvc5-changes.md, "Code that nothing reaches"):
 //! `getRelevantAssertions`, which nothing calls.
 //!
-//! User plugins wait for the API's `addPlugin`, so Env has none.
+//! User plugins are left out, so Env has none (docs/porting.md, "User plugins are not supported").
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
