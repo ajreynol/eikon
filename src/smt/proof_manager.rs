@@ -34,10 +34,8 @@ use crate::proof::proof::CDProof;
 use crate::proof::proof_checker::ProofChecker;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use crate::proof::proof_node::{Pf, ProofNode};
-use crate::proof::proof_node_converter::ProofNodeConverter;
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_node_updater::ProofNodeUpdater;
-use crate::proof::subtype_elim_proof_converter::SubtypeElimConverterCallback;
 use crate::rewriter::rewrite_db::RewriteDb;
 use crate::rewriter::rewrite_proof_rule::Level;
 use crate::smt::assertions::Assertions;
@@ -114,11 +112,13 @@ impl PfManager {
         let opts = base.options();
         let granularity = opts.borrow().proof().proofGranularityMode;
         let mut d_rewriteDb = None;
-        // construct the rewrite db only if DSL rewrites are enabled
-        if granularity == ProofGranularityMode::DSL_REWRITE
-            || granularity == ProofGranularityMode::DSL_REWRITE_STRICT
-        {
+        // The checker needs the rewrite database when reconstructing a
+        // coarse proof for pathos, even if the printed proof omits DSL steps.
+        let useDsl = granularity >= ProofGranularityMode::DSL_REWRITE;
+        if useDsl || opts.borrow().smt().checkProofs {
             d_rewriteDb = Some(Rc::new(RewriteDb::new(&base.nodeManager())));
+        }
+        if useDsl {
             // maybe output rare rules?
             let isNormalOut = base.isOutputOn(OutputTag::RARE_DB);
             let isExpertOut = base.isOutputOn(OutputTag::RARE_DB_EXPERT);
@@ -176,13 +176,14 @@ impl PfManager {
     fn pfpp(&self) -> RefMut<'_, ProofPostprocess> {
         let mut pfpp = self.d_pfpp.borrow_mut();
         if pfpp.is_none() {
-            *pfpp = Some(self.mkPostprocess());
+            let granularity = self.base.options().borrow().proof().proofGranularityMode;
+            *pfpp = Some(self.mkPostprocess(granularity));
         }
         RefMut::map(pfpp, |p| p.as_mut().expect("made above"))
     }
 
     /// The part of cvc5's constructor that makes the proof post-processor.
-    fn mkPostprocess(&self) -> ProofPostprocess {
+    fn mkPostprocess(&self, granularity: ProofGranularityMode) -> ProofPostprocess {
         let env = self.base.env();
         let opts = self.base.options();
         let opts = opts.borrow();
@@ -221,7 +222,6 @@ impl PfManager {
         );
 
         // add rules to eliminate here
-        let granularity = opts.proof().proofGranularityMode;
         if granularity != ProofGranularityMode::MACRO {
             pfpp.setEliminateRule(ProofRule::MACRO_SR_EQ_INTRO);
             pfpp.setEliminateRule(ProofRule::MACRO_SR_PRED_INTRO);
@@ -314,25 +314,36 @@ impl PfManager {
         let mut assertions = Vec::new();
         Self::getAssertions(r#as, &mut assertions);
         let env = self.base.env();
-        // Internal subsolvers keep mixed arithmetic in both their assertions
-        // and their proofs. Export both with explicit casts as a top-level
-        // solver would, leaving the subsolver's own proof untouched.
-        let converted;
-        let pf = if self.base.options().borrow().proof().proofElimSubtypes {
-            pfn
-        } else {
+        let opts = self.base.options();
+        let granularity = opts.borrow().proof().proofGranularityMode;
+        let mixed = !opts.borrow().proof().proofElimSubtypes;
+        if !mixed && granularity >= ProofGranularityMode::DSL_REWRITE {
+            return checkRefutation(&env, self.d_rewriteDb.as_ref(), pfn, &assertions);
+        }
+        // Preserve the requested granularity for printing. On a copy, run
+        // the missing stages of DSL postprocessing in their usual order.
+        let mut pf = ProofNode::clone(pfn);
+        let mut pp = self.mkPostprocess(granularity.max(ProofGranularityMode::DSL_REWRITE));
+        let expand = granularity < ProofGranularityMode::THEORY_REWRITE;
+        if expand {
+            let pppg: Rc<dyn ProofGenerator> = self.d_pppg.clone();
+            pp.expand(&pf, Some(&pppg));
+        }
+        // Internal subsolvers keep mixed arithmetic in both assertions and
+        // proofs. Make casts explicit on both sides of the scope check.
+        if mixed {
             let senc = SubtypeElimNodeConverter::new(&self.base.nodeManager());
             for a in &mut assertions {
                 *a = senc.convert(a, None);
             }
-            let mut cb = SubtypeElimConverterCallback::new(&env);
-            converted = ProofNodeConverter::new(&env, &mut cb, None)
-                .process(&ProofNode::clone(pfn))
+        }
+        if mixed || expand {
+            pf = pp
+                .eliminateSubtypes(&pf)
                 .ok_or("failed to eliminate arithmetic subtypes from the proof")?;
-            self.pfpp().reconstructTrusted(&converted);
-            &converted
-        };
-        checkRefutation(&env, self.d_rewriteDb.as_ref(), pf, &assertions)
+        }
+        pp.reconstructTrusted(&pf);
+        checkRefutation(&env, self.d_rewriteDb.as_ref(), &pf, &assertions)
     }
 
     /// Translate difficulty map. This takes a mapping dmap from preprocessed

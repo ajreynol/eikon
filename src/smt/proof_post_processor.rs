@@ -1351,6 +1351,24 @@ impl ProofPostprocess {
     /// @param pf The proof to process.
     /// @param pppg The proof generator for pre-processing proofs.
     pub fn process(&mut self, pf: &Pf, pppg: Option<&Rc<dyn ProofGenerator>>) {
+        self.expand(pf, pppg);
+        // eliminate subtypes if option is specified
+        if self.base.options().borrow().proof().proofElimSubtypes {
+            let pfc = self.eliminateSubtypes(pf);
+            AlwaysAssert!(pfc.is_some());
+            // now update
+            self.base
+                .env()
+                .getProofNodeManager()
+                .expect("proofs are enabled")
+                .updateNode_proof(pf, &pfc.expect("the converted proof"));
+        }
+        self.reconstructTrusted(pf);
+    }
+
+    /// Connect preprocessing proofs and expand macros before eliminating
+    /// subtypes. The expansion itself can introduce mixed arithmetic.
+    pub(super) fn expand(&mut self, pf: &Pf, pppg: Option<&Rc<dyn ProofGenerator>>) {
         // Initialize the callback, which computes necessary static information
         // about how to process, including how to process assumptions in pf.
         self.d_cb.initializeUpdate(pppg);
@@ -1360,19 +1378,12 @@ impl ProofPostprocess {
             ProofNodeUpdater::new(&env, &mut self.d_cb, Some(self.d_mergeSubproofs), None);
         updater.setFreeAssumptions(&self.d_freeAssumps);
         updater.process(pf);
+    }
 
-        // eliminate subtypes if option is specified
-        if self.base.options().borrow().proof().proofElimSubtypes {
-            let mut secc = SubtypeElimConverterCallback::new(&env);
-            let mut subtypeConvert = ProofNodeConverter::new(&env, &mut secc, None);
-            let pfc = subtypeConvert.process(pf);
-            AlwaysAssert!(pfc.is_some());
-            // now update
-            env.getProofNodeManager()
-                .expect("proofs are enabled")
-                .updateNode_proof(pf, &pfc.expect("the converted proof"));
-        }
-        self.reconstructTrusted(pf);
+    pub(super) fn eliminateSubtypes(&self, pf: &Pf) -> Option<Pf> {
+        let env = self.base.env();
+        let mut secc = SubtypeElimConverterCallback::new(&env);
+        ProofNodeConverter::new(&env, &mut secc, None).process(pf)
     }
 
     /// Subtype elimination can introduce new trusted steps, including when

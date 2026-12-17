@@ -454,3 +454,64 @@ fn proof_sexpr_shares_premises_and_decodes_argument_roles() {
     assert_eq!(printed[3][0].getName(), "THEORY_LEMMA");
     assert_eq!(printed[3][1].getName(), "THEORY_BOOL");
 }
+
+#[test]
+fn pathos_reconstruction_preserves_requested_proof_granularity() {
+    use eikon::include::cvc5::cvc5::{Solver, TermManager};
+    use eikon::include::cvc5::cvc5_kind::Kind as ApiKind;
+    use eikon::include::cvc5::cvc5_types::modes::ProofFormat;
+
+    for (mode, rule) in [
+        ("macro", ProofRule::MACRO_SR_EQ_INTRO),
+        ("rewrite", ProofRule::MACRO_REWRITE),
+        ("theory-rewrite", ProofRule::TRUST_THEORY_REWRITE),
+    ] {
+        let tm = TermManager::new();
+        let slv = Solver::new(&tm);
+        slv.setOption("sat-solver", "minisat");
+        slv.setOption("check-proofs", "true");
+        slv.setOption("proof-granularity", mode);
+        slv.setLogic("QF_LIA");
+        slv.assertFormula(&tm.mkTerm(ApiKind::EQUAL, &[tm.mkInteger("0"), tm.mkInteger("1")]));
+        assert!(slv.checkSat().isUnsat());
+        let mut proof = slv.getProof(None);
+        let printed = slv.proofToString(proof[0].clone(), Some(ProofFormat::NONE), None);
+        assert!(printed.contains(rule.toString()), "{printed}");
+        let mut found = false;
+        while let Some(pn) = proof.pop() {
+            if pn.getRule() == rule {
+                if rule == ProofRule::TRUST_THEORY_REWRITE {
+                    assert_eq!(pn.getArgumentToString(1), "THEORY_ARITH");
+                }
+                found = true;
+                break;
+            }
+            proof.extend(pn.getChildren());
+        }
+        assert!(found);
+    }
+}
+
+#[test]
+fn subsolver_expands_macros_before_eliminating_arithmetic_subtypes() {
+    use eikon::include::cvc5::cvc5::{Solver, TermManager};
+    use eikon::include::cvc5::cvc5_kind::Kind as ApiKind;
+
+    // issue12630-timeout-core-mixed-arith with coarse proof output.
+    let tm = TermManager::new();
+    let slv = Solver::new(&tm);
+    slv.setOption("sat-solver", "minisat");
+    slv.setOption("check-proofs", "true");
+    slv.setOption("produce-unsat-cores", "true");
+    slv.setOption("proof-granularity", "macro");
+    slv.setLogic("ALL");
+    let x = tm.mkConst(&tm.getIntegerSort(), Some("x"));
+    let bound = tm.mkInteger("564838384999");
+    slv.assertFormula(&tm.mkTerm(ApiKind::GEQ, &[x.clone(), bound.clone()]));
+    let quotient = tm.mkTerm(ApiKind::DIVISION, &[x.clone(), x.clone()]);
+    let real_x = tm.mkTerm(ApiKind::TO_REAL, &[x]);
+    let result = tm.mkTerm(ApiKind::DIVISION, &[quotient, real_x]);
+    let real_bound = tm.mkTerm(ApiKind::TO_REAL, &[bound]);
+    slv.assertFormula(&tm.mkTerm(ApiKind::EQUAL, &[result, real_bound]));
+    assert!(slv.getTimeoutCore().0.isUnsat());
+}

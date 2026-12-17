@@ -307,8 +307,10 @@ grammars (`A_Int_<id>`), which `-o sygus-grammar` prints:
 regress0/sygus/print-grammar.sy prints the same grammar with other numbers,
 and compare-regress expects it, and in the names of unnamed bound variables
 (`BOUND_VARIABLE_<id>`), as in the rewrites that `find-synth :rewrite_input`
-prints for Boolean subterms of the input (none of the find-synth
-regressions shows them). cvc5 also turns some of these numbers into terms:
+prints for Boolean subterms of the input. In regress0/define-fun-model.smt2
+the unnamed argument of the constant function `f` has a different number.
+Both models return 7 for every argument. cvc5 also turns some of these
+numbers into terms:
 internal skolems carry their `InternalSkolemId`
 (`SkolemManager::mkInternalSkolemFunction`) and quantifier attributes theirs
 (`QuantAttributes::mkAttrInternal`), and proofs carry kinds, theories,
@@ -942,7 +944,16 @@ one found that does is recorded here:
   ([print_benchmark.cpp:241-257](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L241-L257)),
   so a printed proof can declare them in another order than cvc5 (31 of
   the 54 regress0 proofs above). It changes no answer, and pathos accepts
-  either order.
+  either order. This accounts for all output differences on
+  regress0/proofs/scope.smt2 and regress0/proofs/issue10278-pf-clone.smt2.
+  The pathos CLI accepts all three printed proofs from each solver.
+- `PropPfManager::getProofLeaves` returns the used proofs of input and
+  lemma clauses. cvc5 iterates the clause sets in
+  [hash order](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L444-L462).
+  eikon uses the insertion order of `CDHashSet::key_begin`. Replacing
+  `:sat` in regress0/proofs/no-proof-uc.smt2 with `:preprocess` or
+  `:theory_lemmas` under `--check-proofs` prints the same proofs in a
+  different order, both with and without `--proof-print-conclusion`.
 - Counterexample-guided instantiation:
   `CegInstantiator::registerCounterexampleLemma` registers the symbols that preprocessing
   added to a counterexample lemma (an `ite` skolem, say) as variables to
@@ -2353,6 +2364,27 @@ modes. The [unit tests](../test/unit/theory/ee_manager_central.rs) check
 that theories share the engine and its proof engine, and that popping an
 arithmetic equality inferred from two bounds clears a UF conflict.
 
+With `normalize`, the pathos adapter extensions and `ProofNodeToSExpr`
+(2026-12-16), none of the 3,053 regress0 command lines in 2,977 files
+stops at unported code in either proof mode. The comparison used MiniSat,
+eight workers and a 30-second limit per solver. Counting only runs on
+which cvc5 exited successfully without an error, the results were
+
+| Proof checking | cvc5 accepted | Identical output and exit | Expected differences | Other output differences | Slow |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On | 1,849 | 1,829 | 17 | 3 | 0 |
+| Off | 1,889 | 1,870 | 15 | 3 | 1 |
+
+The three output differences in each row are the declarations in two
+printed proofs and the unnamed argument of a model value (above).
+The slow run, `regress0/uf/iso_icl_repgen004.smtv1.smt2`, answered
+`unsat` in 71 seconds on a longer run, as cvc5 did within the limit.
+No pair of returned verdicts disagreed. Some runs still stop early,
+including the documented proof refusals. The table excludes cvc5's
+rejected inputs, its 12 timeouts with proofs and 8 without, and two
+proof failures in both solvers (`tuple-project-proof.smt2` and
+`alpha-card-1-unsat.smt2`).
+
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
 1,675 C++ source/header files in `src/` (222,234 of 524,895 lines), against
@@ -3690,6 +3722,15 @@ assertions and a copy of the proof, then reconstructs newly introduced
 trusted steps with the same DSL postprocessor as a top-level solver.
 The scope is checked against the converted input and any remaining
 trusted step fails the check.
+
+With `--proof-granularity=macro`, `rewrite` or `theory-rewrite`, the proof
+requested for printing can contain trusted steps. When checking is on,
+eikon also builds the rewrite database and runs DSL reconstruction on a
+deep copy for pathos. In the first two modes it expands macros before
+eliminating subtypes, since expansion can introduce more mixed arithmetic.
+The original remains available at the requested granularity
+through `get-proof`, the API and `-o trusted-proof-steps`.
+
 A term outside that fragment is refused, so the
 fragment grows with the port, an operator at a time, each with what the
 signature says of it.
