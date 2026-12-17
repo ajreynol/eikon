@@ -1046,8 +1046,6 @@ pub struct Theory_data {
     /// provide an unique string identifier for each instance of a Theory class.
     /// We need this to ensure unique statistics names over multiple theory
     /// instances.
-    // eikon: read by TheoryUF and TheoryArrays, not yet ported.
-    #[allow(dead_code)]
     pub(crate) d_instanceName: String,
 
     // === STATISTICS ===
@@ -1080,7 +1078,9 @@ pub struct Theory_data {
     pub(crate) d_quantEngine: RefCell<Option<Weak<QuantifiersEngine>>>,
 
     /// Pointer to proof node manager
-    // eikon: read by theories not yet ported.
+    // eikon: in cvc5 only TheoryQuantifiers reads it, to give it to the
+    // quantifiers engine, which never reads it (src/theory/quantifiers_engine.rs),
+    // so nothing reads it here.
     #[allow(dead_code)]
     pub(crate) d_pnm: Option<Weak<ProofNodeManager>>,
     /// Whether we can exit early from check at standard effort if no facts are

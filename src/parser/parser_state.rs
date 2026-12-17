@@ -426,7 +426,30 @@ pub trait ParserState<'a> {
                     endl
                 );
             }
-            let v = self.bindBoundVar(&i.0, &i.1, Some(reqFresh));
+            let v = if reqFresh {
+                // eikon: the fresh variable is named apart, as the first of
+                // `x@1`, `x@2`, ... whose name and sort no variable of the
+                // cache has, and joins the cache under that name, so that no
+                // other bound variable has its name and sort. cvc5 names it
+                // x, so that a CPC proof prints it and the variable it
+                // shadows as the same `(@var "x" T)` (docs/cvc5-changes.md,
+                // "Two bound variables of one name and sort are one in a CPC
+                // proof").
+                let mut k = 1usize;
+                let key = loop {
+                    let key = (format!("{}@{}", i.0, k), i.1.clone());
+                    if !d.d_varCache.borrow().contains_key(&key) {
+                        break key;
+                    }
+                    k += 1;
+                };
+                let v = d.d_tm.mkVar(&i.1, Some(&key.0));
+                d.d_varCache.borrow_mut().insert(key, v.clone());
+                self.defineVar(&i.0, &v, None);
+                v
+            } else {
+                self.bindBoundVar(&i.0, &i.1, Some(false))
+            };
             vars.push(v);
         }
         vars

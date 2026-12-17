@@ -3,8 +3,8 @@
 //! Some standard library helpers.
 //!
 //! eikon: `container_to_stream` takes the container as an iterator of its
-//! items, and its trailing default arguments as `Option`s. Not yet ported, as
-//! nothing ported calls them: the `operator<<` of `std::optional` and
+//! items, and its trailing default arguments as `Option`s. Left out, as
+//! nothing in eikon calls them: the `operator<<` of `std::optional` and
 //! `openTmpFile`.
 
 use crate::base::ostream::{StreamOut, ostream};

@@ -1,6 +1,10 @@
 //! Port of src/proof/trust_id.{h,cpp}: identifiers used by the ported proof
-//! utilities and safe bitblast/string callers. Other identifiers wait for
-//! their callers; excluded theories/extensions are not introduced.
+//! utilities and safe bitblast/string callers. Left out, with their callers,
+//! which safe mode never reaches: those of the theories it disables (bags,
+//! sep), of the preprocessing passes it never applies (src/smt/process_assertions.rs),
+//! of nonlinear coverings, of regular expression elimination, of the expert
+//! quantifier strategies (sub-conflict CBQI, nested QE, skolemization by
+//! induction), of the int-blaster, and of Alethe proofs.
 //! Unknown/out-of-range numerals are rejected, as with kind decoding.
 
 use crate::proof::proof_rule_checker::ProofRuleChecker;

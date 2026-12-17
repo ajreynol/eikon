@@ -1,7 +1,8 @@
 //! Port of src/theory/valuation.{h,cpp}.
 //!
-//! Not yet ported, as what it reaches is not: `getSortInference` (sort
-//! inference).
+//! Left out: `getSortInference`, as only the sort inference of
+//! `--sort-inference`, which is expert, answers it
+//! (src/theory/theory_engine.rs).
 //!
 //! Left out, as only `--nl-rlv` (expert, `none`) reaches it: `isRelevant`,
 //! which only the nonlinear extension asks under that option

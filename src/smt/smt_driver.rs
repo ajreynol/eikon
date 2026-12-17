@@ -134,10 +134,10 @@ impl dyn SmtDriver {
                 let mut r#as = smt.getAssertions();
                 // then, initialize the assertions
                 r#as.setAssumptions(assumptions);
-
-                // the assertions are now finalized, we call the illegal
-                // checker to verify that any new assertions are legal
-                d.d_illegalChecker.checkAssertions(&r#as);
+                // eikon: the illegal checker runs in getNextAssertionsInternal,
+                // after the global definitions join the assertions, where cvc5
+                // calls it here (docs/cvc5-changes.md, "Safe mode checks the
+                // assertions before global definitions join them").
             }
 
             // make the check, where notice smt engine should be fully inited
@@ -285,9 +285,21 @@ impl dyn SmtDriver {
     /// assertions and calls the driver-specific getNextAssertions method.
     fn getNextAssertionsInternal(&self, ap: &mut AssertionPipeline) {
         ap.clear();
-        // must first refresh the assertions, in the case global declarations
-        // is true
-        self.SmtDriver_data().smt().getAssertions().refresh();
+        let d = self.SmtDriver_data();
+        {
+            let smt = d.smt();
+            let mut r#as = smt.getAssertions();
+            // must first refresh the assertions, in the case global
+            // declarations is true
+            r#as.refresh();
+            // eikon: the assertions are now finalized, with the global
+            // definitions among them, we call the illegal checker to verify
+            // that any new assertions are legal. cvc5 calls it in checkSat,
+            // before the refresh, and refreshAssertions not at all
+            // (docs/cvc5-changes.md, "Safe mode checks the assertions before
+            // global definitions join them").
+            d.d_illegalChecker.checkAssertions(&r#as);
+        }
         // get the next assertions based on the implementation of this driver
         self.getNextAssertions(ap);
     }

@@ -78,6 +78,23 @@ impl IllegalChecker {
         self.d_assertionIndex.set(&size);
     }
 
+    /// eikon: check a term that a command other than an assertion takes
+    /// (`simplify`, `get-value`) as assertions are checked. cvc5 checks only
+    /// assertions (docs/cvc5-changes.md, "`simplify` and `get-value` accept
+    /// operators safe mode refuses").
+    pub fn checkTerm(&self, n: &Node) {
+        if !self.d_illegalKinds.is_empty() {
+            let k = self.checkInternal(n);
+            if k != Kind::UNDEFINED_KIND {
+                throw!(SafeLogicException::new(format!(
+                    "Cannot handle term of kind {} in this configuration.",
+                    k.toString()
+                )));
+            }
+        }
+        self.checkFunctionTerms(n);
+    }
+
     fn checkFunctionTerms(&self, n: &TNode) {
         let tsm = self.base.env().getTopLevelSubstitutions();
         let mut visit = vec![n.clone()];

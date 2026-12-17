@@ -736,6 +736,24 @@ how the comparisons treat them:
   equality involving a defined function. The pinned checker rejects each
   input on the first attempt and accepts it on the second
   ("Illegal assertions can pass a second check").
+- `IllegalChecker` checks the assertions after the global definitions join
+  them, in `SmtDriver::getNextAssertionsInternal`, so that
+  `refreshAssertions` (`get-timeout-core`, `get-interpolant`, `get-abduct`,
+  `simplify` with substitutions, `push`) checks them too, where cvc5 checks
+  in `checkSat`, before they join ("Safe mode checks the assertions before
+  global definitions join them"). It also checks the terms of `simplify`
+  and of the user's `get-value` ("`simplify` and `get-value` accept
+  operators safe mode refuses"). So eikon refuses with an error inputs that
+  cvc5's safe build answers: an illegal term (`int.pow2`, `int.log2`, an
+  array constant) in a definition under `--global-declarations`, in the
+  input of `get-timeout-core`, or in a `simplify` or `get-value` term. Under
+  `--incremental` an assertion with one is refused at the `push` after it,
+  where cvc5 refuses it at the next `check-sat`.
+- After `get-timeout-core`, `get-value` and `get-model` apply this solver's
+  top-level substitutions before asking the subsolver that answered, so a
+  symbol that preprocessing solved has its solved value, where cvc5 gives
+  it any value ("The model after `get-timeout-core` forgets the solved
+  variables").
 - The context manager notifies a user push as a push and a pop as a pop
   ("The context manager notifies a push as a pop, and a pop as a push").
   Only the messages of errors that the API's own checks pre-empt differ,
@@ -802,13 +820,14 @@ how the comparisons treat them:
   justify"). Without proof checking eikon answers as cvc5 does. The three
   `alpha-card` regressions of regress0/strings show it, and compare-regress
   expects the difference.
-- With proofs checked, eikon gives no `unsat` when a binder shadows a bound
-  variable that a `let` term in scope uses, where cvc5 answers `unsat`: the
-  parser's fresh variable and the one it shadows print as the same `@var`,
-  and pathos rejects the step that tells them apart ("Two bound variables
-  of one name and sort are one in a CPC proof"). Without proof checking
-  eikon answers as cvc5 does. regress0/quantifiers/issue11066-fresh-binders-err
-  shows it, and compare-regress expects the difference.
+- When a binder shadows a bound variable that a `let` term in scope uses,
+  the parser's fresh variable is named `x@1` (the first `x@k` whose name
+  and sort it has not used), where cvc5 names it `x`, so that CPC proofs
+  print it and the variable it shadows as the same `(@var "x" T)` and
+  pathos rejects them ("Two bound variables of one name and sort are one
+  in a CPC proof"). So eikon answers `unsat` with its proof checked on
+  regress0/quantifiers/issue11066-fresh-binders-err, and terms and proofs
+  that print the variable differ from cvc5's.
 - With proofs checked (eikon's default, `--check-proofs` for cvc5), the
   subsolvers that cvc5 means to run without checks (`disableChecking`:
   model-based instantiation, nested quantifier elimination, SyGuS
@@ -2350,8 +2369,9 @@ expected. With proofs checked, parametric-lists stops at pathos's adapter,
 as without model-based instantiation, and ufdt-solve-model-built did too
 until eikon stopped copying cvc5's subsolver proof checks ("What must
 match"); it now answers `unknown` as cvc5 does.
-issue11066-fresh-binders-err fails pathos with or without the options, as
-cvc5's own proof of it does ("What must match").
+issue11066-fresh-binders-err failed pathos with or without the options, as
+cvc5's own proof of it does, until eikon named distinct bound variables
+apart ("What must match").
 With the SyGuS solver (2026-12-16: `smt/sygus_solver`,
 `theory/quantifiers/sygus/synth_engine` and `synth_conjecture` with its
 modules, among them `cegis`, `cegis_core_connective`, `cegis_unif`,

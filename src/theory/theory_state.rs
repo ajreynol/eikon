@@ -4,7 +4,9 @@
 //! in `TheoryState_data`; theories that use the class itself (UF) hold a
 //! `TheoryState_data`, which implements the trait with cvc5's methods.
 //!
-//! Not yet ported, as what it reaches is not: `getSortInference`.
+//! Left out: `getSortInference`, as only the sort inference of
+//! `--sort-inference`, which is expert, answers it
+//! (src/theory/theory_engine.rs).
 //! `factsBegin` and `factsEnd` are one method, `facts` (see valuation.rs).
 
 use std::cell::RefCell;
@@ -236,8 +238,6 @@ pub trait TheoryState {
 }
 
 pub struct TheoryState_data {
-    // eikon: read by the states of theories not yet ported.
-    #[allow(dead_code)]
     pub(crate) base: EnvObj,
     /// The valuation proxy for the Theory to communicate back with the
     /// theory engine (and other theories).

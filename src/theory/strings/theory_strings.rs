@@ -463,8 +463,8 @@ impl TheoryStrings {
                 // assigned witness terms below
                 // eikon: cvc5's warning also names the option
                 // --strings-model-max-len, which the safe build refuses
-                // (docs/cvc5-changes.md, "A warning names an option that safe
-                // mode refuses").
+                // (docs/cvc5-changes.md, "Safe-mode errors suggest options
+                // that safe mode refuses").
                 let warning = self.base.base.warning();
                 stream!(
                     &mut *warning.borrow_mut(),

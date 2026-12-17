@@ -150,8 +150,7 @@
 //!   opaque in the index `i` and the type `T`;
 //! - a symbol that the converter made for a type stands for the type.
 //!
-//! Terms outside this fragment, the theories that eikon does not yet have
-//! among them, are refused, as "not yet ported to the adapter"; so are a
+//! Terms outside this fragment are refused, as "not yet ported to the adapter"; so are a
 //! trusted step and a command that the checker cannot take. A refused proof fails the check, and so never gives
 //! `unsat`. The fragment grows with the port: each operator added here is
 //! added with what the signature says of it.

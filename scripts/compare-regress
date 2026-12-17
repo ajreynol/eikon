@@ -101,10 +101,6 @@ EXPECTED = {
         "with proofs, pathos rejects the eager reduction for another alphabet "
         "(cvc5-changes.md, \"`--strings-alpha-card` gives `unsat` answers "
         "that CPC proofs cannot justify\")",
-    "regress0/quantifiers/issue11066-fresh-binders-err.smt2":
-        "with proofs, pathos rejects the proof, in which the parser's fresh "
-        "variable and the one it shadows print as one (cvc5-changes.md, "
-        "\"Two bound variables of one name and sort are one in a CPC proof\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "

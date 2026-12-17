@@ -16,9 +16,8 @@
 //! ported. Like the rest of the proof layer, the order in which the members
 //! are destroyed has not been audited (docs/porting.md, "Order of
 //! destruction"). The clause of a theory propagation's explanation is
-//! registered by the PropEngine, which is not ported yet (see
-//! src/prop/theory_proxy.rs); until it is, only proofs without theory
-//! propagations close.
+//! registered by the PropEngine (`notifyExplainedPropagation`,
+//! src/prop/prop_engine.rs).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};

@@ -2,11 +2,11 @@
 //!
 //! eikon: CaDiCaL is not ported yet (docs/porting.md, "What must match"), so
 //! its factories stop with an error. The factories of SAT solvers without
-//! theories, for bit-blasting with `--bv-solver=bitblast`, wait for that
-//! solver. Of their back ends, Kissat and CryptoMiniSat are not in the safe
-//! build, and CaDiCaL is the one above. The statistics registry, which only
-//! the solvers' statistics use, is not passed, and neither is the name, which
-//! only CaDiCaL's statistics use.
+//! theories are left out: only `--bv-solver=bitblast` uses them, which safe
+//! mode replaces with `bitblast-internal`. Of their back ends, Kissat and
+//! CryptoMiniSat are not in the safe build, and CaDiCaL is the one above.
+//! The statistics registry, which only the solvers' statistics use, is not
+//! passed, and neither is the name, which only CaDiCaL's statistics use.
 
 use std::rc::Rc;
 

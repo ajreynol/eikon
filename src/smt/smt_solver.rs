@@ -7,8 +7,7 @@
 //! sets it only off), the deep restart mode in
 //! `trackPreprocessedAssertions` (`--deep-restart` is expert), the
 //! model-unsound flag of the pipeline, which no pass of the safe build sets
-//! (src/preprocessing/assertion_pipeline.rs), and `getQuantifiersEngine`,
-//! which waits for the quantifiers engine (src/theory/theory_engine.rs).
+//! (src/preprocessing/assertion_pipeline.rs).
 //!
 //! The theory engine and prop engine are `Rc`s, which the other components
 //! point to with `Weak`s; the statistics, which cvc5's solver refers to

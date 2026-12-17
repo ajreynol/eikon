@@ -359,9 +359,9 @@ a set membership keeps the set as its range, and a set that depends on
 other variables has no `bir`, strategy or lemma
 ([bounded_integers.rs](../src/theory/quantifiers/fmf/bounded_integers.rs)).
 So eikon answers the `UFFS` input above (`sat`, and `unsat` with the added
-assertion), where the safe build stops; on the second input it stops at
-the strings theory, which it has not ported yet. It keeps the integer
-proxy of a ground set range, and the error it gives in `UFFS`.
+assertion), where the safe build stops, and the second input (`sat`, with
+`--fmf-bound`), where the safe build gives the error above. It keeps the
+integer proxy of a ground set range, and the error it gives in `UFFS`.
 
 ## Safe mode accepts logic names of the theories it disables
 
@@ -473,7 +473,7 @@ argument and drop it in safe and stable builds, as `IllegalChecker` already
 does. Don't print the "already its current value" remark for an option that
 `setDefaultsPre` fixes.
 
-Eikon rejects higher-order and cardinality constraint logic names when it
+eikon rejects higher-order and cardinality constraint logic names when it
 parses them. Those diagnostics omit the unusable option hints. The other
 messages will follow the same convention as their checks are ported.
 TheoryUF's own errors also suggest what safe mode refuses: "Try adding the
@@ -3681,7 +3681,7 @@ abandoning a speculative result
 Remove the symmetric conclusion as well when popping, under the same
 `d_autoSym` guard used for insertion. Since uniqueness excludes having both
 orientations in separate buffered steps, neither entry can belong to another
-remaining step. Eikon makes that correction. `--proof-database` compares the
+remaining step. eikon makes that correction. `--proof-database` compares the
 corrected implementation and separately checks the pinned failure.
 
 ## Buffered proof generation assigns a reversed conclusion to the original step
@@ -3714,7 +3714,7 @@ this reproducer does not establish an incorrect SMT verdict.
 Add the stored step using `it->first` as its conclusion, then return
 `cdp.getProofFor(fact)` as before. `CDProof` will supply the required `SYMM`
 step, and eager checking can check both steps against their actual conclusions.
-Eikon does this. Its result is `SYMM(TRANS(ASSUME(xy), ASSUME(yz)))`, concluding
+eikon does this. Its result is `SYMM(TRANS(ASSUME(xy), ASSUME(yz)))`, concluding
 `zx`; the harness replays its root with cvc5's UF checker and prints
 `bgguard= rule:SYMM consistent:true`. `--proof-database` retains the original
 implementation under a separate name and checks this difference explicitly.
@@ -3751,7 +3751,7 @@ Either reject that combination explicitly or construct the conflict it
 describes: derive `not conc` from `exp`, combine it with `ASSUME conc` using
 `CONTRA(ASSUME conc, proofOfNotConc)`, then close over `exp` followed by
 `conc`. The resulting proof concludes `not(and exp conc)`, matching a
-conflict trust node for `and exp conc`. Eikon implements this construction.
+conflict trust node for `and exp conc`. eikon implements this construction.
 `--proof-database` compares the corrected helper, checks its contradiction
 with cvc5's actual Boolean rule checker, and separately retains the original
 helper to reproduce the mismatch. Native regressions check closure and
@@ -3772,7 +3772,7 @@ std::cout << reused.areTranscendentalsUsed() << ' '
           << fresh.areTranscendentalsUsed() << '\n';
 ```
 
-Suggested change and Eikon behavior. Parse into a fresh state and install it
+Suggested change and eikon behavior. Parse into a fresh state and install it
 after parsing succeeds.
 
 ## Disabling all theories unexpectedly locks the logic
@@ -3788,7 +3788,7 @@ std::cout << logic.isLocked() << '\n';
 logic.enableTheory(theory::THEORY_UF);
 ```
 
-Suggested change and Eikon behavior. Leave the logic unlocked so the caller
+Suggested change and eikon behavior. Leave the logic unlocked so the caller
 can enable theories and then lock it.
 
 ## Theory disequality expansion misses false on the left
@@ -3926,7 +3926,8 @@ careGraph->insert(d_careGraph.begin(), d_careGraph.end());
 `addCarePair` inserts into `d_careGraph` as before, without the assertion.
 The caller gets the same pairs, in a set, which has no order of insertion to
 keep; a `CarePair` holds `TNode`s, so no node lives longer. Only theory.h and
-theory.cpp change. eikon makes this change when it ports `Theory`.
+theory.cpp change. eikon makes this change
+([src/theory/theory.rs](../src/theory/theory.rs)).
 
 
 ## The builtin proof checker reads other constants as Booleans
@@ -4146,8 +4147,9 @@ caller of `ProofPostprocess::process`, clones the SAT proof before each run.
 With `isBlocked` instrumented, 107 incremental and proof-producing inputs
 never found a blocked node.
 [Clone before processing](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L274-L280)
-The defect appears once a caller processes the same proof twice. eikon has
-not ported `PropPfManager`. When it does, it will clone as cvc5 does.
+The defect appears once a caller processes the same proof twice. eikon's
+`PropPfManager` clones as cvc5 does
+([src/prop/prop_proof_manager.rs](../src/prop/prop_proof_manager.rs)).
 
 ## Illegal assertions can pass a second check
 
@@ -4207,7 +4209,7 @@ true. After `cancelUntil(0)`, `value(mkLit(p))` returns `l_Undef` and
 clears the assignment and trail index but retains the old decision level.
 [`Solver::isDecision`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L640-L646)
 checks the retained level and reason. Require a live assignment in
-`isDecision`. Eikon clears the assignment level and reason on backtrack,
+`isDecision`. eikon clears the assignment level and reason on backtrack,
 so the query returns false for a variable removed from the trail.
 
 ## A theory explanation keeps the literals it means to drop
@@ -4518,11 +4520,31 @@ them: `(define-fun g () Int (int.pow2 y))` with `(assert (> g 5))` under
 try --arith-exp.`
 [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L60-L67) · [Refresh](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L198-L215) · [Global definitions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L50-L61) · [Checked range](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L178-L236)
 
-**Suggested change**
+**Suggested change**, which eikon makes
+([src/smt/smt_driver.rs](../src/smt/smt_driver.rs)): call the checker after
+`refresh`, in `getNextAssertionsInternal`, so that `refreshAssertions`
+checks too:
 
-Call the checker after `refresh`, in `getNextAssertionsInternal`, so that
-`refreshAssertions` checks too. eikon has ported `Assertions` and
-`IllegalChecker` as they are, but not `SmtDriver` yet. It will check there.
+```cpp
+void SmtDriver::getNextAssertionsInternal(preprocessing::AssertionPipeline& ap)
+{
+  ap.clear();
+  // must first refresh the assertions, in the case global declarations is true
+  Assertions& as = d_smt.getAssertions();
+  as.refresh();
+  // the assertions are now finalized, we call the illegal checker to verify
+  // that any new assertions are legal
+  d_illegalChecker.checkAssertions(as);
+  // get the next assertions based on the implementation of this driver
+  getNextAssertions(ap);
+}
+```
+
+and drop the call in `checkSat`.
+
+What eikon does: the suggested change. It refuses the inputs above, with
+or without `--global-declarations`, and `get-timeout-core` refuses the
+input with `int.pow2`.
 
 ## `simplify` and `get-value` accept operators safe mode refuses
 
@@ -4538,12 +4560,19 @@ The first two are not values. With `S` a `(Set Int)` and
 `(((set.card S) (set.card (set.singleton 3))))`, which is not a value
 either.
 
-**Suggested change**
+**Suggested change**, which eikon makes
+([src/smt/illegal_checker.rs](../src/smt/illegal_checker.rs),
+[src/smt/solver_engine.rs](../src/smt/solver_engine.rs)): check the terms of
+`simplify` and `get-value` as assertions are checked, with a method of
+`IllegalChecker` that runs `checkInternal` and `checkFunctionTerms` on one
+term, called at the start of `SolverEngine::simplify` and of
+`SolverEngine::getValue` when `fromUser` is true. The other commands that
+take terms assert them, or give them to a subsolver that asserts them.
 
-Check the terms of `simplify`, `get-value` and the other commands that take
-terms, as assertions are checked. eikon has deleted most of these kinds, so
-it refuses them when it reads them. It has not ported `simplify` or
-`get-value` yet.
+What eikon does: the suggested change. It has deleted most of these kinds,
+so it refuses them when it reads them; `(simplify (int.pow2 3))` and
+`(get-value ((int.pow2 3) (int.log2 8)))`, which the safe build answers
+with `8` and `3`, give the error of an assertion with these terms.
 
 ## Excluded sorts get past safe mode inside constants
 
@@ -5011,11 +5040,26 @@ prints `(define-fun a () Bool false)` in the same way, and `--check-models`
 does not notice, as it checks no model of the subsolver.
 [getTimeoutCore](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L876-L921) · [The subsolver's assertions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/timeout_core_manager.cpp#L245-L258) · [getValue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1246-L1253) · [getModel](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1456-L1464)
 
-**Suggested change:** apply the parent's top-level substitutions before
-asking the status solver: in `getValue` to the term, and in `getModel` to
-each declared symbol, whose value is then that of its substituted form in
-the subsolver. eikon has not ported the timeout core manager yet; when it
-does, it will do this.
+**Suggested change**, which eikon makes
+([src/smt/solver_engine.rs](../src/smt/solver_engine.rs)): apply the
+parent's top-level substitutions before asking the status solver: in
+`getValue` to the term, and in `getModel` to each declared symbol, whose
+value is then that of its substituted form in the subsolver:
+
+```cpp
+// in SolverEngine::getValue
+if (ssolver != nullptr)
+{
+  Node ts = d_smtSolver->getPreprocessor()->applySubstitutions(t);
+  return ssolver->getValue(ts, fromUser);
+}
+// in SolverEngine::getModel, which passes the solved forms of declaredFuns
+// to the status solver's model loop: there a symbol whose solved form
+// differs from it takes the value of its solved form, getValue(solved[i])
+```
+
+What eikon does: the suggested change. On the input above it prints
+`((a true))`, and `get-model` prints `(define-fun a () Bool true)`.
 
 ## `toSExpr` prints a Boolean twice
 
@@ -5519,17 +5563,53 @@ meant to come with a proof that a CPC checker accepts, and this one is
 rejected for a reason in the printer, not in the reasoning. Only `let` and
 shadowing, both plain SMT-LIB, are needed to meet it.
 
-Suggested change: print distinct bound variables of one name and sort under
-distinct names. The converter can give the second variable that it meets
-for a name and sort a name that no symbol of the proof has, or the parser
-can name its fresh variable apart (its comment at the warning already notes
-that "proof reference checking will not be accurate").
+**Suggested change**, which eikon makes
+([src/parser/parser_state.rs](../src/parser/parser_state.rs),
+`bindBoundVarsCtx`): name the parser's fresh variable apart. With
+`fresh-binders` false, as in safe mode, the parser makes one variable for
+each name and sort (`d_varCache`), and the CPC printer relies on that; the
+fresh variable is the one exception. Give it the first of `x@1`, `x@2`,
+... whose name and sort no variable of the cache has, and add it to the
+cache under that name, so that no other bound variable the parser makes
+has its name and sort:
 
-What eikon does: its parser and converter are cvc5's, so it makes the same
-proof, and pathos rejects it. With proofs checked (its default) eikon gives
-no `unsat`: it stops with an internal error where cvc5 answers `unsat`.
-Without proof checking it answers `unsat`, as cvc5 does. compare-regress
-expects the difference.
+```cpp
+// in ParserState::bindBoundVarsCtx, in place of
+// v = bindBoundVar(i.first, i.second, reqFresh);
+if (reqFresh)
+{
+  std::pair<std::string, Sort> key;
+  for (size_t k = 1;; k++)
+  {
+    key = {i.first + "@" + std::to_string(k), i.second};
+    if (d_varCache.find(key) == d_varCache.end())
+    {
+      break;
+    }
+  }
+  v = d_tm.mkVar(i.second, key.first);
+  d_varCache[key] = v;
+  defineVar(i.first, v);
+}
+else
+{
+  v = bindBoundVar(i.first, i.second, false);
+}
+```
+
+The symbol `x` still names the fresh variable in its scope; only the
+variable's own name changes, so terms that print it also print it apart
+from the variable it shadows, where today `(exists ((x Real)) (> 0 x))`,
+printed from the input above, reads as if the inner binder captured the
+outer `x`. Renaming in the CPC converter instead, the second variable of a
+name and sort that it meets, is wrong: the signature itself builds the
+variables that cvc5 makes for its own reductions by name, such as
+`(@var "@var.str_index" Int)` for the string reductions, and pathos then
+rejects proofs (regress0/proofs/proj-issue777-open-eqproof.smt2 is one).
+
+What eikon does: the suggested change. Its proof of the input above binds
+the fresh variable as `(@var "x@1" Real)`, pathos accepts it, and eikon
+answers `unsat` as cvc5 does.
 
 ## Normalization remembers earlier benchmarks
 
@@ -5718,11 +5798,12 @@ factor of the monomial, `c`, is fixed first. Declaring `c` first makes the
 monomial `(* c a a a)`, so `a` is fixed first.
 
 eikon, a port of this code whose hash table iterates in another order,
-shows how much rides on that order. It answers `sat` at once on the
-regression, but gives no answer when 1, 3, 5, 6 or 7 unused Boolean
-constants are declared first. A build of eikon that fixes the last factor
-first gives cvc5's result on all 19 variants we tried; one that fixes the
-first factor first answers `sat` on all of them.
+showed how much rides on that order before it made the change below. It
+answered `sat` at once on the regression, but gave no answer when 1, 3, 5,
+6 or 7 unused Boolean constants were declared first. A build of eikon that
+fixed the last factor first gave cvc5's result on all 19 variants we
+tried; one that fixed the first factor first answered `sat` on all of
+them.
 
 Why it is wrong: whether the model check succeeds depends on the
 iteration order of a `std::unordered_set`, which the C++ standard leaves
@@ -5800,8 +5881,9 @@ the safe build prints the same three rewrites with `x` and `y` declared
 in either order, and with up to seven unused declarations before them (as
 it does with a third variable `z`): there, a set this small iterates in
 the reverse of the order the grammar first mentions the symbols. eikon,
-whose hash table iterates in another order, reports three other rewrites,
-each of them correct, and reports cvc5's when `y` is declared before `x`.
+whose hash table iterates in another order, reported three other rewrites,
+each of them correct, and cvc5's when `y` was declared before `x`, before
+it made the change below.
 
 Why it is wrong: which rewrites `find-synth` reports depends on the
 iteration order of a `std::unordered_set`, which the C++ standard leaves
@@ -5907,7 +5989,8 @@ implementation of data structures",
 
 with `--produce-proofs`, the safe build's proof declares `s`, `r`, `f`,
 `p`, `q`, in neither the input's order nor id order. eikon, whose hash
-table iterates in another order, declares `q`, `f`, `s`, `r`, `p`.
+table iterates in another order, declared `q`, `f`, `s`, `r`, `p` before
+it made the change below.
 
 Why it is wrong: the text of a proof depends on the iteration order of a
 `std::unordered_set`, which the C++ standard leaves unspecified, so it

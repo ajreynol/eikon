@@ -1310,6 +1310,13 @@ impl SolverEngine {
     /// @return the simplified formula
     pub fn simplify(&self, t: &Node, applySubs: bool) -> Node {
         let _call = ResourceLimitedCall::new(self);
+        // eikon: check t as assertions are checked, which cvc5 does not
+        // (docs/cvc5-changes.md, "`simplify` and `get-value` accept operators
+        // safe mode refuses")
+        self.smtDriver()
+            .SmtDriver_data()
+            .d_illegalChecker
+            .checkTerm(t);
         let mut tt = t.clone();
         // if we are applying substitutions
         if applySubs {
@@ -1334,9 +1341,23 @@ impl SolverEngine {
     /// a check of the value by a subsolver (--check-model-subsolver).
     pub fn getValue(&self, t: &Node, fromUser: Option<bool>) -> Node {
         let fromUser = fromUser.unwrap_or(false);
+        if fromUser {
+            // eikon: check t as assertions are checked, which cvc5 does not
+            // (docs/cvc5-changes.md, "`simplify` and `get-value` accept
+            // operators safe mode refuses")
+            self.smtDriver()
+                .SmtDriver_data()
+                .d_illegalChecker
+                .checkTerm(t);
+        }
         // see if another solver engine was responsible for the last status
         if let Some(ssolver) = self.d_state.getStatusSolver() {
-            return ssolver.getValue(t, Some(fromUser));
+            // eikon: of t with the top-level substitutions of this solver
+            // applied, which the status solver does not have; cvc5 asks for
+            // the value of t (docs/cvc5-changes.md, "The model after
+            // `get-timeout-core` forgets the solved variables")
+            let ts = self.d_smtSolver.getPreprocessor().applySubstitutions(t);
+            return ssolver.getValue(&ts, Some(fromUser));
         }
         self.ensureWellFormedTerm(t, "get value");
         let expectedType = t.getType(None);
@@ -1522,8 +1543,30 @@ impl SolverEngine {
     pub fn getModel(&self, declaredSorts: &[TypeNode], declaredFuns: &[Node]) -> String {
         // see if another solver engine was responsible for the last status
         if let Some(ssolver) = self.d_state.getStatusSolver() {
-            return ssolver.getModel(declaredSorts, declaredFuns);
+            // eikon: with the values of the declared symbols under the
+            // top-level substitutions of this solver, which the status solver
+            // does not have; cvc5 asks for its model of the symbols
+            // (docs/cvc5-changes.md, "The model after `get-timeout-core`
+            // forgets the solved variables")
+            let pp = self.d_smtSolver.getPreprocessor();
+            let solved: Vec<Node> = declaredFuns
+                .iter()
+                .map(|n| pp.applySubstitutions(n))
+                .collect();
+            return ssolver.getModelInternal(declaredSorts, declaredFuns, Some(&solved));
         }
+        self.getModelInternal(declaredSorts, declaredFuns, None)
+    }
+
+    /// eikon: getModel, after its forwarding to the status solver, where
+    /// `solved`, if given, has the solved form of each declared symbol in the
+    /// solver that forwarded, whose value is then the symbol's.
+    fn getModelInternal(
+        &self,
+        declaredSorts: &[TypeNode],
+        declaredFuns: &[Node],
+        solved: Option<&[Node]>,
+    ) -> String {
         // !!! Note that all methods called here should have a version at the API
         // level. This is to ensure that the information associated with a model is
         // completely accessible by the user. This is currently not rigorously
@@ -1546,12 +1589,15 @@ impl SolverEngine {
         for tn in declaredSorts {
             m.addDeclarationSort(tn.clone(), &self.getModelDomainElements(tn));
         }
-        for n in declaredFuns {
+        for (i, n) in declaredFuns.iter().enumerate() {
             if usingModelCores && !tm.isModelCoreSymbol(n) {
                 // skip if not in model core
                 continue;
             }
-            let value = tm.getValue(n);
+            let value = match solved {
+                Some(s) if s[i] != *n => self.getValue(&s[i], Some(false)),
+                _ => tm.getValue(n),
+            };
             m.addDeclarationTerm(n.clone(), value);
         }
         // print the model
@@ -1674,7 +1720,9 @@ impl SolverEngine {
     /// Print a proof in the given format, with the given names of the
     /// assertions.
     ///
-    /// eikon: its parameters wait for the proof manager, as its body does.
+    /// eikon: `assertionNames` is only passed on: of the printers, only the
+    /// Alethe printer reads it, and eikon leaves it out (docs/cvc5-changes.md,
+    /// "The API prints proofs in the formats that safe mode refuses").
     #[allow(clippy::only_used_in_recursion)]
     pub(crate) fn printProof(
         &self,
