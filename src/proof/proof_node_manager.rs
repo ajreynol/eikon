@@ -1,8 +1,7 @@
 //! Port of src/proof/proof_node_manager.{h,cpp}.
 //!
 //! Proof creation, fixed-conclusion updates, checking and scope repair.
-//! Debug proof serialization waits for
-//! ProofNodeToSExpr; failure messages use rule/conclusion summaries. No tracing.
+//! Failure messages use rule/conclusion summaries. No tracing.
 //! Hash-set iteration can reorder deduplicated/minimized scope assumptions,
 //! which changes proofs but not their meaning (docs/porting.md).
 

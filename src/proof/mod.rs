@@ -19,6 +19,7 @@ pub mod proof_node;
 pub mod proof_node_algorithm;
 pub mod proof_node_converter;
 pub mod proof_node_manager;
+pub mod proof_node_to_sexpr;
 pub mod proof_node_updater;
 pub mod proof_rule_checker;
 pub mod proof_set;

@@ -13,9 +13,8 @@
 //! safe mode refuses that expert option: `startProofLogging`,
 //! `getProofLogger` and `d_plog` (docs/porting.md, "Safe mode decides the
 //! scope"). Not yet ported, and stopping with `Unimplemented!` where they are
-//! reached: printing a proof in DOT (proof/dot) and Alethe (proof/alethe),
-//! and printing one with no format (proof/proof_node_to_sexpr). The formats
-//! that clone the proof before printing it are among these. `d_false`, which cvc5 sets
+//! reached: printing a proof in DOT (proof/dot) and Alethe (proof/alethe).
+//! These formats clone the proof before printing it. `d_false`, which cvc5 sets
 //! and never reads, is left out (docs/cvc5-changes.md, "Code that nothing
 //! reaches").
 
@@ -298,7 +297,10 @@ impl PfManager {
                 // otherwise, print using default printer
                 // we call the printing method explicitly because we may
                 // want to print the final proof node with conclusions
-                Unimplemented!("PfManager::printProof: ProofNodeToSExpr is not yet ported")
+                fp.printDebug(
+                    out,
+                    self.base.options().borrow().proof().proofPrintConclusion,
+                );
             }
         }
     }

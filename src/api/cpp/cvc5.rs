@@ -36,9 +36,7 @@ use crate::include::cvc5::cvc5::*;
 use crate::include::cvc5::cvc5_kind::{Kind, KindHashFunction, SortKind, SortKindHashFunction};
 use crate::include::cvc5::cvc5_types::modes;
 use crate::util::statistics_value::StatExportData;
-use crate::{
-    AnnotationId, ProofRewriteRule, ProofRule, SkolemId, Unimplemented, Unreachable, throw,
-};
+use crate::{AnnotationId, ProofRewriteRule, ProofRule, SkolemId, Unreachable, throw};
 use crate::{
     Assert, AssertEqual, CVC5_API_ARG_AT_INDEX_CHECK_EXPECTED, CVC5_API_ARG_CHECK_EXPECTED,
     CVC5_API_ARG_CHECK_NOT_NULL, CVC5_API_ARG_CHECK_TM, CVC5_API_ARG_SIZE_CHECK_EXPECTED,
@@ -5012,8 +5010,12 @@ impl Proof {
                     .is_some_and(|p| i < p.getArguments().len()),
                 "index out of bound"
             );
-            // eikon: waits for ProofNodeToSExpr (src/proof/proof_node_to_sexpr.cpp).
-            Unimplemented!("Proof::getArgumentToString waits for ProofNodeToSExpr")
+            use internal::proof::proof_node_to_sexpr::ProofNodeToSExpr;
+            let pn = self.d_proofNode.as_ref().unwrap();
+            let args = pn.getArguments();
+            let mut pnts = ProofNodeToSExpr::new(self.d_nm.as_ref().unwrap());
+            let f = ProofNodeToSExpr::getArgumentFormat(pn.getRule(), &args, i);
+            pnts.getArgument(&args[i], f).toString()
         })
     }
 }

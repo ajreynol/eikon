@@ -3126,7 +3126,10 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   can be replaced while a caller inspects its old contents or invokes a
   checker callback. `ProofNode::clone(&pf)` performs a deep copy preserving
   DAG sharing; `Rc::clone` shares the existing node. Raw proof-node pointers
-  are identity keys for caches only, never dereferenced. The checker owns
+  are identity keys for caches only, never dereferenced. In
+  `ProofNodeToSExpr` the pointer cache lives for one traversal. The
+  argument cache uses the format and the node together, since one numeral
+  can stand for different identifiers in different positions. The checker owns
   registered callbacks through `Rc`; its manager owns the checker and holds
   a weak reference to the rewriter. This follows the shared rewriter and
   mutable-state conventions above. These internal checkers do not replace

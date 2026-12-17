@@ -1,8 +1,8 @@
 //! Port of src/proof/proof_node.{h,cpp}.
 //!
-//! Shared proof DAG nodes, in-place step replacement and deep cloning. Debug
-//! printing waits for ProofNodeToSExpr. A Pf is an Rc; mutable step fields are
-//! in cells, while the conclusion is immutable after the manager constructs it.
+//! Shared proof DAG nodes, in-place step replacement and deep cloning.
+//! A Pf is an Rc. Mutable step fields are in cells, while the conclusion
+//! is immutable after the manager constructs it.
 //! Getters return snapshots, allowing in-place replacement across callbacks.
 //! ProofNode pointers used as cache keys are compared/hashed, never dereferenced.
 
@@ -11,8 +11,10 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::ProofRule;
+use crate::base::ostream::ostream;
 use crate::expr::node::{Node, NodeHashFunction};
 use crate::proof::proof_node_algorithm;
+use crate::proof::proof_node_to_sexpr::ProofNodeToSExpr;
 use crate::util::hash::{HashMap, fnv1a};
 use crate::{Assert, Unreachable};
 
@@ -60,6 +62,13 @@ impl ProofNode {
         self.d_rule.set(id);
         self.d_children.replace(children.to_vec());
         self.d_args.replace(args.to_vec());
+    }
+
+    pub fn printDebug(self: &Rc<Self>, os: &mut dyn ostream, printConclusion: bool) {
+        let nm = self.d_proven.getNodeManager();
+        let mut pnts = ProofNodeToSExpr::new(&nm);
+        let ps = pnts.convertToSExpr(self, printConclusion);
+        crate::stream!(os, ps);
     }
 
     /// Deep copy; use ProofNode::clone(&pf), since Rc::clone is a shared copy.

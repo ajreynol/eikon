@@ -415,3 +415,42 @@ fn fatal_failure_child() {
         _ => panic!("unknown fatal case"),
     }
 }
+
+#[test]
+fn proof_sexpr_shares_premises_and_decodes_argument_roles() {
+    use eikon::proof::annotation_id::mkAnnotationId;
+    use eikon::proof::proof_node_to_sexpr::ProofNodeToSExpr;
+    use eikon::theory::builtin::proof_checker::BuiltinProofRuleChecker;
+    use eikon::theory::theory_id::THEORY_BOOL;
+
+    let nm = NodeManager::new();
+    let opts = Rc::default();
+    let rr = rewriter(&nm);
+    let sr = StatisticsRegistry::new(Some(true), Some(true), Some(false));
+    let pc = Rc::new(ProofChecker::new(&sr, ProofCheckMode::NONE, None));
+    let m = ProofNodeManager::new(&nm, &opts, &rr, &pc);
+    let p = symbol(&nm, "p");
+    let a = m.mkAssume(&p);
+    let conj = nm.mkAnd(&[p.clone(), p.clone()]);
+    let root = node(&m, ProofRule::AND_INTRO, &[a.clone(), a], &[], &conj);
+    let mut converter = ProofNodeToSExpr::new(&nm);
+    let printed = converter.convertToSExpr(&root, true);
+    assert_eq!(printed[0].getName(), "AND_INTRO");
+    assert_eq!(printed[1].getName(), ":conclusion");
+    assert_eq!(printed[2], conj);
+    assert_eq!(printed[3], printed[4]);
+    assert_eq!(printed[3][3].getName(), ":args");
+    assert_eq!(printed[3][4][0], p);
+
+    // Both identifiers are encoded by the same numeral.
+    let args = [
+        mkAnnotationId(&nm, eikon::AnnotationId::THEORY_LEMMA),
+        BuiltinProofRuleChecker::mkTheoryIdNode(&nm, THEORY_BOOL),
+    ];
+    assert_eq!(args[0], args[1]);
+    let annotated = node(&m, ProofRule::ANNOTATE, &[root], &args, &conj);
+    let printed = converter.convertToSExpr(&annotated, false);
+    assert_eq!(printed[1][0].getName(), "AND_INTRO");
+    assert_eq!(printed[3][0].getName(), "THEORY_LEMMA");
+    assert_eq!(printed[3][1].getName(), "THEORY_BOOL");
+}
