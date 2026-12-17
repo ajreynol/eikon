@@ -16,6 +16,7 @@ pub mod decision_manager;
 pub mod decision_strategy;
 pub mod difficulty_manager;
 pub mod ee_manager;
+pub mod ee_manager_central;
 pub mod ee_manager_distributed;
 pub mod ee_setup_info;
 pub mod evaluator;

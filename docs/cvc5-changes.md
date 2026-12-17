@@ -2222,6 +2222,12 @@ suggested change in `SetDefaults::disableChecking`
   read. eikon leaves it out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/combination_engine.h#L109-L110)
 
+- `EqEngineManagerCentral::d_theoryNotify` is initialized to null and
+  filled by `initializeTheories`, but nothing reads the table. The central
+  engine dispatches notifications through three lists in `CentralNotifyClass`.
+  The table and both writes can go. eikon leaves them out.
+  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.h#L116-L119) · [Initialization](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L36-L41) · [Assignment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L153-L176)
+
 - `TheoryEngineModule::d_name` is declared and never set or read, by the
   class or by any module derived from it. eikon leaves it out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine_module.h#L94-L95)
@@ -2332,7 +2338,8 @@ substitution, overloads and counters, `Theory::d_decManager`,
 OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
 the parts of UfModelTree above, `TheoryUF::d_true` and its private
 `explain`, `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`,
-`CombinationEngine::d_logicInfo`, `TheoryEngineModule::d_name`,
+`CombinationEngine::d_logicInfo`, `EqEngineManagerCentral::d_theoryNotify`,
+`TheoryEngineModule::d_name`,
 `TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
 the two unused vectors of `TheoryEngine::conflict`,
 `PreprocessingPassContext::printSubstitution`, the vector `toProcess` of

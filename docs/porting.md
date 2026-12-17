@@ -195,6 +195,15 @@ developer finds everything else where cvc5 has it. In detail:
   transcendental, `POW`, `IAND`, `PIAND` and `STAR_CONTAINS` kinds, which
   eikon does not have, are left out of the operator elimination, the
   equality solver's function kinds and TheoryArith's checks.
+  With `--ee-mode=central`,
+  [SetDefaults](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L902-L908)
+  enables the arithmetic equality solver. Safe mode refuses the expert
+  option `--arith-eq-solver`, so the user cannot override this setting.
+  Every theory that requests an equality engine then shares the central
+  engine, including quantifiers, which use it as the master.
+  [EqEngineManagerCentral](../src/theory/ee_manager_central.rs) therefore
+  needs no separate master or per-theory engines. Arithmetic and arrays
+  still explain their own propagations.
   In the theory of strings, these options fix what runs: `--seq-array` is
   `none`, so the array solver (`array_solver`, `array_core_solver`) and
   its strategy steps and model construction are not ported;
@@ -2329,6 +2338,17 @@ refused by both; none differs. On hand-written inputs for each target, with and 
 ids of bound variables (above) and, for `--sygus-stream` under a time
 limit, how far each gets; `:rewrite_unsound` differs as "What must match"
 says.
+
+With the central equality engine (2026-12-16), the eight regress0 runs
+that previously stopped at `--ee-mode=central` now give cvc5's output,
+with proofs checked and without. Across the 19 files in regress0 through
+regress2 that select central mode on the command line or in the input,
+11 central and 6 distributed runs match in each proof configuration.
+cvc5 refuses 12 more runs. Both solvers exceed 30 seconds on
+`regress2/quantifiers/exp-trivially-dd3.smt2` in both equality engine
+modes. The [unit tests](../test/unit/theory/ee_manager_central.rs) check
+that theories share the engine and its proof engine, and that popping an
+arithmetic equality inferred from two bounds clears a UF conflict.
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's

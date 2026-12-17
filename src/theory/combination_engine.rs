@@ -9,10 +9,6 @@
 //!
 //! eikon leaves out `d_logicInfo`, which nothing reads (docs/cvc5-changes.md,
 //! "Code that nothing reaches").
-//!
-//! Not yet ported: the central equality engine manager
-//! (ee_manager_central.{h,cpp}), which `--ee-mode=central` selects; the
-//! constructor stops with `Unimplemented!` in that mode.
 
 use std::cell::Ref;
 use std::rc::{Rc, Weak};
@@ -22,6 +18,7 @@ use crate::proof::eager_proof_generator::EagerProofGenerator;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::ee_manager::{EeTheoryInfo, EqEngineManager};
+use crate::theory::ee_manager_central::EqEngineManagerCentral;
 use crate::theory::ee_manager_distributed::EqEngineManagerDistributed;
 use crate::theory::model_manager::ModelManager;
 use crate::theory::model_manager_distributed::ModelManagerDistributed;
@@ -33,7 +30,6 @@ use crate::theory::theory_id::TheoryId;
 use crate::theory::theory_model::TheoryModel;
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
 use crate::theory::valuation::Valuation;
-use crate::{Assert, Unimplemented};
 
 /// Manager for doing theory combination. This class is responsible for:
 /// (1) Initializing the various components of theory combination (equality
@@ -158,26 +154,16 @@ impl CombinationEngine_data {
         } else {
             None
         };
-        // create the equality engine, model manager, and shared solver
+        // Both modes use the distributed shared solver and model manager.
+        let d_sharedSolver: Rc<dyn SharedSolver> = Rc::new(SharedSolverDistributed::new(env, te));
         let eeMode = base.options().borrow().theory().eeMode;
-        let (d_sharedSolver, d_eemanager, d_mmanager): (
-            Rc<dyn SharedSolver>,
-            Rc<dyn EqEngineManager>,
-            Rc<dyn ModelManager>,
-        ) = if eeMode == EqEngineMode::DISTRIBUTED {
-            // use the distributed shared solver
-            let sharedSolver: Rc<dyn SharedSolver> = Rc::new(SharedSolverDistributed::new(env, te));
-            // make the distributed equality engine manager
-            let eemanager: Rc<dyn EqEngineManager> =
-                Rc::new(EqEngineManagerDistributed::new(env, te, &sharedSolver));
-            // make the distributed model manager
-            let mmanager: Rc<dyn ModelManager> =
-                Rc::new(ModelManagerDistributed::new(env, te, &eemanager));
-            (sharedSolver, eemanager, mmanager)
-        } else {
-            Assert!(eeMode == EqEngineMode::CENTRAL);
-            Unimplemented!("the central equality engine manager (--ee-mode=central)");
+        let d_eemanager: Rc<dyn EqEngineManager> = match eeMode {
+            EqEngineMode::DISTRIBUTED => {
+                Rc::new(EqEngineManagerDistributed::new(env, te, &d_sharedSolver))
+            }
+            EqEngineMode::CENTRAL => EqEngineManagerCentral::new(env, te, &d_sharedSolver),
         };
+        let d_mmanager = Rc::new(ModelManagerDistributed::new(env, te, &d_eemanager));
         Self {
             base,
             d_te: Rc::downgrade(te),

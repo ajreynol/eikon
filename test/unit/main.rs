@@ -79,6 +79,7 @@ mod theory {
     mod bv_inverter_utils_white;
     mod bv_inverter_white;
     mod datatypes_rewriter_white;
+    mod ee_manager_central;
     mod equality_engine_white;
     mod evaluator_white;
     mod extended_rewrite_white;

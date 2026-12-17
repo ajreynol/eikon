@@ -33,10 +33,7 @@
 //! nothing reaches it (docs/cvc5-changes.md, "Code that nothing reaches"):
 //! `getRelevantAssertions`, which nothing calls.
 //!
-//! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! central equality engine
-//! (`--ee-mode=central`). User plugins wait for the API's `addPlugin`, so
-//! Env has none.
+//! User plugins wait for the API's `addPlugin`, so Env has none.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -70,6 +67,7 @@ use crate::theory::builtin::proof_checker::BuiltinProofRuleChecker;
 use crate::theory::combination_care_graph::CombinationCareGraph;
 use crate::theory::combination_engine::CombinationEngine;
 use crate::theory::decision_manager::DecisionManager;
+use crate::theory::ee_manager_central::EqEngineManagerCentral;
 use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::inference_id::InferenceId;
 use crate::theory::interrupted::Interrupted;
@@ -99,7 +97,7 @@ use crate::util::resource_manager::Resource;
 use crate::util::statistics_stats::CodeTimer;
 use crate::{
     AlwaysAssert, Assert, AssertEqual, DebugUnhandled, InternalError, Kind, Node, ProofRule, TNode,
-    Unhandled, Unimplemented, Unreachable, throw,
+    Unhandled, Unreachable, throw,
 };
 
 /// IMPORTANT: The order of the theories is important. For example, strings
@@ -942,12 +940,17 @@ impl TheoryEngine {
         self.base.logicInfo().isTheoryEnabled(theoryId)
     }
 
+    fn usesCentralEqualityEngine(&self, tid: TheoryId) -> bool {
+        let opts = self.base.options();
+        let opts = opts.borrow();
+        opts.theory().eeMode == EqEngineMode::CENTRAL
+            && EqEngineManagerCentral::usesCentralEqualityEngine(&opts, tid)
+    }
+
     /// return the theory that should explain a propagation from TheoryId
     pub fn theoryExpPropagation(&self, tid: TheoryId) -> TheoryId {
-        if self.base.options().borrow().theory().eeMode == EqEngineMode::CENTRAL {
-            // eikon: EqEngineManagerCentral::usesCentralEqualityEngine; the
-            // combination engine stops on central mode first.
-            Unimplemented!("--ee-mode=central is not yet ported");
+        if self.usesCentralEqualityEngine(tid) && <dyn Theory>::expUsingCentralEqualityEngine(tid) {
+            return THEORY_BUILTIN;
         }
         tid
     }
@@ -1559,10 +1562,10 @@ impl TheoryEngine {
                 // do for equalities by asserting them to THEORY_BUILTIN above.
                 // Otherwise, getExplanation() asks THEORY_BUILTIN to explain
                 // the literal, whose explanation is the literal itself.
-                if self.base.options().borrow().theory().eeMode == EqEngineMode::CENTRAL {
-                    // eikon: EqEngineManagerCentral::usesCentralEqualityEngine;
-                    // the combination engine stops on central mode first.
-                    Unimplemented!("--ee-mode=central is not yet ported");
+                if self.usesCentralEqualityEngine(tid)
+                    && !<dyn Theory>::expUsingCentralEqualityEngine(tid)
+                {
+                    self.markPropagation(literal, literal, THEORY_BUILTIN, THEORY_SAT_SOLVER);
                 }
             }
         } else {
