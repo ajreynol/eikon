@@ -5530,3 +5530,36 @@ proof, and pathos rejects it. With proofs checked (its default) eikon gives
 no `unsat`: it stops with an internal error where cvc5 answers `unsat`.
 Without proof checking it answers `unsat`, as cvc5 does. compare-regress
 expects the difference.
+
+## Normalization remembers earlier benchmarks
+
+Run with `-o normalize` and give cvc5 the same benchmark twice.
+
+```smt2
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun P (U) Bool)
+(assert (forall ((x U)) (! (P x) :qid A)))
+(check-sat)
+(reset)
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun P (U) Bool)
+(assert (forall ((x U)) (! (P x) :qid A)))
+(check-sat)
+```
+
+The two normalized assertions are
+
+```smt2
+(assert (forall ((u00000000 S00000000)) (! (v00000000 u00000000) :qid q00000001)))
+(assert (forall ((u00000000 S00000000)) (! (v00000002 u00000000) :qid q00000002)))
+```
+
+The normalized benchmark should be independent of what the process ran
+before it. The counters in
+[rename](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L479)
+and [renameQid](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L792)
+are static. Use the sizes of the two renaming maps, which already live for
+one pass, starting the qids at one. eikon does this and prints the first
+assertion both times.

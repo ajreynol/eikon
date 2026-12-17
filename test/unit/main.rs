@@ -124,6 +124,7 @@ mod util {
 
 mod boolean_proofs;
 mod builtin_proofs;
+mod normalize;
 mod preprocessing_proofs;
 mod proof_foundations;
 

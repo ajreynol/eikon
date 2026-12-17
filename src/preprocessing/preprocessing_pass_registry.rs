@@ -5,9 +5,7 @@
 //! This file defines the classes PreprocessingPassRegistry, which keeps track
 //! of the available preprocessing passes.
 //!
-//! eikon: a pass is registered here once it is ported; until then,
-//! `ProcessAssertions::applyPass` on its name is `Unimplemented!`. Not yet
-//! ported: normalize. synth-rr, whose `getGrammarsFrom` `find-synth` uses,
+//! eikon: synth-rr, whose `getGrammarsFrom` `find-synth` uses,
 //! is registered as in cvc5, which never applies it.
 //!
 //! Left out, as safe mode never applies them (docs/porting.md, "Safe mode
@@ -26,6 +24,7 @@ use crate::preprocessing::passes::ackermann::Ackermann;
 use crate::preprocessing::passes::apply_substs::ApplySubsts;
 use crate::preprocessing::passes::bv_eager_atoms::BvEagerAtoms;
 use crate::preprocessing::passes::non_clausal_simp::NonClausalSimp;
+use crate::preprocessing::passes::normalize::Normalize;
 use crate::preprocessing::passes::quantifiers_preprocess::QuantifiersPreprocess;
 use crate::preprocessing::passes::real_to_int::RealToInt;
 use crate::preprocessing::passes::rewrite::Rewrite;
@@ -124,6 +123,7 @@ impl PreprocessingPassRegistry {
         reg.registerPassInfo("ackermann", |c| Box::new(Ackermann::new(c)));
         reg.registerPassInfo("theory-preprocess", |c| Box::new(TheoryPreprocess::new(c)));
         reg.registerPassInfo("static-rewrite", |c| Box::new(StaticRewrite::new(c)));
+        reg.registerPassInfo("normalize", |c| Box::new(Normalize::new(c)));
         reg
     }
 }

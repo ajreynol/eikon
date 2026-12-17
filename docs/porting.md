@@ -472,6 +472,9 @@ numbered without what was deleted (above).
 not copying a bug in cvc5 ([cvc5-changes.md](cvc5-changes.md) has each), and
 how the comparisons treat them:
 
+- `-o normalize` starts numbering free variables and quantifier identifiers
+  afresh on each run ("Normalization remembers earlier benchmarks"). No
+  pinned normalization regression runs twice in the same process.
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.

@@ -30,9 +30,6 @@
 //! (docs/porting.md, "Not built"), so `dumpAssertions`, which prints only to
 //! trace tags, is left out with the `Trace` statements.
 //!
-//! Not yet ported, and where eikon stops with `Unimplemented!` instead: the
-//! pass normalize (`-o normalize`).
-//!
 //! The statistics, which cvc5's module refers to without owning, are a
 //! `Weak`. The passes are `Rc`s, so that applying one holds no borrow of
 //! the map.
@@ -61,7 +58,7 @@ use crate::theory::bv::theory_bv_utils as bv;
 use crate::util::hash::HashMap;
 use crate::util::rational::Rational;
 use crate::util::resource_manager::Resource;
-use crate::{Assert, InternalError, Node, TNode, Unimplemented, stream};
+use crate::{Assert, InternalError, Node, TNode, stream};
 
 /// Useful for counting the number of recursive calls.
 struct ScopeCounter<'a> {
@@ -211,6 +208,10 @@ impl ProcessAssertions {
                 let mut ar = sm.apply(&TNode::from(&ap[i]), None);
                 ar = bnc.convert(&ar, None);
                 ap.replace(i, &ar, None, None);
+                // A reduction to false replaces the entire pipeline.
+                if ap.isInConflict() {
+                    break;
+                }
             }
 
             // Now apply the normalize pass for variable renaming and sorting
@@ -434,10 +435,7 @@ impl ProcessAssertions {
         // note we do not apply preprocessing passes if we are already in
         // conflict
         if !ap.isInConflict() {
-            let pass = self.d_passes.borrow().get(pname).cloned();
-            let Some(pass) = pass else {
-                Unimplemented!("the preprocessing pass {} is not ported yet", pname);
-            };
+            let pass = self.d_passes.borrow()[pname].clone();
             pass.apply(ap)
         } else {
             PreprocessingPassResult::CONFLICT
