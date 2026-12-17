@@ -97,7 +97,18 @@ impl FunctionConst {
             for (i, argType) in argTypes.iter().enumerate() {
                 let cacheVal =
                     BoundVarManager::getCacheValue(n, &nm.mkConstInt(&Rational::from(i as u64)));
-                let v = bvm.mkBoundVar(BoundVarId::FUN_BOUND_VAR_LIST, &cacheVal, argType);
+                // eikon: the variables are named _arg_1, _arg_2, ..., as the
+                // model names the arguments of a function's value
+                // (TheoryModel::assignFunctionDefault); cvc5 leaves them
+                // without a name, so that they print with their node id
+                // (docs/cvc5-changes.md, "Constant functions print with
+                // numbered variable names").
+                let v = bvm.mkBoundVar_name(
+                    BoundVarId::FUN_BOUND_VAR_LIST,
+                    &cacheVal,
+                    &format!("_arg_{}", i + 1),
+                    argType,
+                );
                 bvs.push(v);
             }
             let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, &bvs);

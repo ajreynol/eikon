@@ -5730,15 +5730,47 @@ unspecified, and here it decides between `sat` at once and no answer.
 The choice also ignores which factor could be solved for once the others
 are fixed.
 
-**Suggested change:** iterate over the factors in a fixed order (keep
-them in a vector, in the order of the monomial), and fix first a factor
-that occurs more than once in a monomial, so that a factor of degree one,
-when there is one, is left to be solved for. On the input above this
-fixes `a` and solves for `c` whatever the declaration order.
+**Suggested change**, which eikon makes
+([src/theory/arith/nl/nl_model.rs](../src/theory/arith/nl/nl_model.rs),
+`solveEqualitySimple`):
 
-What eikon does: as cvc5, with its own hash order (porting.md, "Hash
-tables iterate in their own order"), for now. compare-regress expects the
-difference on this regression.
+- Keep `unc_vars` and `unc_vars_factor` as vectors without repetition, in
+  the order in which the loop over `msum` (a `std::map`) meets them.
+- Before the loop that fixes a factor, stably sort `unc_vars_factor` by
+  degree, highest first. A factor's degree is the most times it occurs in
+  one `NONLINEAR_MULT` monomial of `msum`, and 1 if it occurs in none.
+  Fixing the factors of higher degree first leaves a factor of degree one,
+  when there is one, to be solved for.
+
+```c++
+std::vector<Node> unc_vars;         // was std::unordered_set<Node>
+std::vector<Node> unc_vars_factor;  // was std::unordered_set<Node>
+// insert: if (std::find(vs.begin(), vs.end(), v) == vs.end()) vs.push_back(v);
+...
+auto degree = [&msum](const Node& x) {
+  size_t d = 1;
+  for (const std::pair<const Node, Node>& m : msum)
+  {
+    if (!m.first.isNull() && m.first.getKind() == Kind::NONLINEAR_MULT)
+    {
+      d = std::max(d, static_cast<size_t>(std::count(m.first.begin(), m.first.end(), x)));
+    }
+  }
+  return d;
+};
+std::stable_sort(unc_vars_factor.begin(), unc_vars_factor.end(),
+                 [&](const Node& x, const Node& y) { return degree(x) > degree(y); });
+```
+
+On the input above this fixes `a` and solves for `c` whatever the
+declaration order. With MiniSat, eikon answers `sat` at once on the
+regression, on all 19 variants above (both declaration orders, 0 to 12
+unused declarations, the conjunction dropped), and on
+`(= 0.0 (+ 1.0 (* a a c d d e e)))` with 0 to 3 unused declarations,
+where cvc5 gives no answer in 5 seconds.
+
+What eikon does: the suggested change. compare-regress expects the
+difference on this regression, where cvc5 runs out of time.
 
 ## `find-synth` orders the grammar's variables by hash order
 
@@ -5776,14 +5808,27 @@ iteration order of a `std::unordered_set`, which the C++ standard leaves
 unspecified, so another standard library, another hash function or a
 larger grammar can change them.
 
-**Suggested change:** collect the free symbols in a vector, in the order
-in which the grammar first mentions them (or sort them by node id), and
-make the variables in that order. Either changes the rewrites reported on
-inputs like the one above.
+**Suggested change**, which eikon makes
+([src/theory/datatypes/sygus_datatype_utils.rs](../src/theory/datatypes/sygus_datatype_utils.rs),
+`generalizeSygusType`): sort the symbols by node id, the order in which
+they were made, before making the variables, as `PrintBenchmark` sorts the
+symbols it declares:
 
-What eikon does: as cvc5, with its own hash order, for now (porting.md,
-"Hash tables iterate in their own order"). No regression shows the
-difference.
+```c++
+std::vector<Node> svec(syms.begin(), syms.end());
+std::sort(svec.begin(), svec.end());
+for (const Node& s : svec)
+{
+  vars.push_back(NodeManager::mkBoundVar(s.getName(), s.getType()));
+}
+```
+
+The variables then come in the order in which the symbols were declared.
+This changes the rewrites reported on inputs like the one above.
+
+What eikon does: the suggested change. Its output on the input above is
+the same with up to seven unused declarations before it, with two or
+three variables.
 
 ## Constant functions print with numbered variable names
 
@@ -5814,14 +5859,23 @@ needs a scrubber for it. The models of declared functions name their
 arguments `_arg_1`, `_arg_2`, ... instead
 ([theory_model.cpp:845-848](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L845-L848)).
 
-**Suggested change:** in `FunctionConst::toLambda`, give the variables
-names, `_arg_1`, `_arg_2`, ... as the model does, with the overload of
-`BoundVarManager::mkBoundVar` that takes a name.
+**Suggested change**, which eikon makes
+([src/theory/uf/function_const.rs](../src/theory/uf/function_const.rs),
+`toLambda`): name the variables `_arg_1`, `_arg_2`, ... as the model
+names the arguments of a function's value, with the overload of
+`BoundVarManager::mkBoundVar` that takes a name:
 
-What eikon does: as cvc5, for now. Its node ids are smaller than cvc5's
-(porting.md, "That changes node ids"), so it prints
-`BOUND_VARIABLE_225` for the input above. compare-regress expects the
-difference on regress0/define-fun-model.smt2.
+```c++
+Node v = bvm->mkBoundVar(BoundVarId::FUN_BOUND_VAR_LIST,
+                         cacheVal,
+                         "_arg_" + std::to_string(i + 1),
+                         argTypes[i]);
+```
+
+What eikon does: the suggested change. It prints
+`((f (lambda ((_arg_1 Int)) 7)))` for the input above, with or without
+declarations before it. compare-regress expects the difference on
+regress0/define-fun-model.smt2.
 
 ## Proofs declare their symbols in hash order
 
@@ -5860,12 +5914,14 @@ Why it is wrong: the text of a proof depends on the iteration order of a
 can change with the standard library or the hash function. Tools that
 compare or cache proofs see spurious differences.
 
-**Suggested change:** construct the printer's `PrintBenchmark` with
-sorting, its default. The cost is one sort of the declared symbols per
-proof printed.
+**Suggested change**, which eikon makes
+([src/proof/eo/eo_printer.rs](../src/proof/eo/eo_printer.rs)): construct
+the printer's `PrintBenchmark` with sorting, its default
+(`smt::PrintBenchmark pb(nodeManager(), &eprinter, true, &d_tproc);`). The
+cost is one sort of the declared symbols per proof printed.
 
-What eikon does: as cvc5, with its own hash order, for now (porting.md,
-"Hash tables iterate in their own order"). Its proofs on
-regress0/proofs/scope.smt2 and regress0/proofs/issue10278-pf-clone.smt2
-declare their symbols in another order than cvc5's, and pathos accepts
-both; compare-regress expects the difference.
+What eikon does: the suggested change. The proof of the input above
+declares `p`, `q`, `r`, `s`, `f`, in the order of the input, with or
+without declarations before it. On regress0/proofs/scope.smt2 and
+regress0/proofs/issue10278-pf-clone.smt2 its proofs declare their symbols
+in another order than cvc5's; compare-regress expects the difference.

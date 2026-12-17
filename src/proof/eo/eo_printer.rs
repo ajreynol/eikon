@@ -934,12 +934,15 @@ impl EoPrinter {
                     let eprinter: Rc<dyn Printer> =
                         Rc::new(Smt2Printer::new(Some(Variant::eo_variant)));
                     let conv: Rc<dyn NodeConverter> = self.d_tproc.clone();
-                    // we do not print declarations in a sorted manner to
-                    // reduce overhead
+                    // eikon: the declarations are sorted by node id, so that
+                    // the proof does not depend on the order of a hash set;
+                    // cvc5 does not sort them, to reduce overhead
+                    // (docs/cvc5-changes.md, "Proofs declare their symbols
+                    // in hash order").
                     let pb = PrintBenchmark::new(
                         &self.base.nodeManager(),
                         &eprinter,
-                        Some(false),
+                        Some(true),
                         Some(&conv),
                     );
                     let mut outDecl = stringstream::new();

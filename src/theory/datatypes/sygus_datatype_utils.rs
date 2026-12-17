@@ -585,16 +585,19 @@ pub fn substituteAndGeneralizeSygusType(sdt: &TypeNode, syms: &[Node], vars: &[N
 /// This converts all free symbols in the grammar specified by sdt into
 /// variables using the above two methods.
 ///
-/// eikon: the symbols are taken in the order of a `HashSet`, which is not
-/// cvc5's (docs/porting.md, "Hash tables iterate in their own order"), so the
-/// variables made for them, and the formal argument list of the grammar
-/// returned, may be in another order than cvc5's.
+/// eikon: the symbols are sorted by node id, the order in which they were
+/// made, so the variables made for them, and the formal argument list of the
+/// grammar returned, are in that order; cvc5 takes them in the order of a
+/// hash set (docs/cvc5-changes.md, "`find-synth` orders the grammar's
+/// variables by hash order").
 pub fn generalizeSygusType(sdt: &TypeNode) -> TypeNode {
     let mut syms: HashSet<Node> = HashSet::default();
     getFreeSymbolsSygusType(sdt, &mut syms);
     if syms.is_empty() {
         return sdt.clone();
     }
+    let mut syms: Vec<Node> = syms.into_iter().collect();
+    syms.sort();
     let mut svec: Vec<Node> = Vec::new();
     let mut vars: Vec<Node> = Vec::new();
     for s in &syms {

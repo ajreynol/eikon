@@ -26,10 +26,11 @@
 //! tracing uses; and the members `d_false` and `d_null`, which nothing
 //! reads.
 //!
-//! `d_check_model_solved` and the sets of unconstrained variables of
-//! `solveEqualitySimple` are hash tables, as in cvc5; the order in which the
-//! latter are tried can differ from cvc5's (docs/porting.md, "Hash tables
-//! iterate in their own order").
+//! `d_check_model_solved` is a hash table, as in cvc5. The unconstrained
+//! variables of `solveEqualitySimple`, which cvc5 keeps in hash sets and
+//! tries in their order, are vectors in the order of the monomial sum, and
+//! the factors are fixed from the highest degree down (docs/cvc5-changes.md,
+//! "The nonlinear model check fixes a factor chosen in hash order").
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -503,10 +504,19 @@ impl NlModel {
         let nm = self.base.nodeManager();
         // the list of variables that occur as a monomial in msum, and whose
         // value is so far unconstrained in the model.
-        let mut unc_vars: HashSet<Node> = HashSet::default();
+        // eikon: this list and the next are vectors without repetition, in
+        // the order of msum, where cvc5 has hash sets and tries their
+        // variables in the sets' order (docs/cvc5-changes.md, "The nonlinear
+        // model check fixes a factor chosen in hash order").
+        let mut unc_vars: Vec<Node> = Vec::new();
         // the list of variables that occur as a factor in a monomial, and
         // whose value is so far unconstrained in the model.
-        let mut unc_vars_factor: HashSet<Node> = HashSet::default();
+        let mut unc_vars_factor: Vec<Node> = Vec::new();
+        let insert = |vs: &mut Vec<Node>, v: &Node| {
+            if !vs.contains(v) {
+                vs.push(v.clone());
+            }
+        };
         for (v, mc) in &msum {
             let coeff = if mc.isNull() {
                 self.d_one.clone()
@@ -519,7 +529,7 @@ impl NlModel {
                 is_valid = false;
                 // may wish to set an exact bound for a factor and repeat
                 for vc in v.begin() {
-                    unc_vars_factor.insert(Node::from(vc));
+                    insert(&mut unc_vars_factor, &Node::from(vc));
                 }
             } else if !v.isVar() || (!var.isNull() && var != *v) {
                 // cannot solve multivariate
@@ -528,14 +538,14 @@ impl NlModel {
                     // if b is non-zero, then var is also an unconstrained
                     // variable
                     if b != self.d_zero {
-                        unc_vars.insert(var.clone());
-                        unc_vars_factor.insert(var.clone());
+                        insert(&mut unc_vars, &var);
+                        insert(&mut unc_vars_factor, &var);
                     }
                 }
                 // if v is unconstrained, we may turn this equality into a
                 // substitution
-                unc_vars.insert(v.clone());
-                unc_vars_factor.insert(v.clone());
+                insert(&mut unc_vars, v);
+                insert(&mut unc_vars_factor, v);
             } else {
                 // set the variable to solve for
                 b = coeff;
@@ -573,6 +583,23 @@ impl NlModel {
                 }
             }
             // see if we can assign a variable to a constant
+            // eikon: fix first the factor of the highest degree, the most
+            // times it occurs in one monomial of msum, and among equals the
+            // first in msum, so that a factor of degree one, if any, is left
+            // to be solved for: on 1 + a*a*a*c = 0, fixing a leaves an
+            // equation linear in c, where fixing c leaves a^3, which cannot
+            // be solved. cvc5 fixes the first factor of a hash set
+            // (docs/cvc5-changes.md, "The nonlinear model check fixes a
+            // factor chosen in hash order").
+            let degree = |x: &Node| -> usize {
+                msum.keys()
+                    .filter(|m| !m.isNull() && m.getKind() == Kind::NONLINEAR_MULT)
+                    .map(|m| m.begin().filter(|c| Node::from(*c) == *x).count())
+                    .max()
+                    .unwrap_or(1)
+            };
+            // a stable sort, so that equals keep the order of msum
+            unc_vars_factor.sort_by_key(|x| std::cmp::Reverse(degree(x)));
             for uvf in &unc_vars_factor {
                 // cannot already have a bound
                 if uvf.isVar() && !self.hasAssignment(uvf) {
