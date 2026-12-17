@@ -5,7 +5,6 @@ pub mod ackermann;
 pub mod apply_substs;
 pub mod bv_eager_atoms;
 pub mod non_clausal_simp;
-pub mod normalize;
 pub mod quantifiers_preprocess;
 pub mod real_to_int;
 pub mod rewrite;

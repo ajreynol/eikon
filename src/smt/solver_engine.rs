@@ -1695,8 +1695,6 @@ impl SolverEngine {
             // eikon: --proof-format-mode is expert, so the default is cpc.
             ProofFormat::DEFAULT => ProofFormatMode::CPC,
             ProofFormat::NONE => ProofFormatMode::NONE,
-            ProofFormat::DOT => ProofFormatMode::DOT,
-            ProofFormat::ALETHE => ProofFormatMode::ALETHE,
             ProofFormat::CPC => ProofFormatMode::CPC,
         };
 

@@ -27,7 +27,6 @@ use crate::base::pointer::Pointer;
 use crate::context::cdo::CDO;
 use crate::expr::node::{Node, TypeCheckingExceptionPrivate};
 use crate::include::cvc5::cvc5_types::UnknownExplanation;
-use crate::options::base_options::OutputTag;
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
 use crate::smt::context_manager::ContextManager;
 use crate::smt::env::Env;
@@ -68,12 +67,7 @@ impl SmtDriver_data {
         let mut d_ap = AssertionPipeline::new(env);
         // set up proofs, this is done after options are finalized, so the
         // preprocess proof has been setup
-        // -o normalize forces preprocess-only. Its output can reorder
-        // assertions and change their sorts. Those replacements are not
-        // individual equisatisfiable rewrites to record in a proof.
-        if !env.isOutputOn(OutputTag::NORMALIZE)
-            && let Some(pppg) = smt.getPreprocessor().getPreprocessProofGenerator()
-        {
+        if let Some(pppg) = smt.getPreprocessor().getPreprocessProofGenerator() {
             d_ap.enableProofs(&pppg);
         }
         Self {

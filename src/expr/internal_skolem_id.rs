@@ -5,7 +5,10 @@
 //! eikon: not `HO_TYPE_MATCH_PRED`, since safe mode excludes higher-order
 //! logic, nor `MBQI_CHOICE_FUN`, which only the choice grammar of
 //! `--mbqi-enum` makes (`--mbqi-enum-choice-grammar`, expert); the identifiers
-//! after each are one less than in cvc5.
+//! after each are one less than in cvc5. Nor `NORMALIZE_INPUT_VARIABLE`, for
+//! normalizing inputs, which nothing in cvc5 makes, and whose pass, normalize,
+//! eikon does not have (docs/cvc5-changes.md, "`-o normalize` gets past safe
+//! mode").
 
 use std::fmt;
 use std::ops::{BitAnd, BitOr};
@@ -40,8 +43,6 @@ pub enum InternalSkolemId {
     QUANTIFIERS_ATTRIBUTE_INTERNAL,
     /// Skolem used for subsolver in get-value
     GET_VALUE_PURIFY,
-    /// Input variables for normalizing inputs
-    NORMALIZE_INPUT_VARIABLE,
 }
 
 impl InternalSkolemId {
@@ -60,7 +61,6 @@ impl InternalSkolemId {
             InternalSkolemId::QE_CLOSED_INPUT,
             InternalSkolemId::QUANTIFIERS_ATTRIBUTE_INTERNAL,
             InternalSkolemId::GET_VALUE_PURIFY,
-            InternalSkolemId::NORMALIZE_INPUT_VARIABLE,
         ];
         ids[i as usize]
     }

@@ -409,7 +409,7 @@ point, finite fields or separation logic, with a `SafeLogicException` like
 the ones for `HO_` and `C`. Check this where the user's logic is
 finalized, for instance in `setDefaultsPre`, which already holds safe
 mode's other restrictions
-([set_defaults.cpp:134-197](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L197)).
+([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L198)).
 `ALL` names none of them and should stay accepted, with those theories
 disabled.
 
@@ -5561,5 +5561,123 @@ before it. The counters in
 [rename](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L479)
 and [renameQid](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L792)
 are static. Use the sizes of the two renaming maps, which already live for
-one pass, starting the qids at one. eikon does this and prints the first
-assertion both times.
+one pass, starting the qids at one. eikon has no `-o normalize` ("`-o
+normalize` gets past safe mode", below).
+
+## `-o normalize` gets past safe mode
+
+Safe mode refuses the options that do not support proofs, such as
+`--bv-to-bool` and `--learned-rewrite` ("cannot set option bv-to-bool in
+safe mode, as this option does not support proofs"), and the safe options
+of `SetDefaults` turn the others off
+([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L198)).
+The output tag `normalize` is a value of the regular option `-o`, and
+nothing checks it, so the safe build accepts it:
+
+```
+(set-logic QF_UF)
+(declare-const b Bool)
+(declare-const a Bool)
+(assert (and a (not b)))
+(check-sat)
+```
+
+with `-o normalize`, and with `-o normalize --produce-proofs`, prints
+
+```
+;; normalize start
+(set-logic QF_UF)
+(declare-fun v00000000 () Bool)
+(declare-fun v00000001 () Bool)
+(assert (not v00000000))
+(assert v00000001)
+(check-sat)
+;; normalize end
+unknown
+```
+
+`-o normalize` sets `preprocessOnly`
+([set_defaults.cpp:1063-1066](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1063-L1066))
+and makes `ProcessAssertions` apply the top-level substitutions without
+rewriting, beta-reduce, and apply the pass normalize
+([process_assertions.cpp:130-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/process_assertions.cpp#L130-L153)).
+That pass renames the symbols and sorts, and reorders and replaces the
+assertions, with no proof
+([normalize.cpp:1085](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L1085)).
+
+Why it is wrong: the pass rewrites the benchmark without proofs, like the
+passes whose options safe mode refuses. The normalized benchmark is printed
+for the user, and no answer depends on it, as solving stops after
+preprocessing. But it is a feature without proof support, and safe mode
+lets it through only because an output tag is not an option that can be
+marked as not supporting proofs.
+
+**Suggested change:** in the safe options of `SetDefaults`, refuse
+`-o normalize` with the message of the other options without proofs
+("cannot use -o normalize in safe mode, as it does not support proofs").
+
+What eikon does: it has no output tag `normalize`, no pass normalize and
+no `BetaReduceNodeConverter`, which only that branch uses, so `-o
+normalize` is an error ("unknown option for --output") where cvc5 prints the
+normalized benchmark. compare-regress expects the difference on
+regress0/printer/normalize.smt2.
+
+## The API prints proofs in the formats that safe mode refuses
+
+The option `--proof-format-mode` is expert, so safe mode refuses it, and
+`get-proof` prints in its default format, CPC
+([proof_options.toml:4-23](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/proof_options.toml#L4-L23)):
+
+```
+$ cvc5 --proof-format-mode=alethe input.smt2
+(error "Fatal error in option parsing: expert option proof-format-mode cannot be set in safe mode.")
+```
+
+But `Solver::proofToString` takes the format as an argument, from
+`modes::ProofFormat`, which has `DOT` and `ALETHE` too
+([cvc5_types.h:472-484](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_types.h#L472-L484)), and
+neither it nor `SolverEngine::printProof` checks it
+([cvc5.cpp:7709-7727](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7709-L7727),
+[solver_engine.cpp:1624-1657](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1624-L1657)).
+Linked with the safe build's library,
+
+```c++
+TermManager tm;
+Solver s(tm);
+s.setOption("produce-proofs", "true");
+s.setLogic("QF_UF");
+Term a = tm.mkConst(tm.getBooleanSort(), "a");
+s.assertFormula(tm.mkTerm(Kind::AND, {a, tm.mkTerm(Kind::NOT, {a})}));
+s.checkSat();
+std::cout << s.proofToString(s.getProof()[0], modes::ProofFormat::ALETHE);
+```
+
+prints
+
+```
+(
+(assume a0 (! (and a (! (not a) :named @p_1)) :named @p_2))
+(step t0 (cl a) :rule and :premises (a0) :args (0))
+(step t1 (cl @p_1) :rule and :premises (a0) :args (1))
+(step t2 (cl) :rule resolution :premises (t0 t1))
+)
+```
+
+and `modes::ProofFormat::DOT` prints the proof as a `digraph`. The C API's
+`cvc5_proof_to_string` and the language bindings pass the format on the
+same way.
+
+Why it is wrong: what safe mode refuses as an option it should refuse
+from the API too; otherwise the safe build runs, and must keep correct,
+the Alethe post-processor and printer and the DOT printer, which the
+command line cannot reach. `NONE` is different: `get-proof` of a
+component (`:preprocess`, `:theory_lemmas`, ...) prints in it
+([commands.cpp:1730-1748](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1730-L1748)),
+so safe mode uses it.
+
+**Suggested change:** in `Solver::proofToString`, in safe mode, refuse a
+format other than `DEFAULT`, `CPC` and `NONE` with an API exception
+("proof format alethe is not supported in safe mode").
+
+What eikon does: its `modes::ProofFormat` has no `DOT` and no `ALETHE`, and
+it has neither printer, so a program cannot ask for them.

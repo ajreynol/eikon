@@ -117,6 +117,9 @@ EXPECTED = {
         "-o sygus-grammar prints the default grammar's non-terminals with "
         "node ids in their names, which differ (porting.md, \"That changes "
         "node ids\")",
+    "regress0/printer/normalize.smt2":
+        "eikon has no -o normalize, which cvc5's safe build accepts "
+        "(cvc5-changes.md, \"`-o normalize` gets past safe mode\")",
 }
 # Inputs whose logic name names a theory safe mode disables, without a term
 # of it: cvc5 answers, eikon refuses the logic name (porting.md, "Logic

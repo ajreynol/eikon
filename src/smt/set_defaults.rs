@@ -1148,9 +1148,6 @@ impl SetDefaults {
                 "logic with transcendentals"
             );
         }
-        if self.base.isOutputOn(OutputTag::NORMALIZE) {
-            SET_AND_NOTIFY!(self, opts, base, preprocessOnly, true, "normalize output");
-        }
         if logic.isQuantified() {
             // Preemptive lemmas for incremental linearization are disabled when
             // the logic has quantifiers

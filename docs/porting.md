@@ -414,7 +414,14 @@ does with it does not matter (decided by the maintainer, 2026-12-14): eikon
 holds no code, option or name for what safe mode excludes, not even to
 refuse it as cvc5 does. So is an input that cvc5 lets through although
 safe mode means to exclude it (above), which eikon, lacking the feature,
-refuses.
+refuses. Two such leaks are features eikon does not have at all
+(2026-12-17): the output tag `-o normalize`, whose pass rewrites the
+benchmark without proofs ("`-o normalize` gets past safe mode";
+compare-regress expects regress0/printer/normalize.smt2 to differ), and
+the proof formats DOT and Alethe, which the API offers although the option
+that selects them is expert ("The API prints proofs in the formats that
+safe mode refuses"); eikon's `modes::ProofFormat` has `NONE`, `CPC` and
+`DEFAULT`.
 
 **Expert options are unknown to eikon** (decided by the maintainer,
 2026-12-16; "Safe mode decides the scope", above). cvc5's safe build
@@ -474,9 +481,6 @@ numbered without what was deleted (above).
 not copying a bug in cvc5 ([cvc5-changes.md](cvc5-changes.md) has each), and
 how the comparisons treat them:
 
-- `-o normalize` starts numbering free variables and quantifier identifiers
-  afresh on each run ("Normalization remembers earlier benchmarks"). No
-  pinned normalization regression runs twice in the same process.
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.
@@ -2364,7 +2368,8 @@ modes. The [unit tests](../test/unit/theory/ee_manager_central.rs) check
 that theories share the engine and its proof engine, and that popping an
 arithmetic equality inferred from two bounds clears a UF conflict.
 
-With `normalize`, the pathos adapter extensions and `ProofNodeToSExpr`
+With `normalize` (since removed: it is left out with `-o normalize`,
+above), the pathos adapter extensions and `ProofNodeToSExpr`
 (2026-12-16), none of the 3,053 regress0 command lines in 2,977 files
 stops at unported code in either proof mode. The comparison used MiniSat,
 eight workers and a 30-second limit per solver. Counting only runs on

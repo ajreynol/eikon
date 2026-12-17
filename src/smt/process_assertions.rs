@@ -23,7 +23,11 @@
 //!   (strings-eager-pp) and `learnedRewrite` (learned-rewrite);
 //! - the theories and logics safe mode disables: separation logic
 //!   (sep-skolem-emp), finite fields (ff-disjunctive-bit, ff-bitsum) and
-//!   higher-order logic (ho-elim).
+//!   higher-order logic (ho-elim);
+//! - the output tag normalize, which replaces the assertions without proofs
+//!   and which eikon does not have (docs/cvc5-changes.md, "`-o normalize`
+//!   gets past safe mode"): the branch that applies substitutions, beta
+//!   reduces, applies the pass normalize and prints the result.
 //!
 //! `printDefs` is expert, never set, and so true: the output tags print the
 //! top-level substitutions as definitions. Tracing is not built
@@ -40,9 +44,7 @@ use std::rc::{Rc, Weak};
 use crate::base::exception::{catch, rethrow};
 use crate::base::ostream::ostream;
 use crate::base::pointer::Pointer;
-use crate::expr::beta_reduce_converter::BetaReduceNodeConverter;
 use crate::expr::node::TypeCheckingExceptionPrivate;
-use crate::expr::node_converter::NodeConverter;
 use crate::options::base_options::OutputTag;
 use crate::options::{BitblastMode, SimplificationMode};
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
@@ -196,35 +198,6 @@ impl ProcessAssertions {
 
         // Assertions are NOT guaranteed to be rewritten by this point
 
-        if self.base.isOutputOn(OutputTag::NORMALIZE) {
-            // For normalization, apply substitutions WITHOUT rewriting, then
-            // beta reduction This preserves the exact structure for
-            // normalization purposes
-            let bnc = BetaReduceNodeConverter::new(&self.base.nodeManager());
-            let tls = self.preprocContext().getTopLevelSubstitutions();
-            let sm = tls.get();
-
-            for i in 0..ap.size() {
-                let mut ar = sm.apply(&TNode::from(&ap[i]), None);
-                ar = bnc.convert(&ar, None);
-                ap.replace(i, &ar, None, None);
-                // A reduction to false replaces the entire pipeline.
-                if ap.isInConflict() {
-                    break;
-                }
-            }
-
-            // Now apply the normalize pass for variable renaming and sorting
-            self.applyPass("normalize", ap);
-
-            let outPA = self.base.env().output(OutputTag::NORMALIZE);
-            let outPA = &mut *outPA.borrow_mut();
-            stream!(&mut *outPA, ";; normalize start\n");
-            self.dumpAssertionsToStream(outPA, ap, Some(false));
-            stream!(&mut *outPA, ";; normalize end\n");
-            return true;
-        }
-
         // Apply substitutions first. If we are non-incremental, this has only
         // the effect of replacing defined functions with their definitions.
         // We do not call theory-specific expand definitions here, since we
@@ -310,15 +283,6 @@ impl ProcessAssertions {
         }
 
         noConflict
-    }
-
-    /// The preprocess context, which finishInit must have set.
-    fn preprocContext(&self) -> Rc<PreprocessingPassContext> {
-        self.d_preprocessingPassContext
-            .borrow()
-            .as_ref()
-            .expect("ProcessAssertions::finishInit was called")
-            .get()
     }
 
     /// Spend resource r by the resource manager of this class.

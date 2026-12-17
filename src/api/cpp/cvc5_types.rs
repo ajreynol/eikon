@@ -77,8 +77,6 @@ impl fmt::Display for ProofFormat {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ProofFormat::NONE => out.write_str("none"),
-            ProofFormat::DOT => out.write_str("dot"),
-            ProofFormat::ALETHE => out.write_str("alethe"),
             ProofFormat::CPC => out.write_str("cpc"),
             ProofFormat::DEFAULT => out.write_str("default"),
         }

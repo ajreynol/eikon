@@ -13,7 +13,10 @@
 //!
 //! eikon: not `RoundingMode`, the rounding modes of floating-point
 //! arithmetic, which safe mode excludes (docs/porting.md, "Safe mode decides
-//! the scope").
+//! the scope"); and not the proof formats `DOT` and `ALETHE`, which safe mode
+//! refuses as values of the expert option `--proof-format-mode`, but which
+//! cvc5's `Solver::proofToString` takes from the API (docs/cvc5-changes.md,
+//! "The API prints proofs in the formats that safe mode refuses").
 
 /* -------------------------------------------------------------------------- */
 /* UnknownExplanation                                                         */
@@ -175,10 +178,6 @@ pub mod modes {
     pub enum ProofFormat {
         /// Do not translate proof output.
         NONE = 0,
-        /// Output DOT proof.
-        DOT,
-        /// Output Alethe proof.
-        ALETHE,
         /// Output Cooperating Proof Calculus proof based on Eunoia
         /// signatures.
         CPC,

@@ -12,9 +12,12 @@
 //! after it is constructed. The proof logger (`--proof-log`) is left out, as
 //! safe mode refuses that expert option: `startProofLogging`,
 //! `getProofLogger` and `d_plog` (docs/porting.md, "Safe mode decides the
-//! scope"). Not yet ported, and stopping with `Unimplemented!` where they are
-//! reached: printing a proof in DOT (proof/dot) and Alethe (proof/alethe).
-//! These formats clone the proof before printing it. `d_false`, which cvc5 sets
+//! scope"). Printing a proof in DOT (proof/dot) and Alethe (proof/alethe) is
+//! left out too: safe mode refuses them as values of the expert option
+//! `--proof-format-mode`, and eikon's API does not offer them
+//! (docs/cvc5-changes.md, "The API prints proofs in the formats that safe
+//! mode refuses"); with them goes the copy of the proof that those formats
+//! make before printing. `d_false`, which cvc5 sets
 //! and never reads, is left out (docs/cvc5-changes.md, "Code that nothing
 //! reaches").
 
@@ -46,20 +49,17 @@ use crate::smt::preprocess_proof_generator::PreprocessProofGenerator;
 use crate::smt::proof_final_callback::ProofFinalCallback;
 use crate::smt::proof_post_processor::ProofPostprocess;
 use crate::util::hash::HashSet;
-use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unimplemented, Unreachable};
+use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Unreachable};
 
 /// eikon: `options::ProofFormatMode`, which cvc5 generates for the option
 /// `--proof-format-mode`. That option is expert, so eikon does not have it
 /// (docs/porting.md, "Safe mode decides the scope"): proofs are printed in
-/// its default format, `CPC`, unless the API asks for another.
+/// its default format, `CPC`, unless `get-proof` of a component or the API
+/// asks for `NONE`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ProofFormatMode {
     /// Do not translate proof output
     NONE,
-    /// Output DOT proof
-    DOT,
-    /// Output Alethe proof
-    ALETHE,
     /// Output Cooperating Proof Calculus proof
     CPC,
 }
@@ -259,7 +259,7 @@ impl PfManager {
     ///
     /// @param out The output stream.
     /// @param fp The proof to print.
-    /// @param mode The format (e.g. cpc, alethe) to print.
+    /// @param mode The format (e.g. cpc) to print.
     /// @param scopeMode The expected form of fp (see ProofScopeMode).
     /// @param assertionNames The named assertions of the input.
     pub fn printProof(
@@ -275,14 +275,11 @@ impl PfManager {
         // the user asks for the proof again (in non-incremental mode). We
         // don't need to clone if the printing below does not modify the
         // proof, which is the case for proof formats Eunoia and NONE.
-        // eikon: no format that is ported modifies the proof, so none
-        // clones it yet.
+        // eikon: these are the only formats (see the header), so the proof
+        // is never cloned.
         // according to the proof format, post process and print the proof
         // node
         match mode {
-            ProofFormatMode::DOT => {
-                Unimplemented!("PfManager::printProof: the DOT printer is not yet ported")
-            }
             ProofFormatMode::CPC => {
                 let atp: Rc<dyn BaseEoNodeConverter> =
                     Rc::new(EoNodeConverter::new(&self.base.nodeManager()));
@@ -290,10 +287,7 @@ impl PfManager {
                     EoPrinter::new(&self.base.env(), &atp, self.d_rewriteDb.as_ref(), None);
                 eop.print(out, fp, Some(scopeMode));
             }
-            ProofFormatMode::ALETHE => {
-                Unimplemented!("PfManager::printProof: the Alethe printer is not yet ported")
-            }
-            _ => {
+            ProofFormatMode::NONE => {
                 // otherwise, print using default printer
                 // we call the printing method explicitly because we may
                 // want to print the final proof node with conclusions

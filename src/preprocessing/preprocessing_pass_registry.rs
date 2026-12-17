@@ -14,9 +14,10 @@
 //! bv-to-int, distinct-elim, ext-rew-pre, foreign-theory-rewrite,
 //! fun-def-fmf, global-negate, int-to-bv, ite-removal, ite-simp,
 //! learned-rewrite, miplib-trick, nl-ext-purify, pseudo-boolean-processor,
-//! sort-inference, strings-eager-pp and sygus-infer; and with the theories
-//! and logics safe mode disables, ff-bitsum, ff-disjunctive-bit, ho-elim and
-//! sep-skolem-emp. cvc5's `callCtor<T>` is a closure for each pass.
+//! sort-inference, strings-eager-pp and sygus-infer; with the theories and
+//! logics safe mode disables, ff-bitsum, ff-disjunctive-bit, ho-elim and
+//! sep-skolem-emp; and normalize, with the output tag that applies it
+//! (docs/cvc5-changes.md, "`-o normalize` gets past safe mode"). cvc5's `callCtor<T>` is a closure for each pass.
 
 use std::rc::Rc;
 
@@ -24,7 +25,6 @@ use crate::preprocessing::passes::ackermann::Ackermann;
 use crate::preprocessing::passes::apply_substs::ApplySubsts;
 use crate::preprocessing::passes::bv_eager_atoms::BvEagerAtoms;
 use crate::preprocessing::passes::non_clausal_simp::NonClausalSimp;
-use crate::preprocessing::passes::normalize::Normalize;
 use crate::preprocessing::passes::quantifiers_preprocess::QuantifiersPreprocess;
 use crate::preprocessing::passes::real_to_int::RealToInt;
 use crate::preprocessing::passes::rewrite::Rewrite;
@@ -123,7 +123,6 @@ impl PreprocessingPassRegistry {
         reg.registerPassInfo("ackermann", |c| Box::new(Ackermann::new(c)));
         reg.registerPassInfo("theory-preprocess", |c| Box::new(TheoryPreprocess::new(c)));
         reg.registerPassInfo("static-rewrite", |c| Box::new(StaticRewrite::new(c)));
-        reg.registerPassInfo("normalize", |c| Box::new(Normalize::new(c)));
         reg
     }
 }

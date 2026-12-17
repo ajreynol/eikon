@@ -1,7 +1,9 @@
 # Port of src/options/base_options.toml.
 #
 # eikon: without cvc5's expert options, which eikon does not have
-# (docs/porting.md, "Safe mode decides the scope").
+# (docs/porting.md, "Safe mode decides the scope"), and without the output
+# tag normalize, whose pass replaces the assertions without proofs
+# (docs/cvc5-changes.md, "`-o normalize` gets past safe mode").
 
 id     = "BASE"
 name   = "Base"
@@ -245,11 +247,6 @@ name   = "Base"
   name = "rare-db-expert"
   help = "upon initialization, print the set of expert RARE rewrite rules as they are defined in the proof signature."
   description = "With ``-o rare-db-expert``, upon initialization, cvc5 prints the entire set of expert RARE rewrite rules as they are defined in the proof signature."
-[[option.mode.NORMALIZE]]
-  name = "normalize"
-  help = "prints the benchmark after normalization"
-  description = "With ``-o normalize``, cvc5 prints the benchmark after normalization and terminates."
-  example-file = "regress0/printer/normalize.smt2"
 
   
 
