@@ -612,11 +612,14 @@ value of `--strings-alpha-card` other than the default (making the option
 expert would do it), or make the reductions with another cardinality
 trusted steps, so that `--check-proofs` does not report them as checked.
 
-What eikon does: it accepts the option, as safe cvc5 does, and answers as
-cvc5 does with `--no-check-proofs`. With proofs checked (its default) pathos
-rejects such a proof, so eikon gives no `unsat`: it stops with an internal
-error where cvc5 answers `unsat`. compare-regress expects the difference on
-the three `alpha-card` regressions.
+What eikon does: it refuses the option, from the command line and from
+`set-option`, as safe mode refuses a regular option that does not support
+proofs (`cannot set option strings-alpha-card in safe mode, as this option
+does not support proofs`). The option is regular in eikon, with
+`no_support = ["proofs"]` (cvc5 allows `no_support` only on regular
+options, and `--strings-alpha-card` is common), so another way to make the
+suggested change is that. eikon keeps the code that reads the option's
+value, as it may support the option again.
 
 ## Kinds that nothing builds
 
@@ -4720,11 +4723,30 @@ are on, spends none. So `--rlimit` and `--rlimit-per` allow more work with
 proofs than without.
 [CnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L770-L776) · [ProofCnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L62-L120)
 
-**Suggested change**
+Why it is wrong: a resource limit is meant to bound the solver's work, and
+the clausification is the same work with proofs as without. Today a limit
+that stops a check without proofs may let the same check run on with them,
+and `--stats` reports no clausification at all when proofs are on.
 
-Spend `Resource::CnfStep` in `ProofCnfStream::convertAndAssert` too. eikon
-matches cvc5 for now, because the resources spent decide when a limited
-check stops. This is for the maintainer to decide.
+**Suggested change**, which eikon makes
+([src/prop/proof_cnf_stream.rs](../src/prop/proof_cnf_stream.rs)): spend
+`Resource::CnfStep` in `ProofCnfStream::convertAndAssert` too, once per
+call, as `CnfStream::convertAndAssert` does:
+
+```cpp
+void ProofCnfStream::convertAndAssert(TNode node, bool negated)
+{
+  Trace("cnf") << ...;
+  resourceManager()->spendResource(Resource::CnfStep);
+  switch (node.getKind())
+  ...
+```
+
+What eikon does: the suggested change. On the input above it spends
+`CnfStep: 7` with proofs: the 4 of the run without proofs, and 3 for the
+facts `true` and `(not false)`, which `PropEngine::finishInit` asserts
+through the proof CNF stream only when proofs are on. Its other resource
+counts are cvc5's, with proofs and without.
 
 ## A user pop leaves retired variables in MiniSat's decision heap
 

@@ -90,17 +90,30 @@ EXPECTED = {
         "them (cvc5-changes.md, \"Instantiations dumped from a proof leave "
         "out the skolemizations\")",
     "regress0/strings/alpha-card-256-unsat.smt2":
-        "with proofs, pathos rejects the eager reduction for another alphabet "
-        "(cvc5-changes.md, \"`--strings-alpha-card` gives `unsat` answers "
-        "that CPC proofs cannot justify\")",
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
     "regress0/strings/alpha-card-256-unsat-set-option.smt2":
-        "with proofs, pathos rejects the eager reduction for another alphabet "
-        "(cvc5-changes.md, \"`--strings-alpha-card` gives `unsat` answers "
-        "that CPC proofs cannot justify\")",
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
     "regress0/strings/alpha-card-large.smt2":
-        "with proofs, pathos rejects the eager reduction for another alphabet "
-        "(cvc5-changes.md, \"`--strings-alpha-card` gives `unsat` answers "
-        "that CPC proofs cannot justify\")",
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
+    "regress0/strings/alpha-card-1-unsat.smt2":
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
+    "regress0/strings/alpha-card-model.smt2":
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
     "regress0/printer/print_options_auto.smt2":
         "-o options-auto lists eikon's options, without those safe mode deletes, "
         "and prints values as eikon's source writes them; the regression scrubs "

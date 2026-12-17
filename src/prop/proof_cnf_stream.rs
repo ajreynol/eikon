@@ -1,6 +1,11 @@
 //! Port of src/prop/proof_cnf_stream.{h,cpp}. Tracing, the unused DIMACS
 //! forwarding methods and the unreachable double negation branch of
 //! `convertAndAssert` are omitted (docs/cvc5-changes.md).
+//!
+//! eikon: `convertAndAssert` spends a `CnfStep` resource per call, as
+//! `CnfStream::convertAndAssert` does, where cvc5's spends none
+//! (docs/cvc5-changes.md, "Proof-producing clausification spends no
+//! resources").
 
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
@@ -13,6 +18,7 @@ use crate::prop::sat_solver_types::SatLiteral;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::THEORY_BOOL;
+use crate::util::resource_manager::Resource;
 use crate::{AlwaysAssert, Assert, Kind, Node, ProofRule, Rational, TNode};
 
 /// Clausification that records proofs of the propositional clauses.
@@ -61,6 +67,9 @@ impl ProofCnfStream {
     }
 
     fn convertAndAssert_internal(&self, node: &TNode, negated: bool) {
+        // eikon: as CnfStream::convertAndAssert does, so that resource limits
+        // bound the same work with proofs as without (see the header)
+        self.base.resourceManager().spendResource(Resource::CnfStep);
         match node.getKind() {
             Kind::AND => self.convertAndAssertAnd(node, negated),
             Kind::OR => self.convertAndAssertOr(node, negated),

@@ -98,13 +98,20 @@ name   = "Strings Theory"
   default    = "true"
   help       = "perform eager context-dependent evaluation for applications of string kinds in the equality engine"
 
+# eikon: regular, not common as in cvc5, and refused as an option that does
+# not support proofs (decided by the maintainer, 2026-12-17, for now): with
+# another cardinality, unsat answers rest on reductions that CPC proofs
+# cannot justify (docs/cvc5-changes.md, "`--strings-alpha-card` gives `unsat`
+# answers that CPC proofs cannot justify"). The code that reads its value is
+# kept, so that eikon may support it again.
 [[option]]
   name       = "stringsAlphaCard"
-  category   = "common"
+  category   = "regular"
   long       = "strings-alpha-card=N"
   type       = "uint64_t"
   default    = "196608"
   maximum    = "1114112"
+  no_support = ["proofs"]
   help       = "the assumed cardinality of the alphabet of characters for strings, which is a prefix of the interval of unicode code points. The default is the alphabet in the SMT-LIB standard (196608). If larger than the default, escape sequences in string literals may denote code points up to N-1 (at most 0x10FFFF)"
   
 [[option]]

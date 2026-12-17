@@ -812,14 +812,28 @@ how the comparisons treat them:
   regress0/quantifiers/qe-closed-str-re.smt2 makes two `get-qe` queries
   without the option; cvc5's answers there are right, as its first query
   leaves a satisfiable formula, and compare-regress expects the difference.
-- With a `--strings-alpha-card` other than the default and proofs checked,
-  eikon gives no `unsat`, where cvc5 answers `unsat`: the eager reduction
-  that the answer rests on concludes the option's cardinality, which cvc5's
-  checker accepts and pathos rejects, as CPC fixes the alphabet
-  ("`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot
-  justify"). Without proof checking eikon answers as cvc5 does. The three
-  `alpha-card` regressions of regress0/strings show it, and compare-regress
-  expects the difference.
+- eikon refuses `--strings-alpha-card` (and `set-option
+  :strings-alpha-card`), as safe mode refuses a regular option that does
+  not support proofs, where cvc5's safe build accepts it (decided by the
+  maintainer, 2026-12-17, for now; eikon may support it later). With
+  another cardinality, the eager reduction that an `unsat` answer rests on
+  concludes the option's cardinality, which cvc5's checker accepts and
+  pathos rejects, as CPC fixes the alphabet ("`--strings-alpha-card` gives
+  `unsat` answers that CPC proofs cannot justify"). In eikon's
+  strings_options.toml the option is regular, not common, with
+  `no_support = ["proofs"]`, so `--help` lists it among the regular
+  options. The code that reads its value is kept, so that supporting it
+  again is a change to the options file. The five `alpha-card`
+  regressions of regress0/strings show it, and compare-regress expects the
+  difference.
+- With proofs (eikon's default), clausification spends a `CnfStep`
+  resource per `ProofCnfStream::convertAndAssert`, as it does without,
+  where cvc5's spends none ("Proof-producing clausification spends no
+  resources"), and 3 more when `PropEngine::finishInit` asserts `true` and
+  `(not false)` through it. So under `--rlimit` or `--rlimit-per` eikon
+  with proofs checked may stop earlier than cvc5 with `--check-proofs`;
+  without proofs both spend the same. `--stats` (not compared) shows the
+  steps.
 - When a binder shadows a bound variable that a `let` term in scope uses,
   the parser's fresh variable is named `x@1` (the first `x@k` whose name
   and sort it has not used), where cvc5 names it `x`, so that CPC proofs
