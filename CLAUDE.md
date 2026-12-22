@@ -5,15 +5,19 @@ the commit pinned in `scripts/deps.lock`, file for file, with cvc5's layout
 and names, so that a cvc5 developer can navigate it, and without what safe
 mode excludes. It is held to cvc5 by differential testing (same verdicts, same
 models), it is memory safe, and it answers `unsat` only when pathos's verified
-checker accepts its CPC proof. The port has begun with the term layer.
+checker accepts its CPC proof when proof checking is enabled, as it is by
+default. All theories in scope are implemented with MiniSat. CaDiCaL and
+remaining proof-adapter coverage, validation and bug fixes are outstanding.
 
 Read first: `README.md`, then `docs/porting.md` (the rules: the reference, what
 must match, where a cvc5 file goes, and what is still undecided).
 
-## Validation cadence: rapid porting
+## Validation cadence
 
-Prioritize completing the safe-mode port. Broad validation runs daily and is
-reviewed informally; it is not a required check before each commit or merge.
+Prioritize validating and maintaining the safe-mode port, fixing differences
+with the reference and closing the remaining gaps. Broad validation runs
+daily and is reviewed informally. It is not a required check before each
+commit or merge.
 
 - **Routine code commits:** run `cargo fmt --check` and `cargo check --locked`
   for the affected Rust targets.
@@ -24,17 +28,18 @@ reviewed informally; it is not a required check before each commit or merge.
 - **Daily:** `.github/workflows/daily-validation.yml` runs on main at 03:17
   America/Chicago, and can be dispatched manually. `scripts/check-daily` runs
   the full unit suites and Clippy, default and assertions, pin/generated-code
-  checks, arithmetic and every node comparison mode, followed by their
-  supported assertion self-checks. It uses one date-based seed per day and
-  records the tested commit, commands and failures in its summary.
+  checks, arithmetic and regress0 with and without proof checking, and every
+  node comparison mode, followed by their supported assertion self-checks.
+  It uses one date-based seed per day and records the tested commit,
+  commands and failures in its summary.
 - **Follow-up:** inspect the latest daily result at the start of the working
-  day. Report
-  and track failures, fix them in a focused follow-up, and continue independent
-  port work. Do not silently waive failures or change expected results to hide
-  a regression. A daily failure does not automatically block all new commits.
+  day. Report and track failures, fix them in a focused follow-up, and
+  continue independent maintenance work. Do not silently waive failures or
+  change expected results to hide a regression. A daily failure does not
+  automatically block all new commits.
 - Maintain useful upstream tests and extend existing differential fixtures
-  as components are ported. Batch expensive harness work and validation; do
-  not build elaborate new fuzz infrastructure for every helper. A suspected
+  as needed. Batch expensive harness work and validation. Avoid elaborate
+  new fuzz infrastructure for every helper. A suspected
   cvc5 defect still needs a minimal reproducer before it is reported or fixed.
 
 ## Commands
@@ -43,8 +48,8 @@ reviewed informally; it is not a required check before each commit or merge.
   `pyparsing`. The local reference build has
   `deps/cvc5/build/venv-*/bin/python3`.
 - `cargo fmt --check`, `cargo check --locked --workspace`: routine code
-  checks (`--workspace` takes in the parser package, `eikon-parser`, in
-  `src/parser/`).
+  checks (`--workspace` takes in `eikon-parser` in `src/parser/` and
+  `eikon-bin` in `src/main/`).
 - `scripts/check-daily [--dry-run]`: the daily validation plan, also usable
   locally after `scripts/fetch-cvc5`. `COUNT` and `SEED` override its daily
   randomized workload; defaults are 100000 operations and the local date.
@@ -139,7 +144,7 @@ force-push without the user.
 
 ## Reporting
 
-The user reads your report without having watched the work. Say what was
-ported (which cvc5 files), what was compared with cvc5 and on what inputs, what
-was hard, what you decided and why, and what the user needs to decide. Point to
-files and commits.
+The user reads your report without having watched the work. Say what changed
+(which cvc5 files where relevant), what was compared with cvc5 and on what
+inputs, what was hard, what you decided and why, and what the user needs to
+decide. Point to files and commits.

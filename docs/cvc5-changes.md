@@ -2352,7 +2352,7 @@ the two unused vectors of `TheoryEngine::conflict`,
 `setSolver`, `d_solver` and `checkInterpol`, the undefined
 `mkBVFromStrHelper` and `mkCharFromStrHelper`, and the friend
 `DatatypeConstructorArg`; it prints `ctnp`.
-The others are in files it has not ported yet. It keeps the maps of kinds
+It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
 other code does today. It also keeps the generator's branch,
 which guards against a kinds file that the validator might let through one day,

@@ -4,15 +4,24 @@ eikon is covered by the modified BSD license in [LICENSE](../LICENSE). It is
 a port of cvc5, whose notice and licence are in [cvc5-COPYING](cvc5-COPYING)
 and whose authors are in [cvc5-AUTHORS](cvc5-AUTHORS). This file lists the
 software of others that eikon's source follows or that an eikon binary is
-linked against, with its licence. `eikon --copyright` prints the same list in
-brief (`Configuration::copyright()` in
+linked against, with its licence. `eikon --copyright` prints the notices
+for the ported third-party code and registry dependencies in brief
+(`Configuration::copyright()` in
 [src/base/configuration.rs](../src/base/configuration.rs)).
 
 ## Libraries an eikon binary is linked against
 
 Cargo links these crates into eikon statically, at the versions in
 [Cargo.lock](../Cargo.lock). The unit test `base::third_party` checks that
-this list names every package there, at its version.
+this list names every registry package there, at its version.
+
+### Under the BSD 3-Clause license
+
+The [pathos](https://github.com/daniel-larraz/pathos) CPC checker
+(`pathos-compiled-checker`, version 0.1.0) is linked as a path dependency
+from the revision pinned in [scripts/deps.lock](../scripts/deps.lock).
+It is copyright (C) 2026 by its authors and contributors and their
+institutional affiliations. Its license is in [pathos-LICENSE](pathos-LICENSE).
 
 ### Under the GNU Lesser General Public License, version 3
 

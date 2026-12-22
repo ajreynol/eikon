@@ -14,7 +14,7 @@ input language and options to features with full proof and model support.
 It excludes expert options and theories such as floating-point arithmetic,
 finite fields, bags, and separation logic.
 
-The intended scope includes Booleans, uninterpreted functions, integer and
+The scope includes Booleans, uninterpreted functions, integer and
 real arithmetic, bit-vectors, arrays, inductive datatypes, strings and
 sequences, finite sets, and quantifiers, within safe mode's restrictions.
 The reference is a pinned revision of cvc5 1.5.0. See the
@@ -36,24 +36,25 @@ The reference is a pinned revision of cvc5 1.5.0. See the
 
 ## Current state
 
-The library represents, evaluates and simplifies terms. The propositional
-engine (clausification, MiniSat's CDCL(T) search and its proofs, the decision
-engine), the theory engine with its equality engine and the Boolean, builtin,
-UF and array theories, SMT control and preprocessing, the API, the SMT-LIB
-parser and the driver are ported, so the `eikon` executable answers QF_UF
-and QF_AX problems. Proofs are postprocessed and reconstructed as cvc5 does
-them, printed in CPC, and an `unsat` is answered only once pathos's verified
-checker accepts the proof, given to it in process
-([the rule for `unsat`](docs/porting.md#the-rule-for-unsat)). On cvc5's
-regress0, with MiniSat (`--sat-solver=minisat`; cvc5's default, CaDiCaL, is
-not ported yet) and with proofs checked, 769 runs print exactly what cvc5
-prints, 490 are inputs cvc5 refuses, 10 differ as documented, none differs
-otherwise, and 1730 stop at a theory not ported yet (arithmetic 1297, bit
-vectors 407, quantifiers 14, datatypes 11). The next milestones are
-arithmetic, then bit vectors, quantifiers and datatypes.
+The safe-mode solver port is substantially complete with MiniSat. All
+theories in scope are implemented, along with preprocessing, SMT control,
+the Rust API, the SMT-LIB parser and command-line driver, and support for
+finite model finding, quantifier elimination, SyGuS, abduction and
+interpolation. Proofs are reconstructed as in cvc5 and checked in process
+by pathos by default.
 
-The December 14 [progress assessment](docs/porting.md#progress-assessment-2026-12-14)
-estimated about 35% of the work for the full safe-mode port.
+On December 16, 2026, all 3,053 command lines in cvc5's `regress0` were
+compared with MiniSat, with proof checking both on and off. No run stopped
+at unported code. Of the 1,849 runs cvc5 accepted with proof checking on,
+1,829 matched its output and exit status exactly. The two solvers gave the
+same verdict whenever both returned one. Subsequent fixes address several
+of the observed differences. See the [comparison results and remaining work](docs/porting.md#current-state)
+for details.
+
+CaDiCaL, cvc5's default SAT solver for non-incremental solving, is still
+outstanding. Use `--sat-solver=minisat` for now. The remaining work includes
+broader validation, resolving differences and extending the proof adapter
+where it cannot yet represent a proof. User plugins are also unsupported.
 
 ## Build and test
 
@@ -62,12 +63,23 @@ Python with `tomli`) with `pyparsing`, as cvc5's build does, and pathos's
 checker at its pin: run `scripts/fetch-pathos --source` once before the first
 build (it fetches `deps/pathos`). `rust-toolchain.toml` pins the toolchain that the daily
 validation uses, and that rustup selects here; moving it is a commit of its
-own, with the fixes that new Clippy lints ask for. Build the library with `cargo build --locked` and run
-its unit tests with `cargo test --locked`. Build the executable with
-`cargo build --locked --release -p eikon-bin`, and run it as cvc5 is run:
-`target/release/eikon --no-check-proofs --sat-solver=minisat input.smt2`.
+own, with the fixes that new Clippy lints ask for. Build the workspace and
+run the unit tests with `cargo build --locked --workspace` and
+`cargo test --locked --workspace`. Build and run the release executable
+with proof checking enabled by default.
 
-Differential tests compare ported components with the reference cvc5 build.
+```sh
+cargo build --locked --release -p eikon-bin
+target/release/eikon --sat-solver=minisat input.smt2
+```
+
+Add `--no-check-proofs` to compare with cvc5's default proof configuration
+or to run commands such as SyGuS synthesis that require proof checking to
+be disabled.
+
+Differential tests compare components and whole solver runs with the pinned
+cvc5 safe build. Run `scripts/fetch-cvc5` to build it, then
+`scripts/compare-regress` or `scripts/compare-regress --check-proofs`.
 The [porting guide](docs/porting.md#how-it-is-checked) describes the checks.
 Findings about upstream behavior are recorded in
 [notes for cvc5 maintainers](docs/cvc5-changes.md).

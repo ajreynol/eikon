@@ -4,6 +4,66 @@ These are the rules a port of a cvc5 file follows. Most are decided; the
 questions still open are listed at the end of the section they belong to,
 and are decided once, here, before the code depends on them.
 
+## Current state
+
+As of December 17, 2026, the safe-mode solver port is substantially complete
+with MiniSat. All theories in scope are implemented, including arithmetic,
+bit-vectors, datatypes, sets, strings and sequences, and quantifiers. The
+solver includes both equality-engine modes, finite model finding, quantifier
+elimination, SyGuS (including `find-synth`), abduction and interpolation,
+model blocking, timeout cores and proof reconstruction. Proof checking
+uses pathos in process by default.
+
+### Regression comparison (2026-12-16)
+
+With the pathos adapter extensions and `ProofNodeToSExpr`, none of the
+3,053 regress0 command lines in 2,977 files stopped at unported code in
+either proof mode. The comparison used MiniSat, eight workers and a
+30-second limit per solver. Counting only runs on which cvc5 exited
+successfully without an error, the results were
+
+| Proof checking | cvc5 accepted | Identical output and exit | Expected differences | Other output differences | Slow |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On | 1,849 | 1,829 | 17 | 3 | 0 |
+| Off | 1,889 | 1,870 | 15 | 3 | 1 |
+
+The three output differences in each row were the declarations in two
+printed proofs and the unnamed argument of a model value. The slow run,
+`regress0/uf/iso_icl_repgen004.smtv1.smt2`, answered `unsat` in 71 seconds
+on a longer run, as cvc5 did within the limit. No pair of returned verdicts
+disagreed. The table excludes cvc5's rejected inputs, its 12 timeouts with
+proofs and 8 without, and two proof failures in both solvers
+(`tuple-project-proof.smt2` and `alpha-card-1-unsat.smt2`).
+
+On December 17, eikon adopted stable declaration orders and variable names
+for the three output differences, which `compare-regress` now expects.
+Further fixes included checking global definitions and terms passed to
+`simplify` and `get-value`, refusing `--strings-alpha-card`, and correcting
+MiniSat's decision heap on user pop. Focused comparisons of the affected
+regressions reported no unexpected differences. The table records the full
+December 16 comparison, before those changes. See
+[notes for cvc5 maintainers](cvc5-changes.md) and the
+[expected differences](#what-must-match).
+
+### Remaining work
+
+- CaDiCaL is outstanding. Use `--sat-solver=minisat` for comparisons and
+  ordinary non-incremental SMT solving until the CaDiCaL port is available.
+- The pathos adapter has unsupported terms and types, and some proofs are
+  refused. Broader CPC compatibility and the open questions about proof
+  checking are described in [the rule for `unsat`](#the-rule-for-unsat).
+  SyGuS synthesis and related commands require `--no-check-proofs` because
+  cvc5 does not support full proof production for those queries.
+- User plugins are unsupported, and the Rust API omits signal-safe
+  statistics printing. The C, Java and Python bindings and features excluded
+  by safe mode are outside the port's scope.
+- Continue differential validation on larger corpora and other safe-mode
+  configurations, fix regressions and improve performance and resource-count
+  fidelity. The daily validation cadence is described below.
+
+Earlier estimates and regression results are preserved in the
+[progress assessment](#progress-assessment-2026-12-14).
+
 ## The reference
 
 **cvc5 at the commit in [scripts/deps.lock](../scripts/deps.lock), built as
@@ -291,8 +351,8 @@ Consequences. An input that uses something deleted is out of scope, and
 usually an error in eikon too, but not at the same point or with the same
 message: eikon's parser may not know the symbol. An input that cvc5 lets through although safe mode
 means to exclude it is an error in eikon, where cvc5 answers. And every
-enumeration (`Kind`, `TheoryId`, `InternalSkolemId`, and later the proof
-rules, rewrites, inferences and the rest) is numbered without what was
+enumeration (`Kind`, `TheoryId`, `InternalSkolemId`, proof rules, rewrites,
+inferences and the rest) is numbered without what was
 deleted, in cvc5's order: eikon does not pad them to keep cvc5's numbers.
 
 That changes node ids, and how much it matters is judged at the granularity
@@ -340,8 +400,8 @@ PIAND and POW2 solvers
 ([src/theory/arith/nl/nonlinear_extension.rs](../src/theory/arith/nl/nonlinear_extension.rs)),
 and `NlModel::d_two`, which only the left-out quadratic analysis reads.
 The second is the preprocessing passes: `ProcessAssertions::finishInit`
-constructs every pass of cvc5's registry, those safe mode refuses or eikon
-has not ported included. `bv-to-bool` makes `#b1` and `#b0`, and
+constructs every pass of cvc5's registry, including those safe mode
+refuses. `bv-to-bool` makes `#b1` and `#b0`, and
 `bv-to-int` (its `IAndUtils`) `0`, `1` and `2`, which eikon makes there
 ([src/smt/process_assertions.rs](../src/smt/process_assertions.rs));
 `fun-def-fmf` and `ho-elim` each make a sort constructor of their own
@@ -390,16 +450,16 @@ Open: how often to re-pin, and on what trigger.
 
 ## What must match
 
-During the rapid-port phase, validation follows the daily cadence adopted on
-2026-12-11. Routine commits use formatting and compile checks plus focused
+Validation follows the daily cadence adopted on 2026-12-11. Routine commits
+use formatting and compile checks plus focused
 regressions when needed. Broad differential corpora, full unit suites and
 assertion/Clippy configurations run through `scripts/check-daily` on main at
 03:17 America/Chicago; failures are reviewed informally and do not impose a
 new merge gate. The comparisons below describe coverage and available checks,
 not a requirement to run every affected suite before each commit. Known
-failures are tracked and fixed in focused follow-ups while independent port
-work continues. The fidelity, memory-safety and pathos acceptance requirements
-still define the port.
+failures are tracked and fixed in focused follow-ups while independent
+maintenance work continues. The fidelity, memory-safety and pathos acceptance
+requirements still define the port.
 
 **Verdicts and models.** On the same input and options, eikon gives the same
 `sat`, `unsat` or `unknown` as cvc5, and the same values for `get-model` and
@@ -445,7 +505,7 @@ cannot.
 pathos), statistics, timing, and trace and debug output.
 
 Same models means the same search, so the SAT solver has to make the same
-decisions. CaDiCaL is ported as well (the version cvc5 pins), not replaced.
+decisions. The goal is to use a port of the version of CaDiCaL that cvc5 pins.
 The maintainer expects to take it from a port made outside eikon (2026-12-10,
 not settled yet), so nothing here ports it for now: the SAT solver factory
 ([src/prop/sat_solver_factory.rs](../src/prop/sat_solver_factory.rs)) stops
@@ -1227,16 +1287,15 @@ Below whole runs, the components are compared one by one:
   one optional visited map, as for other trailing parameters.
 - **Rewriting against cvc5's.** `scripts/compare-nodes --rewriter` registers
   the Boolean and builtin rewriters in the core rewriter on both sides.
-  Other theories use the builtin rewriter's identity cases, to isolate the
-  ported components while their rewriters wait. It compares individual
+  Other theories use the builtin rewriter's identity cases in this mode to
+  isolate the Boolean and builtin components. It compares individual
   Boolean pre/post responses (status, result and id), full rewrites and
   repeated rewrites through the caches, and evaluation with that rewriter.
   It also compares generic node and type conversion, arithmetic subtype
   elimination (including skolem caches), witnesses and shadow elimination,
   including duplicate lambda variables. The core's upstream 4000-level
   `deepFullRewrite` test now uses the ported set rewriter for its two
-  set-membership rules. Proof production still waits for its
-  dependencies. Every mode that rewrites also asks both sides for their
+  set-membership rules. Every mode that rewrites also asks both sides for their
   statistics every few operations. They must have spent as many
   `RewriteStep`s, which `--rlimit` counts, and, with the string rewriter,
   applied each `Rewrite` as often.
@@ -1258,20 +1317,18 @@ Below whole runs, the components are compared one by one:
   the same assertion-only self-check option. The evaluator's upstream `loop`
   regression now registers UF and BV rewriting and directly compares
   evaluation with rewriting after substitution, as upstream does.
-  The nine custom `ProofRewriteRule` identifiers used by UF, two independent
-  Boolean rules, two core integer rules, thirteen BV rules and `NONE`,
-  are ported incrementally in the header's order, with their printed names
-  checked by `compare-generated`. The RARE identifiers are generated
-  ("Generated code"). Other custom identifiers and proof
-  generation wait for their users. No rule numbers are emitted into proof
-  terms yet. Boolean NNF normalization (`computeNnfNorm`, without its
-  optional conversion proof generator) and the NNF/equality-to-constant
+  The safe-mode custom `ProofRewriteRule` identifiers follow the header's
+  order, with their printed names checked by `compare-generated`. The RARE
+  identifiers are generated ("Generated code"). Boolean NNF normalization
+  (`computeNnfNorm`, without its optional conversion proof generator) and
+  the NNF/equality-to-constant
   named rules are now compared by `--rewriter`, including attribute caches,
   flattening, complementary literals, negated connectives and the boundary
   at theory atoms. Native tests check truth tables and 8000 nested negations.
   Boolean `MACRO_BOOL_BV_INVERT_SOLVE` and its POST_DSL registration are
   compared by `--bv-inverter`, described below. Proof-producing normalization
-  and inversion reconstruction still wait for their proof generators.
+  and inversion reconstruction are exercised by whole solver runs with
+  proof checking.
   `scripts/compare-nodes --bv-rules` compares the BV rules directly: their
   applicability predicates, checked and unchecked `run`, child adapters,
   and a linear strategy using all 20 slots. It covers the ten core rules
@@ -1293,7 +1350,7 @@ Below whole runs, the components are compared one by one:
   independently. These isolated rule tests eliminate the expansions'
   BV_SUB nodes before primitive evaluation, independently of the full BV
   rewriter.
-  `compare-generated` checks the incremental BV rule enum's order and names.
+  `compare-generated` checks the BV rule enum's order and names.
   The simplification cases cover ITE branch merging, bit tests, constant
   shifts, division/remainder and multiplication by powers of two, XOR cleanup,
   concatenation pull-up, extension comparisons, integer/BV conversion and
@@ -1339,8 +1396,7 @@ Below whole runs, the components are compared one by one:
   full constant rewriting against independent integer arithmetic at widths
   1–4, overflow expansion under substitutions, named-rule contexts,
   polynomial equality, ITE stage order, caches and 6000-level BV negation.
-  This mode has the same assertion-only self-check option. Arithmetic
-  rewriting and proof production remain ahead.
+  This mode has the same assertion-only self-check option.
   `scripts/compare-nodes --poly-norm` compares
   `src/theory/arith/arith_poly_norm.{h,cpp}`: monomial/polynomial operations,
   coefficient scaling/modulus, equality and proportionality (including
@@ -1360,8 +1416,8 @@ Below whole runs, the components are compared one by one:
   failure output parameters, mixed arithmetic promotion, and 2000-level
   normalization. BV coefficients
   wrap on reconstruction as in cvc5; `isArithPolyNorm` and BV relation
-  checking explicitly reduce coefficients modulo 2^width. This is a
-  standalone utility; arithmetic rewriting and proof production still wait.
+  checking explicitly reduce coefficients modulo 2^width. This mode tests
+  the polynomial-normalization utility in isolation.
   `scripts/compare-nodes --arith-msum` compares
   `src/theory/arith/arith_msum.{h,cpp}` and `castToReal`: monomial extraction,
   ordered maps (including partial maps on duplicate failure), typed
@@ -1392,7 +1448,7 @@ Below whole runs, the components are compared one by one:
   repeated sort inputs, and repeated factors. Native tests check all pairs
   against explicit expected orders. Irrational algebraic-node ordering is
   omitted without libpoly. This mode has the same assertion-only self-check
-  option; arithmetic rewriting itself still waits for the remaining helpers.
+  option.
 
   `scripts/compare-nodes --arith-node-utils` compares
   `src/theory/arith/rewriter/node_utils.{h,cpp}`: arithmetic atom detection,
@@ -1423,7 +1479,7 @@ Below whole runs, the components are compared one by one:
   `--count 100000`, cancelled and cleared temporary monomials are recreated
   across garbage-collection boundaries to compare ids. Irrational algebraic
   node branches and tracing are omitted. This mode has the same assertion-only
-  self-check option; the arithmetic theory rewriter itself still waits.
+  self-check option.
 
   `scripts/compare-nodes --arith-atom` compares
   `src/theory/arith/rewriter/rewrite_atom.{h,cpp}`: constant and reflexive
@@ -1470,14 +1526,12 @@ Below whole runs, the components are compared one by one:
   source and reference checkout are unchanged. This mode has the same
   assertion-only self-check option.
 
-  Arithmetic `expandDefinition` and its OperatorElim member/constructor
-  argument wait for Env and proof generators. The three string-entailment
+  Arithmetic definition expansion through `OperatorElim` is implemented in
+  the solver and exercised by whole-run comparisons. The three string-entailment
   named rules are covered by the ArithEntail comparison below. Expert,
   irrational algebraic and normaliz branches are omitted; expertEnabled is
   fixed false. The trace-only Rewrite enum and returnRewrite's diagnostic
-  enum argument are omitted with tracing. These omissions leave every safe
-  ordinary pre/post path and safe named rule implemented, while definition
-  expansion is explicitly outside this incremental port.
+  enum argument are omitted with tracing.
 
   `scripts/compare-nodes --aci-norm` compares `src/expr/aci_norm.{h,cpp}`:
   cached associative/commutative/idempotent normal forms, neutral elements,
@@ -1553,9 +1607,9 @@ Below whole runs, the components are compared one by one:
   are omitted; isExtendedNonLinearKind reduces to POW2 in safe mode.
   The TermContext trait and its default operator propagation are ported from
   `src/expr/term_context.{h,cpp}`, with RtfTermContext, which the proof
-  database comparison covers; other term-context implementations wait for
-  their users. The arithmetic context maps a blocked child's state from zero
-  to one, preserves any nonzero state, and inherits unchanged operator state.
+  database comparison covers. The arithmetic context maps a blocked child's
+  state from zero to one, preserves any nonzero state, and inherits unchanged
+  operator state.
   This mode has the same assertion-only self-check option.
 
   `scripts/compare-nodes --arith-entail` compares
@@ -1579,9 +1633,9 @@ Below whole runs, the components are compared one by one:
   rewriter test cache reuse; engines with one are temporary in the drivers,
   and last for a whole test in the native tests. The caches use the
   shared-state RefCell convention. The source's first-monomial
-  greedy approximation choice is retained. Conversion-proof bookkeeping in
-  rewriteLengthIntro waits for proof generators; the complete term
-  transformation is ported, including intermediate flattened-length nodes.
+  greedy approximation choice is retained. The mode compares the term
+  transformation in `rewriteLengthIntro`, including intermediate
+  flattened-length nodes.
   Native tests port the two ArithEntail cases from sequences_rewriter_white
   and check approximation witnesses under concrete substitutions. The mode
   has the same assertion-only self-check option. It separately reproduces
@@ -1687,8 +1741,8 @@ Below whole runs, the components are compared one by one:
   the same assignments, and compare scalar values whenever evaluation reaches
   them. Native regressions also check finite-array canonicalization, nested
   selects, caches and the named rules' failure contracts. The optional conversion
-  proof generator of `computeNormalizeOp` waits for proof support; its term
-  computation is ported. This mode supports `--assertions --self-check`.
+  proof generator of `computeNormalizeOp` is used in proof reconstruction.
+  This mode supports `--assertions --self-check`.
 
   `scripts/compare-nodes --sets-rewriter` compares safe set rewriting
   (`src/theory/sets/theory_sets_rewriter.{h,cpp}`) and the remaining normal-form
@@ -1745,8 +1799,7 @@ Below whole runs, the components are compared one by one:
   and queries before computation, repeated computations, marker mutations,
   printed formulas and relative node ids, including temporary-node reclamation.
   Internal skolem keys reuse seeded enum numerals, as in other modes.
-  Name computation retains `PrintBenchmark::markNoPrint`; the remainder of
-  `src/smt/print_benchmark.{h,cpp}` is not yet ported. Recursive function
+  Name computation uses `PrintBenchmark::markNoPrint`. Recursive function
   definitions and oracles, their attributes and queries, and the expert
   finite-model-finding attribute for recursive definitions are excluded.
   With the context-dependent function-definition set excluded, `QuantAttributes`
@@ -1791,7 +1844,7 @@ Below whole runs, the components are compared one by one:
   independently enumerate equalities to check equivalence. The comparison also
   runs the safe binary to confirm that CEGQI BV and entailed-equality elimination
   options are refused, while restricted equality inversion is active.
-  Both modes support `--assertions --self-check`. Proof generation remains ahead.
+  Both modes support `--assertions --self-check`.
 
   `scripts/compare-nodes --quantifiers-rewriter` compares the safe computation
   in `src/theory/quantifiers/quantifiers_rewriter.{h,cpp}`: eager merging,
@@ -1815,8 +1868,8 @@ Below whole runs, the components are compared one by one:
   prenexing. The rewriter therefore needs no pointer back to `Rewriter` (its
   only consumer was extended body rewriting). The global-prenex helpers
   `mkForall`, their internal markers and `isPrenexNormalForm` have no safe
-  caller and are omitted. Proof production and reconstruction wait for proof
-  infrastructure, as for the other theory rewriters.
+  caller and are omitted. Proof reconstruction for quantifier rewrites is
+  covered by whole runs with proof checking.
 
   `scripts/compare-nodes --proofs` compares the proof DAG, node manager,
   checker framework, primitive argument decoding, assumption tracking and
@@ -1828,9 +1881,7 @@ Below whole runs, the components are compared one by one:
   callbacks isolate framework behavior; the corpus also registers the
   production Boolean and UF rule checkers on both sides. Native tests check that
   fatal paths abort (using subprocesses), including mismatched conclusions, unclosed
-  scopes, invalid trusted levels and cycles under eager checking. Proof
-  serialization, the rewrite database link and the remaining conversion
-  generators wait for their dependencies.
+  scopes, invalid trusted levels and cycles under eager checking.
 
   `src/theory/booleans/proof_checker.{h,cpp}` is ported with its 50 ordinary
   rules: resolution, chain and macro-chain resolution, factoring, reordering,
@@ -1892,9 +1943,9 @@ Below whole runs, the components are compared one by one:
   a same-conclusion child keeps the proof acyclic. The rest of the corpus
   uses the same small callbacks as `--proofs` to test assembly independently
   of production rule-checker coverage. The source checkout is untouched.
-  This mode supports `--assertions --self-check`.
-  The remaining production rule handlers, serialization and pathos
-  integration remain ahead.
+  This mode supports `--assertions --self-check`. Whole solver runs with
+  proof checking exercise the production rule handlers, CPC reconstruction
+  and pathos integration.
 
   The same mode also compares `LazyCDProof` and `LazyCDProofChain`
   (`src/proof/lazy_proof`, `lazy_proof_chain`) and eager closure checks
@@ -2064,14 +2115,12 @@ Below whole runs, the components are compared one by one:
   evaluation, n-ary congruence proofs, and explanations requested from
   inside the constant-conflict callback. `EqProof::addToProof` reuses the UF
   and Boolean rules and the rewrite-only forms of `MACRO_SR_PRED_INTRO`,
-  `MACRO_SR_PRED_TRANSFORM` and `MACRO_SR_PRED_ELIM`. Integration with the
-  theory inference manager and proof postprocessor remains ahead.
+  `MACRO_SR_PRED_TRANSFORM` and `MACRO_SR_PRED_ELIM`. Whole solver runs
+  exercise the integration with the theory inference manager and proof
+  postprocessor.
 
-  `TrustId` is incremental, like `ProofRule`: it currently includes `NONE`,
-  `PREPROCESSED_INPUT`, `THEORY_LEMMA`, `BV_BITBLAST_CONFLICT`,
-  `FLATTENING_REWRITE`, `SUBS_MAP` and
-  `STRINGS_PP_STATIC_REWRITE`. Other identifiers wait for their callers; no
-  excluded theory/extension identifiers are introduced. `src/rewriter/rewrites`
+  `TrustId`, like `ProofRule`, follows cvc5's order with excluded
+  theory/extension identifiers omitted. `src/rewriter/rewrites`
   ports rewrite-id encoding/decoding from `rewrites_template.cpp`, and the
   generated rules are registered in `RewriteDb` ("The RARE rules", below).
   The generated-source
@@ -2097,12 +2146,16 @@ Below whole runs, the components are compared one by one:
 
 ## Progress assessment (2026-12-14)
 
-**About 35% complete, with a 30–45% range** (Claude's estimate, revised from
-about 20% on 2026-12-11), for the full safe-mode port, including proof
-production and the checked-`unsat` requirement. This estimates engineering
-effort; it is not a measured percentage of solver functionality.
+The following dated snapshots record the initial safe-mode port through
+December 16, 2026. For the latest completion assessment and whole-regression
+results, see [Current state](#current-state).
 
-eikon now answers: on cvc5's regress0 with proofs checked
+The December 14 estimate was **about 35% complete, with a 30–45% range**
+(Claude's estimate, revised from about 20% on 2026-12-11), for the full
+safe-mode port, including proof production and the checked-`unsat`
+requirement. It estimated engineering effort.
+
+At that stage, on cvc5's regress0 with proofs checked
 (`scripts/compare-regress --check-proofs`, at `46428d8`, with the arrays
 theory), 769 runs print exactly what cvc5 prints, every `unsat` among them
 accepted by pathos; 490 are inputs cvc5 refuses, 10 are expected
@@ -2113,8 +2166,8 @@ datatypes (11). (At `fa8431f`, before arrays: 738 the same, 1761 stopped,
 without a logic, or with `ALL`, build every theory, so arithmetic stops many
 that use none of it.
 
-In place: terms and types, contexts, options, printing, evaluation and the
-safe rewriters; the parser, the API and the CLI; SMT control and
+In place by December 15: terms and types, contexts, options, printing,
+evaluation and the safe rewriters; the parser, the API and the CLI; SMT control and
 preprocessing as far as the regressions reach; the SAT layer (MiniSat, the
 CNF stream, the SAT proof manager); the theory engine, the equality engine,
 UF, arrays, arithmetic (TheoryArith with the linear solver and the
@@ -2127,7 +2180,7 @@ which needs quantifiers) and sets (TheorySets without cardinality,
 relations and the extended and higher-order operators, which safe mode
 excludes); proofs from the SAT solver to the input (postprocessing, RARE
 reconstruction), CPC printing, the unsat core manager and the gate to
-pathos. The work remaining is concentrated in the other theory solvers
+pathos. The work remaining then was concentrated in the other theory solvers
 (quantifiers about 40,000 lines of cvc5; strings)
 with their proofs and the adapter's growing fragment, and in CaDiCaL, whose
 port is expected from outside eikon ("What must match").
@@ -2172,8 +2225,8 @@ strings now, but 5 that are the same as cvc5's: their logic, or none,
 enables strings too, which comes after sets in the order in which the
 engine initializes the theories.
 
-The quantifiers theory is in progress (2026-12-15). Ported: its utilities
-(registry, state, term database and registry, instantiation and
+The quantifiers theory was in progress on 2026-12-15. Ported at that point:
+its utilities (registry, state, term database and registry, instantiation and
 skolemization with their proofs, the instantiation evaluator, the
 first-order model, the equality query, the inference manager), the model
 builder (`fmf/model_builder`), the quantifiers engine
@@ -2432,27 +2485,9 @@ modes. The [unit tests](../test/unit/theory/ee_manager_central.rs) check
 that theories share the engine and its proof engine, and that popping an
 arithmetic equality inferred from two bounds clears a UF conflict.
 
-With `normalize` (since removed: it is left out with `-o normalize`,
-above), the pathos adapter extensions and `ProofNodeToSExpr`
-(2026-12-16), none of the 3,053 regress0 command lines in 2,977 files
-stops at unported code in either proof mode. The comparison used MiniSat,
-eight workers and a 30-second limit per solver. Counting only runs on
-which cvc5 exited successfully without an error, the results were
-
-| Proof checking | cvc5 accepted | Identical output and exit | Expected differences | Other output differences | Slow |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| On | 1,849 | 1,829 | 17 | 3 | 0 |
-| Off | 1,889 | 1,870 | 15 | 3 | 1 |
-
-The three output differences in each row are the declarations in two
-printed proofs and the unnamed argument of a model value (above).
-The slow run, `regress0/uf/iso_icl_repgen004.smtv1.smt2`, answered
-`unsat` in 71 seconds on a longer run, as cvc5 did within the limit.
-No pair of returned verdicts disagreed. Some runs still stop early,
-including the documented proof refusals. The table excludes cvc5's
-rejected inputs, its 12 timeouts with proofs and 8 without, and two
-proof failures in both solvers (`tuple-project-proof.smt2` and
-`alpha-card-1-unsat.smt2`).
+The December 16 comparison after the pathos adapter extensions and
+`ProofNodeToSExpr`, with `normalize` still present, is recorded in
+[Current state](#regression-comparison-2026-12-16).
 
 For a reproducible scale check, at `fa8431f`, `src/` contains 450 Rust
 files and 151,650 lines. "Port of" headers reference 713 of upstream's
@@ -2460,8 +2495,7 @@ files and 151,650 lines. "Port of" headers reference 713 of upstream's
 330 files (105,696 lines) and 216 Rust files (63,399 lines) at `d588f21`.
 These figures include partial ports and upstream code excluded by safe
 mode, so they cannot measure completion. They also omit the separate
-CaDiCaL and checker work. The estimate should be revisited when arithmetic
-answers.
+CaDiCaL and checker work. These figures describe the December 14 snapshot.
 
 ## Where a cvc5 file is in eikon
 
@@ -3451,11 +3485,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   `macro_rules!` that another macro expands is resolved where it is
   written, not where it is expanded. `addTheory`'s template parameter, the
   class it makes, is bound by a role trait, `TheoryClass`, with the
-  constructor that cvc5 calls. Until every theory is ported,
-  `CVC5_FOR_EACH_THEORY` lists the ported ones, `TheoryConstructor` leaves
-  the slot of another theory empty, and `TheoryEngine::finishInit` stops
-  with `Unimplemented!` if the logic enables one (decided by Claude,
-  2026-12-14;
+  constructor that cvc5 calls. `CVC5_FOR_EACH_THEORY` lists all the theories
+  in scope, and `TheoryConstructor` provides their generated constructors
+  (decided by Claude, 2026-12-14;
   [src/theory/theory_traits_template.rs](../src/theory/theory_traits_template.rs),
   [src/theory/theory_engine.rs](../src/theory/theory_engine.rs)).
 - A member that cvc5 initialises from the object under construction
@@ -3801,9 +3833,8 @@ eliminating subtypes, since expansion can introduce more mixed arithmetic.
 The original remains available at the requested granularity
 through `get-proof`, the API and `-o trusted-proof-steps`.
 
-A term outside that fragment is refused, so the
-fragment grows with the port, an operator at a time, each with what the
-signature says of it.
+A term outside that fragment is refused. Extending the adapter requires
+matching the CPC signature for each additional operator or type.
 
 **The gate** is `checkRefutation` in that file, which
 `PfManager::checkWithPathos` (eikon only) calls from
@@ -3824,7 +3855,7 @@ crate is built with overflow checks (Cargo.toml) and the adapter does not
 compile on a platform below 64 bits, the two conditions of pathos's theorem
 (pathos's docs/trust.md).
 
-**Status (2026-12-14).** eikon answers `unsat` through pathos. On cvc5's
+**Initial validation (2026-12-14).** On cvc5's
 regress0 run without their options and with MiniSat, in eikon's default
 mode (proofs checked), 54 `unsat` answers reach the gate; pathos answers
 `correct` on each through the adapter, and each run prints what cvc5 prints
@@ -3837,14 +3868,15 @@ in the input, has pathos answer `incorrect` on a proof that eikon did not
 check, and gives the accepted proof's text to the pathos binary, which also
 answers `correct`.
 
-The CPC printer (src/proof/eo) is ported, so `get-proof` and
-`--dump-proofs` print CPC, and `-o rare-db` prints the RARE database. The
+The CPC printer (src/proof/eo) produces CPC for `get-proof` and
+`--dump-proofs`, and `-o rare-db` prints the RARE database. The
 database is cvc5's line for line. With `--no-check-proofs --produce-proofs
 --dump-proofs`, the proofs of those 54 inputs are cvc5's except for two
-hash orders (below, "Hash tables iterate in their own order"): in 31 the
+hash orders (above, "Hash tables iterate in their own order"): in 31 the
 declarations come in another order, and in one a lemma's conjuncts do. The
 pathos binary at the pin answers `correct` on each of eikon's 54 proofs, as
-on cvc5's.
+on cvc5's. See [Current state](#current-state) for the broader December 16
+comparison, covering all theories in scope.
 
 Open:
 
