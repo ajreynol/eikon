@@ -3895,7 +3895,7 @@ store limits neither terms nor calls, and nests calls as deep as the
 checker's default, which its stack is sized for; caching is on. The checker
 crate is built with overflow checks (Cargo.toml) and the adapter does not
 compile on a platform below 64 bits, the two conditions of pathos's theorem
-(pathos's [account of what is proved and what is trusted](https://github.com/daniel-larraz/pathos/blob/3782c7fca75e6bf50e72963061a2d3d76321fffa/docs/trust.md)).
+(pathos's [account of what is proved and what is trusted](https://github.com/daniel-larraz/pathos/blob/98f7af801f10892a09e87abdfebd20b04c73c8ec/docs/trust.md)).
 
 **Initial validation (2026-12-14).** On cvc5's
 regress0 run without their options and with MiniSat, in eikon's default
