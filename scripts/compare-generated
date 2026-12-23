@@ -11,9 +11,11 @@ eikon's kinds files are cvc5's without the kinds of what safe mode excludes
 cvc5's kinds files that are not in eikon's, are left out of cvc5's tables
 before they are compared, so that the rest must agree, in cvc5's order.
 Likewise eikon has no options modules for the theories safe mode disables
-(OPTION_MODULES_LEFT_OUT); every other module must agree with cvc5's, and so
-must the public tables of the options it has (options_public). eikon's
-RARE rules are cvc5's without those of the expert RARE files
+(OPTION_MODULES_LEFT_OUT), and no expert option: cvc5's are left out, but
+those eikon keeps as internal settings, which keep their holder fields
+(compare_options). Every other module must agree with cvc5's, and so must
+the public tables of the options it has (options_public). eikon's RARE
+rules are cvc5's without those of the expert RARE files
 (RARE_FILES_LEFT_OUT), which mkrewrites.py writes into the
 ProofRewriteRule enum and its printer.
 
@@ -24,6 +26,7 @@ reference build (scripts/fetch-cvc5). It exits 0 when everything compared is
 the same, 1 when something differs, and 2 when there is nothing to compare.
 """
 import glob
+import json
 import os
 import re
 import subprocess
@@ -116,38 +119,37 @@ def rare_left_out():
 # disables (build.rs, OPTIONS_TOML_FILES).
 OPTION_MODULES_LEFT_OUT = {"bags", "ff", "fp", "sep"}
 
-# The options eikon leaves out of the modules it has: the two of TPTP models,
-# which nothing reads (docs/cvc5-changes.md, "The output language `smt2-tptp`
-# aborts at its first output"), and those of what safe mode disables: the
-# expert extensions of theories that the safe options turn off, the options
-# without proof support that safe mode turns off, and the options that only
-# these, higher-order logic, codatatype bisimilarity or floating-point values
-# read (docs/porting.md, "Safe mode decides the scope"). Their modes go with
-# them.
+# The regular options eikon leaves out of the modules it has: those of the
+# features without proof support that safe mode turns off, and
+# --nl-cov-linear-model, which only --nl-cov reads (docs/porting.md, "Safe
+# mode decides the scope"). Their modes go with them. The expert options
+# are left out by their category (compare_options), which takes in those
+# this list named before eikon had no expert option: the expert extensions
+# of theories, the options of higher-order logic, codatatype bisimilarity,
+# floating-point values and TPTP models.
 OPTIONS_LEFT_OUT = {
-    "tptpModels", "tptpModelVerification",
-    # arith
-    "arithExp", "nlCov", "nlCovForce", "nlCovVarElim", "nlCovPrune",
-    "nlCovLinearModel", "nlCovProjection", "nlCovLifting", "nlExtTfTaylorDegree",
-    "bvToIntUsePow2", "BVAndIntegerGranularity", "iandMode",
-    # arrays
-    "arraysExp",
-    # bv
-    "bitvectorToBool", "boolToBitvector",
-    # datatypes
-    "datatypesExp", "cdtBisimilar",
-    # quantifiers
-    "cegqiBv", "varEntEqElimQuant", "cegqiBvInterleaveValue",
-    "cegqiBvLinearize", "cegqiBvSolveNl",
-    "hoMatching", "hoMergeTermDb", "hoElim", "hoElimStoreAx", "sygusGrammarHoPartial",
-    "sygusSampleFpUniform",
-    # sets
-    "relsExp", "setsCardExp", "setsExp",
-    # smt
-    "solveBVAsInt",
-    # uf
-    "ufHoExp", "ufCardExp", "ufSymmetryBreaker", "ufHoLambdaQe", "ufHoExt",
+    "nlCov", "nlCovLinearModel",                # arith
+    "bitvectorToBool", "boolToBitvector",       # bv
+    "cegqiBv", "varEntEqElimQuant",             # quantifiers
+    "solveBVAsInt",                             # smt
+    "ufSymmetryBreaker",                        # uf
 }
+
+# What eikon changes in the regular options it has, each decided and
+# recorded where it names:
+# - strict-parsing does not call cvc5's predicate strictParsing, which only
+#   sets the expert --parsing-mode; eikon's parser reads strict-parsing
+#   (src/options/parser_options.toml).
+# - strings-alpha-card is regular, not common, and does not support proofs
+#   (src/options/strings_options.toml; docs/cvc5-changes.md,
+#   "`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot
+#   justify").
+# - The output tag normalize is left out, as its pass replaces the
+#   assertions without proofs (docs/porting.md; docs/cvc5-changes.md,
+#   "`-o normalize` gets past safe mode").
+PREDICATES_LEFT_OUT = {"strictParsing"}
+INFO_CHANGED = {"STRINGS_ALPHA_CARD": ("REGULAR", ["proofs"])}
+MODES_LEFT_OUT = {"OutputTag": {"NORMALIZE"}}
 
 
 def without(items, gone):
@@ -174,6 +176,10 @@ def compare(what, ours, theirs, also=frozenset(), kinds=True):
             if a != b:
                 print(f"      first difference at {i}: eikon {a!r}, cvc5 {b!r}")
                 break
+        else:
+            i = min(len(ours), len(theirs))
+            who, x = ("eikon", ours[i]) if len(ours) > i else ("cvc5", theirs[i])
+            print(f"      first difference at {i}: only {who} has {x!r}")
     else:
         for k in sorted(set(ours) | set(theirs)):
             if ours.get(k) != theirs.get(k):
@@ -182,12 +188,57 @@ def compare(what, ours, theirs, also=frozenset(), kinds=True):
     return False
 
 
+def options_files(directory):
+    """The options of each options file in directory, by module (the file's
+    name without _options.toml), in the file's order: each the dict of its
+    keys' string values, with its `module`, its holder's `id`, `long`
+    without its argument (or None), and `modes`, its mode's values in order.
+    The files are read line by line, as they are written, so that no TOML
+    library is needed."""
+    modules = {}
+    for path in sorted(glob.glob(os.path.join(directory, "*_options.toml"))):
+        m = os.path.basename(path)[:-len("_options.toml")]
+        top, options, in_mode = {}, [], False
+        for line in read(path).split("\n"):
+            s = line.strip()
+            if s == "[[option]]":
+                options.append({"module": m, "modes": []})
+                in_mode = False
+            elif s.startswith("[[option.mode."):
+                options[-1]["modes"].append(s[len("[[option.mode."):-len("]]")])
+                in_mode = True
+            elif not in_mode:
+                kv = re.match(r'''(\w+)\s*=\s*(?:("(?:[^"\\]|\\.)*")|'([^']*)')\s*(?:#.*)?$''', s)
+                if kv:
+                    (options[-1] if options else top)[kv.group(1)] = (
+                        json.loads(kv.group(2)) if kv.group(2) else kv.group(3))
+        for o in options:
+            o["id"] = top["id"].lower()
+            o["long"] = o["long"].split("=")[0] if "long" in o else None
+        modules[m] = options
+    return modules
+
+
 def compare_options(out):
     """The option modules and Options that mkoptions.py writes: each module's
     long names, modes and holder, and the holders of Options, in order. A
     holder's types and defaults are compared as eikon's mkoptions.py
     translates cvc5's (rust_type and rust_default), so this checks the
-    options and their values, not the translation."""
+    options and their values, not the translation.
+
+    eikon has no expert option (docs/porting.md, "Safe mode decides the
+    scope"): those of cvc5's options files are left out of its tables, with
+    OPTION_MODULES_LEFT_OUT's and OPTIONS_LEFT_OUT's, but the internal
+    settings, the options in eikon's files with no long name that cvc5's
+    have as expert options. An internal setting keeps its holder fields, with
+    cvc5's types and defaults, and its mode with the mode's names
+    (operator<<), but has no long name, and its mode no conversion from a
+    string, help or error, and only the values that eikon's options file
+    lists, those cvc5 sets. Without a long name, mkoptions.py sorts it after
+    the options that have one, in the file's order, and its holder fields,
+    mode and io_utils entries move with it. So the expected order is
+    computed from cvc5's options files as mkoptions.py sorts them, which is
+    checked on cvc5's own holders and modes first."""
     sys.path.insert(0, os.path.join(ROOT, "src", "options"))
     # mkoptions.py imports tomllib (or tomli), which only its main uses and
     # this interpreter may not have.
@@ -207,137 +258,238 @@ def compare_options(out):
     def compare_as_is(what, ours, theirs):
         return compare(what, ours, theirs, kinds=False)
 
-    def kept(fields):
-        """cvc5's long names or holder fields without OPTIONS_LEFT_OUT's."""
-        gone = OPTIONS_LEFT_OUT | {n + "WasSetByUser" for n in OPTIONS_LEFT_OUT}
-        return [f for f in fields if not (set(f) & gone)]
+    def key(o):
+        return (o["module"], o.get("name") or o["long"])
 
-    def without_modes(cpp, modes):
-        """A module's .cpp without the operator<< and stringTo<mode> of the
-        modes given, each of which runs to the next mode's operator<<."""
-        head, sep, tail = cpp.partition("// clang-format on")
-        chunks = re.split(r"(?=^std::ostream& operator<<\(std::ostream& os, \w+ mode\)$)", head, flags=re.M)
-        return "".join(c for c in chunks
-                       if not any(c.startswith(f"std::ostream& operator<<(std::ostream& os, {t} mode)")
-                                  for t in modes)) + sep + tail
+    theirs_files = options_files(os.path.join(ROOT, "deps", "cvc5", "src", "options"))
+    ours_files = options_files(os.path.join(ROOT, "src", "options"))
+    theirs_by_key = {key(o): o for opts in theirs_files.values() for o in opts}
 
-    ok = True
-    theirs_modules = sorted(os.path.basename(p)[:-len("_options.h")] for p in
-                            glob.glob(os.path.join(CVC5_GEN, "options", "*_options.h")))
+    # eikon's options with no long name, but those cvc5 has as undocumented
+    # ones with none, are its internal settings: each must be an expert
+    # option of cvc5's.
+    unnamed = {key(o): o for opts in ours_files.values() for o in opts
+               if not o["long"] and theirs_by_key.get(key(o), {}).get("category") != "undocumented"}
+    internal = {k: o for k, o in unnamed.items() if theirs_by_key.get(k, {}).get("category") == "expert"}
+
+    def is_internal(o):
+        return key(o) in internal
+
+    def gone(o):
+        """Whether eikon has nothing of cvc5's option o."""
+        return (o["module"] in OPTION_MODULES_LEFT_OUT or o.get("name") in OPTIONS_LEFT_OUT
+                or (o["category"] == "expert" and not is_internal(o)))
+
+    # The values left out of modes: MODES_LEFT_OUT's, and those of an
+    # internal setting's that eikon's options file does not list.
+    values_gone = {t: set(vs) for t, vs in MODES_LEFT_OUT.items()}
+    for k, o in internal.items():
+        if o["modes"]:
+            values_gone[theirs_by_key[k]["type"]] = set(theirs_by_key[k]["modes"]) - set(o["modes"])
+    experts = [o for opts in theirs_files.values() for o in opts
+               if o["category"] == "expert" and o["module"] not in OPTION_MODULES_LEFT_OUT]
+    print(f"left out of cvc5's options: the modules {', '.join(sorted(OPTION_MODULES_LEFT_OUT))}, "
+          f"the {len(OPTIONS_LEFT_OUT)} of OPTIONS_LEFT_OUT, and the {len(experts)} expert options "
+          f"but {len(internal)} kept as internal settings")
+    print("left out of cvc5's modes: "
+          + ", ".join(f"{t}::{v}" for t in sorted(values_gone) for v in sorted(values_gone[t])))
+    ok = compare_as_is("options: internal settings, each an expert option of cvc5's",
+                       sorted(unnamed), sorted(internal))
+
+    def left(t, v):
+        """Whether eikon leaves out the value v of the mode t."""
+        return v in values_gone.get(t, ())
+
+    def by_type(items, t_index):
+        res = {}
+        for x in items:
+            res.setdefault(x[t_index], []).append(x)
+        return res
+
+    def typed(n, t, d):
+        """A holder field or io_utils default of cvc5's, translated."""
+        return (n, mkoptions.rust_type(t), mkoptions.rust_default(Stub(t, d, n)))
+
+    def mk_order(opts, eikon):
+        """opts as mkoptions.py sorts a module's: those with a long name by
+        it, then the others in the file's order; under eikon's rule, an
+        internal setting has none."""
+        return sorted(opts, key=lambda o: (1, "") if not o["long"] or (eikon and is_internal(o))
+                      else (0, o["long"]))
+
+    def holder(opts):
+        """The holder fields of opts in generate_module_holder_decl's order:
+        the 64-bit numbers, the other types, then the bools with each
+        option's WasSetByUser."""
+        size8, size4, size1 = [], [], []
+        for o in opts:
+            if "name" in o:
+                t = o["type"]
+                (size8 if t in ("double", "int64_t", "uint64_t") else size1 if t == "bool" else size4).append(o["name"])
+                size1.append(o["name"] + "WasSetByUser")
+        return size8 + size4 + size1
+
+    def holder_fields(h):
+        return re.findall(r"^\s*(\S+) (\w+) = (.*);$", block(h, "struct Holder", "\n};"), re.M)
+
+    def mode_enums(h):
+        return re.findall(r"enum class (\w+)\s*\{\s*([^}]*?),\s*__MAX_VALUE = (\w+)\s*\};", h)
+
     ours_modules = sorted(os.path.basename(p)[:-len("_options.rs")] for p in
                           glob.glob(os.path.join(out, "src", "options", "*_options.rs")))
+    theirs_modules = sorted(os.path.basename(p)[:-len("_options.h")] for p in
+                            glob.glob(os.path.join(CVC5_GEN, "options", "*_options.h")))
     ok &= compare_as_is("options modules", ours_modules,
-                  [m for m in theirs_modules if m not in OPTION_MODULES_LEFT_OUT])
+                        [m for m in theirs_modules if m not in OPTION_MODULES_LEFT_OUT])
+    model, actual = [], []
+    for m in ours_modules:
+        h = read(os.path.join(CVC5_GEN, "options", f"{m}_options.h"))
+        order = mk_order(theirs_files.get(m, []), eikon=False)
+        model.append((m, holder(order), [o["type"] for o in order if o["modes"]]))
+        actual.append((m, [n for _, n, _ in holder_fields(h)], [t for t, _, _ in mode_enums(h)]))
+    ok &= compare_as_is("options: cvc5's holder fields and modes, in the order computed as mkoptions.py's",
+                        model, actual)
+
+    orders = {}
     for m in ours_modules:
         rs = read(os.path.join(out, "src", "options", f"{m}_options.rs"))
         h = read(os.path.join(CVC5_GEN, "options", f"{m}_options.h"))
         cpp = read(os.path.join(CVC5_GEN, "options", f"{m}_options.cpp"))
-        theirs_fields = re.findall(r"^\s*(\S+) (\w+) = (.*);$", block(h, "struct Holder", "\n};"), re.M)
-        theirs_enums = re.findall(r"enum class (\w+)\s*\{\s*([^}]*?),\s*__MAX_VALUE = (\w+)\s*\};", h)
-        gone_modes = ({t for t, _, _ in theirs_fields} - {t for t, _, _ in kept(theirs_fields)}
-                      & {t for t, _, _ in theirs_enums})
-        cpp = without_modes(cpp, gone_modes)
+        order = orders[m] = mk_order([o for o in theirs_files.get(m, []) if not gone(o)], eikon=True)
+        modes = [o["type"] for o in order if o["modes"]]
+        parsed_modes = [o["type"] for o in order if o["modes"] and not is_internal(o)]
+        long_names = dict(re.findall(r'static constexpr const char\* (\w+) = "([^"]*)";', h))
+        fields = {n: (t, d) for t, n, d in holder_fields(h)}
+        enums = {t: re.findall(r"\w+", vs) for t, vs, _ in mode_enums(h)}
+        names = by_type(re.findall(r'case (\w+)::(\w+): return os << "([^"]*)";', cpp), 0)
+        parsed = by_type(re.findall(r'if \(optarg == "([^"]*)"\) return (\w+)::(\w+);', cpp), 1)
+        helps, errors = {}, {}
+        for t, body in re.findall(r"^\S+ stringTo(\w+)\(const std::string& optarg\)\n\{\n(.*?)^\}", cpp,
+                                  re.M | re.S):
+            text = re.search(r'std::cerr << R"FOOBAR\((.*?)\)FOOBAR";', body, re.S).group(1)
+            for _, v, s in names.get(t, []):
+                if left(t, v):
+                    text = re.sub(r"^\+ %s(?: \(default\))?\n(?:  .*\n)*" % re.escape(s), "", text, flags=re.M)
+            helps[t] = text
+            errors[t] = re.search(r'"unknown option for --([\w-]+): `"\) \+\s*optarg \+ "\'.  Try --\1=help\."',
+                                  body).group(1)
+
+        def mode(t):
+            vs = [v for v in enums.get(t, []) if not left(t, v)]
+            return (t, vs, vs[-1] if vs else None)
+
         ok &= compare_as_is(f"options {m}: long names, in order",
-                      [(unraw(n), v) for n, v in re.findall(r'pub const ((?:r#)?\w+): &str = "([^"]*)";', rs)],
-                      kept(re.findall(r'static constexpr const char\* (\w+) = "([^"]*)";', h)))
+                            [(unraw(n), v) for n, v in re.findall(r'pub const ((?:r#)?\w+): &str = "([^"]*)";', rs)],
+                            [(o["name"], long_names.get(o["name"])) for o in order
+                             if "name" in o and o["long"] and not is_internal(o)])
         ok &= compare_as_is(f"options {m}: modes, their values and __MAX_VALUE, in order",
-                      [(t, [unraw(v) for v in re.findall(r"[\w#]+", vs)], mx) for t, vs, mx in re.findall(
-                          r"pub enum (\w+) \{\s*([^}]*?),\s*\}\s*impl \w+ \{\s*pub const __MAX_VALUE: \w+ = \w+::([\w#]+);",
-                          rs)],
-                      [(t, re.findall(r"\w+", vs), mx) for t, vs, mx in theirs_enums
-                       if t not in gone_modes])
+                            [(t, [unraw(v) for v in re.findall(r"[\w#]+", vs)], mx) for t, vs, mx in re.findall(
+                                r"pub enum (\w+) \{\s*([^}]*?),\s*\}\s*impl \w+ \{\s*pub const __MAX_VALUE: \w+ = \w+::([\w#]+);",
+                                rs)],
+                            [mode(t) for t in modes])
         ours_fields = re.findall(r"^\s*pub ([\w#]+): (.+),$", block(rs, "pub struct Holder", "\n}"), re.M)
         ours_inits = dict(re.findall(r"^\s*([\w#]+): (.+),$", block(rs, "impl Default for Holder", "\n}"), re.M))
         ok &= compare_as_is(f"options {m}: holder fields, their types and defaults, in order",
-                      [(unraw(n), t, ours_inits.get(n)) for n, t in ours_fields],
-                      [(n, mkoptions.rust_type(t), mkoptions.rust_default(Stub(t, d, n)))
-                       for t, n, d in kept(theirs_fields)])
+                            [(unraw(n), t, ours_inits.get(n)) for n, t in ours_fields],
+                            [typed(n, *fields[n]) if n in fields else (n, None, None) for n in holder(order)])
         ok &= compare_as_is(f"options {m}: mode names (operator<<), in order",
-                      [(t, unraw(v), s) for t, v, s in re.findall(r'(\w+)::([\w#]+) => os\.write_str\("([^"]*)"\),', rs)],
-                      re.findall(r'case (\w+)::(\w+): return os << "([^"]*)";', cpp))
+                            [(t, unraw(v), s) for t, v, s in re.findall(r'(\w+)::([\w#]+) => os\.write_str\("([^"]*)"\),', rs)],
+                            [x for t in modes for x in names.get(t, []) if not left(t, x[1])])
         ok &= compare_as_is(f"options {m}: modes parsed (stringTo<mode>), in order",
-                      [(s, t, unraw(v)) for s, t, v in re.findall(r'if optarg == "([^"]*)" \{\s*return (\w+)::([\w#]+);', rs)],
-                      re.findall(r'if \(optarg == "([^"]*)"\) return (\w+)::(\w+);', cpp))
+                            [(s, t, unraw(v)) for s, t, v in re.findall(r'if optarg == "([^"]*)" \{\s*return (\w+)::([\w#]+);', rs)],
+                            [x for t in parsed_modes for x in parsed.get(t, []) if not left(t, x[2])])
         ok &= compare_as_is(f"options {m}: modes' help, in order",
-                      [t for _, t in re.findall(r'eprint!\("\{\}", r(#+)"(.*?)"\1\);', rs, re.S)],
-                      re.findall(r'std::cerr << R"FOOBAR\((.*?)\)FOOBAR";', cpp, re.S))
+                            [t for _, t in re.findall(r'eprint!\("\{\}", r(#+)"(.*?)"\1\);', rs, re.S)],
+                            [helps.get(t) for t in parsed_modes])
         ok &= compare_as_is(f"options {m}: modes' errors, in order",
-                      re.findall(r'"unknown option for --([\w-]+): `\{\}\'.  Try --\1=help\."', rs),
-                      re.findall(r'"unknown option for --([\w-]+): `"\) \+\s*optarg \+ "\'.  Try --\1=help\."', cpp))
+                            re.findall(r'"unknown option for --([\w-]+): `\{\}\'.  Try --\1=help\."', rs),
+                            [errors.get(t) for t in parsed_modes])
 
     rs = read(os.path.join(out, "src", "options", "options.rs"))
     h = read(os.path.join(CVC5_GEN, "options", "options.h"))
     cpp = read(os.path.join(CVC5_GEN, "options", "options.cpp"))
     left_out_caps = {m.upper() for m in OPTION_MODULES_LEFT_OUT}
     ok &= compare_as_is("Options: holders, in order",
-                  re.findall(r"d_(\w+): Box<options::Holder(\w+)>,", rs),
-                  [(i, c) for c, i in re.findall(r"std::unique_ptr<options::Holder(\w+)> d_(\w+);", h)
-                   if c not in left_out_caps])
+                        re.findall(r"d_(\w+): Box<options::Holder(\w+)>,", rs),
+                        [(i, c) for c, i in re.findall(r"std::unique_ptr<options::Holder(\w+)> d_(\w+);", h)
+                         if c not in left_out_caps])
     ok &= compare_as_is("Options: write functions, in order",
-                  re.findall(r"pub fn write_(\w+)\(&mut self\) -> &mut options::Holder(\w+)", rs),
-                  [(i, c) for c, i in re.findall(r"options::Holder(\w+)& Options::write_(\w+)\(\)", cpp)
-                   if c not in left_out_caps])
+                        re.findall(r"pub fn write_(\w+)\(&mut self\) -> &mut options::Holder(\w+)", rs),
+                        [(i, c) for c, i in re.findall(r"options::Holder(\w+)& Options::write_(\w+)\(\)", cpp)
+                         if c not in left_out_caps])
     ok &= compare_as_is("Options::copyValues: holders, in order",
-                  re.findall(r"\*self\.d_(\w+) = \(\*options\.d_\w+\)\.clone\(\);", rs),
-                  [i for i in re.findall(r"\*d_(\w+) = \*options\.d_\w+;", cpp)
-                   if i.upper() not in left_out_caps])
-    ok &= compare_as_is("Options(): what the safe build sets",
-                  re.findall(r"this\.d_(\w+)\.(\w+) = options::(\w+::\w+);", rs),
-                  re.findall(r"#ifdef CVC5_SAFE_MODE\s*d_(\w+)->(\w+) = options::(\w+::\w+);", cpp))
+                        re.findall(r"\*self\.d_(\w+) = \(\*options\.d_\w+\)\.clone\(\);", rs),
+                        [i for i in re.findall(r"\*d_(\w+) = \*options\.d_\w+;", cpp)
+                         if i.upper() not in left_out_caps])
+    # What cvc5's constructor sets in a safe build, but the expert options
+    # eikon fixes inline: of these, cvc5 sets only --safe-mode, which eikon
+    # has not, as its code is safe mode's (options_template.rs). An option
+    # eikon has, regular or internal, must be set as cvc5 sets it.
+    gone_fields = {(o["id"], o["name"]) for opts in theirs_files.values() for o in opts
+                   if "name" in o and gone(o)}
+    ok &= compare_as_is("Options(): what the safe build sets, but the expert options eikon fixes",
+                        re.findall(r"this\.d_(\w+)\.(\w+) = options::(\w+::\w+);", rs),
+                        [x for x in re.findall(r"d_(\w+)->(\w+) = options::(\w+::\w+);",
+                                               block(cpp, "#ifdef CVC5_SAFE_MODE", "\n#"))
+                         if x[:2] not in gone_fields])
 
     # io_utils: the printer options whose values streams carry, each with its
-    # type and default, and the Scope that saves and restores them.
+    # type and default, and the Scope that saves and restores them, in the
+    # printer module's order; the three expert stream flags are internal
+    # settings that the printers apply (docs/porting.md).
     rs = read(os.path.join(out, "src", "options", "io_utils.rs"))
     cpp = read(os.path.join(CVC5_GEN, "options", "io_utils.cpp"))
     h = read(os.path.join(CVC5_GEN, "options", "io_utils.h"))
-    ok &= compare_as_is("io_utils: options, their types and defaults, in order",
-                  re.findall(r"static s_(\w+)Default: Cell<([^>]+)> = const \{ Cell::new\((.+?)\) \};", rs),
-                  [(n, mkoptions.rust_type(t), mkoptions.rust_default(Stub(t, d, n)))
-                   for t, n, d in re.findall(r"static thread_local (\S+) s_(\w+)Default = (.*);", cpp)])
-    ok &= compare_as_is("io_utils: setDefault, apply and get, in order",
-                  re.findall(r"pub fn ((?:setDefault|apply|get)\w+)\(", rs),
-                  [f for f in re.findall(r"^\S+ ((?:setDefault|apply|get)\w+)\(", cpp, re.M)
-                   if f != "getData"])
-    ok &= compare_as_is("io_utils: Scope's members, in order",
-                  [n for n, _ in re.findall(r"^\s*d_(\w+): ([^,]+),$", block(rs, "pub struct Scope", "\n}"), re.M)
-                   if n != "ios"],
-                  [n for n in re.findall(r"^\s*\S+ d_(\w+);$", block(h, "class CVC5_EXPORT Scope", "\n};"), re.M)
-                   if n != "ios"])
-    ok &= compare_as_is("io_utils: Scope's restores, in order",
-                  re.findall(r"apply(\w+)\(&mut \*self\.d_ios, self\.d_\w+\);", rs),
-                  re.findall(r"apply(\w+)\(d_ios, d_\w+\);", cpp))
+    printer = [o["name"] for o in orders.get("printer", []) if "name" in o]
 
-    ok &= compare_options_public(out, mkoptions)
+    def cap(n):
+        return n[0].upper() + n[1:]
+
+    theirs_io = {n: typed(n, t, d) for t, n, d in re.findall(r"static thread_local (\S+) s_(\w+)Default = (.*);", cpp)}
+    ok &= compare_as_is("io_utils: options, their types and defaults, in order",
+                        re.findall(r"static s_(\w+)Default: Cell<([^>]+)> = const \{ Cell::new\((.+?)\) \};", rs),
+                        [theirs_io[n] for n in printer if n in theirs_io])
+    functions = {}
+    for f, n in re.findall(r"^\S+ ((?:setDefault|apply|get)(\w+))\(", cpp, re.M):
+        functions.setdefault(n, []).append(f)
+    ok &= compare_as_is("io_utils: setDefault, apply and get, in order",
+                        re.findall(r"pub fn ((?:setDefault|apply|get)\w+)\(", rs),
+                        [f for n in printer for f in functions.get(cap(n), [])])
+    members = set(re.findall(r"^\s*\S+ d_(\w+);$", block(h, "class CVC5_EXPORT Scope", "\n};"), re.M))
+    ok &= compare_as_is("io_utils: Scope's members, in order",
+                        [n for n, _ in re.findall(r"^\s*d_(\w+): ([^,]+),$", block(rs, "pub struct Scope", "\n}"), re.M)
+                         if n != "ios"],
+                        [n for n in printer if n in members])
+    restores = set(re.findall(r"apply(\w+)\(d_ios, d_\w+\);", cpp))
+    ok &= compare_as_is("io_utils: Scope's restores, in order",
+                        re.findall(r"apply(\w+)\(&mut \*self\.d_ios, self\.d_\w+\);", rs),
+                        [cap(n) for n in printer if cap(n) in restores])
+
+    # The options that options_public has no case for: every one but those
+    # eikon has by a long name.
+    no_case = {o["long"].replace("-", "_").upper() for opts in theirs_files.values() for o in opts
+               if o["long"] and (gone(o) or is_internal(o))}
+    ok &= compare_options_public(out, mkoptions, no_case)
     return ok
 
 
-def compare_options_public(out, mkoptions):
+def compare_options_public(out, mkoptions, gone):
     """options_public: the options' enum, the map from names to it, the
     names, and each option's case of get, set and getInfo, in order, without
-    the options eikon leaves out (those of the modules it does not have, and
-    OPTIONS_LEFT_OUT). A case is compared by what it reads, calls and
-    writes; the values in getInfo as numbers, strings or names. A case of set
-    that calls what eikon does not port (mkoptions.UNPORTED_SETTERS) must be
-    Unreachable! in eikon's."""
+    the options in gone, those eikon has not by a long name (of the modules
+    it does not have, OPTIONS_LEFT_OUT, and every expert option, as an
+    internal setting has none). A case is compared by what it reads, calls
+    and writes; the values in getInfo as numbers, strings or names. A case
+    of set calls what cvc5's does, but PREDICATES_LEFT_OUT: what eikon does
+    not port, handleOption<double>, the managed streams and the predicates
+    of --err, --trace, --rweight and --show-trace-tags, only expert options
+    reach. getInfo gives INFO_CHANGED's category and noSupports."""
     rs = read(os.path.join(out, "src", "options", "options_public.rs"))
     cpp = read(os.path.join(CVC5_GEN, "options", "options_public.cpp"))
 
     def field(f):
         """`opts.base.verbosity` and `opts.base().verbosity` as `base.verbosity`."""
         return re.sub(r"^\w+\.", "", f.replace("()", "").replace("r#", ""))
-
-    # getInfo names the module and field of every option with a name; the
-    # options eikon leaves out are those whose module or field it has not.
-    theirs_info = re.findall(
-        r'case OptionEnum::(\w+):\s*return OptionInfo\{"([^"]*)", \{([^}]*)\}, \{([^}]*)\}, '
-        r'([\w.]+), OptionInfo::Category::(\w+), OptionInfo::(\w+)(?:<([\w:]+)>)?\{(.*)\}\};$',
-        block(cpp, "OptionInfo getInfo(", "\n}"), re.M)
-    gone = set()
-    for e, _, _, _, sbu, *_ in theirs_info:
-        if sbu != "false":
-            m, f = field(sbu).split(".")
-            if m in OPTION_MODULES_LEFT_OUT or f[:-len("WasSetByUser")] in OPTIONS_LEFT_OUT:
-                gone.add(e)
 
     ok = True
     ok &= compare("options_public: OptionEnum, in order",
@@ -390,15 +542,13 @@ def compare_options_public(out, mkoptions):
         cases = []
         for e, stmts in re.findall(r"(?:case )?OptionEnum::(\w+)(?::| => \{)(.*?)(?=(?:case )?OptionEnum::|\Z)",
                                    body, re.S):
-            calls, raw = [], set()
+            calls = []
             for st in [x.strip() for x in stmts.split("\n")]:
                 if st in ("", "{", "}", "break;") or st.startswith("//"):
                     continue
-                m = (re.fullmatch(r"(?:auto|let) value = handlers::handleOption(?:::)?<([\w:]+)>\(name, optionarg\);", st)
-                     or None)
+                m = re.fullmatch(r"(?:auto|let) value = handlers::handleOption(?:::)?<([\w:]+)>\(name, optionarg\);", st)
                 if m:
                     t = m.group(1)
-                    raw.add(t)
                     calls.append(("handleOption", mkoptions.rust_type(t) if cxx else t))
                     continue
                 m = re.fullmatch(r"(?:auto|let) value = stringTo(\w+)\(optionarg\);", st)
@@ -407,7 +557,6 @@ def compare_options_public(out, mkoptions):
                     continue
                 m = re.fullmatch(r"(?:auto|let) value = opts\.handler\(\)\.(\w+)\(name, optionarg\);", st)
                 if m:
-                    raw.add(m.group(1))
                     calls.append(("handler", m.group(1)))
                     continue
                 m = re.fullmatch(r"(?:opts\.handler\(\)\.|OptionsHandler::)check(Minimum|Maximum)\(name, value, (.*)\);", st)
@@ -416,8 +565,8 @@ def compare_options_public(out, mkoptions):
                     continue
                 m = re.fullmatch(r"opts\.handler\(\)\.(\w+)\(name, value\);", st)
                 if m:
-                    raw.add(m.group(1))
-                    calls.append(("predicate", m.group(1)))
+                    if not (cxx and m.group(1) in PREDICATES_LEFT_OUT):
+                        calls.append(("predicate", m.group(1)))
                     continue
                 m = re.fullmatch(r"(?:ioutils|io_utils)::setDefault(\w+)\(value\);", st)
                 if m:
@@ -427,13 +576,7 @@ def compare_options_public(out, mkoptions):
                 if m:
                     calls.append(("write", m.group(1), m.group(2).replace("r#", ""), m.group(3)))
                     continue
-                m = re.fullmatch(r'Unreachable!\("set [\w-]+: [^"]*"\);', st)
-                if m:
-                    calls.append(("Unreachable",))
-                    continue
                 calls.append(("?", st))
-            if cxx and raw & mkoptions.UNPORTED_SETTERS:
-                calls = [("Unreachable",)]
             cases.append((e, calls))
         return cases
 
@@ -477,9 +620,20 @@ def compare_options_public(out, mkoptions):
                 value(m.group(3), True) if m.group(3) else None,
                 value(m.group(4), True) if m.group(4) else None)
 
+    def changed(i):
+        """cvc5's information i with INFO_CHANGED's category and noSupports."""
+        if i[0] not in INFO_CHANGED:
+            return i
+        category, no_supports = INFO_CHANGED[i[0]]
+        return i[:3] + (no_supports, i[4], category) + i[6:]
+
     def cxx_ctor(ctor, t):
         return ctor + ("_" + mkoptions.rust_type(t) if t else "")
 
+    theirs_info = re.findall(
+        r'case OptionEnum::(\w+):\s*return OptionInfo\{"([^"]*)", \{([^}]*)\}, \{([^}]*)\}, '
+        r'([\w.]+), OptionInfo::Category::(\w+), OptionInfo::(\w+)(?:<([\w:]+)>)?\{(.*)\}\};$',
+        block(cpp, "OptionInfo getInfo(", "\n}"), re.M)
     ours_info = re.findall(
         r'OptionEnum::(\w+) => OptionInfo \{\s*name: "([^"]*)"\.to_string\(\), aliases: vec!\[([^\]]*)\], '
         r'noSupports: vec!\[([^\]]*)\], setByUser: ([\w.()#]+), category: Category::(\w+), '
@@ -490,7 +644,7 @@ def compare_options_public(out, mkoptions):
                         re.sub(r"^(?:VoidInfo \{\}|ValueInfo \{ (.*) \}|NumberInfo \{ (.*) \}|ModeInfo::new\((.*)\))$",
                                lambda m: m.group(1) or m.group(2) or m.group(3) or "", args))
                    for e, n, a, ns, sbu, c, v, args in ours_info],
-                  [info(e, n, a, ns, sbu, c, cxx_ctor(ctor, t), args)
+                  [changed(info(e, n, a, ns, sbu, c, cxx_ctor(ctor, t), args))
                    for e, n, a, ns, sbu, c, ctor, t, args in theirs_info if e not in gone],
                   kinds=False)
     return ok
