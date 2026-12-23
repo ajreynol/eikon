@@ -6074,3 +6074,65 @@ declares `p`, `q`, `r`, `s`, `f`, in the order of the input, with or
 without declarations before it. On regress0/proofs/scope.smt2 and
 regress0/proofs/issue10278-pf-clone.smt2 its proofs declare their symbols
 in another order than cvc5's; compare-regress expects the difference.
+
+## Congruence takes a prefix of an n-ary application for a term
+
+The equality engine curries an application: it adds `(bvadd x y z)` as the
+application of the prefix `(bvadd x y)` to `z`, and looks the prefix up as
+it looks up any application, by its type and its two arguments. A prefix
+has the type of the whole application, `APP_INTERPRETED` or
+`APP_UNINTERPRETED`, so when the term `(bvadd x y)` is in the engine as
+well, the lookup finds it and the two are merged by congruence. The
+bit-vector theory registers three n-ary kinds for congruence in one engine,
+`concat`, `bvmul` and `bvadd`. From `(bvadd x y) = (bvmul x y)` the engine
+then concludes `(bvadd x y z) = (bvmul x y z)`.
+[`addTermInternal`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L381-L397) · [Application lookup](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L227-L250) · [`FunctionApplicationType`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine_types.h#L269-L277) · [BV's congruence kinds](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv.cpp#L95-L106)
+
+```
+(set-logic QF_BV)
+(declare-const x (_ BitVec 32))
+(declare-const y (_ BitVec 32))
+(declare-const z (_ BitVec 32))
+(assert (= (bvadd x y) (bvmul x y)))
+(assert (not (= (bvadd x y z) (bvmul x y z))))
+(check-sat)
+```
+
+The safe build answers `unsat`, from the lemma
+`(=> (= (bvadd x y) (bvmul x y)) (= (bvadd x y z) (bvmul x y z)))`
+(`-o lemmas`, source `EXPLAINED_PROPAGATION`). The input is satisfiable,
+with x = y = 0 and z = 1. With `--check-proofs` the safe build stops:
+"The proof was incomplete due to an unhandled instance of proof rule
+MACRO_SR_PRED_INTRO."
+
+Why it is wrong: a proper prefix of an application is not a term. Merging
+it with the term it spells is sound for one associative operator, but not
+across two operators, whose prefixes of the same arguments are different
+functions of the next argument.
+
+No regression at the pin reaches it. With the engine instrumented, 181 of
+the regressions merge a prefix with a term of its own operator (`str.++`,
+`NONLINEAR_MULT`, `concat`, `bvmul`, `bvadd`), which is sound, and none
+reaches a congruence between two operators.
+
+We did not find this. It was reported as
+[cvc5 issue #13435](https://github.com/cvc5/cvc5/issues/13435) and fixed by
+[pull request #13437](https://github.com/cvc5/cvc5/pull/13437), merged on
+2026-12-22 as
+[bcb276a1](https://github.com/cvc5/cvc5/commit/bcb276a128df5db2523f3a764a3072250c59e616),
+after the pin. The fix gives a proper prefix its own application type,
+`APP_PREFIX_UNINTERPRETED` or `APP_PREFIX_INTERPRETED`, so that a prefix is
+congruent only to prefixes. This entry goes when the pin moves past that
+commit.
+
+What eikon does: that fix (`FunctionApplicationType` in
+[src/theory/uf/equality_engine_types.rs](../src/theory/uf/equality_engine_types.rs),
+`addTermInternal` in
+[src/theory/uf/equality_engine.rs](../src/theory/uf/equality_engine.rs)).
+On the input above it answers `sat`, by default and with
+`--no-check-proofs`. Before the fix eikon did what the safe build does:
+`unsat` with `--no-check-proofs`, and by default the same incomplete-proof
+error, so pathos was never asked. Like cvc5 after the fix, eikon no longer
+concludes `(bvadd x y z) = (bvadd u v z)` from `(bvadd x y) = (bvadd u v)`
+by congruence alone. The unit test
+`prefixes_of_nary_applications_are_not_terms` checks both.

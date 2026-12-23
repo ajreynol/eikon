@@ -690,3 +690,49 @@ fn checks_congruence_between_nary_applications_of_different_arities() {
     };
     checkEqProof(&env, &proof, &conclusion, &premises);
 }
+
+/// cvc5 issue #13435 (cvc5-changes.md, "Congruence takes a prefix of an
+/// n-ary application for a term"): the curried prefix `(bvadd x y)` of
+/// `(bvadd x y z)` is not the term `(bvadd x y)`, so `(bvadd x y) = (bvmul x
+/// y)` does not make `(bvadd x y z)` and `(bvmul x y z)` congruent, nor does
+/// `(bvadd x y) = (bvadd u v)` make `(bvadd x y z)` and `(bvadd u v z)` so.
+/// Prefixes are still congruent to each other.
+#[test]
+fn prefixes_of_nary_applications_are_not_terms() {
+    for interpreted in [false, true] {
+        let nm = NodeManager::new();
+        let env = Env::new(&nm, None);
+        let ee = EqualityEngine::new(&env, &env.getContext(), "eq", None, false, false);
+        ee.addFunctionKind(Kind::BITVECTOR_ADD, interpreted, false);
+        ee.addFunctionKind(Kind::BITVECTOR_MULT, interpreted, false);
+        let bv = nm.mkBitVectorType(32);
+        let [x, y, z, u, v, w] =
+            ["x", "y", "z", "u", "v", "w"].map(|name| NodeManager::mkDummySkolem(name, &bv, None));
+        let app = |k, c: &[&Node]| nm.mkNode(k, &c.iter().map(|&n| n.clone()).collect::<Vec<_>>());
+        let add = |c: &[&Node]| app(Kind::BITVECTOR_ADD, c);
+        let mul = |c: &[&Node]| app(Kind::BITVECTOR_MULT, c);
+        let terms = [
+            add(&[&x, &y]),
+            mul(&[&x, &y]),
+            add(&[&u, &v]),
+            add(&[&x, &y, &z]),
+            mul(&[&x, &y, &z]),
+            add(&[&u, &v, &z]),
+            add(&[&x, &w, &z]),
+        ];
+        for t in &terms {
+            ee.addTerm(t);
+        }
+        let [add2, mul2, addUv, add3, mul3, addUvz, addXwz] = &terms;
+        for fact in [add2.eqNode(mul2), add2.eqNode(addUv)] {
+            ee.assertEquality(&fact, true, &fact);
+        }
+        assert!(ee.consistent());
+        assert!(ee.areEqual(add2, mul2) && ee.areEqual(add2, addUv));
+        assert!(!ee.areEqual(add3, mul3), "interpreted {interpreted}");
+        assert!(!ee.areEqual(add3, addUvz), "interpreted {interpreted}");
+        let yw = y.eqNode(&w);
+        ee.assertEquality(&yw, true, &yw);
+        assert!(ee.areEqual(add3, addXwz), "interpreted {interpreted}");
+    }
+}

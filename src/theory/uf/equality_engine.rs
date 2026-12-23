@@ -387,17 +387,25 @@ impl EqualityEngine {
             }
             let mut id = self.d_state.borrow().getNodeId(&tOp);
             let interpreted = self.isInterpretedFunctionKind(tk);
-            let ty = if interpreted {
-                APP_INTERPRETED
+            // cvc5 at the pin gives every prefix the full application's type
+            // (cvc5-changes.md, "Congruence takes a prefix of an n-ary
+            // application for a term"); this is its fix, made after the pin.
+            let (prefixType, fullType) = if interpreted {
+                (APP_PREFIX_INTERPRETED, APP_INTERPRETED)
             } else {
-                APP_UNINTERPRETED
+                (APP_PREFIX_UNINTERPRETED, APP_UNINTERPRETED)
             };
-            for child in t {
+            let nchild = t.getNumChildren();
+            for (i, child) in t.into_iter().enumerate() {
                 self.addTermInternal(child, false);
                 if !self.consistent() {
                     return;
                 }
                 let childId = self.d_state.borrow().getNodeId(child);
+                // Add the application. Note that only the last one represents
+                // t, the others are prefixes, which must not be merged with
+                // actual terms.
+                let ty = if i + 1 < nchild { prefixType } else { fullType };
                 id = self.newApplicationNode(t, id, childId, ty);
             }
             let mut state = self.d_state.borrow_mut();

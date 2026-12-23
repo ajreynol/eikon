@@ -574,6 +574,21 @@ how the comparisons treat them:
     regress0/proofs/issue10278-pf-clone.smt2, which compare-regress
     expects). Pathos accepts either order.
 
+- The equality engine gives a proper prefix of a curried application its
+  own application type, so that it is congruent only to prefixes, never to
+  the term it spells ("Congruence takes a prefix of an n-ary application
+  for a term"; cvc5 issue #13435, fixed after the pin, whose fix eikon
+  takes). From `(bvadd x y) = (bvmul x y)` cvc5 concludes
+  `(bvadd x y z) = (bvmul x y z)`: it answers `unsat` on a satisfiable
+  input, or with `--check-proofs` fails its proof check, where eikon
+  answers `sat`. A unit test checks it. No regression at the pin reaches
+  the difference in answers: in an instrumented run of all of them, 181
+  merge a prefix with a term of its own operator (`str.++`,
+  `NONLINEAR_MULT`, `concat`, `bvmul`, `bvadd`), which eikon no longer
+  does, and none reaches a congruence between two operators.
+  compare-regress finds the same output on those 181 in both proof modes,
+  so it expects no difference. `--equality-engine` builds no application of
+  more than two arguments, so it cannot show one.
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.

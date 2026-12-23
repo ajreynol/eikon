@@ -95,11 +95,30 @@ impl EqualityNode {
     }
 }
 
+/// cvc5 at the pin has only the first three: a proper prefix of an
+/// application has the type of the application, so that it is merged with
+/// the term it spells, and congruence over two n-ary operators is unsound
+/// (cvc5-changes.md, "Congruence takes a prefix of an n-ary application for
+/// a term"). eikon takes cvc5's fix of that, made after the pin.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum FunctionApplicationType {
+    /// This application is an equality a = b
     APP_EQUALITY,
+    /// This is an uninterpreted application f(t1, ...., tn)
     APP_UNINTERPRETED,
+    /// This is an interpreted application f(t1, ..., tn)
     APP_INTERPRETED,
+    /// This is a proper prefix f(t1, ..., ti), i < n, of an uninterpreted
+    /// application f(t1, ..., tn).
+    ///
+    /// Prefixes are distinguished from (full) applications since f may be
+    /// n-ary, in which case f(t1, ..., ti) may also be a term. The two must
+    /// not be merged by congruence: the term may be equal to an application
+    /// g(s1, ..., sj) of another n-ary function, from which we would
+    /// unsoundly conclude e.g. that f(t1, ..., ti, t) = g(s1, ..., sj, t).
+    APP_PREFIX_UNINTERPRETED,
+    /// Same as above, for interpreted applications
+    APP_PREFIX_INTERPRETED,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -122,8 +141,14 @@ impl FunctionApplication {
         self.d_type == FunctionApplicationType::APP_EQUALITY
     }
 
+    /// Is this (a prefix of) an interpreted application (equality is special,
+    /// i.e. not interpreted)
     pub(super) fn isInterpreted(self) -> bool {
-        self.d_type == FunctionApplicationType::APP_INTERPRETED
+        matches!(
+            self.d_type,
+            FunctionApplicationType::APP_INTERPRETED
+                | FunctionApplicationType::APP_PREFIX_INTERPRETED
+        )
     }
 }
 
