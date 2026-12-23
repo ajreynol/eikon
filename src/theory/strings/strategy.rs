@@ -9,8 +9,6 @@
 //!   `CHECK_SEQUENCES_ARRAY_EAGER`: `initializeStrategy` adds them only when
 //!   `--seq-array` is not `none`, and that option is expert and nothing sets
 //!   it.
-//! - `CHECK_REGISTER_TERMS_NF`, which `initializeStrategy` never adds
-//!   (docs/cvc5-changes.md, "Code that nothing reaches").
 //! - `CHECK_MEMBERSHIP_EAGER`: its step, `RegExpSolver::checkMembershipsEager`,
 //!   does nothing unless `--strings-re-posc-eager` is on, and that option is
 //!   expert and nothing sets it.

@@ -218,16 +218,11 @@ impl<'a> ProofNodeUpdater<'a> {
     fn findMatchingSubproof(&self, cur: &Pf, depthLimit: u64) -> Option<Pf> {
         let res = cur.getResult();
         let mut toProcess = vec![(0, cur.clone())];
-        let mut processed = HashMap::default();
         while let Some((depth, cc)) = toProcess.pop() {
+            // do not traverse SCOPE
             if cc.getRule() == ProofRule::SCOPE {
                 continue;
             }
-            let previous = processed.entry(Rc::as_ptr(&cc)).or_insert(u64::MAX);
-            if depth >= *previous {
-                continue;
-            }
-            *previous = depth;
             if depth > 0 && cc.getResult() == res {
                 return Some(cc);
             }
@@ -238,8 +233,11 @@ impl<'a> ProofNodeUpdater<'a> {
         None
     }
 
-    /// cvc5 also takes the free assumptions, which only its closure checks
-    /// for `doDebug` read.
+    /// Update proof node cur based on the callback and on whether we are
+    /// updating at pre visit or post visit time. This modifies curr using
+    /// ProofNodeManager::updateNode based on the proof node constructed to
+    /// replace it by the callback. Return true if cur was updated. The
+    /// callback may set continueUpdate to false.
     fn updateProofNode(&mut self, cur: &Pf, continueUpdate: &mut bool, preVisit: bool) -> bool {
         let pnm = self.proofNodeManager();
         let cpf = Rc::new(CDProof::new(
@@ -347,12 +345,10 @@ impl<'a> ProofNodeUpdater<'a> {
         }
     }
 
-    /// Within one run, a proof with only these free assumptions can be shared
-    /// across scopes. cvc5's `doDebug`, for closure checks on the updates, is
-    /// always false (docs/cvc5-changes.md, "Code that nothing reaches").
+    /// If merging is enabled, proofs whose free assumptions are a subset of
+    /// freeAssumps are candidates for merging.
     pub fn setFreeAssumptions(&mut self, freeAssumps: &[Node]) {
-        self.d_freeAssumps.clear();
-        self.d_freeAssumps.extend_from_slice(freeAssumps);
+        self.d_freeAssumps = freeAssumps.to_vec();
     }
 
     fn proofNodeManager(&self) -> Rc<ProofNodeManager> {

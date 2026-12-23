@@ -5,9 +5,7 @@
 //! The nested class `StringsFmf::StringSumLengthDecisionStrategy` sits beside
 //! its outer class. Its object is shared (`Rc`), as the decision manager keeps
 //! a `Weak` to it; the term registry, which cvc5 holds by reference, is a
-//! `Weak`. `StringSumLengthDecisionStrategy::isInitialized`, which nothing
-//! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
-//! Tracing is not built.
+//! `Weak`. Tracing is not built.
 //!
 //! `presolve` sums the lengths of the input variables in the order of the
 //! term registry's `CDHashSet`, which is not cvc5's (docs/porting.md, "Hash

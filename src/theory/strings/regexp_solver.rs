@@ -20,8 +20,8 @@
 //!   `checkPDerivative` does nothing when the string is not equal to the empty
 //!   string.
 //!
-//! `d_emptyRegexp`, which only the intersection read, and `d_true`, which
-//! nothing reads, are left out, and so is the tracing.
+//! `d_emptyRegexp`, which only the intersection read, is left out, and so is
+//! the tracing.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};

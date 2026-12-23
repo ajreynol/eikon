@@ -5,10 +5,8 @@
 //! holds a reference to this class, is made when it is used, by `notify()`
 //! (docs/porting.md, "Conventions", the rule of `Options::d_handler`). The
 //! database, which the proof manager owns, is held through a `Weak`
-//! (docs/porting.md, "Mutual references"). Left out: the member d_false and
-//! the local currContext of getRuleConclusion, which nothing reads (see
-//! "Code that nothing reaches" in docs/cvc5-changes.md). Trace output is
-//! omitted, as in the safe build.
+//! (docs/porting.md, "Mutual references"). Trace output is omitted, as in
+//! the safe build.
 
 use std::rc::{Rc, Weak};
 
@@ -96,6 +94,16 @@ impl ProvenInfo {
     }
 }
 
+/// Cached information for evaluating a term and proving its evaluation.
+#[derive(Clone, Default)]
+struct EvalInfo {
+    /// The value of the term, or null if evaluation failed.
+    d_value: Node,
+    /// For bottom-up evaluation, the term with its children replaced by their
+    /// values. Null if the evaluator handled the term directly.
+    d_app: Node,
+}
+
 /// This class is used to reconstruct proofs of theory rewrites. It is described
 /// in detail in the paper "Reconstructing Fine-Grained Proofs of Rewrites Using
 /// a Domain-Specific Language", Noetzli et al FMCAD 2022.
@@ -121,8 +129,8 @@ pub struct RewriteDbProofCons {
     /// Cache for the proven status of formulas
     d_pcache: HashMap<Node, ProvenInfo>,
     /// the evaluation cache
-    d_evalCache: HashMap<Node, Node>,
-    /// common constants
+    d_evalCache: HashMap<Node, EvalInfo>,
+    /// The true node
     d_true: Node,
     /// current target equality to prove
     d_target: Node,
@@ -482,7 +490,7 @@ impl RewriteDbProofCons {
         if ai.getNumChildren() != 2 || bi.getNumChildren() != 2 {
             return Node::null();
         }
-        let eq;
+        let mut eq;
         let eqConv = ai.eqNode(&bi);
         if (ai != *a || bi != *b)
             && rr.findRule(&ai, &bi, TheoryRewriteCtx::PRE_DSL) != ProofRewriteRule::NONE
@@ -588,6 +596,31 @@ impl RewriteDbProofCons {
                     false,
                     CDPOverwrite::ASSUME_ONLY,
                 );
+                // The right hand side may also have unused variables, e.g. if it was
+                // obtained by removing only some of the unused variables of the left
+                // hand side, as the quantifiers rewriter does when a variable occurs
+                // only in a pattern. If removing them gives the same formula, prove eq
+                // by QUANT_UNUSED_VARS and symmetry.
+                let biu = rr.rewriteViaRule(ProofRewriteRule::QUANT_UNUSED_VARS, &bi);
+                if biu == aiu {
+                    let eqqb = bi.eqNode(&biu);
+                    cdp.addTheoryRewriteStep(
+                        &eqqb,
+                        ProofRewriteRule::QUANT_UNUSED_VARS,
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                    cdp.addStep(
+                        &eq,
+                        ProofRule::SYMM,
+                        &[eqqb],
+                        &[],
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                    // nothing remains to prove
+                    eq = aiu.eqNode(&aiu);
+                }
             } else {
                 return Node::null();
             }
@@ -1815,32 +1848,98 @@ impl RewriteDbProofCons {
         true
     }
 
-    /// Return the evaluation of n, which uses local caching. In addition to the
-    /// evaluator, this decides equalities between values of any type, e.g.
-    /// between datatype values, which the evaluator does not support.
+    /// Return the evaluation of n, which uses local caching. This uses the
+    /// evaluator, and otherwise evaluates n bottom-up, where equalities between
+    /// values of any type (e.g. datatype values) are decided directly, and
+    /// operators on sequence values are evaluated via the theory rewrite
+    /// SEQ_EVAL_OP.
     fn doEvaluate(&mut self, n: &Node) -> Node {
+        self.getEvalInfo(n).d_value
+    }
+
+    /// Return the value of n and the information needed to prove it.
+    fn getEvalInfo(&mut self, n: &Node) -> EvalInfo {
+        if let Some(info) = self.d_evalCache.get(n) {
+            return info.clone();
+        }
         // Only possible to evaluate if we rewrite to a constant. This is worthwhile
         // to check since the rewrite of n has likely already been computed, whereas
         // the evaluator below is not (globally) cached. We can do this optimization
         // only if the term does not contain abstract subterms, which should not be
         // sent to the rewriter.
-        if !hasAbstractSubterm(n) {
+        let hasAbstract = hasAbstractSubterm(n);
+        if !hasAbstract {
             let nc = self.base.rewrite(n);
             if !nc.isConst() {
-                return Node::null();
+                return EvalInfo::default();
             }
         }
-        if let Some(v) = self.d_evalCache.get(n) {
-            return v.clone();
+        // The evaluator cannot return a sequence value. Avoid traversing the
+        // entire subterm at each level of a nested sequence operation.
+        let mut ret = Node::null();
+        if !n.getType(None).isSequence() {
+            ret = self.d_eval.eval(n, &[], &[], None);
         }
-        let mut ret = self.d_eval.eval(n, &[], &[], None);
-        // The evaluator does not support equalities between values of all types,
-        // e.g. datatype values. We decide these directly.
-        if ret.isNull() && Self::isValueEq(n) {
-            ret = self.base.nodeManager().mkConst(&(n[0] == n[1]));
+        let mut napp = Node::null();
+        if ret.isNull() && !hasAbstract {
+            // The evaluator does not support all operators, e.g. those on sequences,
+            // nor equalities between values of all types, e.g. datatype values. We
+            // evaluate the children of n, and then evaluate the operator of n applied
+            // to the resulting values. This mirrors the proof constructed in
+            // ensureProofEvaluate.
+            napp = self.evaluateChildren(n);
+            if napp.isNull() {
+                // a child does not evaluate
+            } else if napp != *n {
+                ret = self.doEvaluate(&napp);
+            } else if n.isConst() {
+                ret = n.clone();
+            } else if Self::isValueEq(n) {
+                ret = self.base.nodeManager().mkConst(&(n[0] == n[1]));
+            } else {
+                ret = self
+                    .base
+                    .env()
+                    .getRewriter()
+                    .rewriteViaRule(ProofRewriteRule::SEQ_EVAL_OP, n);
+                if !ret.isNull() && !ret.isConst() {
+                    ret = Node::null();
+                }
+            }
         }
-        self.d_evalCache.insert(n.clone(), ret.clone());
-        ret
+        let info = EvalInfo {
+            d_value: ret,
+            d_app: napp,
+        };
+        self.d_evalCache.insert(n.clone(), info.clone());
+        info
+    }
+
+    /// Return n with each of its children replaced by its evaluation, or null
+    /// if a child does not evaluate.
+    fn evaluateChildren(&mut self, n: &Node) -> Node {
+        if n.getNumChildren() == 0 || n.isClosure() {
+            return n.clone();
+        }
+        let mut children: Vec<Node> = Vec::new();
+        if n.getMetaKind() == metakind::PARAMETERIZED {
+            children.push(n.getOperator());
+        }
+        let mut childChanged = false;
+        for nc in n.begin() {
+            let nc = Node::from(nc);
+            let v = self.doEvaluate(&nc);
+            if v.isNull() {
+                return v;
+            }
+            childChanged = childChanged || v != nc;
+            children.push(v);
+        }
+        if childChanged {
+            self.base.nodeManager().mkNode(n.getKind(), &children)
+        } else {
+            n.clone()
+        }
     }
 
     /// Is n an equality between values, which doEvaluate decides directly?
@@ -1851,14 +1950,27 @@ impl RewriteDbProofCons {
     /// Add a proof of (= n v) to cdp, where v is the result of doEvaluate(n).
     /// Returns false if n does not evaluate.
     fn ensureProofEvaluate(&mut self, cdp: &CDProof, n: &Node) -> bool {
-        let v = self.doEvaluate(n);
+        let EvalInfo {
+            d_value: v,
+            d_app: napp,
+        } = self.getEvalInfo(n);
         if v.isNull() {
             return false;
         }
         let eq = n.eqNode(&v);
-        // Only equalities between values may have been decided directly (see
-        // doEvaluate), hence we re-run the evaluator only for those.
-        if !Self::isValueEq(n) || self.d_eval.eval(n, &[], &[], None) == v {
+        if v == *n {
+            cdp.addStep(
+                &eq,
+                ProofRule::REFL,
+                &[],
+                std::slice::from_ref(n),
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            return true;
+        }
+        // A direct evaluation needs just one step.
+        if napp.isNull() {
             cdp.addStep(
                 &eq,
                 ProofRule::EVALUATE,
@@ -1869,41 +1981,71 @@ impl RewriteDbProofCons {
             );
             return true;
         }
-        if *v.getConst::<bool>() {
-            // (= c c) = true
-            let eqc = Node::from(&n[0]).eqNode(&n[1]);
-            cdp.addStep(
-                &eqc,
-                ProofRule::REFL,
-                &[],
-                &[Node::from(&n[0])],
-                false,
-                CDPOverwrite::ASSUME_ONLY,
-            );
+        if napp != *n {
+            // n = napp by congruence, and napp = v by evaluation
+            let mut ps: Vec<Node> = Vec::new();
+            for i in 0..n.getNumChildren() {
+                self.ensureProofEvaluate(cdp, &Node::from(&n[i]));
+                ps.push(n[i].eqNode(&napp[i]));
+            }
+            let mut cargs = Vec::new();
+            let cr = getCongRule(n, &mut cargs);
+            let eqc = n.eqNode(&napp);
+            cdp.addStep(&eqc, cr, &ps, &cargs, false, CDPOverwrite::ASSUME_ONLY);
+            self.ensureProofEvaluate(cdp, &napp);
             cdp.addStep(
                 &eq,
-                ProofRule::TRUE_INTRO,
-                &[eqc],
+                ProofRule::TRANS,
+                &[eqc, napp.eqNode(&v)],
                 &[],
                 false,
                 CDPOverwrite::ASSUME_ONLY,
             );
+        } else if Self::isValueEq(n) {
+            if *v.getConst::<bool>() {
+                // (= c c) = true
+                let eqc = Node::from(&n[0]).eqNode(&n[1]);
+                cdp.addStep(
+                    &eqc,
+                    ProofRule::REFL,
+                    &[],
+                    &[Node::from(&n[0])],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                cdp.addStep(
+                    &eq,
+                    ProofRule::TRUE_INTRO,
+                    &[eqc],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            } else {
+                // (= c1 c2) = false for distinct values c1, c2
+                let neq = n.notNode();
+                cdp.addStep(
+                    &neq,
+                    ProofRule::DISTINCT_VALUES,
+                    &[],
+                    &[Node::from(&n[0]), Node::from(&n[1])],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                cdp.addStep(
+                    &eq,
+                    ProofRule::FALSE_INTRO,
+                    &[neq],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            }
         } else {
-            // (= c1 c2) = false for distinct values c1, c2
-            let neq = n.notNode();
-            cdp.addStep(
-                &neq,
-                ProofRule::DISTINCT_VALUES,
-                &[],
-                &[Node::from(&n[0]), Node::from(&n[1])],
-                false,
-                CDPOverwrite::ASSUME_ONLY,
-            );
-            cdp.addStep(
+            // an operator applied to sequence values
+            cdp.addTheoryRewriteStep(
                 &eq,
-                ProofRule::FALSE_INTRO,
-                &[neq],
-                &[],
+                ProofRewriteRule::SEQ_EVAL_OP,
                 false,
                 CDPOverwrite::ASSUME_ONLY,
             );

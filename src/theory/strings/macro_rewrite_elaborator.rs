@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::expr::aci_norm::isACINorm;
+use crate::expr::nary_term_util::narySubstitute;
 use crate::expr::node::Node;
 use crate::expr::node_converter::NodeConverter;
 use crate::proof::conv_proof_generator::TConvProofGenerator;
@@ -24,6 +25,7 @@ use crate::proof::trust_id::TrustId;
 use crate::rewriter::rewrite_db_term_process::{
     ProofRewriteDbNodeConverter, RewriteDbNodeConverter,
 };
+use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::theory::arith::arith_poly_norm::PolyNorm;
@@ -113,6 +115,9 @@ impl MacroRewriteElaborator {
             }
             ProofRewriteRule::MACRO_STR_COMPONENT_CTN => {
                 self.ensureProofForStrComponentCtn(cdp, eq)
+            }
+            ProofRewriteRule::MACRO_STR_COMPONENT_NCTN => {
+                self.ensureProofForStrComponentNctn(cdp, eq)
             }
             ProofRewriteRule::MACRO_STR_CONST_NCTN_CONCAT => {
                 self.ensureProofForStrConstNCtnConcat(cdp, eq)
@@ -465,7 +470,26 @@ impl MacroRewriteElaborator {
             return false;
         }
         let equiv = d.eqNode(&ret);
-        cdp.addTheoryRewriteStep(&equiv, rule, false, CDPOverwrite::ASSUME_ONLY);
+        // For a singleton language, prove disjointness by evaluating
+        // membership of the whole word. The structural inclusion test in CPC
+        // flattens a multi-character word before comparing it with the other
+        // language.
+        if k != Kind::REGEXP_INTER
+            || d[0].getKind() != Kind::STRING_TO_REGEXP
+            || !d[0][0].isConst()
+            || !self.addDslRewriteStep(
+                cdp,
+                &equiv,
+                ProofRewriteRule::RE_INTER_CSTRING_NEG,
+                &[
+                    Node::from(&d[1]),
+                    nm.mkNode(Kind::SEXPR, Vec::<Node>::new()),
+                    Node::from(&d[0][0]),
+                ],
+            )
+        {
+            cdp.addTheoryRewriteStep(&equiv, rule, false, CDPOverwrite::ASSUME_ONLY);
+        }
         let mut r = d.clone();
         if !rem.is_empty() {
             let remr = if rem.len() == 1 {
@@ -1460,25 +1484,60 @@ impl MacroRewriteElaborator {
         cdfwd.addProof(&pfn, CDPOverwrite::ASSUME_ONLY, false);
 
         let pnEq = lcci.eqNode(&diffneqz[0]);
-        if !cdfwd.addStep(
-            &pnEq,
-            ProofRule::ARITH_POLY_NORM,
-            &[],
-            std::slice::from_ref(&pnEq),
-            false,
-            CDPOverwrite::ASSUME_ONLY,
-        ) {
-            return false;
+        let zero = Node::from(&diffneqz[1]);
+        let pnEq2 = lcc.eqNode(&zero);
+        if PolyNorm::isArithPolyNorm(&lcci, &diffn) {
+            cdfwd.addStep(
+                &pnEq,
+                ProofRule::ARITH_POLY_NORM,
+                &[],
+                std::slice::from_ref(&pnEq),
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            cdfwd.addStep(
+                &pnEq2,
+                ProofRule::TRANS,
+                &[lcceq.clone(), pnEq.clone(), diffneqz.clone()],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+        } else {
+            // inferZerosInSumGeq only guarantees that the remaining summands
+            // have total length at least li[0]. Thus the length of the removed
+            // components is at most the difference, which we proved is zero.
+            let leq = nm.mkNode(Kind::LEQ, (&lcc, &diffn));
+            let geq = nm.mkNode(Kind::GEQ, (&lcc, &zero));
+            for bound in [&leq, &geq] {
+                cdfwd.addTrustedStep(
+                    bound,
+                    TrustId::MACRO_THEORY_REWRITE_RCONS,
+                    &[],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            }
+            let subst = proveCong(&env, &cdfwd, &leq, &[Node::null(), diffneqz.clone()]);
+            let subst1 = Node::from(&subst[1]);
+            cdfwd.addStep(
+                &subst1,
+                ProofRule::EQ_RESOLVE,
+                &[leq.clone(), subst.clone()],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            cdfwd.addStep(
+                &pnEq2,
+                ProofRule::ARITH_TRICHOTOMY,
+                &[geq.clone(), subst1],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
         }
-        let pnEq2 = lcc.eqNode(&diffneqz[1]);
-        cdfwd.addStep(
-            &pnEq2,
-            ProofRule::TRANS,
-            &[lcceq.clone(), pnEq.clone(), diffneqz.clone()],
-            &[],
-            false,
-            CDPOverwrite::ASSUME_ONLY,
-        );
         let eqconv = pnEq2.eqNode(&eq1p[1]);
         cdfwd.addTrustedStep(
             &eqconv,
@@ -1933,6 +1992,24 @@ impl MacroRewriteElaborator {
             }
             let mut nc2: Vec<Node> = Vec::new();
             utils::getConcat(&eq[0][1], &mut nc2);
+            // The str-overlap-endpoints-* rules apply only if each stripped
+            // endpoint is a single constant that has no overlap with the
+            // corresponding endpoint of the second argument. Otherwise, we
+            // strip in smaller steps.
+            for i in 0..2 {
+                let vec = if i == 0 { &nb } else { &ne };
+                if vec.is_empty() {
+                    continue;
+                }
+                let d = if i == 0 { &nc2[0] } else { &nc2[nc2.len() - 1] };
+                if vec.len() != 1
+                    || !vec[0].isConst()
+                    || !d.isConst()
+                    || Word::hasOverlap(&vec[0], d, i == 1)
+                {
+                    return self.ensureProofForStripEndpointsStepwise(cdp, eq, &nb, &ne);
+                }
+            }
             let mut newChildren: [Vec<Node>; 2] = [Vec::new(), Vec::new()];
             for i in 0..2 {
                 let vec = if i == 0 { &nb } else { &ne };
@@ -2054,6 +2131,399 @@ impl MacroRewriteElaborator {
         true
     }
 
+    /// Add a step to cdp proving eq by the RARE rule id, applied to the
+    /// substitution subs for its variables. The conditions of the rule are
+    /// added as trusted steps to be proven by rewriting.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param eq The equality to prove.
+    /// @param id The RARE rule.
+    /// @param subs The terms to substitute for the variables of id.
+    /// @return true if eq is the conclusion of id for subs, in which case a
+    /// step was added to cdp.
+    fn addDslRewriteStep(
+        &self,
+        cdp: &CDProof,
+        eq: &Node,
+        id: ProofRewriteRule,
+        subs: &[Node],
+    ) -> bool {
+        let Some(rdb) = self.proofNodeManager().getChecker().getRewriteDatabase() else {
+            return false;
+        };
+        let rpr = rdb.getRule(id);
+        let vars = rpr.getVarList();
+        if vars.len() != subs.len() || rpr.getConclusionFor(subs) != *eq {
+            return false;
+        }
+        // the conditions of the rule are proven by rewriting
+        let mut premises: Vec<Node> = Vec::new();
+        for c in rpr.getConditions() {
+            let sc = narySubstitute(c, vars, subs);
+            cdp.addTrustedStep(
+                &sc,
+                TrustId::MACRO_THEORY_REWRITE_RCONS,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            premises.push(sc);
+        }
+        let mut args: Vec<Node> = vec![mkRewriteRuleNode(&self.base.nodeManager(), id)];
+        args.extend_from_slice(subs);
+        cdp.addStep(
+            eq,
+            ProofRule::DSL_REWRITE,
+            &premises,
+            &args,
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        true
+    }
+
+    /// Helper for ensureProofForStripEndpointsStepwise, which strips the
+    /// next character c from the beginning of the first argument of a
+    /// str.replace term, where a non-empty constant pre was already stripped
+    /// from it. The current term curr is
+    /// (str.++ pre (str.replace (str.++ c hay) s r)). We prove that curr is
+    /// equal to (str.++ pre' (str.replace hay s r)), where pre' is the
+    /// constant (str.++ pre c). We apply str-replace-strip-char-pre to the
+    /// str.replace term and lift it to curr via congruence, and merge c into
+    /// pre via ACI_NORM, EVALUATE and congruence.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param curr The current term, which is updated to the result.
+    /// @param pre The constant already stripped from the beginning.
+    /// @param c The character to strip.
+    /// @param hay The components of the first argument of the str.replace
+    /// term after c is stripped.
+    /// @param transEq The steps of the overall transitivity proof, which we
+    /// append the equalities proven by this method to.
+    fn addReplaceStripStepUnderPrefix(
+        &self,
+        cdp: &CDProof,
+        curr: &mut Node,
+        pre: &Node,
+        c: &Node,
+        hay: &[Node],
+        transEq: &mut Vec<Node>,
+    ) {
+        // curr is (str.++ pre (str.replace h s r)), where h is (str.++ c hay).
+        let nm = self.base.nodeManager();
+        Assert!(
+            curr.getKind() == Kind::STRING_CONCAT && curr.getNumChildren() == 2 && curr[0] == **pre
+        );
+        let rcurr = Node::from(&curr[1]);
+        Assert!(rcurr.getKind() == Kind::STRING_REPLACE);
+        let stype = rcurr.getType(None);
+        let rnext = nm.mkNode(
+            Kind::STRING_REPLACE,
+            (utils::mkConcat(hay, &stype), &rcurr[1], &rcurr[2]),
+        );
+        // (str.replace h s r) = (str.++ c (str.replace hay s r)), which is
+        // justified by str-replace-strip-char-pre.
+        let inner = nm.mkNode(Kind::STRING_CONCAT, (c, &rnext));
+        let eqi = rcurr.eqNode(&inner);
+        cdp.addTrustedStep(
+            &eqi,
+            TrustId::MACRO_THEORY_REWRITE_RCONS,
+            &[],
+            &[],
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        // (str.++ pre (str.replace h s r)) = (str.++ pre (str.++ c rnext))
+        let lifted = nm.mkNode(Kind::STRING_CONCAT, (pre, &inner));
+        let eqPreRefl = pre.eqNode(pre);
+        cdp.addStep(
+            &eqPreRefl,
+            ProofRule::REFL,
+            &[],
+            std::slice::from_ref(pre),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        let eqc = curr.eqNode(&lifted);
+        let mut cargs: Vec<Node> = Vec::new();
+        let cr = getCongRule(curr, &mut cargs);
+        cdp.addStep(
+            &eqc,
+            cr,
+            &[eqPreRefl, eqi],
+            &cargs,
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        transEq.push(eqc);
+        // (str.++ pre (str.++ c rnext)) = (str.++ (str.++ pre c) rnext)
+        let pc = nm.mkNode(Kind::STRING_CONCAT, (pre, c));
+        let grouped = nm.mkNode(Kind::STRING_CONCAT, (&pc, &rnext));
+        let eqa = lifted.eqNode(&grouped);
+        cdp.addStep(
+            &eqa,
+            ProofRule::ACI_NORM,
+            &[],
+            std::slice::from_ref(&eqa),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        transEq.push(eqa);
+        // (str.++ (str.++ pre c) rnext) = (str.++ pre' rnext), where pre' is
+        // the constant obtained by evaluating (str.++ pre c).
+        let prep = Word::mkWordFlatten(&[pre.clone(), c.clone()]);
+        let eqe = pc.eqNode(&prep);
+        cdp.addStep(
+            &eqe,
+            ProofRule::EVALUATE,
+            &[],
+            std::slice::from_ref(&pc),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        let eqRnextRefl = rnext.eqNode(&rnext);
+        cdp.addStep(
+            &eqRnextRefl,
+            ProofRule::REFL,
+            &[],
+            std::slice::from_ref(&rnext),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        let next = nm.mkNode(Kind::STRING_CONCAT, (&prep, &rnext));
+        let eqm = grouped.eqNode(&next);
+        cargs.clear();
+        let cr = getCongRule(&grouped, &mut cargs);
+        cdp.addStep(
+            &eqm,
+            cr,
+            &[eqe, eqRnextRefl],
+            &cargs,
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        transEq.push(eqm);
+        *curr = next;
+    }
+
+    /// Elaborate a rewrite eq that was proven by
+    /// ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS, in the case where it
+    /// cannot be proven by a single application of the
+    /// str-overlap-endpoints-* rules. This is the case if a constant was
+    /// stripped only partially and the stripped part overlaps with the second
+    /// argument when considered in isolation, e.g.
+    /// (str.contains (str.++ "aa" x) "ab") is rewritten to
+    /// (str.contains (str.++ "a" x) "ab"), or if a component (str.from_int n)
+    /// was stripped. We strip constants one character at a time, where each
+    /// step is justified by the RARE rules str-contains-strip-char-pre/post or
+    /// str-replace-strip-char-pre, and str.from_int components of
+    /// str.contains via the RARE rules str-contains-strip-from-int-pre/post/
+    /// post-char. We do not handle stripping constants from the end of
+    /// str.replace or str.indexof terms here, nor sequence terms.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param eq The rewrite proven by
+    /// ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS.
+    /// @param nb The components stripped from the beginning of the first
+    /// argument of eq[0], as computed by rewriteViaMacroStrStripEndpoints.
+    /// @param ne The components stripped from the end of the first argument
+    /// of eq[0], as computed by rewriteViaMacroStrStripEndpoints.
+    /// @return true if added a closed proof of eq to cdp.
+    fn ensureProofForStripEndpointsStepwise(
+        &self,
+        cdp: &CDProof,
+        eq: &Node,
+        nb: &[Node],
+        ne: &[Node],
+    ) -> bool {
+        let nm = self.base.nodeManager();
+        let n = Node::from(&eq[0]);
+        let k = n.getKind();
+        let stype = n[0].getType(None);
+        // The RARE rules used below cannot be matched against the components
+        // of constant sequences, hence we only handle strings.
+        if !stype.isString() {
+            return false;
+        }
+        let emp = Word::mkEmptyWord(&stype);
+        let mut hay: Vec<Node> = Vec::new();
+        utils::getConcat(&n[0], &mut hay);
+        // The constant stripped from the beginning, which is only retained in
+        // the result for str.replace.
+        let mut pre = emp;
+        // makes the current term, where h is the first argument of the
+        // str.contains, str.indexof or str.replace term (eikon: given the
+        // current pre, which cvc5's lambda captures by reference)
+        let mkTermFor = |h: &Node, pre: &Node| -> Node {
+            if k == Kind::STRING_REPLACE {
+                let mut cc: Vec<Node> = Vec::new();
+                if !Word::isEmpty(pre) {
+                    cc.push(pre.clone());
+                }
+                cc.push(nm.mkNode(k, (h, &n[1], &n[2])));
+                return utils::mkConcat(&cc, &stype);
+            }
+            let mut children: Vec<Node> = n.begin().map(Node::from).collect();
+            children[0] = h.clone();
+            nm.mkNode(k, &children)
+        };
+        // We use a separate proof, which we add to cdp only if we succeed.
+        let cdps = self.mkCDProof();
+        let mut curr = n.clone();
+        let mut transEq: Vec<Node> = Vec::new();
+        // adds a step from curr to the current term, which we prove by a RARE
+        // rule (eikon: given what cvc5's lambda captures by reference)
+        let addStripStep = |hay: &[Node], pre: &Node, curr: &mut Node, transEq: &mut Vec<Node>| {
+            let next = mkTermFor(&utils::mkConcat(hay, &stype), pre);
+            let eqs = curr.eqNode(&next);
+            cdps.addTrustedStep(
+                &eqs,
+                TrustId::MACRO_THEORY_REWRITE_RCONS,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            transEq.push(eqs);
+            *curr = next;
+        };
+        for i in 0..2 {
+            let isPre = i == 0;
+            for c in if isPre { nb } else { ne } {
+                if hay.is_empty() {
+                    return false;
+                }
+                let index = if isPre { 0 } else { hay.len() - 1 };
+                let mut h = hay[index].clone();
+                if c.isConst() {
+                    // c is a prefix (resp. suffix) of the first (resp. last)
+                    // component, which we strip one character at a time, each
+                    // justified by str-*-strip-char-pre (resp.
+                    // str-*-strip-char-post).
+                    let clen = Word::getLength(c);
+                    if !h.isConst()
+                        || clen > Word::getLength(&h)
+                        || (if isPre {
+                            !Word::hasPrefix(&h, c)
+                        } else {
+                            !Word::hasSuffix(&h, c)
+                        })
+                    {
+                        return false;
+                    }
+                    for _ in 0..clen {
+                        let hlen = Word::getLength(&h);
+                        if isPre {
+                            let firstChar = Word::prefix(&h, 1);
+                            h = Word::suffix(&h, hlen - 1);
+                            if Word::isEmpty(&h) {
+                                hay.remove(0);
+                            } else {
+                                hay[0] = h.clone();
+                            }
+                            if k == Kind::STRING_REPLACE && !Word::isEmpty(&pre) {
+                                self.addReplaceStripStepUnderPrefix(
+                                    &cdps,
+                                    &mut curr,
+                                    &pre,
+                                    &firstChar,
+                                    &hay,
+                                    &mut transEq,
+                                );
+                                pre = Node::from(&curr[0]);
+                                continue;
+                            }
+                            pre = Word::mkWordFlatten(&[pre.clone(), firstChar]);
+                            addStripStep(&hay, &pre, &mut curr, &mut transEq);
+                            continue;
+                        }
+                        // We only handle str.contains when stripping from the
+                        // end. Note that str-contains-strip-char-post applies
+                        // to a first argument (str.++ t c) where t is not
+                        // flattened, hence we do not prove it via a rewrite
+                        // (whose proof would flatten t), but instead group the
+                        // first argument and apply the rule directly.
+                        if k != Kind::STRING_CONTAINS || !stype.isString() {
+                            return false;
+                        }
+                        let lastChar = Word::suffix(&h, 1);
+                        h = Word::prefix(&h, hlen - 1);
+                        if Word::isEmpty(&h) {
+                            hay.pop();
+                        } else {
+                            let last = hay.len() - 1;
+                            hay[last] = h.clone();
+                        }
+                        if hay.is_empty() {
+                            return false;
+                        }
+                        let t = utils::mkConcat(&hay, &stype);
+                        let grouped =
+                            mkTermFor(&nm.mkNode(Kind::STRING_CONCAT, (&t, &lastChar)), &pre);
+                        let eqg = curr.eqNode(&grouped);
+                        cdps.addTrustedStep(
+                            &eqg,
+                            TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                            &[],
+                            &[],
+                            false,
+                            CDPOverwrite::ASSUME_ONLY,
+                        );
+                        transEq.push(eqg);
+                        let next = mkTermFor(&t, &pre);
+                        let eqs = grouped.eqNode(&next);
+                        if !self.addDslRewriteStep(
+                            &cdps,
+                            &eqs,
+                            ProofRewriteRule::STR_CONTAINS_STRIP_CHAR_POST,
+                            &[t, lastChar, Node::from(&n[1])],
+                        ) {
+                            return false;
+                        }
+                        transEq.push(eqs);
+                        curr = next;
+                    }
+                } else if *c == h && c.getKind() == Kind::STRING_ITOS && k == Kind::STRING_CONTAINS
+                {
+                    // justified by str-contains-strip-from-int-pre (resp. post
+                    // or post-char)
+                    hay.remove(index);
+                    addStripStep(&hay, &pre, &mut curr, &mut transEq);
+                } else {
+                    return false;
+                }
+            }
+        }
+        if curr != eq[1] {
+            let eqpost = curr.eqNode(&eq[1]);
+            cdps.addTrustedStep(
+                &eqpost,
+                TrustId::MACRO_THEORY_REWRITE_RCONS_SIMPLE,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            transEq.push(eqpost);
+        }
+        if transEq.is_empty() {
+            return false;
+        }
+        if transEq.len() > 1 {
+            cdps.addStep(
+                eq,
+                ProofRule::TRANS,
+                &transEq,
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+        }
+        cdp.addProof(&cdps.getProofFor(eq), CDPOverwrite::ASSUME_ONLY, false);
+        true
+    }
+
     /// Elaborate a rewrite eq that was proven by
     /// ProofRewriteRule::MACRO_STR_COMPONENT_CTN.
     ///
@@ -2135,6 +2605,57 @@ impl MacroRewriteElaborator {
             CDPOverwrite::ASSUME_ONLY,
         );
         true
+    }
+
+    /// Elaborate a rewrite eq that was proven by
+    /// ProofRewriteRule::MACRO_STR_COMPONENT_NCTN, i.e.
+    /// (str.contains t (str.++ s_1 ... s_n)) = false. We find a constant
+    /// component s_i of length greater than one such that
+    /// (str.contains t s_i) rewrites to false, and apply the RARE rule
+    /// str-contains-concat-find-contra with z := s_i. We do not rely on RARE
+    /// matching here, since it splits string constants into characters and
+    /// hence cannot match z to s_i.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param eq The rewrite proven by
+    /// ProofRewriteRule::MACRO_STR_COMPONENT_NCTN.
+    /// @return true if added a closed proof of eq to cdp.
+    fn ensureProofForStrComponentNctn(&self, cdp: &CDProof, eq: &Node) -> bool {
+        let ctn = Node::from(&eq[0]);
+        if ctn.getKind() != Kind::STRING_CONTAINS || !eq[1].isConst() || *eq[1].getConst::<bool>() {
+            return false;
+        }
+        let nm = self.base.nodeManager();
+        let mut nc2: Vec<Node> = Vec::new();
+        utils::getConcat(&ctn[1], &mut nc2);
+        for i in 0..nc2.len() {
+            if !nc2[i].isConst() || Word::getLength(&nc2[i]) <= 1 {
+                continue;
+            }
+            let ctnc = nm.mkNode(Kind::STRING_CONTAINS, (&ctn[0], &nc2[i]));
+            let r = self.base.env().getRewriter().rewrite(&ctnc);
+            if !r.isConst() || *r.getConst::<bool>() {
+                continue;
+            }
+            // str-contains-concat-find-contra has variables (xs z y zs)
+            let xs: Vec<Node> = nc2[..i].to_vec();
+            let zs: Vec<Node> = nc2[i + 1..].to_vec();
+            let subs = [
+                nm.mkNode(Kind::SEXPR, &xs),
+                nc2[i].clone(),
+                Node::from(&ctn[0]),
+                nm.mkNode(Kind::SEXPR, &zs),
+            ];
+            if self.addDslRewriteStep(
+                cdp,
+                eq,
+                ProofRewriteRule::STR_CONTAINS_CONCAT_FIND_CONTRA,
+                &subs,
+            ) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Elaborate a rewrite eq that was proven by

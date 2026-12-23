@@ -5,10 +5,7 @@
 //! eikon: cvc5's namespace `strings::utils` is the module `utils` here,
 //! which `crate::theory::strings` re-exports.
 //!
-//! Left out, as nothing in cvc5 calls them, or nothing in the safe
-//! build (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `mkPrefixExceptLen`, `mkSubstrChain`, `isSimpleRegExp`, the `SEQ_NTH` case
-//! of `eagerReduce`, and `printConcat` and `printConcatTrace`, which only trace.
+//! Left out: `printConcat` and `printConcatTrace`, which only trace.
 
 pub mod utils {
     use std::collections::BTreeSet;

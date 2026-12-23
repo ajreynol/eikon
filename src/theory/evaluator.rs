@@ -6,8 +6,6 @@
 //! eikon: EvalResult's tagged union is an enum with the same tags. Accessors
 //! named for its fields borrow the active payload, which safe Rust requires.
 //! Its copy constructor, assignment and destructor are Clone, moves and drop.
-//! Omitted: the SEQ_NTH arm, which only handles strings although SEQ_NTH
-//! rejects string operands (docs/cvc5-changes.md, "Code that nothing reaches").
 //! Trace output is omitted, as in the safe build.
 
 use std::rc::Weak;
@@ -472,9 +470,9 @@ impl Evaluator {
                     let s = results[&currNode[0]].d_str();
                     let x = results[&currNode[1]].d_str();
                     let i = results[&currNode[2]].d_rat().getNumerator();
-                    // cvc5 does not compare i with the length of s, and takes it
-                    // modulo 2^32. See "The evaluator takes the start of
-                    // str.indexof modulo 2^32" in docs/cvc5-changes.md.
+                    // We check the start against the length of s first, since
+                    // toUnsignedInt below takes it modulo 2^32. The empty string
+                    // occurs at the length of s, which String::find handles.
                     let r = if i.strictlyNegative() || i > s.size() as u64 {
                         usize::MAX
                     } else {

@@ -20,13 +20,7 @@
 //! `--strings-deq-ext`, are regular (the first is also set by
 //! `--strings-fmf`), so every value of theirs is kept.
 //!
-//! Also left out: checkRegisterTermsNormalForms, which only the strategy step
-//! `CHECK_REGISTER_TERMS_NF` runs, and the strategy never adds that step
-//! (docs/cvc5-changes.md, "Code that nothing reaches"); `d_zero`,
-//! `d_neg_one` and `d_emptyVec`, which nothing reads (the constants 0 and -1
-//! are made before this class, by the term registry, so leaving them out
-//! changes no node's id); and debugPrintFlatForms, which only tracing
-//! reaches. The block that cvc5 compiles only with CVC5_ASSERTIONS is kept
+//! Also left out: debugPrintFlatForms, which only tracing reaches. The block that cvc5 compiles only with CVC5_ASSERTIONS is kept
 //! under eikon's `assertions` feature.
 //!
 //! Where cvc5 iterates over a hash table: processNEqc looks for a conflict
@@ -603,6 +597,10 @@ impl CoreSolver {
     //--------------------------end for checkFlatForm
 
     //--------------------------for checkCycles
+    /// Search for a cycle starting at eqc. When returning a cycle
+    /// representative, exp contains pairs (= component next-representative),
+    /// (= current-representative concatenation) in reverse traversal order.
+    /// Reflexive equalities are retained to preserve the pairs for proofs.
     fn checkCycles_eqc(&self, eqc: &Node, curr: &mut Vec<Node>, exp: &mut Vec<Node>) -> Node {
         if curr.contains(eqc) {
             // a loop
@@ -666,8 +664,15 @@ impl CoreSolver {
                         // for non-empty eqc, recurse and see if we find a loop
                         let ncy = self.checkCycles_eqc(&nr, curr, exp);
                         if !ncy.isNull() {
-                            im.addToExplanation(&n, eqc, exp);
-                            im.addToExplanation(&nr, &nc, exp);
+                            // Record each edge of the cycle as a pair: its
+                            // component is equal to the next representative,
+                            // and the current representative is equal to its
+                            // concatenation. Keep reflexive equalities so proof
+                            // reconstruction can identify the pairs, with the
+                            // main equality last. The pairs are ordered from
+                            // the end of the cycle back to its start.
+                            exp.push(nc.eqNode(&nr));
+                            exp.push(eqc.eqNode(&n));
                             if ncy == *eqc {
                                 // can infer all other components must be empty
                                 for j in 0..nchild {

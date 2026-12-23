@@ -2,10 +2,7 @@
 //!
 //! Entailment tests involving regular expressions.
 //!
-//! The `REGEXP_LOOP` case of `testConstStringInRegExpInternal` is not ported:
-//! every caller checks `isConstRegExp` first, which rejects loops
-//! (docs/cvc5-changes.md, "Code that nothing reaches"). Tracing is omitted in
-//! the safe build.
+//! Tracing is omitted in the safe build.
 
 use std::collections::BTreeMap;
 
@@ -706,22 +703,19 @@ impl RegExpEntail {
         }
         if k1 == Kind::REGEXP_STAR {
             retSet = true;
-            // eikon: cvc5 does this also when a component of r2 has shown the
-            // inclusion, and loses it. See "Regular expression inclusion in a
-            // star forgets the intersection case" in docs/cvc5-changes.md.
-            if !ret {
-                // inclusion if r1 is (re.* re.allchar), or if the body of r1 includes r2
-                // (or the body of r2 if it is also a star).
-                if r1[0].getKind() == Kind::REGEXP_ALLCHAR {
-                    ret = true;
+            // inclusion if r1 is (re.* re.allchar), or if the body of r1 includes r2
+            // (or the body of r2 if it is also a star). We keep the inclusion if it
+            // was shown above, where r2 is an intersection with a component that r1
+            // includes.
+            if ret || r1[0].getKind() == Kind::REGEXP_ALLCHAR {
+                ret = true;
+            } else {
+                let body = if k2 == Kind::REGEXP_STAR {
+                    Node::from(&r2[0])
                 } else {
-                    let body = if k2 == Kind::REGEXP_STAR {
-                        Node::from(&r2[0])
-                    } else {
-                        r2.clone()
-                    };
-                    ret = Self::regExpIncludes_cache(&Node::from(&r1[0]), &body, cache);
-                }
+                    r2.clone()
+                };
+                ret = Self::regExpIncludes_cache(&Node::from(&r1[0]), &body, cache);
             }
         } else if k1 == Kind::STRING_TO_REGEXP {
             // only way to include is if equal, which was already checked

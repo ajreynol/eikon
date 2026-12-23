@@ -1,14 +1,6 @@
 //! Port of src/theory/strings/rewrites.{h,cpp}.
 //!
 //! Type for rewrites for strings.
-//!
-//! Left out, as nothing in cvc5 returns them: `CTN_SPLIT_ONES`,
-//! `IDOF_PULL_ENDPT`, `INDEXOF_RE_MAX_INDEX`,
-//! `RE_INTER_CONST_RE_CONFLICT`, `SS_GEQ_ZERO_START_ENTAILS_EMP_S`,
-//! `SS_NON_ZERO_LEN_ENTAILS_OOB`, `SS_START_ENTAILS_ZERO_LEN`,
-//! `STR_EMP_REPL_EMP_R`, `STR_EMP_SUBSTR_ELIM`, `STR_REV_CONST`,
-//! `SEQ_NTH_EVAL_OOB`, `UNKNOWN`; and `RE_EMPTY_IN_STR_STAR`, whose case an
-//! earlier one covers (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::fmt;
 
@@ -208,6 +200,9 @@ pub enum Rewrite {
     SEQ_UNIT_EVAL,
     SEQ_NTH_EVAL,
     SEQ_NTH_EVAL_SYM,
+
+    // the rewrite was unspecified
+    UNKNOWN,
 }
 
 impl Rewrite {
@@ -405,6 +400,7 @@ impl Rewrite {
             Self::SEQ_UNIT_EVAL => "SEQ_UNIT_EVAL",
             Self::SEQ_NTH_EVAL => "SEQ_NTH_EVAL",
             Self::SEQ_NTH_EVAL_SYM => "SEQ_NTH_EVAL_SYM",
+            Self::UNKNOWN => "?",
         }
     }
 }

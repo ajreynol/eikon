@@ -1007,7 +1007,31 @@ impl QuantifiersRewriter {
         self.mkForAll(&activeArgs, &body, qa)
     }
 
-    pub fn computeAggressiveMiniscoping(&self, args: &[Node], body: &Node) -> Node {
+    /// Computes one step of aggressive miniscoping of the quantified formula with
+    /// variables args and body, where body is a disjunction. If this returns
+    /// true, then args is partitioned into qvsh, qvl1 and qvl2, and the
+    /// disjuncts of body are partitioned into qlitsh, qlit1 and qlit2, where
+    /// qvl1 and qlit1 are non-empty, the disjuncts in qlit1 have no free
+    /// variable in qvl2, the disjuncts in qlit2 have no free variable in qvl1,
+    /// the disjuncts in qlitsh have no free variable in qvl1 or qvl2, and qlit2
+    /// is empty iff qvl2 is empty. Aggressive miniscoping then returns
+    ///   (forall qvsh (or qlitsh M1 M2))
+    /// where M1 (resp. M2) is the result of aggressive miniscoping on
+    /// (forall qvl1 (or qlit1)) (resp. (forall qvl2 (or qlit2))), and M2 is
+    /// omitted if qlit2 is empty, and the outer quantifier is omitted if qvsh
+    /// is empty. All output vectors should be empty when this method is called.
+    #[allow(clippy::too_many_arguments)]
+    pub fn getAggressiveMiniscopeSplit(
+        &self,
+        args: &[Node],
+        body: &Node,
+        qvsh: &mut Vec<Node>,
+        qlitsh: &mut Vec<Node>,
+        qvl1: &mut Vec<Node>,
+        qlit1: &mut Vec<Node>,
+        qvl2: &mut Vec<Node>,
+        qlit2: &mut Vec<Node>,
+    ) -> bool {
         let mut varLits: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
         let mut litVars: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
         if body.getKind() == Kind::OR {
@@ -1027,15 +1051,12 @@ impl QuantifiersRewriter {
                 }
             }
             if !bestVar.isNull() && varLits[&bestVar].len() < body.getNumChildren() {
-                let qlit1 = varLits[&bestVar].clone();
+                qlit1.splice(0..0, varLits[&bestVar].iter().cloned());
                 let qlitt: Vec<Node> = body
                     .begin()
                     .map(Node::from)
                     .filter(|l| !qlit1.contains(l))
                     .collect();
-                let mut qvl1 = Vec::new();
-                let mut qvl2 = Vec::new();
-                let mut qvsh = Vec::new();
                 for v in args {
                     let mut found1 = false;
                     let mut found2 = false;
@@ -1061,8 +1082,6 @@ impl QuantifiersRewriter {
                     }
                 }
                 Assert!(!qvl1.is_empty());
-                let mut qlitsh = Vec::new();
-                let mut qlit2 = Vec::new();
                 for l in qlitt {
                     if litVars[&l].iter().any(|v| qvl2.contains(v)) {
                         qlit2.push(l);
@@ -1070,30 +1089,56 @@ impl QuantifiersRewriter {
                         qlitsh.push(l);
                     }
                 }
-                varLits.clear();
-                litVars.clear();
-                let nm = self.nodeManager();
-                let n1 = if qlit1.len() == 1 {
-                    qlit1[0].clone()
-                } else {
-                    nm.mkNode(Kind::OR, qlit1)
-                };
-                qlitsh.push(self.computeAggressiveMiniscoping(&qvl1, &n1));
-                if !qlit2.is_empty() {
-                    let n2 = if qlit2.len() == 1 {
-                        qlit2[0].clone()
-                    } else {
-                        nm.mkNode(Kind::OR, qlit2)
-                    };
-                    qlitsh.push(self.computeAggressiveMiniscoping(&qvl2, &n2));
-                }
-                let mut n = nm.mkNode(Kind::OR, qlitsh);
-                if !qvsh.is_empty() {
-                    let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, qvsh);
-                    n = nm.mkNode(Kind::FORALL, (&bvl, &n));
-                }
-                return n;
+                return true;
             }
+        }
+        false
+    }
+
+    /// Compute aggressive miniscoping of the quantified formula with variables
+    /// args and body.
+    pub fn computeAggressiveMiniscoping(&self, args: &[Node], body: &Node) -> Node {
+        let (mut qvsh, mut qlitsh, mut qvl1, mut qlit1, mut qvl2, mut qlit2) = (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        if self.getAggressiveMiniscopeSplit(
+            args,
+            body,
+            &mut qvsh,
+            &mut qlitsh,
+            &mut qvl1,
+            &mut qlit1,
+            &mut qvl2,
+            &mut qlit2,
+        ) {
+            let nm = self.nodeManager();
+            let mut n1 = if qlit1.len() == 1 {
+                qlit1[0].clone()
+            } else {
+                nm.mkNode(Kind::OR, qlit1)
+            };
+            n1 = self.computeAggressiveMiniscoping(&qvl1, &n1);
+            qlitsh.push(n1);
+            if !qlit2.is_empty() {
+                let mut n2 = if qlit2.len() == 1 {
+                    qlit2[0].clone()
+                } else {
+                    nm.mkNode(Kind::OR, qlit2)
+                };
+                n2 = self.computeAggressiveMiniscoping(&qvl2, &n2);
+                qlitsh.push(n2);
+            }
+            let mut n = nm.mkNode(Kind::OR, qlitsh);
+            if !qvsh.is_empty() {
+                let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, qvsh);
+                n = nm.mkNode(Kind::FORALL, (&bvl, &n));
+            }
+            return n;
         }
         self.mkForAll(args, body, &QAttributes::new())
     }

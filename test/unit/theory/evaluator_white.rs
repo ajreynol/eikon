@@ -4,15 +4,18 @@
 //! expected constants directly. Variables are public bound variables, since
 //! mkVar is private; the evaluator treats both as variables. `loop` uses
 //! UF and BV rewriting and checks the upstream rewrite-after-substitution
-//! comparison directly.
+//! comparison directly. `strIdOfStartBounds` also compares with the rewriter of
+//! a `SolverEngine`, which the test makes itself (test/unit/test_smt.rs).
 //! Additional regressions exercise the
 //! no-rewriter contract and symbolic indexed applications.
 
 use std::rc::Rc;
 
+use eikon::smt::solver_engine::SolverEngine;
 use eikon::theory::builtin::generic_op::GenericOp;
 use eikon::theory::evaluator::Evaluator;
 use eikon::util::hash::HashMap;
+use eikon::util::integer::Integer;
 use eikon::{BitVector, Kind, Node, NodeManager, Rational, String};
 
 #[test]
@@ -107,6 +110,48 @@ fn strIdOf() {
 }
 
 #[test]
+fn strIdOfStartBounds() {
+    let nm = NodeManager::new();
+    let ab = nm.mkConst(&String::new_str("AB", None));
+    let b = nm.mkConst(&String::new_str("B", None));
+    let empty = nm.mkConst(&String::new_str("", None));
+    let two32 = Integer::from(2).pow(32);
+
+    // eikon: the fixture's SolverEngine, whose rewriter this compares with.
+    let slv = SolverEngine::new(&nm, None);
+    slv.finishInit();
+    let rr = slv.getEnv().getRewriter();
+    // the evaluator without a rewriter, as used for checking proofs
+    let eval = Evaluator::new(None, None);
+
+    // the start position at the length of the string, past it, and at 2^32
+    // plus 0, 1 and 2, where the start must not be taken modulo 2^32
+    let starts = [
+        Integer::from(2),
+        Integer::from(3),
+        two32.clone(),
+        &two32 + &Integer::from(1),
+        &two32 + &Integer::from(2),
+    ];
+    for t in [&empty, &b] {
+        for start in &starts {
+            let n = nm.mkNode(
+                Kind::STRING_INDEXOF,
+                (&ab, t, &nm.mkConstInt(&Rational::from(start))),
+            );
+            let r = eval.eval(&n, &[], &[], None);
+            let expected = nm.mkConstInt(&Rational::from(if *start == 2 && *t == empty {
+                2
+            } else {
+                -1
+            }));
+            assert_eq!(r, expected);
+            assert_eq!(r, rr.rewrite(&n));
+        }
+    }
+}
+
+#[test]
 fn code() {
     let nm = NodeManager::new();
     for (s, expected) in [("A", 65), ("", -1)] {
@@ -194,33 +239,4 @@ fn real_constants_keep_their_type() {
     let r: Node = Evaluator::new(None, None).eval(&sum, &[], &[], None);
     assert_eq!(r, nm.mkConstReal(&Rational::from(2)));
     assert_eq!(r.getKind(), Kind::CONST_RATIONAL);
-}
-
-/// See "The evaluator takes the start of str.indexof modulo 2^32" in
-/// docs/cvc5-changes.md.
-#[test]
-fn indexof_start_beyond_32_bits() {
-    let nm = NodeManager::new();
-    let ab = nm.mkConst(&String::new_str("AB", None));
-    let b = nm.mkConst(&String::new_str("B", None));
-    let empty = nm.mkConst(&String::new_str("", None));
-    let eval = Evaluator::new(None, None);
-    let indexof = |t: &Node, start: i64| {
-        let start = nm.mkConstInt(&Rational::from(start));
-        let n = nm.mkNode(Kind::STRING_INDEXOF, (&ab, t, &start));
-        eval.eval(&n, &[], &[], None)
-    };
-    let int = |i: i64| nm.mkConstInt(&Rational::from(i));
-    for (start, ofB, ofEmpty) in [
-        (-1, -1, -1),
-        (0, 1, 0),
-        (1, 1, 1),
-        (2, -1, 2),
-        (3, -1, -1),
-        (1 << 32, -1, -1),
-        ((1 << 32) + 1, -1, -1),
-    ] {
-        assert_eq!(indexof(&b, start), int(ofB), "{start}");
-        assert_eq!(indexof(&empty, start), int(ofEmpty), "{start}");
-    }
 }

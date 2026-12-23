@@ -1776,6 +1776,324 @@ fn strip_constant_endpoints() {
 }
 
 #[test]
+fn strip_constant_endpoints_empty() {
+    with_rewriter(|test, nm| {
+        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
+        let intType = nm.integerType();
+        let strType = nm.stringType();
+
+        let empty = str("");
+        let a = str("A");
+        let x = NodeManager::mkBoundVar("x", &strType);
+        let y = NodeManager::mkBoundVar("y", &strType);
+        let n = NodeManager::mkBoundVar("n", &intType);
+        let itos = n!(nm, STRING_ITOS, n);
+
+        // The empty string has no first or last character, hence we cannot strip
+        // (str.from_int n) when comparing it with the empty string.
+        {
+            // stripConstantEndpoints({ x, (str.from_int n) }, { "" }, {}, {}, -1)
+            // ---> false
+            let mut n1 = vec![x.clone(), itos.clone()];
+            let n1r = n1.clone();
+            let n2 = vec![empty.clone()];
+            let mut nb = Vec::new();
+            let mut ne = Vec::new();
+            let res =
+                StringsEntail::stripConstantEndpoints(&mut n1, &n2, &mut nb, &mut ne, Some(-1));
+            assert!(!res);
+            assert_eq!(n1, n1r);
+            assert!(nb.is_empty());
+            assert!(ne.is_empty());
+        }
+
+        {
+            // stripConstantEndpoints({ (str.from_int n), x }, { "" }, {}, {}, 1)
+            // ---> false
+            let mut n1 = vec![itos.clone(), x.clone()];
+            let n1r = n1.clone();
+            let n2 = vec![empty.clone()];
+            let mut nb = Vec::new();
+            let mut ne = Vec::new();
+            let res =
+                StringsEntail::stripConstantEndpoints(&mut n1, &n2, &mut nb, &mut ne, Some(1));
+            assert!(!res);
+            assert_eq!(n1, n1r);
+            assert!(nb.is_empty());
+            assert!(ne.is_empty());
+        }
+
+        {
+            // stripConstantEndpoints({ (str.from_int n) }, { "", y }, {}, {}, 0)
+            // ---> false
+            let mut n1 = vec![itos.clone()];
+            let n1r = n1.clone();
+            let n2 = vec![empty.clone(), y.clone()];
+            let mut nb = Vec::new();
+            let mut ne = Vec::new();
+            let res =
+                StringsEntail::stripConstantEndpoints(&mut n1, &n2, &mut nb, &mut ne, Some(0));
+            assert!(!res);
+            assert_eq!(n1, n1r);
+            assert!(nb.is_empty());
+            assert!(ne.is_empty());
+        }
+
+        {
+            // stripConstantEndpoints({ x, (str.from_int n) }, { "A" }, {}, {}, -1)
+            // ---> true
+            // n1 is updated to { x }
+            // ne is updated to { (str.from_int n) }
+            let mut n1 = vec![x.clone(), itos.clone()];
+            let n2 = vec![a.clone()];
+            let mut nb = Vec::new();
+            let mut ne = Vec::new();
+            let n1r = vec![x.clone()];
+            let ner = vec![itos.clone()];
+            let res =
+                StringsEntail::stripConstantEndpoints(&mut n1, &n2, &mut nb, &mut ne, Some(-1));
+            assert!(res);
+            assert_eq!(n1, n1r);
+            assert!(nb.is_empty());
+            assert_eq!(ne, ner);
+        }
+
+        let id = ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS;
+        {
+            // (str.contains (str.++ x (str.from_int n)) "A") --->
+            // (str.contains x "A")
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, itos), a);
+            let res = test.strRewriter.rewriteViaRule(id, &t);
+            assert_eq!(res, n!(nm, STRING_CONTAINS, x, a));
+        }
+
+        {
+            // (str.contains (str.++ x (str.from_int n)) "") is not rewritten
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, itos), empty);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.replace (str.from_int n) (str.++ "" y) "A") is not rewritten, in
+            // particular not to
+            //   (str.++ (str.from_int n) (str.replace "" (str.++ "" y) "A")),
+            // which is "1A" and not "A1" for n = 1 and y = "".
+            let t = n!(nm, STRING_REPLACE, itos, n!(nm, STRING_CONCAT, empty, y), a);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+    });
+}
+
+#[test]
+fn overlap_split_ctn() {
+    with_rewriter(|test, nm| {
+        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
+        let intType = nm.integerType();
+        let strType = nm.stringType();
+
+        let a = str("A");
+        let b = str("B");
+        let ab = str("AB");
+        let ba = str("BA");
+        let x = NodeManager::mkBoundVar("x", &strType);
+        let y = NodeManager::mkBoundVar("y", &strType);
+        let i = NodeManager::mkBoundVar("i", &intType);
+        let three = nm.mkConstInt(&Rational::from(3));
+        let id = ProofRewriteRule::STR_OVERLAP_SPLIT_CTN;
+
+        {
+            // (str.contains (str.++ x "B" y) "A") --->
+            // (or (str.contains x "A") (str.contains y "A"))
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, b, y), a);
+            let res = test.strRewriter.rewriteViaRule(id, &t);
+            let expected = n!(
+                nm,
+                OR,
+                n!(nm, STRING_CONTAINS, x, a),
+                n!(nm, STRING_CONTAINS, y, a)
+            );
+            assert_eq!(res, expected);
+        }
+
+        {
+            // (str.contains (str.++ x "AB" y) "BA") is not rewritten, since "AB" and
+            // "BA" overlap
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, ab, y), ba);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        // The rule does not apply if the first argument is not a concatenation.
+        {
+            // (str.contains (str.replace x "B" y) "A") is not rewritten, in
+            // particular not to (or (str.contains x "A") (str.contains y "A")), which
+            // differs from it for x = "" and y = "A".
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, x, b, y), a);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.contains (str.substr x 3 i) "A") is not rewritten
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_SUBSTR, x, three, i), a);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+    });
+}
+
+#[test]
+fn overlap_endpoints_ctn() {
+    with_rewriter(|test, nm| {
+        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
+        let intType = nm.integerType();
+        let strType = nm.stringType();
+
+        let a = str("A");
+        let b = str("B");
+        let c = str("C");
+        let d = str("D");
+        let x = NodeManager::mkBoundVar("x", &strType);
+        let y = NodeManager::mkBoundVar("y", &strType);
+        let i = NodeManager::mkBoundVar("i", &intType);
+        let three = nm.mkConstInt(&Rational::from(3));
+        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_CTN;
+        let axb = n!(nm, STRING_CONCAT, a, x, b);
+        let cyd = n!(nm, STRING_CONCAT, c, y, d);
+
+        {
+            // (str.contains (str.++ "A" x "B") (str.++ "C" y "D")) --->
+            // (str.contains x (str.++ "C" y "D"))
+            let t = n!(nm, STRING_CONTAINS, axb, cyd);
+            let res = test.strRewriter.rewriteViaRule(id, &t);
+            assert_eq!(res, n!(nm, STRING_CONTAINS, x, cyd));
+        }
+
+        // The rule does not apply if an argument is not a concatenation.
+        {
+            // (str.contains (str.replace "A" x "B") (str.++ "C" y "D")) is not
+            // rewritten, in particular not to (str.contains x (str.++ "C" y "D")),
+            // which differs from it for x = "CD" and y = "".
+            let t = n!(nm, STRING_CONTAINS, n!(nm, STRING_REPLACE, a, x, b), cyd);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.contains (str.++ "A" x "C") (str.replace "B" y "A")) is not
+            // rewritten, in particular not to
+            // (str.contains x (str.replace "B" y "A")), which differs from it for
+            // x = "B" and y = "".
+            let t = n!(
+                nm,
+                STRING_CONTAINS,
+                n!(nm, STRING_CONCAT, a, x, c),
+                n!(nm, STRING_REPLACE, b, y, a)
+            );
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.contains (str.++ "A" x "B") (str.substr "C" i 3)) is not rewritten
+            let t = n!(nm, STRING_CONTAINS, axb, n!(nm, STRING_SUBSTR, c, i, three));
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+    });
+}
+
+#[test]
+fn overlap_endpoints_indexof() {
+    with_rewriter(|test, nm| {
+        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
+        let strType = nm.stringType();
+
+        let b = str("B");
+        let d = str("D");
+        let x = NodeManager::mkBoundVar("x", &strType);
+        let y = NodeManager::mkBoundVar("y", &strType);
+        let zero = nm.mkConstInt(&Rational::from(0));
+        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_INDEXOF;
+        let xb = n!(nm, STRING_CONCAT, x, b);
+        let yd = n!(nm, STRING_CONCAT, y, d);
+
+        {
+            // (str.indexof (str.++ x "B") (str.++ y "D") 0) --->
+            // (str.indexof x (str.++ y "D") 0)
+            let t = n!(nm, STRING_INDEXOF, xb, yd, zero);
+            let res = test.strRewriter.rewriteViaRule(id, &t);
+            assert_eq!(res, n!(nm, STRING_INDEXOF, x, yd, zero));
+        }
+
+        // The rule does not apply if an argument is not a concatenation.
+        {
+            // (str.indexof (str.at x 0) (str.++ y "D") 0) is not rewritten
+            let t = n!(nm, STRING_INDEXOF, n!(nm, STRING_CHARAT, x, zero), yd, zero);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.indexof (str.++ x "B") (str.at y 0) 0) is not rewritten
+            let t = n!(nm, STRING_INDEXOF, xb, n!(nm, STRING_CHARAT, y, zero), zero);
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+    });
+}
+
+#[test]
+fn overlap_endpoints_replace() {
+    with_rewriter(|test, nm| {
+        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
+        let strType = nm.stringType();
+
+        let a = str("A");
+        let b = str("B");
+        let c = str("C");
+        let d = str("D");
+        let x = NodeManager::mkBoundVar("x", &strType);
+        let y = NodeManager::mkBoundVar("y", &strType);
+        let z = NodeManager::mkBoundVar("z", &strType);
+        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE;
+        let cyd = n!(nm, STRING_CONCAT, c, y, d);
+
+        {
+            // (str.replace (str.++ "A" x "B") (str.++ "C" y "D") z) --->
+            // (str.++ "A" (str.replace x (str.++ "C" y "D") z) "B")
+            let t = n!(nm, STRING_REPLACE, n!(nm, STRING_CONCAT, a, x, b), cyd, z);
+            let res = test.strRewriter.rewriteViaRule(id, &t);
+            let expected = n!(nm, STRING_CONCAT, a, n!(nm, STRING_REPLACE, x, cyd, z), b);
+            assert_eq!(res, expected);
+        }
+
+        // The rule does not apply if an argument is not a concatenation.
+        {
+            // (str.replace (str.replace_all "A" x "B") (str.++ "C" y "D") z) is not
+            // rewritten, in particular not to
+            // (str.++ "A" (str.replace x (str.++ "C" y "D") z) "B"), which differs
+            // from it for x = "".
+            let t = n!(
+                nm,
+                STRING_REPLACE,
+                n!(nm, STRING_REPLACE_ALL, a, x, b),
+                cyd,
+                z
+            );
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+
+        {
+            // (str.replace (str.++ "A" x "C") (str.replace "B" y "A") z) is not
+            // rewritten, in particular not to
+            // (str.++ "A" (str.replace x (str.replace "B" y "A") z) "C"), which
+            // differs from it for x = "B", y = "" and z = "".
+            let t = n!(
+                nm,
+                STRING_REPLACE,
+                n!(nm, STRING_CONCAT, a, x, c),
+                n!(nm, STRING_REPLACE, b, y, a),
+                z
+            );
+            assert!(test.strRewriter.rewriteViaRule(id, &t).isNull());
+        }
+    });
+}
+
+#[test]
 fn rewrite_membership() {
     with_rewriter(|test, nm| {
         let str = |s: &str| nm.mkConst(&String::new_str(s, None));
@@ -1850,103 +2168,5 @@ fn rewrite_regexp_concat() {
             let n = n!(nm, REGEXP_CONCAT, xReg, allStar);
             test.inNormalForm(&n);
         }
-    });
-}
-
-/// Not in cvc5's tests: the overlap rules apply to concatenations only. See "The
-/// overlap rules take any term for a concatenation" in docs/cvc5-changes.md.
-#[test]
-fn overlap_rules_need_concatenations() {
-    with_rewriter(|test, nm| {
-        let str = |s: &str| nm.mkConst(&String::new_str(s, None));
-        let (a, b, c, d) = (str("A"), str("B"), str("C"), str("D"));
-        let x = NodeManager::mkBoundVar("x", &nm.stringType());
-        let y = NodeManager::mkBoundVar("y", &nm.stringType());
-        let i = NodeManager::mkBoundVar("i", &nm.integerType());
-        let zero = nm.mkConstInt(&Rational::from(0));
-        let three = nm.mkConstInt(&Rational::from(3));
-        let rewrite = |id, n: &Node| test.strRewriter.rewriteViaRule(id, n);
-
-        // the two-sided rules
-        let axb = n!(nm, STRING_CONCAT, a, x, b);
-        let cyd = n!(nm, STRING_CONCAT, c, y, d);
-        let replace = n!(nm, STRING_REPLACE, a, x, b);
-        let substr = n!(nm, STRING_SUBSTR, c, i, three);
-        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_CTN;
-        assert_eq!(
-            rewrite(id, &n!(nm, STRING_CONTAINS, axb, cyd)),
-            n!(nm, STRING_CONTAINS, x, cyd)
-        );
-        assert!(rewrite(id, &n!(nm, STRING_CONTAINS, replace, cyd)).isNull());
-        assert!(rewrite(id, &n!(nm, STRING_CONTAINS, axb, substr)).isNull());
-        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_REPLACE;
-        assert_eq!(
-            rewrite(id, &n!(nm, STRING_REPLACE, axb, cyd, y)),
-            n!(nm, STRING_CONCAT, a, n!(nm, STRING_REPLACE, x, cyd, y), b)
-        );
-        assert!(rewrite(id, &n!(nm, STRING_REPLACE, replace, cyd, y)).isNull());
-
-        // the one-sided ones
-        let id = ProofRewriteRule::STR_OVERLAP_SPLIT_CTN;
-        assert_eq!(
-            rewrite(
-                id,
-                &n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, b, y), a)
-            ),
-            n!(
-                nm,
-                OR,
-                n!(nm, STRING_CONTAINS, x, a),
-                n!(nm, STRING_CONTAINS, y, a)
-            )
-        );
-        let substr = n!(nm, STRING_SUBSTR, x, three, i);
-        assert!(rewrite(id, &n!(nm, STRING_CONTAINS, substr, a)).isNull());
-        let id = ProofRewriteRule::STR_OVERLAP_ENDPOINTS_INDEXOF;
-        let xb = n!(nm, STRING_CONCAT, x, b);
-        let ya = n!(nm, STRING_CONCAT, y, a);
-        assert_eq!(
-            rewrite(id, &n!(nm, STRING_INDEXOF, xb, ya, zero)),
-            n!(nm, STRING_INDEXOF, x, ya, zero)
-        );
-        let at = n!(nm, STRING_CHARAT, x, zero);
-        assert!(rewrite(id, &n!(nm, STRING_INDEXOF, at, ya, zero)).isNull());
-    });
-}
-
-/// Not in cvc5's tests: the empty string says nothing about whether
-/// (str.from_int n) can be dropped. See "Stripping endpoints reads a
-/// character of the empty string" in docs/cvc5-changes.md.
-#[test]
-fn strip_constant_endpoints_empty_string() {
-    with_rewriter(|test, nm| {
-        let empty = nm.mkConst(&String::new_str("", None));
-        let x = NodeManager::mkBoundVar("x", &nm.stringType());
-        let n = NodeManager::mkBoundVar("n", &nm.integerType());
-        let itos = n!(nm, STRING_ITOS, n);
-
-        // in either direction, with (str.from_int n) at that end
-        for (dir, n1) in [
-            (1, vec![itos.clone(), x.clone()]),
-            (-1, vec![x.clone(), itos.clone()]),
-        ] {
-            let mut n1r = n1.clone();
-            let n2 = vec![empty.clone()];
-            let mut nb = Vec::new();
-            let mut ne = Vec::new();
-            let res =
-                StringsEntail::stripConstantEndpoints(&mut n1r, &n2, &mut nb, &mut ne, Some(dir));
-            assert!(!res);
-            assert_eq!(n1r, n1);
-            assert!(nb.is_empty() && ne.is_empty());
-        }
-
-        // and through the rule, which strips from the end first
-        let ctn = n!(nm, STRING_CONTAINS, n!(nm, STRING_CONCAT, x, itos), empty);
-        assert!(
-            test.strRewriter
-                .rewriteViaRule(ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS, &ctn)
-                .isNull()
-        );
     });
 }

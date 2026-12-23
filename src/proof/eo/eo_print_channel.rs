@@ -6,10 +6,7 @@
 //! the expert option --proof-dag-global, which is true by default, and with
 //! it the printer always uses one (docs/porting.md, "Safe mode decides the
 //! scope"); the printing without it is left out. The channels share the printer's let binding
-//! (`Rc<RefCell<LetBinding>>`), which cvc5's point at. cvc5's
-//! `EoPrintChannelOut::d_termLetPrefix` and `EoPrintChannelPre::d_keep`,
-//! which nothing reads, are left out (docs/cvc5-changes.md, "Code that
-//! nothing reaches"); the constructor still takes the prefix.
+//! (`Rc<RefCell<LetBinding>>`), which cvc5's point at.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -85,12 +82,7 @@ pub struct EoPrintChannelOut<'a> {
 }
 
 impl<'a> EoPrintChannelOut<'a> {
-    pub fn new(
-        out: &'a mut dyn ostream,
-        lbind: &Rc<RefCell<LetBinding>>,
-        _tprefix: &str,
-        trackWarn: bool,
-    ) -> Self {
+    pub fn new(out: &'a mut dyn ostream, lbind: &Rc<RefCell<LetBinding>>, trackWarn: bool) -> Self {
         Self {
             d_out: out,
             d_lbind: Rc::clone(lbind),

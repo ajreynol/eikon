@@ -3,9 +3,7 @@
 //! A cache of skolems for theory of strings.
 //!
 //! Left out, as nothing in cvc5 reaches them (docs/cvc5-changes.md, "Code that
-//! nothing reaches"): the identifiers `SK_ID_V_SPT`, `SK_ID_V_SPT_REV`,
-//! `SK_ID_DC_SPT`, `SK_ID_DC_SPT_REM`, `SK_ID_DEQ_X` and `SK_ID_DEQ_Y`, which no
-//! inference asks for, and the dummy skolems of `mkTypedSkolemCached`.
+//! nothing reaches"): the dummy skolems of `mkTypedSkolemCached`.
 //! Tracing is omitted in the safe build.
 
 use std::cell::RefCell;
@@ -325,10 +323,8 @@ impl SkolemCache {
                 utils::mkSuffix(&b, &la)
             };
             id = SK_PURIFY;
-            // SK_ID_V_UNIFIED_SPT(x,y) --->
-            //   ite(len(x) >= len(y),
-            //       substr(x,str.len(y),str.len(x)-str.len(y)),
-            //       substr(y,str.len(x),str.len(y)-str.len(x)))
+            // Take the unmatched suffix of the longer string, or its prefix
+            // when splitting from the right.
             a = nm.mkNode(Kind::ITE, (nm.mkNode(Kind::GEQ, (&la, &lb)), &ta, &tb));
             b = Node::null();
         }

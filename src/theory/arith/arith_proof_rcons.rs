@@ -17,6 +17,7 @@ use crate::theory::arith::arith_msum::ArithMSum;
 use crate::theory::arith::arith_proof_utilities::{addArithPolyNormRel, mkArithPolyNormRel};
 use crate::theory::arith::arith_subs::{ArithSubs, ArithSubsTermContext};
 use crate::theory::arith::rewriter::rewrite_atom;
+use crate::util::integer::Integer;
 use crate::util::rational::Rational;
 use crate::{Assert, Kind, Node, ProofRule, TNode};
 
@@ -28,6 +29,116 @@ fn getGeqBound(lit: &Node, lhs: &mut Node, rhs: &mut Rational) -> bool {
     *lhs = Node::from(&lit[0]);
     *rhs = lit[1].getConst::<Rational>().clone();
     true
+}
+
+/// The equality sum_v first[v]*v = 0, where the null node stands for the
+/// constant one, together with the multipliers of the input equalities whose
+/// sum it is.
+type DioRow = (BTreeMap<Node, Integer>, Vec<Rational>);
+
+/// Adds c times the row r to the row s.
+fn addRow(s: &mut DioRow, c: &Integer, r: &DioRow) {
+    for (k, v) in &r.0 {
+        let b = s.0.get(k).cloned().unwrap_or_default() + c * v;
+        if b.isZero() {
+            s.0.remove(k);
+        } else {
+            s.0.insert(k.clone(), b);
+        }
+    }
+    for (m, rm) in s.1.iter_mut().zip(&r.1) {
+        *m = &*m + &(Rational::from(c) * rm);
+    }
+}
+
+/// Returns true if the equalities of rows have no integer solution. If so, sets
+/// mult to integer multipliers of the input equalities such that the gcd of the
+/// coefficients of the variables of their sum does not divide its constant.
+///
+/// This is the procedure of linear/dio_solver.h, keeping track of the
+/// multipliers only: we eliminate a variable with a unit coefficient, and
+/// otherwise reduce the other coefficients of an equality modulo its smallest
+/// coefficient by a change of variables, which does not change the multipliers.
+fn findGcdConflict(rows: &mut Vec<DioRow>, mult: &mut Vec<Integer>) -> bool {
+    while !rows.is_empty() {
+        // divide each row by the gcd of its coefficients, or find a conflict
+        let mut i = 0;
+        while i < rows.len() {
+            let mut g = Integer::default();
+            let mut c = Integer::default();
+            for (k, v) in &rows[i].0 {
+                if k.isNull() {
+                    c = v.clone();
+                } else {
+                    g = g.gcd(v);
+                }
+            }
+            if g.isZero() && c.isZero() {
+                rows.remove(i);
+                continue;
+            }
+            if g.isZero() || !g.divides(&c) {
+                let mut den = Integer::from(1);
+                for m in &rows[i].1 {
+                    den = den.lcm(&m.getDenominator());
+                }
+                for m in &rows[i].1 {
+                    mult.push((m * &Rational::from(&den)).getNumerator());
+                }
+                return true;
+            }
+            for v in rows[i].0.values_mut() {
+                *v = v.exactQuotient(&g);
+            }
+            for m in rows[i].1.iter_mut() {
+                *m = &*m / &Rational::from(&g);
+            }
+            i += 1;
+        }
+        // find the variable x of row ri with the smallest coefficient a
+        let mut ri = 0;
+        let mut x = Node::null();
+        let mut a = Integer::default();
+        for (i, row) in rows.iter().enumerate() {
+            for (k, v) in &row.0 {
+                if !k.isNull() && (x.isNull() || v.abs() < a.abs()) {
+                    ri = i;
+                    x = k.clone();
+                    a = v.clone();
+                }
+            }
+        }
+        if x.isNull() {
+            break;
+        }
+        if a.abs().isOne() {
+            // eliminate x from the other rows
+            let r = rows.remove(ri);
+            for s in rows.iter_mut() {
+                if let Some(v) = s.0.get(&x) {
+                    let c = -(v * &a);
+                    addRow(s, &c, &r);
+                }
+            }
+            continue;
+        }
+        // Replace x by x - sum_v q_v*v in all rows, where q_v is the floor of
+        // the coefficient of v in row ri divided by a. This reduces the
+        // coefficients of row ri other than a modulo a.
+        let mut sub: DioRow = (BTreeMap::new(), vec![Rational::default(); rows[ri].1.len()]);
+        for (k, v) in &rows[ri].0 {
+            if *k != x {
+                sub.0.insert(k.clone(), -v.floorDivideQuotient(&a));
+            }
+        }
+        for s in rows.iter_mut() {
+            if let Some(v) = s.0.get(&x) {
+                let b = v.clone();
+                addRow(s, &b, &sub);
+            }
+        }
+    }
+    false
 }
 
 /// Proof generator that is used for reconstructing lemmas coming from
@@ -271,6 +382,117 @@ impl ArithProofRCons {
         }
         false
     }
+
+    /// If the literals of lits that are equalities after applying asubs have no
+    /// integer solution, adds a proof of false to cdp and returns true. The proof
+    /// sums them with multipliers such that the gcd of the coefficients of the
+    /// sum does not divide its constant. Each literal of lits is an assumption
+    /// or has a proof in cdp.
+    fn proveGcdConflict(
+        &self,
+        cdp: &CDProof,
+        tcnv: &TConvProofGenerator,
+        asubs: &ArithSubs,
+        lits: &[Node],
+    ) -> bool {
+        // the literals that are integer equalities after substitution+rewriting
+        let mut eqs: Vec<Node> = Vec::new();
+        let mut rows: Vec<DioRow> = Vec::new();
+        for a in lits {
+            let ar = self.applySR(asubs, a);
+            let mut msum: BTreeMap<Node, Node> = BTreeMap::new();
+            if ar.getKind() != Kind::EQUAL
+                || !ar[0].getType(None).isInteger()
+                || !ar[1].getType(None).isInteger()
+                || !ArithMSum::getMonomialSumLit(&ar, &mut msum)
+            {
+                continue;
+            }
+            let mut r: DioRow = (BTreeMap::new(), Vec::new());
+            for (k, v) in &msum {
+                let c = if v.isNull() {
+                    Integer::from(1)
+                } else {
+                    v.getConst::<Rational>().getNumerator()
+                };
+                if !c.isZero() {
+                    r.0.insert(k.clone(), c);
+                }
+            }
+            rows.push(r);
+            eqs.push(a.clone());
+        }
+        let neqs = eqs.len();
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.1.resize(neqs, Rational::default());
+            row.1[i] = Rational::from(1);
+        }
+        let mut mult: Vec<Integer> = Vec::new();
+        if !findGcdConflict(&mut rows, &mut mult) {
+            return false;
+        }
+        // Summing the equalities scaled by mult and by its negation gives (<= L C)
+        // and (<= (- L) (- C)), where the gcd of the coefficients of L does not
+        // divide C. Since the rewriter tightens integer inequalities, they rewrite
+        // to an atom and its negation, or one of them rewrites to false.
+        let nm = self.base.nodeManager();
+        let mut children: Vec<Node> = Vec::new();
+        let mut args: [Vec<Node>; 2] = [Vec::new(), Vec::new()];
+        for (eq, m) in eqs.iter().zip(&mult) {
+            if !m.isZero() {
+                children.push(self.applySR_proof(cdp, tcnv, asubs, eq));
+                args[0].push(nm.mkConstInt(&Rational::from(m)));
+                args[1].push(nm.mkConstInt(&Rational::from(-m)));
+            }
+        }
+        if children.len() < 2 {
+            return false;
+        }
+        let pc = cdp.getManager().getChecker();
+        let mut bounds: [Node; 2] = [Node::null(), Node::null()];
+        for (argsj, boundj) in args.iter().zip(bounds.iter_mut()) {
+            let sum = pc.checkDebug(
+                ProofRule::MACRO_ARITH_SCALE_SUM_UB,
+                &children,
+                argsj,
+                &Node::null(),
+            );
+            *boundj = self.base.rewrite(&sum);
+            addStep(
+                cdp,
+                &sum,
+                ProofRule::MACRO_ARITH_SCALE_SUM_UB,
+                &children,
+                argsj,
+            );
+            addStep(
+                cdp,
+                boundj,
+                ProofRule::MACRO_SR_PRED_TRANSFORM,
+                std::slice::from_ref(&sum),
+                std::slice::from_ref(boundj),
+            );
+            if *boundj == self.d_false {
+                return true;
+            }
+        }
+        if bounds[0] != bounds[1].negate() {
+            return false;
+        }
+        let ipos = if bounds[0].getKind() == Kind::NOT {
+            1
+        } else {
+            0
+        };
+        addStep(
+            cdp,
+            &self.d_false,
+            ProofRule::CONTRA,
+            &[bounds[ipos].clone(), bounds[1 - ipos].clone()],
+            &[],
+        );
+        true
+    }
 }
 
 impl ProofGenerator for ArithProofRCons {
@@ -329,6 +551,8 @@ impl ProofGenerator for ArithProofRCons {
             // contradictions, or further entailed equalities.
             let mut addedSubs = true;
             let mut solved: HashSet<Node> = HashSet::new();
+            // the assumptions and the equalities inferred by trichotomy
+            let mut eqs: Vec<Node> = assumps.clone();
             while !success && addedSubs {
                 addedSubs = false;
                 // check if two unsolved literals rewrite to the negation of
@@ -499,12 +723,18 @@ impl ProofGenerator for ArithProofRCons {
                             solved.insert(itb.clone());
                             break;
                         }
+                        eqs.push(eq);
                         // NOTE: otherwise if c1 > c2-1, this implies a
                         // contradiction, although it appears that this case
                         // does not happen in DIO lemmas. If it did, we would
                         // fail with a proof hole here.
                     }
                 }
+            }
+            // The remaining equalities may have no integer solution although none of
+            // their variables has a unit coefficient.
+            if !success {
+                success = self.proveGcdConflict(&cdp, &tcnv, &asubs, &eqs);
             }
             if success {
                 addStep(

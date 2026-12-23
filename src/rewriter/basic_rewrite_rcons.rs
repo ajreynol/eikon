@@ -11,15 +11,14 @@
 //! integer relation macros
 //! (MACRO_ARITH_INT_EQ_CONFLICT, MACRO_ARITH_INT_GEQ_TIGHTEN) and the
 //! quantifier macros (MACRO_QUANT_MERGE_PRENEX, MACRO_QUANT_PRENEX,
-//! MACRO_QUANT_PARTITION_CONNECTED_FV, MACRO_QUANT_VAR_ELIM_EQ,
-//! MACRO_QUANT_VAR_ELIM_INEQ, MACRO_QUANT_DT_VAR_EXPAND,
-//! MACRO_QUANT_MINISCOPE, MACRO_QUANT_REWRITE_BODY), with the helpers they
-//! use (ensureProofArithPolyNormRel, proveTransIneq, proveIneqWeaken,
-//! proveCong, doTheoryRewrite).
+//! MACRO_QUANT_PARTITION_CONNECTED_FV, MACRO_QUANT_AGG_MINISCOPE,
+//! MACRO_QUANT_VAR_ELIM_EQ, MACRO_QUANT_VAR_ELIM_INEQ,
+//! MACRO_QUANT_DT_VAR_EXPAND, MACRO_QUANT_MINISCOPE,
+//! MACRO_QUANT_REWRITE_BODY), with the helpers they use
+//! (ensureProofArithPolyNormRel, proveTransIneq, proveIneqWeaken, proveCong,
+//! doTheoryRewrite).
 //!
-//! Left out: proveSymm and proveDualImplication, which nothing calls (see
-//! "Code that nothing reaches" in docs/cvc5-changes.md). Trace output is
-//! omitted, as in the safe build.
+//! Trace output is omitted, as in the safe build.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -34,7 +33,7 @@ use crate::proof::conv_proof_generator::{TConvCachePolicy, TConvPolicy, TConvPro
 use crate::proof::proof::CDProof;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use crate::proof::proof_node::Pf;
-use crate::proof::proof_node_algorithm::getCongRule;
+use crate::proof::proof_node_algorithm::{self, getCongRule};
 use crate::proof::trust_id::TrustId;
 use crate::rewriter::rewrite_db_term_process::ProofRewriteDbNodeConverter;
 use crate::rewriter::rewrites::mkRewriteRuleNode;
@@ -311,6 +310,7 @@ impl BasicRewriteRCons {
             | P::MACRO_STR_STRIP_ENDPOINTS
             | P::MACRO_STR_SPLIT_CTN
             | P::MACRO_STR_COMPONENT_CTN
+            | P::MACRO_STR_COMPONENT_NCTN
             | P::MACRO_STR_CONST_NCTN_CONCAT
             | P::MACRO_STR_IN_RE_INCLUSION => {
                 handledMacro = self.d_strRewElab.ensureProofFor(cdp, id, eq);
@@ -327,6 +327,11 @@ impl BasicRewriteRCons {
             }
             P::MACRO_QUANT_PARTITION_CONNECTED_FV => {
                 if self.ensureProofMacroQuantPartitionConnectedFv(cdp, eq) {
+                    handledMacro = true;
+                }
+            }
+            P::MACRO_QUANT_AGG_MINISCOPE => {
+                if self.ensureProofMacroQuantAggMiniscope(cdp, eq) {
                     handledMacro = true;
                 }
             }
@@ -923,7 +928,6 @@ impl BasicRewriteRCons {
         Assert!(!newVars.is_empty());
         let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, &newVars);
         body2 = nm.mkNode(Kind::FORALL, (bvl, body2));
-        let umergeq = nm.mkNode(Kind::FORALL, (eq[0][0].clone(), body2.clone()));
         let beq = body1.eqNode(&body2);
         // We set up the elaboration as follows:
         //
@@ -933,18 +937,19 @@ impl BasicRewriteRCons {
         // --------------------------------------------------------------- TRANS
         // forall X. F = forall XY. G
         //
-        // where the free assumption can be proven by miniscoping.
-        let mut cargs = Vec::new();
-        let mut cr = getCongRule(&Node::from(&eq[0]), &mut cargs);
-        let eqq = eq[0].eqNode(&umergeq);
-        cdp.addStep(
-            &eqq,
-            cr,
-            std::slice::from_ref(&beq),
-            &cargs,
-            false,
-            CDPOverwrite::ASSUME_ONLY,
+        // where the free assumption can be proven by miniscoping. Note that the
+        // instantiation attributes of forall X. F, if any, are carried by the
+        // CONG step and dropped by the MERGE_PRENEX step.
+        let eqq = proof_node_algorithm::proveCong(
+            &self.env(),
+            cdp,
+            &Node::from(&eq[0]),
+            &[Node::null(), beq.clone()],
         );
+        if eqq.isNull() {
+            return false;
+        }
+        let umergeq = Node::from(&eqq[1]);
         let rr = self.env().getRewriter();
         let mergeq = rr.rewriteViaRule(ProofRewriteRule::QUANT_MERGE_PRENEX, &umergeq);
         if mergeq != eq[1] {
@@ -970,8 +975,66 @@ impl BasicRewriteRCons {
         let eqqrs = body2.eqNode(&body1);
         let mut toProcess: Vec<Node> = vec![eqqrs.clone()];
         let mut processed: HashSet<Node> = HashSet::default();
+        // Adds a proof of eqc, an equality between quantified formulas that are
+        // equivalent up to renaming variables. The right hand side may additionally
+        // have unused variables and instantiation attributes, which were dropped when
+        // prenexing.
+        let addAlphaEquivSubgoal = |eqc: &Node| {
+            let buv = rr.rewriteViaRule(ProofRewriteRule::QUANT_UNUSED_VARS, &Node::from(&eqc[1]));
+            if buv.isNull() || buv.getKind() != Kind::FORALL {
+                // just add subgoal, likely alpha equivalence
+                cdp.addTrustedStep(
+                    eqc,
+                    TrustId::MACRO_THEORY_REWRITE_RCONS,
+                    &[],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                return;
+            }
+            let eqa = eqc[0].eqNode(&buv);
+            cdp.addTrustedStep(
+                &eqa,
+                TrustId::MACRO_THEORY_REWRITE_RCONS,
+                &[],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            let equv = eqc[1].eqNode(&buv);
+            cdp.addTheoryRewriteStep(
+                &equv,
+                ProofRewriteRule::QUANT_UNUSED_VARS,
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            let equvs = buv.eqNode(&eqc[1]);
+            cdp.addStep(
+                &equvs,
+                ProofRule::SYMM,
+                &[equv],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            cdp.addStep(
+                eqc,
+                ProofRule::TRANS,
+                &[eqa, equvs],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+        };
         while let Some(currEq) = toProcess.pop() {
             if !processed.insert(currEq.clone()) {
+                continue;
+            }
+            if currEq[0].getKind() == Kind::FORALL && currEq[1].getKind() == Kind::FORALL {
+                // This is the case when we prenexed a quantified formula directly,
+                // e.g. forall X. forall Y. G, where the outer one has attributes.
+                addAlphaEquivSubgoal(&currEq);
                 continue;
             }
             if currEq[0].getKind() != Kind::FORALL {
@@ -1045,15 +1108,7 @@ impl BasicRewriteRCons {
                         continue;
                     }
                     if eqc[1].getKind() == Kind::FORALL {
-                        // just add subgoal, likely alpha equivalence
-                        cdp.addTrustedStep(
-                            &eqc,
-                            TrustId::MACRO_THEORY_REWRITE_RCONS,
-                            &[],
-                            &[],
-                            false,
-                            CDPOverwrite::ASSUME_ONLY,
-                        );
+                        addAlphaEquivSubgoal(&eqc);
                         continue;
                     }
                     // maybe the result of QUANT_UNUSED_VARS?
@@ -1071,8 +1126,8 @@ impl BasicRewriteRCons {
                     // otherwise recursely prove
                     toProcess.push(eqc);
                 }
-                cargs.clear();
-                cr = getCongRule(&body2ms, &mut cargs);
+                let mut cargs = Vec::new();
+                let cr = getCongRule(&body2ms, &mut cargs);
                 let eqqb = body2ms.eqNode(&currEq[1]);
                 cdp.addStep(
                     &eqqb,
@@ -1115,8 +1170,6 @@ impl BasicRewriteRCons {
         let mut q = Node::from(&eq[0]);
         Assert!(q.getKind() == Kind::FORALL);
         let origBody = Node::from(&q[1]);
-        // eikon: cvc5 also collects the variables of q in a set (obvs) that it
-        // never reads.
         let mut newBodyDisj: Vec<Node> = Vec::new();
         Assert!(eq[1].getKind() == Kind::OR);
         let mut newVars: Vec<Node> = Vec::new();
@@ -1226,6 +1279,274 @@ impl BasicRewriteRCons {
             CDPOverwrite::ASSUME_ONLY,
         );
         true
+    }
+
+    /// Elaborate a rewrite eq that was proven by
+    /// ProofRewriteRule::MACRO_QUANT_AGG_MINISCOPE.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param eq The rewrite proven by
+    /// ProofRewriteRule::MACRO_QUANT_AGG_MINISCOPE.
+    /// @return true if added a closed proof of eq to cdp.
+    fn ensureProofMacroQuantAggMiniscope(&self, cdp: &CDProof, eq: &Node) -> bool {
+        Assert!(eq[0].getKind() == Kind::FORALL);
+        let res = self.proveQuantAggMiniscope(cdp, &Node::from(&eq[0]));
+        if res != eq[1] {
+            DebugUnhandled!(
+                "Failed ensureProofMacroQuantAggMiniscope {}, got {}",
+                eq.toString(),
+                res.toString()
+            );
+            return false;
+        }
+        true
+    }
+
+    /// Helper for ensureProofMacroQuantAggMiniscope. Let q be a quantified
+    /// formula (forall X F), possibly with an annotation, and let R be the result
+    /// of aggressive miniscoping on it. If a split is computed for q by
+    /// QuantifiersRewriter::getAggressiveMiniscopeSplit, with variables
+    /// Y, X1, X2 and disjuncts L, F1, F2 of F, this adds to cdp the proof:
+    ///
+    ///  ------------ QUANT_VAR_REORDERING
+    ///  (= q Q1)         (= Q1 Q2)          (= Q2 R)
+    ///  -------------------------------------------- TRANS
+    ///                    (= q R)
+    ///
+    /// where Q1 is (forall (Y X1 X2) F), Q2 is (forall Y (forall (X1 X2) F)),
+    /// (= Q1 Q2) is proven by QUANT_MERGE_PRENEX and SYMM, and (= Q2 R) is
+    /// proven by CONG from (= B K'), which is proven by:
+    ///
+    ///  -------- ACI_NORM
+    ///  (= F F')                                     P1         P2
+    ///  -------- CONG  -------- QUANT_MINISCOPE_OR  ---------  ---------
+    ///  (= B B')       (= B' K)                     (= M1 R1)  (= M2 R2)
+    ///                                              -------------------- CONG
+    ///                                                    (= K K')
+    ///  ---------------------------------------------------------------- TRANS
+    ///                             (= B K')
+    ///
+    /// where B is (forall (X1 X2) F), B' is (forall (X1 X2) F'), F' is
+    /// (or L (or F1) (or F2)), Mi is (forall Xi (or Fi)), K is (or L M1 M2),
+    /// K' is (or L R1 R2), and Pi is the proof of (= Mi Ri) added by a recursive
+    /// call to this method. Steps that are reflexive are omitted, the
+    /// quantification on Y is omitted if Y is empty, and M2, R2 are omitted if
+    /// X2 is empty. If no split is computed, q is returned and no proof is
+    /// added.
+    ///
+    /// @param cdp The proof to add to.
+    /// @param q The quantified formula.
+    /// @return The result R of aggressive miniscoping on q, or null if we failed
+    /// to add a proof of (= q R).
+    fn proveQuantAggMiniscope(&self, cdp: &CDProof, q: &Node) -> Node {
+        let nm = self.base.nodeManager();
+        let rr = self.env().getRewriter();
+        let qrew = QuantifiersRewriter::new(&nm, &self.env().getOptions());
+        let args: Vec<Node> = q[0].begin().map(Node::from).collect();
+        let body = Node::from(&q[1]);
+        let (mut qvsh, mut qlitsh, mut qvl1, mut qlit1, mut qvl2, mut qlit2) = (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        if !qrew.getAggressiveMiniscopeSplit(
+            &args,
+            &body,
+            &mut qvsh,
+            &mut qlitsh,
+            &mut qvl1,
+            &mut qlit1,
+            &mut qvl2,
+            &mut qlit2,
+        ) {
+            return q.clone();
+        }
+        let mut transEq: Vec<Node> = Vec::new();
+        // reorder the variables to Y X1 X2, which also drops the annotation of q
+        let mut rvars: Vec<Node> = qvsh.clone();
+        rvars.extend(qvl1.iter().cloned());
+        rvars.extend(qvl2.iter().cloned());
+        let rq = nm.mkNode(
+            Kind::FORALL,
+            (nm.mkNode(Kind::BOUND_VAR_LIST, &rvars), body.clone()),
+        );
+        if rq != *q {
+            let eqr = q.eqNode(&rq);
+            if !cdp.addStep(
+                &eqr,
+                ProofRule::QUANT_VAR_REORDERING,
+                &[],
+                std::slice::from_ref(&eqr),
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            ) {
+                DebugUnhandled!();
+                return Node::null();
+            }
+            transEq.push(eqr);
+        }
+        let mut ivars: Vec<Node> = qvl1.clone();
+        ivars.extend(qvl2.iter().cloned());
+        let ibvl = nm.mkNode(Kind::BOUND_VAR_LIST, &ivars);
+        let iq = nm.mkNode(Kind::FORALL, (&ibvl, &body));
+        let mut sbvl = Node::null();
+        if !qvsh.is_empty() {
+            // (forall Y (forall X1X2 F)) = (forall (Y X1 X2) F) by QUANT_MERGE_PRENEX
+            sbvl = nm.mkNode(Kind::BOUND_VAR_LIST, &qvsh);
+            let nq = nm.mkNode(Kind::FORALL, (&sbvl, &iq));
+            let eqm = nq.eqNode(&rq);
+            if rr.rewriteViaRule(ProofRewriteRule::QUANT_MERGE_PRENEX, &nq) != rq {
+                DebugUnhandled!();
+                return Node::null();
+            }
+            cdp.addTheoryRewriteStep(
+                &eqm,
+                ProofRewriteRule::QUANT_MERGE_PRENEX,
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            let eqms = rq.eqNode(&nq);
+            cdp.addStep(
+                &eqms,
+                ProofRule::SYMM,
+                &[eqm],
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            transEq.push(eqms);
+        }
+        // prove (forall X1X2 F) = (or L R1 R2)
+        let mut itransEq: Vec<Node> = Vec::new();
+        let mut ndisj: Vec<Node> = qlitsh.clone();
+        let mut mdisj: Vec<Node> = qlitsh.clone();
+        let pvars: [&Vec<Node>; 2] = [&qvl1, &qvl2];
+        let plits: [&Vec<Node>; 2] = [&qlit1, &qlit2];
+        for (pvar, plit) in pvars.into_iter().zip(plits) {
+            if plit.is_empty() {
+                continue;
+            }
+            let n = if plit.len() == 1 {
+                plit[0].clone()
+            } else {
+                nm.mkNode(Kind::OR, plit)
+            };
+            ndisj.push(n.clone());
+            let bvl = nm.mkNode(Kind::BOUND_VAR_LIST, pvar);
+            mdisj.push(nm.mkNode(Kind::FORALL, (bvl, n)));
+        }
+        let nbody = nm.mkNode(Kind::OR, &ndisj);
+        let mut niq = iq.clone();
+        if nbody != body {
+            let eqb = body.eqNode(&nbody);
+            if !cdp.addStep(
+                &eqb,
+                ProofRule::ACI_NORM,
+                &[],
+                std::slice::from_ref(&eqb),
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            ) {
+                DebugUnhandled!();
+                return Node::null();
+            }
+            niq = nm.mkNode(Kind::FORALL, (&ibvl, &nbody));
+            let mut cargs = Vec::new();
+            let cr = getCongRule(&iq, &mut cargs);
+            let eqi = iq.eqNode(&niq);
+            cdp.addStep(&eqi, cr, &[eqb], &cargs, false, CDPOverwrite::ASSUME_ONLY);
+            itransEq.push(eqi);
+        }
+        let mq = nm.mkNode(Kind::OR, &mdisj);
+        if rr.rewriteViaRule(ProofRewriteRule::QUANT_MINISCOPE_OR, &niq) != mq {
+            DebugUnhandled!();
+            return Node::null();
+        }
+        let eqmq = niq.eqNode(&mq);
+        cdp.addTheoryRewriteStep(
+            &eqmq,
+            ProofRewriteRule::QUANT_MINISCOPE_OR,
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        itransEq.push(eqmq);
+        // recursively miniscope the disjuncts M1 and M2
+        let mut premises: Vec<Node> = Vec::new();
+        let mut rdisj: Vec<Node> = Vec::new();
+        for (i, d) in mdisj.iter().enumerate() {
+            let mut r = d.clone();
+            if i >= qlitsh.len() {
+                r = self.proveQuantAggMiniscope(cdp, d);
+                if r.isNull() {
+                    return r;
+                }
+            }
+            let eqd = d.eqNode(&r);
+            if r == *d {
+                cdp.addStep(
+                    &eqd,
+                    ProofRule::REFL,
+                    &[],
+                    std::slice::from_ref(d),
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+            }
+            premises.push(eqd);
+            rdisj.push(r);
+        }
+        let mut res = nm.mkNode(Kind::OR, &rdisj);
+        if res != mq {
+            let mut cargs = Vec::new();
+            let cr = getCongRule(&mq, &mut cargs);
+            let eqc = mq.eqNode(&res);
+            cdp.addStep(
+                &eqc,
+                cr,
+                &premises,
+                &cargs,
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+            itransEq.push(eqc);
+        }
+        let ieq = iq.eqNode(&res);
+        if itransEq.len() > 1 {
+            cdp.addStep(
+                &ieq,
+                ProofRule::TRANS,
+                &itransEq,
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+        }
+        if !qvsh.is_empty() {
+            // conclude (forall Y (forall X1X2 F)) = (forall Y (or L R1 R2))
+            let nq = nm.mkNode(Kind::FORALL, (&sbvl, &iq));
+            res = nm.mkNode(Kind::FORALL, (&sbvl, &res));
+            let mut cargs = Vec::new();
+            let cr = getCongRule(&nq, &mut cargs);
+            let eqc = nq.eqNode(&res);
+            cdp.addStep(&eqc, cr, &[ieq], &cargs, false, CDPOverwrite::ASSUME_ONLY);
+            transEq.push(eqc);
+        } else {
+            transEq.push(ieq);
+        }
+        if transEq.len() > 1 {
+            cdp.addStep(
+                &q.eqNode(&res),
+                ProofRule::TRANS,
+                &transEq,
+                &[],
+                false,
+                CDPOverwrite::ASSUME_ONLY,
+            );
+        }
+        res
     }
 
     /// Elaborate a rewrite eq that was proven by
@@ -1620,8 +1941,12 @@ impl BasicRewriteRCons {
         }
         Assert!(!elimLits.is_empty());
         let nm = self.base.nodeManager();
-        if eq[0][0].getNumChildren() > 1 {
-            // note that keepLits may be empty, e.g. for
+        let nvars = eq[0][0].getNumChildren();
+        if nvars > 1 || !keepLits.is_empty() {
+            // We first prove (forall x F) = G, where x is the eliminated variable and
+            // G is the disjunction of the kept literals, by miniscoping and a
+            // recursive call to this method. If there are other variables Y, we then
+            // add them back. Note that keepLits may be empty, e.g. for
             // forall xy. x > y ---> forall y. false
             let bvle = nm.mkNode(Kind::BOUND_VAR_LIST, &elimVar);
             let kdisj = nm.mkOr(&keepLits);
@@ -1729,6 +2054,10 @@ impl BasicRewriteRCons {
                 false,
                 CDPOverwrite::ASSUME_ONLY,
             );
+            if nvars == 1 {
+                // no other variables, e.g. forall x. (x > y or P) ---> P
+                return eqBody == *eq;
+            }
             transEq.clear();
             Assert!(eq[1].getKind() == Kind::FORALL);
 
@@ -1797,7 +2126,8 @@ impl BasicRewriteRCons {
             );
             return true;
         }
-        // in the single variable case, the quantified formula is equivalent to false
+        // in the single variable case with no kept literals, the quantified formula
+        // is equivalent to false
         let falsen = nm.mkConst(&false);
         if eq[1] != falsen {
             return false;

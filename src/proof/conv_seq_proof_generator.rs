@@ -2,9 +2,7 @@
 //! conversion proof generators, which proves t_0 = t_n for t_n the result of
 //! converting t_0 by each of its components in turn.
 //!
-//! The context is required: cvc5's default, none, would make the map of
-//! converted terms dereference a null context (see "Code that nothing
-//! reaches" in docs/cvc5-changes.md). The components are nonowning links, as
+//! The components are nonowning links, as
 //! a lazy proof's generators are: their owner keeps them in `Rc`s. Tracing is
 //! not ported, and the error for a mismatched conclusion does not suggest the
 //! trace that would list the conversions.
@@ -38,8 +36,8 @@ pub struct TConvSeqProofGenerator {
 
 impl TConvSeqProofGenerator {
     /// `pnm` constructs the proofs, `ts` are the component term conversion
-    /// generators, applied in sequence, and `c` is the context that this
-    /// class depends on.
+    /// generators, applied in sequence, and `c` is the context for the
+    /// converted terms.
     pub fn new(
         pnm: &Rc<ProofNodeManager>,
         ts: &[Rc<dyn ProofGenerator>],

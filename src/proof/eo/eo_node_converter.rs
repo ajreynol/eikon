@@ -476,22 +476,13 @@ impl BaseEoNodeConverter for EoNodeConverter {
                     indices.clear();
                     let cindex = DType::indexOf(&TNode::from(&op));
                     let dt = DType::datatypeOf(&TNode::from(&op));
+                    // Tuple testers are never printed. Tuples have a single
+                    // constructor, so their testers are trivially true, and the
+                    // CPC rules (e.g. dt_inst and dt-updater-elim) are designed
+                    // so that (is tuple t) never appears in a proof.
+                    Assert!(!dt.isTuple());
                     opName.push_str("is");
-                    if dt.isTuple() {
-                        let tname = if dt.index(0).getNumArgs() == 0 {
-                            "tuple.unit"
-                        } else {
-                            "tuple"
-                        };
-                        let tsym = self.mkInternalSymbol(
-                            tname,
-                            &dt.index(0).getConstructor().getType(None),
-                            None,
-                        );
-                        indices.push(tsym);
-                    } else {
-                        indices.push(dt.index(cindex).getConstructor());
-                    }
+                    indices.push(dt.index(cindex).getConstructor());
                 } else if k == Kind::APPLY_UPDATER {
                     indices.clear();
                     let index = DType::indexOf(&TNode::from(&op));

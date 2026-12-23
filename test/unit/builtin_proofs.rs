@@ -195,7 +195,7 @@ fn subtype_elimination_converts_the_formulas_of_a_proof() {
     };
     let pf = contra(&atom);
     let mut cb = SubtypeElimConverterCallback::new(&env);
-    let mut converter = ProofNodeConverter::new(&env, &mut cb, None);
+    let mut converter = ProofNodeConverter::new(&env, &mut cb);
     let converted = converter.process(&pf).expect("converted");
     assert_eq!(converted.getResult(), falsity);
     let catom = nm.mkNode(

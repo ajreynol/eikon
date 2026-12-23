@@ -16,9 +16,6 @@
 //! DT_TUPLE_PROJECT_ELIM and DT_NULLABLE_LIFT_* among the rewrites; each
 //! returns false in safe mode, as the default case does. So are the expert
 //! variants of `aci_norm`, for separation logic and finite fields.
-//! `d_pfType`, which cvc5 sets and never reads, and the unused local `key`
-//! of `allocateAssumePushId` are left out (docs/cvc5-changes.md, "Code that
-//! nothing reaches").
 //!
 //! The cases of `isHandled`, `getRuleName` and `getArgsFromProofRule`
 //! follow eikon's `ProofRule`, which grows with the code that makes the
@@ -843,6 +840,10 @@ impl EoPrinter {
     pub fn print(&mut self, out: &mut dyn ostream, pfn: &Pf, psm: Option<ProofScopeMode>) {
         // ensures options are set once and for all
         io_utils::applyOutputLanguage(out, Language::LANG_SMTLIB_V2_6);
+        // A proof must contain complete terms, with bit-vectors in literal
+        // form.
+        io_utils::applyNodeDepth(out, -1);
+        io_utils::applyBvPrintConstsAsIndexedSymbols(out, false);
         io_utils::applyPrintArithLitToken(out, true);
         io_utils::applyPrintSkolemDefinitions(out, true);
         // Eunoia proofs may not contain let. Sharing of terms is handled by
@@ -850,7 +851,7 @@ impl EoPrinter {
         // SMT-LIB printing letify terms.
         io_utils::applyDagThresh(out, 0);
         // allocate a print channel
-        let mut aprint = EoPrintChannelOut::new(out, &self.d_lbind, &self.d_termLetPrefix, true);
+        let mut aprint = EoPrintChannelOut::new(out, &self.d_lbind, true);
         self.print_channel(&mut aprint, pfn, psm);
     }
 
@@ -950,6 +951,8 @@ impl EoPrinter {
                     // never letify terms in declarations or definitions
                     io_utils::applyDagThresh(&mut outDecl, 0);
                     io_utils::applyDagThresh(&mut outDef, 0);
+                    io_utils::applyNodeDepth(&mut outDef, -1);
+                    io_utils::applyBvPrintConstsAsIndexedSymbols(&mut outDef, false);
                     io_utils::applyPrintArithLitToken(&mut outDef, true);
                     pb.printDeclarationsFrom(
                         &mut outDecl,
@@ -1168,7 +1171,7 @@ impl EoPrinter {
             // thus we push a context scope.
             self.d_passumeCtx.push();
             for a in pn.getArguments() {
-                let aid = self.allocateAssumePushId(pn, &a);
+                let aid = self.allocateAssumePushId(&a);
                 let aa = self.d_tproc.convert(&a, None);
                 // print a push
                 out.printAssume(&aa, aid, true);
@@ -1376,10 +1379,8 @@ impl EoPrinter {
         }
     }
 
-    /// Allocate (if necessary) the identifier for an assume-push step for pn
-    /// and return the identifier. pn should be an application of
-    /// ProofRule::SCOPE.
-    fn allocateAssumePushId(&mut self, _pn: &ProofNode, a: &Node) -> usize {
+    /// Allocate the identifier for an assume-push step for assumption a.
+    fn allocateAssumePushId(&mut self, a: &Node) -> usize {
         let mut wasAlloc = false;
         let mut aid = self.allocateAssumeId(a, &mut wasAlloc);
         // if we assigned an id to the assumption

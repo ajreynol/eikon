@@ -102,6 +102,7 @@ mod theory {
     mod theory_sets_rewriter_white;
     mod theory_sets_type_enumerator_white;
     mod theory_sets_type_rules_white;
+    mod theory_strings_infer_proof_cons_black;
     mod theory_strings_skolem_cache_black;
     mod theory_strings_utils_white;
     mod theory_strings_word_white;

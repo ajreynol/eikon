@@ -574,7 +574,7 @@ impl ArithEntail {
                             } else {
                                 approx.push(nm.mkNode(
                                     Kind::ADD,
-                                    (nm.mkConstInt(&Rational::from(1)), &a[0][0]),
+                                    (&a[0][0], nm.mkConstInt(&Rational::from(1))),
                                 ));
                             }
                         }

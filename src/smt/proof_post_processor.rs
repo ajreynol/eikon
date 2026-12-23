@@ -1376,7 +1376,7 @@ impl ProofPostprocess {
     pub(super) fn eliminateSubtypes(&self, pf: &Pf) -> Option<Pf> {
         let env = self.base.env();
         let mut secc = SubtypeElimConverterCallback::new(&env);
-        ProofNodeConverter::new(&env, &mut secc, None).process(pf)
+        ProofNodeConverter::new(&env, &mut secc).process(pf)
     }
 
     /// Subtype elimination can introduce new trusted steps, including when

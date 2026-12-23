@@ -6,8 +6,7 @@
 //! loop over its `rewriteContains` in `checkContains`, which would run when
 //! there is no full rewriter. No caller reaches `checkContains` without one
 //! (docs/cvc5-changes.md, "Code that nothing reaches"); without one, it knows
-//! nothing. Also `canConstantContainConcat`, which nothing calls. Tracing is
-//! omitted in the safe build.
+//! nothing. Tracing is omitted in the safe build.
 
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
@@ -690,7 +689,13 @@ impl StringsEntail {
                             }
                         }
                     }
-                } else if n1cmp.getKind() == Kind::STRING_ITOS && n2[index1].isConst() {
+                } else if n1cmp.getKind() == Kind::STRING_ITOS
+                    // We cannot strip anything if n2[index1] is the empty
+                    // string, which has no first or last character, and which
+                    // occurs in every string.
+                    && n2[index1].isConst()
+                    && !Word::isEmpty(&n2[index1])
+                {
                     Assert!(n2[index1].getType(None).isString()); // string-only
                     let t = n2[index1].getConst::<String>();
                     if n1.len() == 1 {
@@ -710,16 +715,10 @@ impl StringsEntail {
                         //    str.contains( y, "a12" )
                         //    str.contains( str.++( y, int.to.str(x) ), "a0b") -->
                         //    str.contains( y, "a0b" )
-                        // cvc5 asserts that the constant is not empty, and reads
-                        // past its end when it is. The empty word has no first or
-                        // last character, so nothing is concluded from it. See
-                        // "Stripping endpoints reads a character of the empty
-                        // string" in docs/cvc5-changes.md.
-                        if !tvec.is_empty() {
-                            let i = if r == 0 { 0 } else { tvec.len() - 1 };
-                            if !String::isDigit(tvec[i]) {
-                                removeComponent = true;
-                            }
+                        Assert!(!tvec.is_empty());
+                        let i = if r == 0 { 0 } else { tvec.len() - 1 };
+                        if !String::isDigit(tvec[i]) {
+                            removeComponent = true;
                         }
                     }
                 }

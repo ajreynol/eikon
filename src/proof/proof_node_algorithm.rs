@@ -14,29 +14,49 @@ use crate::proof::method_id::MethodId;
 use crate::proof::proof::CDProof;
 use crate::proof::proof_generator::CDPOverwrite;
 use crate::proof::proof_node::{Pf, ProofNode, ProofNodeKey};
+use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::smt::env::Env;
 use crate::theory::arith::arith_poly_norm::PolyNorm;
 use crate::theory::quantifiers::term_util::TermUtil;
 use crate::util::hash::{HashMap, HashSet};
-use crate::{Assert, Kind, ProofRule};
+use crate::{Assert, Kind, ProofRewriteRule, ProofRule};
 
 /// An ordering of nodes, a less-than predicate.
 pub type EqualityNodeLessCallback<'a> = Option<&'a dyn Fn(&Node, &Node) -> bool>;
 
-/// Reorder the children of an n-ary AC term using the provided ordering.
+/// Get the rewrite rule that swaps the two children of a binary commutative
+/// term of kind k, or ProofRewriteRule::NONE if no such rule is available.
+fn getCommRule(k: Kind) -> ProofRewriteRule {
+    match k {
+        Kind::EQUAL => ProofRewriteRule::EQ_SYMM,
+        Kind::XOR => ProofRewriteRule::BOOL_XOR_COMM,
+        _ => ProofRewriteRule::NONE,
+    }
+}
+
+/// Reorder the children of an n-ary AC term, or of a binary commutative term
+/// for which getCommRule returns a rule, using the provided ordering.
 ///
 /// This is used by proveEqualityWithRewriteSteps to make its pre-rewrite
 /// normalization align with a desired ordering. If the ordering does not
 /// apply, or the reordered term is not related to the original by ACI
-/// normalization, this returns n unchanged.
+/// normalization (resp. by the commutativity rule), this returns n
+/// unchanged.
 fn getOrderedACITerm(n: &Node, orderChildren: EqualityNodeLessCallback) -> Node {
     let Some(orderChildren) = orderChildren else {
         return n.clone();
     };
-    if n.getNumChildren() < 2
-        || !TermUtil::isAssoc(n.getKind(), Some(true))
-        || !TermUtil::isComm(n.getKind(), Some(true))
-    {
+    if n.getNumChildren() < 2 {
+        return n.clone();
+    }
+    if n.getNumChildren() == 2 && getCommRule(n.getKind()) != ProofRewriteRule::NONE {
+        let (n0, n1) = (Node::from(&n[0]), Node::from(&n[1]));
+        if orderChildren(&n1, &n0) {
+            return n.getNodeManager().mkNode(n.getKind(), &[n1, n0]);
+        }
+        return n.clone();
+    }
+    if !TermUtil::isAssoc(n.getKind(), Some(true)) || !TermUtil::isComm(n.getKind(), Some(true)) {
         return n.clone();
     }
     let mut children: Vec<Node> = n.begin().map(Node::from).collect();
@@ -59,6 +79,62 @@ fn getOrderedACITerm(n: &Node, orderChildren: EqualityNodeLessCallback) -> Node 
     } else {
         n.clone()
     }
+}
+
+/// Add a step to cdp for eq, which is an equality between a term and its
+/// reordering computed by getOrderedACITerm (or vice versa). For binary
+/// commutative terms, we use the commutativity rewrite rule if the rewrite
+/// database is available, or MACRO_SR_PRED_INTRO otherwise, if eq rewrites to
+/// true. For AC terms we use ACI_NORM. Returns true if a step was added.
+fn addOrderedTermStep(env: &Env, cdp: &CDProof, eq: &Node) -> bool {
+    Assert!(eq.getKind() == Kind::EQUAL);
+    let lhs = &eq[0];
+    let prr = getCommRule(lhs.getKind());
+    if prr == ProofRewriteRule::NONE || lhs.getNumChildren() != 2 {
+        cdp.addStep(
+            eq,
+            ProofRule::ACI_NORM,
+            &[],
+            std::slice::from_ref(eq),
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        return true;
+    }
+    let pc = env
+        .getProofNodeManager()
+        .expect("addOrderedTermStep without a proof node manager")
+        .getChecker();
+    if pc.getRewriteDatabase().is_some() {
+        let nm = lhs.getNodeManager();
+        cdp.addStep(
+            eq,
+            ProofRule::DSL_REWRITE,
+            &[],
+            &[
+                mkRewriteRuleNode(&nm, prr),
+                Node::from(&lhs[0]),
+                Node::from(&lhs[1]),
+            ],
+            false,
+            CDPOverwrite::ASSUME_ONLY,
+        );
+        return true;
+    }
+    // otherwise, we use rewriting
+    let eqr = env.rewriteViaMethod(eq, MethodId::RW_REWRITE);
+    if !eqr.isConst() || !*eqr.getConst::<bool>() {
+        return false;
+    }
+    cdp.addStep(
+        eq,
+        ProofRule::MACRO_SR_PRED_INTRO,
+        &[],
+        std::slice::from_ref(eq),
+        false,
+        CDPOverwrite::ASSUME_ONLY,
+    );
+    true
 }
 
 pub fn getFreeAssumptions(pn: &ProofNode, assump: &mut Vec<Node>) {
@@ -254,8 +330,9 @@ pub fn proveCong(env: &Env, cdp: &CDProof, n: &Node, premises: &[Node]) -> Node 
 }
 
 /// Prove an equality by recursively applying congruence and pre-rewrite
-/// normalization steps: REFL, ACI_NORM, ARITH_POLY_NORM, BV_POLY_NORM, CONG,
-/// and, if allowPredIntro is true, MACRO_SR_PRED_INTRO.
+/// normalization steps: REFL, ACI_NORM (or, when orderChildren is provided,
+/// symmetry of equality and commutativity of XOR), ARITH_POLY_NORM,
+/// BV_POLY_NORM, CONG, and, if allowPredIntro is true, MACRO_SR_PRED_INTRO.
 ///
 /// @param env The environment.
 /// @param cdp The proof to extend with the derived steps.
@@ -334,10 +411,21 @@ pub fn proveEqualityWithRewriteSteps(
             }
             // if AC reasoning is not available, we attempt to recurse on
             // children and reconstruct via congruence.
-            if lhs.getKind() != rhs.getKind()
-                || lhs.getNumChildren() != rhs.getNumChildren()
-                || lhs.getNumChildren() == 0
-            {
+            let mut childrenMatch = lhs.getKind() == rhs.getKind()
+                && lhs.getNumChildren() == rhs.getNumChildren()
+                && lhs.getNumChildren() > 0;
+            // the children must also have the same types, so that the
+            // equalities between them are well-typed (e.g. this may fail for
+            // applications of different functions)
+            let nchild = lhs.getNumChildren();
+            let mut i = 0;
+            while childrenMatch && i < nchild {
+                let lt = lhs[i].getType(None);
+                let rt = rhs[i].getType(None);
+                childrenMatch = lt == rt;
+                i += 1;
+            }
+            if !childrenMatch {
                 let eqr = env.rewriteViaMethod(&eq, MethodId::RW_REWRITE);
                 if allowPredIntro && eqr.isConst() && *eqr.getConst::<bool>() {
                     add(
@@ -383,7 +471,9 @@ pub fn proveEqualityWithRewriteSteps(
             let mut transEq: Vec<Node> = Vec::new();
             if lhs != an {
                 let aeq = lhs.eqNode(&an);
-                add(&aeq, ProofRule::ACI_NORM, &[], std::slice::from_ref(&aeq));
+                if !addOrderedTermStep(env, cdp, &aeq) {
+                    return false;
+                }
                 transEq.push(aeq);
             }
             if an != bn {
@@ -392,7 +482,9 @@ pub fn proveEqualityWithRewriteSteps(
             if rhs != bn {
                 // prove reverse by ACI_NORM, skips need for SYMM
                 let beq = bn.eqNode(&rhs);
-                add(&beq, ProofRule::ACI_NORM, &[], std::slice::from_ref(&beq));
+                if !addOrderedTermStep(env, cdp, &beq) {
+                    return false;
+                }
                 transEq.push(beq);
             }
             Assert!(!transEq.is_empty());

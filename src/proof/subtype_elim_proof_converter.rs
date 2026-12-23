@@ -1,8 +1,7 @@
 //! Port of src/proof/subtype_elim_proof_converter.{h,cpp}.
 //!
 //! The proof checker, which the proof manager owns, is held through a `Weak`
-//! (docs/porting.md, "Mutual references"). Tracing is omitted, and so is the
-//! local `tn` of `convert`, which nothing uses.
+//! (docs/porting.md, "Mutual references"). Tracing is omitted.
 
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};

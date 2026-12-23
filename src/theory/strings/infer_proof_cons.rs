@@ -9,6 +9,7 @@
 //! leaves with `break` leave a labelled block. Trace output is omitted, as in
 //! the safe build.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::context::cdhashmap::CDHashMap;
@@ -23,7 +24,7 @@ use crate::proof::method_id::{MethodId, addMethodIds};
 use crate::proof::proof::CDProof;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use crate::proof::proof_node::Pf;
-use crate::proof::proof_node_algorithm::getCongRule;
+use crate::proof::proof_node_algorithm::{getCongRule, proveCong};
 use crate::proof::proof_step_buffer::ProofStep;
 use crate::proof::theory_proof_step_buffer::TheoryProofStepBuffer;
 use crate::proof::trust_id::{TrustId, mkTrustId};
@@ -35,6 +36,7 @@ use crate::theory::strings::regexp_operation::RegExpOpr;
 use crate::theory::strings::theory_strings_utils::utils;
 use crate::theory::strings::word::Word;
 use crate::theory::theory_inference::TheoryInference;
+use crate::util::hash::HashSet;
 use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, ProofRule, Rational};
 
 /// Counts the number of times we traverse beneath a "non-core" operator.
@@ -318,13 +320,21 @@ impl InferProofCons {
             }
             // ========================== rewrite pred
             InferenceId::STRINGS_EXTF_EQ_REW => 'c: {
-                // the last child is the predicate we are operating on, move to
-                // front
-                let nc = ps.d_children.len();
-                let src = ps.d_children[nc - 1].clone();
+                // Use the last premise before flattening. The same equality
+                // may already occur in the explanation of the arguments, in
+                // which case flattenOp removes its final occurrence.
+                let src = exp[exp.len() - 1].clone();
                 // apply the substitution using the proper contextual
                 // information using the utility method
-                let expe: Vec<Node> = ps.d_children[..nc - 1].to_vec();
+                // A repeated equality can also be a substitution for a
+                // subterm. A repeated Boolean predicate (e.g. str.in_re)
+                // cannot.
+                let mut expe: Vec<Node> = Vec::new();
+                for e in &ps.d_children[..startExpIndex[startExpIndex.len() - 1]] {
+                    if *e != src || e.getKind() == Kind::EQUAL {
+                        expe.push(e.clone());
+                    }
+                }
                 let mut mainEqSRew = Self::convertCoreSubs(env, pf, &psb, &src, &expe, 1, 1, false);
                 mainEqSRew = psb.applyPredElim(&mainEqSRew, &[], None, None, None);
                 if mainEqSRew == *conc {
@@ -416,37 +426,33 @@ impl InferProofCons {
                 if mainEq.isNull() || mainEq.getKind() != Kind::EQUAL {
                     break 'c;
                 }
-                // apply MACRO_SR_PRED_ELIM using equalities up to the main eq
-                // we purify the core substitution
                 let mut pmainEq = mainEq.clone();
-                // if there are substitutions to apply
+                // Use the explanation preceding the main equality to align its
+                // sides.
                 if mainEqIndex > 0 {
-                    // Compute which equalities we want to flip their
-                    // substitution. Currently this is only an issue if e.g.
-                    // (= (str.++ a a) (str.++ b c)) where we conclude (= a c)
-                    // from an explanation (= a b) via STRINGS_F_UNIFY, which
-                    // would otherwise conclude (= b c) if a -> b was processed
-                    // as a substitution.
-                    // In contrast, normal form inferences are truly processed
-                    // as substitutions in the strings core solver, whereas
-                    // flat form inferences simply consider unification
-                    // without substitutions, leading to issues like the one
-                    // above.
-                    let mut rexp: Vec<Node> = ps.d_children[..mainEqIndex].to_vec();
-                    if infer == InferenceId::STRINGS_F_UNIFY
+                    let rexp: Vec<Node> = ps.d_children[..mainEqIndex].to_vec();
+                    if infer == InferenceId::STRINGS_F_CONST
+                        || infer == InferenceId::STRINGS_F_UNIFY
+                        || infer == InferenceId::STRINGS_F_ENDPOINT_EMP
                         || infer == InferenceId::STRINGS_F_ENDPOINT_EQ
                     {
-                        Assert!(conc.getKind() == Kind::EQUAL);
-                        // maybe reorient?
-                        for r in rexp.iter_mut().take(mainEqIndex) {
-                            Assert!(r.getKind() == Kind::EQUAL);
-                            if r[0] == conc[0] || r[0] == conc[1] {
-                                *r = r[1].eqNode(&r[0]);
-                            }
-                        }
+                        // The explanation of these inferences relates
+                        // occurrences of components and is not a substitution.
+                        pmainEq = Self::convertFlatForm(
+                            env,
+                            pf,
+                            &psb,
+                            &mainEq,
+                            &rexp,
+                            isRev,
+                            infer == InferenceId::STRINGS_F_CONST,
+                        );
+                    } else {
+                        // Normal form inferences are processed as
+                        // substitutions in the core solver. Apply them using
+                        // the utility method below.
+                        pmainEq = Self::convertCoreSubs(env, pf, &psb, &mainEq, &rexp, 0, 0, false);
                     }
-                    // apply substitution using the util method below
-                    pmainEq = Self::convertCoreSubs(env, pf, &psb, &mainEq, &rexp, 0, 0, false);
                 }
                 // now, conclude the proper equality
                 let mut mainEqSRew = psb.applyPredElim(&pmainEq, &[], None, None, None);
@@ -482,10 +488,33 @@ impl InferProofCons {
                 {
                     // Should be equal to conclusion already, or rewrite to it.
                     // Notice that this step is necessary to handle the
-                    // "rproc" optimization in processSimpleNEq. Alternatively,
-                    // this could possibly be done by CONCAT_EQ with !isRev.
+                    // "rproc" optimization in processSimpleNEq. We first try
+                    // CONCAT_EQ with !isRev, which strips the common
+                    // components from the opposite end. This is required if
+                    // the conclusion and the remainder of the equality are not
+                    // equivalent modulo (extended) rewriting.
                     let cexp: Vec<Node> = Vec::new();
-                    if psb.applyPredTransform(
+                    let mainEqCeqRev = psb.tryStep(
+                        ProofRule::CONCAT_EQ,
+                        &[mainEqCeq.clone()],
+                        &[nm.mkConst(&!isRev)],
+                        &null,
+                    );
+                    if !mainEqCeqRev.isNull()
+                        && (mainEqCeqRev == *conc
+                            || (conc.getKind() == Kind::EQUAL
+                                && mainEqCeqRev == conc[1].eqNode(&conc[0])))
+                    {
+                        if mainEqCeqRev != *conc {
+                            psb.tryStep(
+                                ProofRule::SYMM,
+                                std::slice::from_ref(&mainEqCeqRev),
+                                &[],
+                                &null,
+                            );
+                        }
+                        useBuffer = true;
+                    } else if psb.applyPredTransform(
                         &mainEqCeq,
                         conc,
                         &cexp,
@@ -1062,7 +1091,20 @@ impl InferProofCons {
                     Some(MethodId::SBA_SEQUENTIAL),
                     Some(MethodId::RW_EXT_REWRITE),
                 );
-                if concE != *conc {
+                if concE.isConst() && !*concE.getConst::<bool>() {
+                    // A non-empty constant component makes the premise
+                    // contradictory. Discharge the negation of the requested
+                    // component equality.
+                    let neg = conc.notNode();
+                    psb.addStep(
+                        ProofRule::SCOPE,
+                        std::slice::from_ref(&concE),
+                        std::slice::from_ref(&neg),
+                        &neg.notNode(),
+                    );
+                    psb.addStep(ProofRule::NOT_NOT_ELIM, &[neg.notNode()], &[], conc);
+                    useBuffer = true;
+                } else if concE != *conc {
                     if concE.getKind() == Kind::AND {
                         for i in 0..concE.getNumChildren() {
                             if concE[i] == **conc {
@@ -1238,10 +1280,104 @@ impl InferProofCons {
                     useBuffer = true;
                 }
             }
+            // ========================== cycles
+            InferenceId::STRINGS_I_CYCLE => 'c: {
+                // checkCycles records pairs (= component next-representative),
+                // (= representative concatenation), from the end of the cycle
+                // back to its start. The last equality is the main equality.
+                // Expand just the component on each edge using congruence and
+                // transitivity, obtaining
+                // (= representative (... representative ...)) without
+                // substitutions.
+                let nexps = ps.d_children.len();
+                if nexps == 0 || !nexps.is_multiple_of(2) {
+                    break 'c;
+                }
+                let mut expanded = Node::null();
+                for i in (0..nexps).step_by(2) {
+                    let mut component = ps.d_children[i].clone();
+                    let mainEq = ps.d_children[i + 1].clone();
+                    Assert!(component.getKind() == Kind::EQUAL);
+                    Assert!(mainEq.getKind() == Kind::EQUAL);
+                    Assert!(mainEq[1].getKind() == Kind::STRING_CONCAT);
+                    if !expanded.isNull() {
+                        Assert!(component[1] == expanded[0]);
+                        if component[1] != expanded[1] {
+                            let next = component[0].eqNode(&expanded[1]);
+                            pf.addStep(
+                                &next,
+                                ProofRule::TRANS,
+                                &[component.clone(), expanded.clone()],
+                                &[],
+                                false,
+                                CDPOverwrite::ASSUME_ONLY,
+                            );
+                            component = next;
+                        }
+                    }
+                    let mut premises: Vec<Node> = vec![Node::null(); mainEq[1].getNumChildren()];
+                    for (j, premise) in premises.iter_mut().enumerate() {
+                        if mainEq[1][j] == component[0] {
+                            *premise = component.clone();
+                            // One occurrence suffices to expose the cycle.
+                            // Expanding repeated occurrences would duplicate
+                            // the rest of the cycle.
+                            break;
+                        }
+                    }
+                    let cong = proveCong(env, pf, &Node::from(&mainEq[1]), &premises);
+                    expanded = mainEq[0].eqNode(&cong[1]);
+                    if expanded != mainEq {
+                        pf.addStep(
+                            &expanded,
+                            ProofRule::TRANS,
+                            &[mainEq.clone(), cong.clone()],
+                            &[],
+                            false,
+                            CDPOverwrite::ASSUME_ONLY,
+                        );
+                    }
+                }
+                // Mark the proof already constructed in pf, as in
+                // convertCoreSubs.
+                psb.addStep(
+                    ProofRule::ASSUME,
+                    &[],
+                    std::slice::from_ref(&expanded),
+                    &expanded,
+                );
+                // Flatten the nested concatenations before extended equality
+                // rewriting.
+                let mut concE = psb.applyPredElim(&expanded, &[], None, None, None);
+                // Extended equality rewriting is not recursive: stripping the
+                // repeated component may leave (= (str.++ t1 ... tn) ""),
+                // which takes a second step to turn into a conjunction of
+                // empty-component equalities.
+                let mut i = 0;
+                while i < 2 && concE.getKind() == Kind::EQUAL {
+                    if CDProof::isSame(&concE, conc) {
+                        break;
+                    }
+                    let next = psb.applyPredElim(
+                        &concE,
+                        &[],
+                        Some(MethodId::SB_DEFAULT),
+                        Some(MethodId::SBA_SEQUENTIAL),
+                        Some(MethodId::RW_REWRITE_EQ_EXT),
+                    );
+                    if next == concE {
+                        break;
+                    }
+                    concE = next;
+                    i += 1;
+                }
+                useBuffer = Self::convertAndElim(&nm, &concE, conc, &psb)
+                    || psb.applyPredTransform(&concE, conc, &[], None, None, None, None);
+            }
             // ========================== unknown and currently unsupported
-            // STRINGS_CARDINALITY, STRINGS_I_CYCLE, STRINGS_INFER_EMP,
-            // STRINGS_RE_DELTA, STRINGS_RE_DELTA_CONF, STRINGS_RE_DERIVE,
-            // STRINGS_FLOOP, STRINGS_FLOOP_CONFLICT, STRINGS_DEQ_NORM_EMP
+            // STRINGS_CARDINALITY, STRINGS_INFER_EMP, STRINGS_RE_DELTA,
+            // STRINGS_RE_DELTA_CONF, STRINGS_RE_DERIVE, STRINGS_FLOOP,
+            // STRINGS_FLOOP_CONFLICT, STRINGS_DEQ_NORM_EMP
             _ => {
                 // do nothing, these will be converted to
                 // THEORY_INFERENCE_STRINGS below since the rule is unknown.
@@ -1492,6 +1628,170 @@ impl InferProofCons {
             return res1;
         }
         src.clone()
+    }
+
+    /// Helper method for convert, for flat form inferences. The premise src
+    /// is an equality between concatenations. We rewrite its components by
+    /// matching them pairwise using the equalities in exp, up to the point of
+    /// the inference. In contrast to convertCoreSubs, this does not treat exp
+    /// as a substitution, since it may equate the same term to multiple
+    /// others, one per occurrence.
+    /// @param isRev Whether components are matched from the end.
+    /// @param isConstConflict Whether the components at the point of the
+    /// inference are explained to be equal to constants by exp.
+    /// @return The result of rewriting src.
+    fn convertFlatForm(
+        env: &Rc<Env>,
+        pf: &Rc<CDProof>,
+        psb: &TheoryProofStepBuffer,
+        src: &Node,
+        exp: &[Node],
+        isRev: bool,
+        isConstConflict: bool,
+    ) -> Node {
+        Assert!(src.getKind() == Kind::EQUAL);
+        let expSet: HashSet<Node> = exp.iter().cloned().collect();
+        // get the equality (= a b) if it or its symmetric form is in exp
+        let explain = |a: &Node, b: &Node| -> Node {
+            let eq = a.eqNode(b);
+            if expSet.contains(&eq) {
+                return eq;
+            }
+            let eqs = b.eqNode(a);
+            if expSet.contains(&eqs) {
+                pf.addStep(
+                    &eq,
+                    ProofRule::SYMM,
+                    &[eqs],
+                    &[],
+                    false,
+                    CDPOverwrite::ASSUME_ONLY,
+                );
+                return eq;
+            }
+            Node::null()
+        };
+        let emp = Word::mkEmptyWord(&src[0].getType(None));
+        // the proofs of equality for the components of each side
+        let mut premises: [Vec<Node>; 2] = [Vec::new(), Vec::new()];
+        // the indices of the components not explained to be empty, in scan
+        // order
+        let mut indices: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+        for s in 0..2 {
+            if src[s].getKind() != Kind::STRING_CONCAT {
+                return src.clone();
+            }
+            let nchild = src[s].getNumChildren();
+            premises[s].resize(nchild, Node::null());
+            for i in 0..nchild {
+                let ii = if isRev { nchild - 1 - i } else { i };
+                let c = Node::from(&src[s][ii]);
+                premises[s][ii] = explain(&c, &emp);
+                if premises[s][ii].isNull() && c != emp {
+                    indices[s].push(ii);
+                }
+            }
+        }
+        // match the components pairwise until we find the point of the
+        // inference
+        let n = std::cmp::min(indices[0].len(), indices[1].len());
+        let mut index = 0;
+        while index < n {
+            let t = Node::from(&src[0][indices[0][index]]);
+            let s = Node::from(&src[1][indices[1][index]]);
+            if t != s {
+                let eq = explain(&t, &s);
+                if eq.isNull() {
+                    break;
+                }
+                premises[0][indices[0][index]] = eq;
+            }
+            index += 1;
+        }
+        if isConstConflict && index < n {
+            // explainConstantEqc lists the explanations for a concatenation's
+            // components before the equality to that concatenation.
+            // Reconstruct these constant equalities in order, using
+            // congruence and evaluation. Equalities between non-constant
+            // components explain matching occurrences above; they must not be
+            // used as rewrite rules.
+            let mut constants: BTreeMap<Node, Node> = BTreeMap::new();
+            for e in exp {
+                let e0 = Node::from(&e[0]);
+                if constants.contains_key(&e0) {
+                    continue;
+                }
+                if e[1].isConst() {
+                    constants.insert(e0, e.clone());
+                } else if e[1].getKind() == Kind::STRING_CONCAT {
+                    let mut cpremises: Vec<Node> = Vec::new();
+                    let mut complete = true;
+                    for c in e[1].begin() {
+                        let c = Node::from(c);
+                        let it = constants.get(&c);
+                        if !c.isConst() && it.is_none() {
+                            complete = false;
+                            break;
+                        }
+                        cpremises.push(if c.isConst() {
+                            Node::null()
+                        } else {
+                            it.unwrap().clone()
+                        });
+                    }
+                    if !complete {
+                        continue;
+                    }
+                    let ceq = proveCong(env, pf, &Node::from(&e[1]), &cpremises);
+                    let ceq1 = Node::from(&ceq[1]);
+                    let value = env.getRewriter().rewrite(&ceq1);
+                    Assert!(value.isConst());
+                    let eval = ceq1.eqNode(&value);
+                    pf.addStep(
+                        &eval,
+                        ProofRule::MACRO_SR_EQ_INTRO,
+                        &[],
+                        std::slice::from_ref(&ceq1),
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                    let eq = e0.eqNode(&value);
+                    pf.addStep(
+                        &eq,
+                        ProofRule::TRANS,
+                        &[e.clone(), ceq.clone(), eval],
+                        &[],
+                        false,
+                        CDPOverwrite::ASSUME_ONLY,
+                    );
+                    constants.insert(e0, eq);
+                }
+            }
+            for s in 0..2 {
+                let ii = indices[s][index];
+                if let Some(it) = constants.get(&Node::from(&src[s][ii])) {
+                    premises[s][ii] = it.clone();
+                }
+            }
+        }
+        let mut eqs: Vec<Node> = Vec::new();
+        for s in 0..2 {
+            eqs.push(proveCong(env, pf, &Node::from(&src[s]), &premises[s]));
+        }
+        let res = proveCong(env, pf, src, &eqs);
+        if res.isNull() || res[0] == res[1] {
+            return src.clone();
+        }
+        // dummy mark that we have a proof of res, similar to convertCoreSubs
+        psb.addStep(ProofRule::ASSUME, &[], std::slice::from_ref(&res), &res);
+        let res1 = Node::from(&res[1]);
+        psb.addStep(
+            ProofRule::EQ_RESOLVE,
+            &[src.clone(), res.clone()],
+            &[],
+            &res1,
+        );
+        res1
     }
 
     /// This method ensures that constants in eq have been spliced to match

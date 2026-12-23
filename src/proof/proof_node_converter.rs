@@ -72,15 +72,7 @@ pub struct ProofNodeConverter<'a> {
 impl<'a> ProofNodeConverter<'a> {
     /// @param env Reference to the environment
     /// @param cb The callback to apply to each node
-    /// @param autoSym Whether intermediate CDProof objects passed to updater
-    /// callbacks automatically introduce SYMM steps.
-    ///
-    /// eikon: as in cvc5, autoSym is not used.
-    pub fn new(
-        env: &Rc<Env>,
-        cb: &'a mut dyn ProofNodeConverterCallback,
-        _autoSym: Option<bool>,
-    ) -> Self {
+    pub fn new(env: &Rc<Env>, cb: &'a mut dyn ProofNodeConverterCallback) -> Self {
         Self {
             base: EnvObj::new(env),
             d_cb: cb,

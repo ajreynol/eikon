@@ -108,6 +108,29 @@ fn star_wildcards() {
 }
 
 #[test]
+fn star_includes_inter() {
+    let nm = NodeManager::new();
+    let x = lit(&nm, "x");
+    let y = lit(&nm, "y");
+    let ab = lit(&nm, "ab");
+    let abStar = nm.mkNode(Kind::REGEXP_STAR, &ab);
+    let ac = nm.mkNode(Kind::REGEXP_RANGE, (string(&nm, "a"), string(&nm, "c")));
+    let acPlus = concat(&nm, &[&ac, &nm.mkNode(Kind::REGEXP_STAR, &ac)]);
+    // (re.inter (re.* (str.to_re "ab")) (re.++ (re.range "a" "c")
+    //                                          (re.* (re.range "a" "c"))))
+    let inter = nm.mkNode(Kind::REGEXP_INTER, (&abStar, &acPlus));
+
+    // a star includes an intersection with itself
+    includes(&abStar, &inter);
+    includes(
+        &concat(&nm, &[&x, &abStar, &y]),
+        &concat(&nm, &[&x, &inter, &y]),
+    );
+    doesNotInclude(&ab, &inter);
+    doesNotInclude(&inter, &abStar);
+}
+
+#[test]
 fn generalizedRegExp() {
     let nm = NodeManager::new();
     let sm = nm.getSkolemManager();
@@ -134,23 +157,6 @@ fn generalizedRegExp() {
 
     let ss = nm.mkNode(Kind::STRING_CONCAT, (&s, &s));
     assert!(re.getGeneralizedConstRegExp(&ss).isNull());
-}
-
-/// "Regular expression inclusion in a star forgets the intersection case" in
-/// docs/cvc5-changes.md: the second operand of the intersection is included in
-/// the star, whose body includes neither operand.
-#[test]
-fn inclusion_in_a_star_keeps_what_the_intersection_shows() {
-    let nm = NodeManager::new();
-    let a = lit(&nm, "a");
-    let b = lit(&nm, "b");
-    let aStar = nm.mkNode(Kind::REGEXP_STAR, &a);
-    let abStar = nm.mkNode(Kind::REGEXP_STAR, concat(&nm, &[&aStar, &b]));
-    let range = nm.mkNode(Kind::REGEXP_RANGE, (string(&nm, "a"), string(&nm, "c")));
-    let plus = concat(&nm, &[&range, &nm.mkNode(Kind::REGEXP_STAR, &range)]);
-    doesNotInclude(&abStar, &plus);
-    includes(&abStar, &nm.mkNode(Kind::REGEXP_INTER, (&plus, &abStar)));
-    includes(&abStar, &nm.mkNode(Kind::REGEXP_INTER, (&abStar, &plus)));
 }
 
 /// The examples in the documentation of simpleRegexpConsume.

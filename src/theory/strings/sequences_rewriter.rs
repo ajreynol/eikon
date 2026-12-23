@@ -3,11 +3,6 @@
 //! Rewriter for the theory of strings and sequences.
 //!
 //! Tracing is omitted in the safe build.
-//!
-//! Left out, as nothing defines or reaches it (docs/cvc5-changes.md, "Code
-//! that nothing reaches"): the declaration of `rewriteStringToCode`, which
-//! StringsRewriter has, and the case of `rewriteMembership` for an empty
-//! string in a star.
 
 use std::rc::Rc;
 
@@ -95,6 +90,10 @@ impl SequencesRewriter {
             // as it is partly subsumed by RARE rewrites for intersection.
             (MACRO_RE_INTER_UNION_CONST_ELIM, POST_DSL),
             (MACRO_STR_COMPONENT_CTN, POST_DSL),
+            // MACRO_STR_COMPONENT_NCTN is used during subcalls, since it may be
+            // used to prove conditions of RARE rules, e.g. for
+            // str-eq-ctn-full-false1.
+            (MACRO_STR_COMPONENT_NCTN, DSL_SUBCALL),
             (SEQ_EVAL_OP, DSL_SUBCALL),
         ] {
             ret.registerProofRewriteRule(rule, ctx);
@@ -1270,6 +1269,32 @@ impl SequencesRewriter {
         sent.rewriteViaMacroSubstrStripSymLength(node, rule, &mut ch1, &mut ch2)
     }
 
+    /// Rewrite based on MACRO_STR_COMPONENT_NCTN
+    fn rewriteViaMacroStrComponentNctn(&self, n: &TNode) -> Node {
+        if n.getKind() != Kind::STRING_CONTAINS {
+            return Node::null();
+        }
+        let mut nc2: Vec<Node> = Vec::new();
+        utils::getConcat(&n[1], &mut nc2);
+        if nc2.len() <= 1 {
+            return Node::null();
+        }
+        for c in &nc2 {
+            // Other components are handled by the RARE rule
+            // str-contains-concat-find-contra, which cannot match a constant
+            // of length greater than one, since RARE matching splits constants
+            // into characters.
+            if !c.isConst() || Word::getLength(c) <= 1 {
+                continue;
+            }
+            let ctnConst = self.d_stringsEntail.checkContains(&n[0], c);
+            if !ctnConst.isNull() && !*ctnConst.getConst::<bool>() {
+                return self.nodeManager().mkConst(&false);
+            }
+        }
+        Node::null()
+    }
+
     /// Rewrite based on MACRO_STR_IN_RE_INCLUSION
     fn rewriteViaMacroStrInReInclusion(&self, n: &TNode) -> Node {
         if n.getKind() != Kind::STRING_IN_REGEXP {
@@ -1762,10 +1787,9 @@ impl SequencesRewriter {
         if n.getNumChildren() < 2 {
             return Node::null();
         }
-        // cvc5 checks only the number of children of the arguments below, so it
-        // also takes, say, (str.replace "A" s "B") for a concatenation. See "The
-        // overlap rules take any term for a concatenation" in
-        // docs/cvc5-changes.md.
+        // The rules are about concatenations with the given number of
+        // components. Other terms may have the same number of children, e.g.
+        // str.replace or str.substr, but the rules do not hold for them.
         let isConcat =
             |t: &TNode, size| t.getKind() == Kind::STRING_CONCAT && t.getNumChildren() == size;
         // get the list of overlaps to check, based on the rule, which will be passed
@@ -2007,10 +2031,7 @@ impl SequencesRewriter {
             return self.returnRewrite(node, retNode, Rewrite::RE_IN_SIGMA);
         } else if r.getKind() == Kind::REGEXP_STAR {
             if x.isConst() {
-                // eikon: x is not empty, as the evaluation above decides
-                // membership of the empty string in any star.
                 let xlen = Word::getLength(x);
-                Assert!(xlen > 0);
                 if xlen == 1 && r[0].getKind() == Kind::STRING_TO_REGEXP {
                     let retNode = r[0][0].eqNode(x);
                     // e.g. (str.in.re "A" (re.* (str.to.re x))) ----> "A" = x
@@ -3843,6 +3864,9 @@ impl TheoryRewriter for SequencesRewriter {
             }
             ProofRewriteRule::MACRO_STR_IN_RE_INCLUSION => {
                 return self.rewriteViaMacroStrInReInclusion(n);
+            }
+            ProofRewriteRule::MACRO_STR_COMPONENT_NCTN => {
+                return self.rewriteViaMacroStrComponentNctn(n);
             }
             ProofRewriteRule::MACRO_STR_SPLIT_CTN => return self.rewriteViaMacroStrSplitCtn(n),
             ProofRewriteRule::MACRO_STR_STRIP_ENDPOINTS => {

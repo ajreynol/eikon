@@ -23,15 +23,13 @@
 //! - The registration of subterms in `notifyFact` and `notifySharedTerm`,
 //!   which is done only when `--strings-eager-reg` is off; it is expert and
 //!   nothing sets it.
-//! - The steps that the strategy never adds: `CHECK_REGISTER_TERMS_NF`
-//!   (docs/cvc5-changes.md, "Code that nothing reaches") and
-//!   `CHECK_MEMBERSHIP_EAGER` (strategy.rs).
+//! - The step that the strategy never adds: `CHECK_MEMBERSHIP_EAGER`
+//!   (strategy.rs).
 //! - `--strings-rec-arith-approx` is expert and off, so the arithmetic
 //!   entailment is made without a rewriter.
 //!
-//! `d_zero`, `d_neg_one`, `d_true` and `d_false`, which nothing reads, are
-//! left out. `debugPrintStringsEqc` and the rest of the tracing are left
-//! out, as the safe build does not trace.
+//! `debugPrintStringsEqc` and the rest of the tracing are left out, as the
+//! safe build does not trace.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
