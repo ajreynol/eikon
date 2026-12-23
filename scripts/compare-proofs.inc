@@ -145,6 +145,12 @@ struct EnvProofManager {using Member=ProofNodeManager* Env::*;};
 EnvProofManager::Member envProofManager(EnvProofManager);
 template<EnvProofManager::Member M>struct EnvProofAccess {friend EnvProofManager::Member envProofManager(EnvProofManager){return M;}};
 template struct EnvProofAccess<&Env::d_proofNodeManager>;
+// Env::finishInit, private (SolverEngine calls it), which makes the
+// evaluators since cvc5 e85ea89d (#13381).
+struct EnvFinishInit {using Member=void (Env::*)(smt::PfManager*);};
+EnvFinishInit::Member envFinishInit(EnvFinishInit);
+template<EnvFinishInit::Member M>struct EnvFinishAccess {friend EnvFinishInit::Member envFinishInit(EnvFinishInit){return M;}};
+template struct EnvFinishAccess<&Env::finishInit>;
 class TableGenerator : public ProofGenerator {
  public:
   std::map<Node,Pf> proofs;
@@ -183,7 +189,7 @@ struct ProofCases {
   std::vector<std::unique_ptr<ProofStepBuffer>> buffers;
   std::vector<std::unique_ptr<ProofGenerator>> generators;
   std::vector<TrustNode> trusts;
-  void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
+  void ensureEnv(){if(!dbEnv){dbEnv=std::make_unique<Env>(&nm,&opts);(dbEnv.get()->*envFinishInit(EnvFinishInit()))(nullptr);dbEnv.get()->*envProofManager(EnvProofManager())=&pnm;}const_cast<Options&>(dbEnv->getOptions()).copyValues(opts);}
   ProofCases(NodeManager& nm,theory::Rewriter& rr,StatisticsRegistry& sr):pc(sr,options::ProofCheckMode::NONE),pnm(&nm,opts,&rr,&pc),normal(&nm,&rr,false),fail(&nm,&rr,true),boolean(&nm),uf(&nm),nm(nm),rr(rr){}
   static const char* tf(bool b){return b?"true":"false";}
   size_t id(const Pf& p){auto it=ids.find(p.get());if(it!=ids.end())return it->second;size_t i=ids.size();ids[p.get()]=i;idRoots.push_back(p);return i;}

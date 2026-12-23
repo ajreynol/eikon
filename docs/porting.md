@@ -599,7 +599,8 @@ how the comparisons treat them:
     `_arg_1`, `_arg_2`, ..., where cvc5 prints their ids ("Constant
     functions print with numbered variable names"): regress0/define-fun-model.smt2
     prints `(lambda ((_arg_1 Int)) 7)` where cvc5 prints
-    `(lambda ((BOUND_VARIABLE_374 Int)) 7)`. compare-regress expects it.
+    `(lambda ((BOUND_VARIABLE_374 Int)) 7)`. compare-regress expects it,
+    and compare-nodes links cvc5's `toLambda` with the suggested change.
   - The CPC printer declares the symbols of a proof sorted by node id
     ("Proofs declare their symbols in hash order"), so proofs can declare
     them in another order than cvc5 (regress0/proofs/scope.smt2 and
@@ -783,7 +784,11 @@ how the comparisons treat them:
 - The quantifier proof checker checks the sorts and binder conditions of
   `INSTANTIATE` and `ALPHA_EQUIV` before substituting. `--equality-engine`
   expects a rejection for two steps that the pinned checker accepts
-  ("Quantifier proof steps can capture variables").
+  ("Quantifier proof steps can capture variables"). The check of
+  `INSTANTIATE` asks for the quantifier's type, which makes the type of
+  bound variable lists where cvc5 makes no node. `--equality-engine` makes
+  that type on both sides when it starts, so that the ids that unnamed bound
+  variables print still agree.
 - `IllegalChecker` also checks the terms of `simplify` and of the user's
   `get-value` ("`simplify` and `get-value` accept operators safe mode
   refuses"). So eikon refuses with an error inputs that cvc5's safe build

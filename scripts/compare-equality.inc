@@ -236,6 +236,7 @@ class Cases
     {
       d_opts.write_proof().proofCheck = options::ProofCheckMode::EAGER;
       d_env.reset(new Env(&d_nm, &d_opts));
+      (d_env.get()->*envFinishInit(EnvFinishInit()))(nullptr);
       theory::Rewriter* rr = d_env->getRewriter();
       d_builtin.reset(new theory::builtin::TheoryBuiltinRewriter(&d_nm));
       d_boolean.reset(new theory::booleans::TheoryBoolRewriter(&d_nm));
@@ -259,6 +260,12 @@ class Cases
       d_boolChecker->registerTo(d_checker.get());
       d_ufChecker->registerTo(d_checker.get());
       d_quantChecker->registerTo(d_checker.get());
+      // eikon's INSTANTIATE checker asks for the checked type of its
+      // quantifier ("Quantifier proof steps can capture variables" in
+      // cvc5-changes.md), which makes the type of bound variable lists, and
+      // cvc5's never does. Made here on both sides, so that the ids of later
+      // nodes, which unnamed bound variables print, agree.
+      d_boundVarListType = d_nm.boundVarListType();
       return "-";
     }
     if (op == "illegal")
@@ -874,6 +881,7 @@ class Cases
   std::vector<std::unique_ptr<CDProof>> d_generators;
   std::vector<TrustNode> d_trusts;
   std::vector<Node> d_keep;
+  TypeNode d_boundVarListType;
   std::vector<std::string> d_log;
   int d_reject = -1;
 };

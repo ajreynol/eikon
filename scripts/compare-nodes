@@ -186,6 +186,14 @@ def link_inputs():
 # Pinned, for the comparisons that exercise both versions. Each correction is
 # documented in docs/cvc5-changes.md; the checkout in deps/cvc5 is untouched.
 CORRECTED = [
+    # "Constant functions print with numbered variable names"
+    ("theory/uf/function_const.cpp", [],
+     [("""      Node v = bvm->mkBoundVar(
+          BoundVarId::FUN_BOUND_VAR_LIST, cacheVal, argTypes[i]);""",
+       """      Node v = bvm->mkBoundVar(BoundVarId::FUN_BOUND_VAR_LIST,
+                               cacheVal,
+                               "_arg_" + std::to_string(i + 1),
+                               argTypes[i]);""")]),
     # "Proof merging can make a node its own child"
     ("proof/proof_node_updater.cpp", [],
      [("if (itr != resCache.end() && itr->second != cp)",

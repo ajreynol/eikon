@@ -34,7 +34,7 @@ use eikon::theory::uf::proof_checker::UfProofRuleChecker;
 use eikon::theory::uf::proof_equality_engine::ProofEqEngine;
 use eikon::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
 use eikon::theory::{THEORY_ARITH, THEORY_ARRAYS, THEORY_BOOL, THEORY_LAST, THEORY_UF, TheoryId};
-use eikon::{Kind, LogicInfo, Node, NodeManager, Options, ProofRule, TNode};
+use eikon::{Kind, LogicInfo, Node, NodeManager, Options, ProofRule, TNode, TypeNode};
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::rc::{Rc, Weak};
@@ -262,6 +262,8 @@ struct Setup {
     env: Rc<Env>,
     checker: Rc<ProofChecker>,
     pnm: Rc<ProofNodeManager>,
+    /// Made for the ids of later nodes, see init.
+    _boundVarListType: TypeNode,
 }
 
 pub struct Cases {
@@ -332,7 +334,18 @@ impl Cases {
         Rc::new(BoolProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(UfProofRuleChecker::new(nm)).registerTo(&checker);
         Rc::new(QuantifiersProofRuleChecker::new(nm)).registerTo(&checker);
-        self.d_setup = Some(Setup { env, checker, pnm });
+        // The INSTANTIATE checker asks for the checked type of its quantifier
+        // ("Quantifier proof steps can capture variables" in cvc5-changes.md),
+        // which makes the type of bound variable lists, and cvc5's never does.
+        // Made here on both sides, so that the ids of later nodes, which
+        // unnamed bound variables print, agree.
+        let _boundVarListType = nm.boundVarListType();
+        self.d_setup = Some(Setup {
+            env,
+            checker,
+            pnm,
+            _boundVarListType,
+        });
     }
 
     /// A TheoryProofStepBuffer on the checker: made anew, then a builtin

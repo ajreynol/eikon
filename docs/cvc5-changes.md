@@ -4889,7 +4889,8 @@ Node v = bvm->mkBoundVar(BoundVarId::FUN_BOUND_VAR_LIST,
 What eikon does: the suggested change. It prints
 `((f (lambda ((_arg_1 Int)) 7)))` for the input above, with or without
 declarations before it. compare-regress expects the difference on
-regress0/define-fun-model.smt2.
+regress0/define-fun-model.smt2, and compare-nodes links cvc5's `toLambda`
+with the suggested change.
 
 ## Proofs declare their symbols in hash order
 
