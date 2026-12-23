@@ -2,16 +2,13 @@
 //!
 //! Typing and cardinality rules for the theory of datatypes.
 //!
-//! eikon: `TupleProjectTypeRule` takes the `Rc` of the tuple's constructor
-//! where cvc5 copies the constructor (`DTypeConstructor constructor =
-//! dType[0];`); the copy only counts references to nodes that the original
-//! keeps, so no node is made or freed differently. Trace output
-//! (`Trace("typecheck-idt")`) is not ported.
+//! eikon: trace output (`Trace("typecheck-idt")`) is not ported.
 //!
 //! Not ported, because safe mode excludes the kinds they type
 //! (docs/porting.md, "Safe mode decides the scope"): `MatchTypeRule`,
 //! `MatchCaseTypeRule` and `MatchBindCaseTypeRule` (MATCH, MATCH_CASE,
-//! MATCH_BIND_CASE), `CodatatypeBoundVariableTypeRule`
+//! MATCH_BIND_CASE), `TupleProjectTypeRule` (TUPLE_PROJECT, which cvc5
+//! #13262 refuses in safe mode), `CodatatypeBoundVariableTypeRule`
 //! (CODATATYPE_BOUND_VARIABLE) and `NullableLiftTypeRule` (NULLABLE_LIFT).
 
 use crate::base::ostream::ostream;
@@ -21,8 +18,6 @@ use crate::expr::node::TNode;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::type_matcher::TypeMatcher;
 use crate::expr::type_node::TypeNode;
-use crate::theory::datatypes::project_op::ProjectOp;
-use crate::theory::datatypes::tuple_utils::TupleUtils;
 use crate::util::cardinality::Cardinality;
 use crate::util::rational::Rational;
 use crate::{Assert, AssertArgument};
@@ -492,85 +487,5 @@ impl DtSygusEvalTypeRule {
             }
         }
         dt.getSygusType()
-    }
-}
-
-pub struct TupleProjectTypeRule;
-
-impl TupleProjectTypeRule {
-    pub fn preComputeType(_nm: &NodeManager, _n: &TNode) -> TypeNode {
-        TypeNode::null()
-    }
-
-    pub fn computeType(
-        _nm: &NodeManager,
-        n: &TNode,
-        check: bool,
-        errOut: Option<&mut dyn ostream>,
-    ) -> TypeNode {
-        Assert!(
-            n.getKind() == Kind::TUPLE_PROJECT
-                && n.hasOperator()
-                && n.getOperator().getKind() == Kind::TUPLE_PROJECT_OP
-        );
-        let op: ProjectOp = n.getOperator().getConst::<ProjectOp>().clone();
-        let indices = op.getIndices();
-        if check {
-            if n.getNumChildren() != 1 {
-                if let Some(errOut) = errOut {
-                    crate::stream!(
-                        errOut,
-                        "operands in term ",
-                        n,
-                        " are ",
-                        n.getNumChildren(),
-                        ", but TUPLE_PROJECT expects 1 operand."
-                    );
-                }
-                return TypeNode::null();
-            }
-            let tupleType = n[0].getTypeOrNull(None);
-            if !tupleType.isMaybeKind(Kind::TUPLE_TYPE) {
-                if let Some(errOut) = errOut {
-                    crate::stream!(
-                        errOut,
-                        "TUPLE_PROJECT expects a tuple for ",
-                        n[0],
-                        ". Found",
-                        tupleType
-                    );
-                }
-                return TypeNode::null();
-            }
-
-            // check indicies if we are a concrete tuple
-            if tupleType.isTuple() {
-                // make sure all indices are less than the length of the tuple type
-                let dType = tupleType.getDType();
-                let constructor = dType.index(0);
-                let numArgs = constructor.getNumArgs();
-                for &index in indices {
-                    if index as usize >= numArgs {
-                        if let Some(errOut) = errOut {
-                            crate::stream!(
-                                errOut,
-                                "Project index ",
-                                index,
-                                " in term ",
-                                n,
-                                " is >= ",
-                                numArgs,
-                                " which is the length of tuple ",
-                                n[0],
-                                "\n"
-                            );
-                        }
-                        return TypeNode::null();
-                    }
-                }
-            }
-        }
-        let tupleType = n[0].getTypeOrNull(None);
-        TupleUtils::getTupleProjectionType(indices, &tupleType)
     }
 }

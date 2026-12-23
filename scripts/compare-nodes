@@ -5409,7 +5409,7 @@ def datatypes_rewriter_script(seed, count):
     sorts = ["B", "I", "R", "G", "V8"] + list(signatures)
     pool, constants, variables = ({s: [] for s in sorts} for _ in range(3))
     opcache, opinfo = {}, {}
-    parameterized = {"APPLY_CONSTRUCTOR", "APPLY_SELECTOR", "APPLY_TESTER", "APPLY_UPDATER", "TUPLE_PROJECT"}
+    parameterized = {"APPLY_CONSTRUCTOR", "APPLY_SELECTOR", "APPLY_TESTER", "APPLY_UPDATER"}
 
     def push(line, t, args=(), k=None, op=None, keep=False):
         lines.append(line)
@@ -5539,14 +5539,6 @@ def datatypes_rewriter_script(seed, count):
         args = [variables["I"][0], x] if t != "D3" else [x]
         cycle = node("EQUAL", x, constructor(t, 1, args), t="B")
         named(cycle, "DT_CYCLE", True)
-    # Projection preserves repeated indices and includes the empty tuple.
-    for subject in constants["PBI"] + variables["PBI"]:
-        for indices in [[], [0], [1], [1, 0], [0, 0, 1]]:
-            text = " ".join(map(str, indices))
-            op = push(f"DH project-op {text}", "O")
-            project = node("TUPLE_PROJECT", op, subject, t="?")
-            check(project); named(project, "DT_TUPLE_PROJECT_ELIM", True)
-            push(f"DH projection {subject} {text}", "?")
 
     # A grammar with ground operators, formal variables, recursive arithmetic,
     # a free formal in an operator, and an any-constant constructor.
@@ -5586,7 +5578,7 @@ def datatypes_rewriter_script(seed, count):
     check(test); named(test, "DT_COLLAPSE_TESTER_SINGLETON", True)
     check(node("DT_SYGUS_EVAL", constants[ssg][0], t="I"))
     # Non-applicable named rules, including the two unregistered primitive rules.
-    for rule in ["MACRO_DT_INST", "DT_COLLAPSE_SELECTOR", "DT_COLLAPSE_TESTER", "DT_COLLAPSE_TESTER_SINGLETON", "MACRO_DT_CONS_EQ", "DT_CONS_EQ", "DT_CONS_EQ_CLASH", "DT_CYCLE", "DT_COLLAPSE_UPDATER", "DT_UPDATER_ELIM", "DT_TUPLE_PROJECT_ELIM"]:
+    for rule in ["MACRO_DT_INST", "DT_COLLAPSE_SELECTOR", "DT_COLLAPSE_TESTER", "DT_COLLAPSE_TESTER_SINGLETON", "MACRO_DT_CONS_EQ", "DT_CONS_EQ", "DT_CONS_EQ_CLASH", "DT_CYCLE", "DT_COLLAPSE_UPDATER", "DT_UPDATER_ELIM"]:
         named(true, rule)
 
     while len(lines) < count:

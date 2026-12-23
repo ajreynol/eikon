@@ -53,8 +53,6 @@ use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::bv::theory_bv_rewrite_rules::*;
 use eikon::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
 use eikon::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
-use eikon::theory::datatypes::project_op::ProjectOp;
-use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::datatypes::utils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::inference_id::InferenceId;
@@ -199,7 +197,6 @@ fn rewriteRuleOf(s: &str) -> ProofRewriteRule {
         "DT_CYCLE" => ProofRewriteRule::DT_CYCLE,
         "DT_COLLAPSE_UPDATER" => ProofRewriteRule::DT_COLLAPSE_UPDATER,
         "DT_UPDATER_ELIM" => ProofRewriteRule::DT_UPDATER_ELIM,
-        "DT_TUPLE_PROJECT_ELIM" => ProofRewriteRule::DT_TUPLE_PROJECT_ELIM,
         "SETS_EVAL_OP" => ProofRewriteRule::SETS_EVAL_OP,
         "ARRAYS_SELECT_CONST" => ProofRewriteRule::ARRAYS_SELECT_CONST,
         "MACRO_ARRAYS_NORMALIZE_OP" => ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP,
@@ -595,7 +592,6 @@ fn kindOf(k: &str) -> Kind {
         "DT_HEIGHT_BOUND" => Kind::DT_HEIGHT_BOUND,
         "DT_SIZE_BOUND" => Kind::DT_SIZE_BOUND,
         "DT_SYGUS_EVAL" => Kind::DT_SYGUS_EVAL,
-        "TUPLE_PROJECT" => Kind::TUPLE_PROJECT,
 
         "APPLY_INDEXED_SYMBOLIC" => Kind::APPLY_INDEXED_SYMBOLIC,
         _ => panic!("unknown kind {k}"),
@@ -1773,22 +1769,13 @@ fn main() {
                 writeln!(out, "-").unwrap();
                 continue;
             }
-            let n = if f[1] == "project-op" {
-                let indices = f[2..].iter().map(|s| s.parse().unwrap()).collect();
-                nm.mkConst_kind(Kind::TUPLE_PROJECT_OP, &ProjectOp::new(indices))
-            } else {
-                let n = &live[f[2].parse::<usize>().unwrap()];
-                match f[1] {
-                    "normalize" => DatatypesRewriter::normalizeConstant(n),
-                    "expand" => datatypesRewriter.get().unwrap().expandDefinition(n),
-                    "updater" => datatypesRewriter.get().unwrap().expandUpdater(n),
-                    "selector" => DatatypesRewriter::expandApplySelector(n, f[3] != "0"),
-                    "projection" => {
-                        let indices: Vec<u32> = f[3..].iter().map(|s| s.parse().unwrap()).collect();
-                        TupleUtils::getTupleProjection(&indices, n)
-                    }
-                    _ => panic!("unknown datatype helper {}", f[1]),
-                }
+            let n = &live[f[2].parse::<usize>().unwrap()];
+            let n = match f[1] {
+                "normalize" => DatatypesRewriter::normalizeConstant(n),
+                "expand" => datatypesRewriter.get().unwrap().expandDefinition(n),
+                "updater" => datatypesRewriter.get().unwrap().expandUpdater(n),
+                "selector" => DatatypesRewriter::expandApplySelector(n, f[3] != "0"),
+                _ => panic!("unknown datatype helper {}", f[1]),
             };
             if n.isNull() {
                 writeln!(out, "cv= null").unwrap();

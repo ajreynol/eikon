@@ -6,9 +6,11 @@
 //! porting.md, "Safe mode decides the scope"): MATCH, which cvc5 expands at
 //! pre-order traversal; finite field constants; the floating-point
 //! components and conversions; indexed root predicates; set comprehension
-//! among the closures; and the relation and table operators among the
-//! indexed ones. The skolems of transcendental functions, bags and tables
-//! are left out of `isHandledSkolemId` for the same reason.
+//! among the closures; tuple projection (TUPLE_PROJECT, which cvc5 #13262
+//! refuses in safe mode); and the relation and table operators among the
+//! indexed ones. `mkList` goes with them, as only tuple projection and those
+//! operators use it. The skolems of transcendental functions, bags and
+//! tables are left out of `isHandledSkolemId` for the same reason.
 
 use std::cell::RefCell;
 
@@ -24,7 +26,6 @@ use crate::expr::sort_to_term::SortToTerm;
 use crate::expr::type_node::TypeNode;
 use crate::printer::smt2::smt2_printer::Smt2Printer;
 use crate::theory::builtin::generic_op::GenericOp;
-use crate::theory::datatypes::project_op::ProjectOp;
 use crate::theory::strings::theory_strings_utils::utils;
 use crate::theory::uf::function_const::FunctionConst;
 use crate::util::hash::{HashMap, HashSet};
@@ -93,16 +94,6 @@ impl EoNodeConverter {
 
     fn nm(&self) -> &NodeManager {
         &self.base.d_nm
-    }
-
-    /// Make generic list
-    pub fn mkList(&self, args: &[Node]) -> Node {
-        let tn = self.nm().booleanType();
-        if args.is_empty() {
-            return self.mkInternalSymbol("@list.nil", &tn, None);
-        }
-        // singleton lists are handled due to (@list x) ---> (@list x eo::nil)
-        self.mkInternalApp("@list", args, &tn, None)
     }
 
     /// Make generic typed list
@@ -415,19 +406,6 @@ impl NodeConverter for EoNodeConverter {
             return Node::from(&n[0]);
         } else if k == Kind::SORT_TO_TERM {
             return self.typeAsNode(n.getConst::<SortToTerm>().getType());
-        } else if k == Kind::TUPLE_PROJECT {
-            // ((_ tuple.project i1 ... in) t) is printed as
-            // (tuple.project (@list i1 ... in) t), and the empty projection
-            // (tuple.project t) as (tuple.project @list.nil t)
-            let args: Vec<Node> = n
-                .getOperator()
-                .getConst::<ProjectOp>()
-                .getIndices()
-                .iter()
-                .map(|i| nm.mkConstInt(&Rational::from(*i)))
-                .collect();
-            let children = vec![self.mkList(&args), Node::from(&n[0])];
-            return self.mkInternalApp("tuple.project", &children, &n.getType(None), None);
         } else if GenericOp::isIndexedOperatorKind(k) {
             let tn = n.getType(None);
             // return app of?

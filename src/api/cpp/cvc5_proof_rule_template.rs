@@ -214,7 +214,6 @@ impl ProofRewriteRule {
             Self::DT_CYCLE => "dt-cycle",
             Self::DT_COLLAPSE_UPDATER => "dt-collapse-updater",
             Self::DT_UPDATER_ELIM => "dt-updater-elim",
-            Self::DT_TUPLE_PROJECT_ELIM => "dt-tuple-project-elim",
             Self::MACRO_BV_EXTRACT_CONCAT => "macro-bv-extract-concat",
             Self::MACRO_BV_OR_SIMPLIFY => "macro-bv-or-simplify",
             Self::MACRO_BV_AND_SIMPLIFY => "macro-bv-and-simplify",

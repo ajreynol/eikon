@@ -2,7 +2,9 @@
 //!
 //! Inductive datatype rewriting, named rules, definition expansion and SyGuS
 //! evaluation. Safe mode excludes codatatypes (and their normalization and
-//! de Bruijn helpers), match and nullable operators and their helpers.
+//! de Bruijn helpers), match, tuple projection (TUPLE_PROJECT and its rule
+//! DT_TUPLE_PROJECT_ELIM, which cvc5 #13262 refuses in safe mode) and
+//! nullable operators and their helpers.
 //! Tracing is omitted. Trait overrides are grouped together in source order.
 //! The evaluator is shared, as are the entailment utilities of the string
 //! rewriter; its optional link back to the rewriter is already weak.
@@ -15,8 +17,6 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::node_manager::NodeManager;
 use crate::options::options::Options;
-use crate::theory::datatypes::project_op::ProjectOp;
-use crate::theory::datatypes::tuple_utils::TupleUtils;
 use crate::theory::datatypes::utils;
 use crate::theory::evaluator::Evaluator;
 use crate::theory::theory_rewriter::*;
@@ -48,7 +48,6 @@ impl DatatypesRewriter {
             ProofRewriteRule::MACRO_DT_CONS_EQ,
             ProofRewriteRule::DT_COLLAPSE_UPDATER,
             ProofRewriteRule::DT_UPDATER_ELIM,
-            ProofRewriteRule::DT_TUPLE_PROJECT_ELIM,
             ProofRewriteRule::DT_CYCLE,
         ] {
             ret.registerProofRewriteRule(rule, TheoryRewriteCtx::PRE_DSL);
@@ -406,12 +405,6 @@ impl TheoryRewriter for DatatypesRewriter {
                 }
                 return Node::from(&n[0]);
             }
-            ProofRewriteRule::DT_TUPLE_PROJECT_ELIM => {
-                if n.getKind() == Kind::TUPLE_PROJECT {
-                    let op = n.getOperator().getConst::<ProjectOp>().clone();
-                    return TupleUtils::getTupleProjection(op.getIndices(), &Node::from(&n[0]));
-                }
-            }
             ProofRewriteRule::DT_CYCLE if n.getKind() == Kind::EQUAL && n[0] != n[1] => {
                 let mut visited = HashSet::default();
                 let mut visit = vec![n[1].clone()];
@@ -496,11 +489,6 @@ impl TheoryRewriter for DatatypesRewriter {
                     AssertEqual!(r#in.getType(None), ret.getType(None));
                     return RewriteResponse::new(REWRITE_AGAIN_FULL, ret);
                 }
-            }
-            Kind::TUPLE_PROJECT => {
-                let ret =
-                    self.rewriteViaRule(ProofRewriteRule::DT_TUPLE_PROJECT_ELIM, &Node::from(r#in));
-                return RewriteResponse::new(REWRITE_AGAIN_FULL, ret);
             }
             _ => {}
         }

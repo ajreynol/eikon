@@ -15,7 +15,9 @@
 //! `fp`, `to_fp`), finite fields (`addFiniteFieldOperators`,
 //! `(_ FiniteField p)` and the literals `ffN`), separation logic
 //! (`addSepOperators`), bags and tables (`bag.*`, `table.*`, `Bag`,
-//! `Table`), nullables (`nullable.*`, `Nullable`), transcendental functions
+//! `Table`), nullables (`nullable.*`, `Nullable`), tuple projection
+//! (`tuple.project`, indexed and not, and its case in `applyParseOp`, which
+//! cvc5 #13262 refuses in safe mode), transcendental functions
 //! (`addTranscendentalOperators`, `real.pi`), `^`, `iand`, `piand`,
 //! `int.star-contains`, relations (`rel.*`; the sort `Relation`, a set of
 //! tuples, is kept), the extended and higher-order set operators
@@ -171,9 +173,6 @@ impl<'a> Smt2State<'a> {
         self.addIndexedOperator(Kind::APPLY_TESTER, "is");
         if !self.strictModeEnabled() {
             self.addIndexedOperator(Kind::APPLY_UPDATER, "update");
-            // Tuple projection is both indexed and non-indexed (when indices are empty)
-            self.addOperator(Kind::TUPLE_PROJECT, "tuple.project");
-            self.addIndexedOperator(Kind::TUPLE_PROJECT, "tuple.project");
             // Notice that tuple operators, we use the UNDEFINED_KIND kind.
             // These are processed based on the context in which they are parsed, e.g.
             // when parsing identifiers.
@@ -1090,11 +1089,7 @@ impl<'a> Smt2State<'a> {
             if isBuiltinOperator {
                 // a builtin operator, convert to kind
                 kind = self.getOperatorKind(&p.d_name);
-                // special case: indexed operators with zero arguments
-                if kind == Kind::TUPLE_PROJECT {
-                    let op = d_tm.mkOp(kind, &[]);
-                    return d_tm.mkTerm_op(&op, args);
-                } else if kind == Kind::APPLY_CONSTRUCTOR {
+                if kind == Kind::APPLY_CONSTRUCTOR {
                     if p.d_name == "tuple" {
                         // tuple application
                         return d_tm.mkTuple(args);

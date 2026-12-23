@@ -439,10 +439,6 @@ static s_kinds: LazyLock<HashMap<Kind, (internal::Kind, &'static str)>> = LazyLo
             Kind::APPLY_UPDATER,
             (internal::Kind::APPLY_UPDATER, "APPLY_UPDATER"),
         ),
-        (
-            Kind::TUPLE_PROJECT,
-            (internal::Kind::TUPLE_PROJECT, "TUPLE_PROJECT"),
-        ),
         /* Sets ------------------------------------------------------------- */
         (Kind::SET_EMPTY, (internal::Kind::SET_EMPTY, "SET_EMPTY")),
         (Kind::SET_UNION, (internal::Kind::SET_UNION, "SET_UNION")),
@@ -959,8 +955,6 @@ static s_kinds_internal: LazyLock<HashMap<internal::Kind, Kind>> = LazyLock::new
         (internal::Kind::APPLY_CONSTRUCTOR, Kind::APPLY_CONSTRUCTOR),
         (internal::Kind::APPLY_TESTER, Kind::APPLY_TESTER),
         (internal::Kind::APPLY_UPDATER, Kind::APPLY_UPDATER),
-        (internal::Kind::TUPLE_PROJECT, Kind::TUPLE_PROJECT),
-        (internal::Kind::TUPLE_PROJECT_OP, Kind::TUPLE_PROJECT),
         /* Sets ------------------------------------------------------------ */
         (internal::Kind::SET_EMPTY, Kind::SET_EMPTY),
         (internal::Kind::SET_UNION, Kind::SET_UNION),
@@ -1103,7 +1097,6 @@ static s_op_kinds: LazyLock<HashMap<Kind, internal::Kind>> = LazyLock::new(|| {
         (Kind::INT_TO_BITVECTOR, internal::Kind::INT_TO_BITVECTOR_OP),
         (Kind::REGEXP_REPEAT, internal::Kind::REGEXP_REPEAT_OP),
         (Kind::REGEXP_LOOP, internal::Kind::REGEXP_LOOP_OP),
-        (Kind::TUPLE_PROJECT, internal::Kind::TUPLE_PROJECT_OP),
     ])
 });
 
@@ -2074,13 +2067,6 @@ impl Op {
             Kind::REGEXP_REPEAT => size = 1,
             Kind::BITVECTOR_EXTRACT => size = 2,
             Kind::REGEXP_LOOP => size = 2,
-            Kind::TUPLE_PROJECT => {
-                size = self
-                    .d_node
-                    .getConst::<internal::ProjectOp>()
-                    .getIndices()
-                    .len();
-            }
             _ => CVC5_API_CHECK!(false, "Unhandled kind ", k),
         }
         size
@@ -2226,18 +2212,6 @@ impl Op {
                             true,
                         )
                     };
-                }
-                Kind::TUPLE_PROJECT => {
-                    let projectionIndices = self
-                        .d_node
-                        .getConst::<internal::ProjectOp>()
-                        .getIndices()
-                        .clone();
-                    t = TermManager::mkRationalValHelper(
-                        nm,
-                        &internal::Rational::from(projectionIndices[index]),
-                        true,
-                    );
                 }
                 _ => {
                     CVC5_API_CHECK!(false, "Unhandled kind ", k);
@@ -5740,7 +5714,6 @@ impl TermManager {
     /// - INT_TO_BITVECTOR
     /// - REGEXP_LOOP
     /// - REGEXP_REPEAT
-    /// - TUPLE_PROJECT
     ///
     /// eikon: also `mkOp(Kind, const std::initializer_list<uint32_t>&)`.
     pub fn mkOp(&self, kind: Kind, args: &[u32]) -> Op {
@@ -5796,9 +5769,6 @@ impl TermManager {
                 Kind::REGEXP_LOOP => {
                     CVC5_API_OP_CHECK_ARITY!(nargs, 2, kind);
                     self.mkOpHelper(kind, &internal::RegExpLoop::new(args[0], args[1]))
-                }
-                Kind::TUPLE_PROJECT => {
-                    self.mkOpHelper(kind, &internal::ProjectOp::new(args.to_vec()))
                 }
                 _ => {
                     if nargs == 0 {

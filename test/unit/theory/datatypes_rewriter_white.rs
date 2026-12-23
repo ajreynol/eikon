@@ -11,8 +11,6 @@ use eikon::theory::arith::arith_rewriter::ArithRewriter;
 use eikon::theory::booleans::theory_bool_rewriter::TheoryBoolRewriter;
 use eikon::theory::builtin::theory_builtin_rewriter::TheoryBuiltinRewriter;
 use eikon::theory::datatypes::datatypes_rewriter::DatatypesRewriter;
-use eikon::theory::datatypes::project_op::ProjectOp;
-use eikon::theory::datatypes::tuple_utils::TupleUtils;
 use eikon::theory::evaluator::Evaluator;
 use eikon::theory::rewriter::Rewriter;
 use eikon::theory::theory_id::*;
@@ -268,7 +266,7 @@ fn datatype_sizes_and_height_bounds_count_only_datatype_fields() {
 }
 
 #[test]
-fn tuple_projection_preserves_repeated_fields_and_eliminates_tuple_updaters() {
+fn tuple_updaters_are_eliminated() {
     with_rewriter(|nm, dt, rr, _| {
         let tn = nm.mkTupleType(&[nm.integerType(), nm.booleanType()]);
         let def = tn.getDType();
@@ -277,20 +275,6 @@ fn tuple_projection_preserves_repeated_fields_and_eliminates_tuple_updaters() {
         let t = nm.mkConst(&true);
         let f = nm.mkConst(&false);
         let tuple = nm.mkNode(Kind::APPLY_CONSTRUCTOR, (&c.getConstructor(), &one, &t));
-        let projection = TupleUtils::getTupleProjection(&[1, 0, 1], &tuple);
-        let normal = rr.rewrite(&projection);
-        assert_eq!(normal.getNumChildren(), 3);
-        assert_eq!(normal[0], *t);
-        assert_eq!(normal[1], *one);
-        assert_eq!(normal[2], *t);
-        let op = nm.mkConst_kind(Kind::TUPLE_PROJECT_OP, &ProjectOp::new(vec![1, 0, 1]));
-        assert_eq!(
-            rr.rewrite(&nm.mkNode(Kind::TUPLE_PROJECT, (&op, &tuple))),
-            normal
-        );
-        let empty = rr.rewrite(&TupleUtils::getTupleProjection(&[], &tuple));
-        assert_eq!(empty.getNumChildren(), 0);
-        assert!(empty.getType(None).isTuple());
         let updater = c.index(1).getUpdater();
         let update = nm.mkNode(Kind::APPLY_UPDATER, (&updater, &tuple, &f));
         let expansion = dt.expandUpdater(&update);

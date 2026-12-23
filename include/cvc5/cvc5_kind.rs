@@ -12,14 +12,15 @@
 //! `cvc5::internal::Kind`, which `cvc5::internal` sees first.
 //!
 //! eikon: not the kinds of what safe mode excludes, which have no internal
-//! kind in eikon (docs/porting.md): `IAND`, `PIAND`, `POW` and
-//! the other 108 kinds of `iand`, transcendental functions, `^`, `sqrt`,
+//! kind in eikon (docs/porting.md): `IAND`, `PIAND`, `POW` and the other 109
+//! kinds of `iand`, transcendental functions, `^`, `sqrt`,
 //! `int.star-contains` (normaliz), finite fields, floating point, `match`,
-//! nullables, separation logic, set cardinality (`SET_CARD`), the extended
-//! and higher-order set operators, relations, bags and tables; and the sort kinds `BAG_SORT`,
-//! `FINITE_FIELD_SORT`, `FLOATINGPOINT_SORT`, `ROUNDINGMODE_SORT`,
-//! `NULLABLE_SORT`. The kinds after them are numbered without them. The
-//! `\rst` blocks of the doc comments are fenced as text.
+//! tuple projection (`TUPLE_PROJECT`, which cvc5 #13262 refuses in safe
+//! mode), nullables, separation logic, set cardinality (`SET_CARD`), the
+//! extended and higher-order set operators, relations, bags and tables; and
+//! the sort kinds `BAG_SORT`, `FINITE_FIELD_SORT`, `FLOATINGPOINT_SORT`,
+//! `ROUNDINGMODE_SORT`, `NULLABLE_SORT`. The kinds after them are numbered
+//! without them. The `\rst` blocks of the doc comments are fenced as text.
 
 /* -------------------------------------------------------------------------- */
 /* Kind                                                                       */
@@ -1752,40 +1753,6 @@ pub enum Kind {
     /// .. note:: Does not change the datatype argument if misapplied.
     /// ```
     APPLY_UPDATER,
-    /// Tuple projection.
-    ///
-    /// This operator takes a tuple as an argument and returns a tuple obtained by
-    /// concatenating components of its argument at the provided indices.
-    ///
-    /// For example,
-    /// ```text
-    /// .. code:: smtlib
-    ///
-    ///     ((_ tuple.project 1 2 2 3 1) (tuple 10 20 30 40))
-    /// ```
-    /// yields
-    /// ```text
-    /// .. code:: smtlib
-    ///
-    ///     (tuple 20 30 30 40 20)
-    /// ```
-    ///
-    /// - Arity: ``1``
-    ///
-    ///   - ``1:`` Term of tuple Sort
-    ///
-    /// - Indices: ``n``
-    ///
-    ///   - ``1..n:`` The tuple indices to project
-    ///
-    /// - Create Term of this Kind with:
-    ///
-    ///   - TermManager::mkTerm(const Op&, const std::vector<Term>&)
-    ///
-    /// - Create Op of this kind with:
-    ///
-    ///   - TermManager::mkOp(Kind, const std::vector<uint32_t>&)
-    TUPLE_PROJECT,
 
     /* Sets ------------------------------------------------------------------ */
     /// Empty set.

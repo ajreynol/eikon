@@ -14,7 +14,8 @@
 //! decides the scope"): the printing of floating-point, finite-field, bag,
 //! table, relation, nullable, separation-logic, transcendental and `iand`
 //! terms, of real algebraic numbers and indexed root predicates (libpoly),
-//! of `match`, `set.universe` and the other extended set operators, of
+//! of `match`, tuple projection (`tuple.project`, which cvc5 #13262 refuses
+//! in safe mode), `set.universe` and the other extended set operators, of
 //! codatatypes in datatype declarations, and the commands `declare-pool`,
 //! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`, and the
 //! printing of a model's heap.
@@ -45,7 +46,6 @@ use crate::proof::unsat_core::UnsatCore;
 use crate::smt::model::Model;
 use crate::theory::builtin::abstract_type::AbstractType;
 use crate::theory::builtin::generic_op::GenericOp;
-use crate::theory::datatypes::project_op::ProjectOp;
 use crate::theory::strings::utils;
 use crate::theory::uf::function_const::FunctionConst;
 use crate::theory::uf::theory_uf_rewriter::TheoryUfRewriter;
@@ -343,7 +343,6 @@ impl Smt2Printer {
             Kind::APPLY_TESTER => return "is".into(),
             Kind::APPLY_UPDATER => return "update".into(),
             Kind::TUPLE_TYPE => return "Tuple".into(),
-            Kind::TUPLE_PROJECT => return "tuple.project".into(),
 
             // set theory
             Kind::SET_EMPTY => return "set.empty".into(),
@@ -750,20 +749,6 @@ impl Smt2Printer {
                 Kind::REGEXP_LOOP_OP => {
                     let l = n.getConst::<RegExpLoop>();
                     stream!(out, "(_ re.loop ", l.d_loopMinOcc, " ", l.d_loopMaxOcc, ")");
-                }
-                Kind::TUPLE_PROJECT_OP => {
-                    let op: ProjectOp = n.getConst::<ProjectOp>().clone();
-                    let indices = op.getIndices();
-                    let k = NodeManager::operatorToKind(n);
-                    if indices.is_empty() {
-                        stream!(out, Self::smtKindString(k));
-                    } else {
-                        stream!(out, "(_ ", Self::smtKindString(k));
-                        for i in indices {
-                            stream!(out, " ", i);
-                        }
-                        stream!(out, ")");
-                    }
                 }
                 _ => {
                     // fall back on whatever operator<< does on underlying

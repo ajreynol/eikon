@@ -140,8 +140,6 @@
 //   DH options flag          update dt-share-sel
 //   DH normalize|expand|updater i     datatype helpers; push result or null
 //   DH selector i share      expandApplySelector; push
-//   DH projection i indices...       TupleUtils::getTupleProjection; push
-//   DH project-op indices...         ProjectOp constant; push
 //   RT p|q i                 set pre/post response; do not push
 //   SN normal|elements i     constant-normal-form predicate or sorted elements
 //   SN from sort n|t i...    elementsToSet using Nodes or TNodes; push
@@ -482,8 +480,6 @@
 #include "theory/sets/theory_sets_rewriter.h"
 #include "theory/datatypes/datatypes_rewriter.h"
 #include "options/datatypes_options.h"
-#include "theory/datatypes/tuple_utils.h"
-#include "theory/datatypes/project_op.h"
 #include "theory/sets/normal_form.h"
 #include "expr/array_store_all.h"
 // Compile the pinned definition here so its variadic helper templates are
@@ -874,7 +870,6 @@ static Kind kindOf(const std::string& k)
       {"DT_HEIGHT_BOUND", Kind::DT_HEIGHT_BOUND},
       {"DT_SIZE_BOUND", Kind::DT_SIZE_BOUND},
       {"DT_SYGUS_EVAL", Kind::DT_SYGUS_EVAL},
-      {"TUPLE_PROJECT", Kind::TUPLE_PROJECT},
 
       {"APPLY_INDEXED_SYMBOLIC", Kind::APPLY_INDEXED_SYMBOLIC},
   };
@@ -1412,7 +1407,6 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   if (s == "DT_CYCLE") return cvc5::ProofRewriteRule::DT_CYCLE;
   if (s == "DT_COLLAPSE_UPDATER") return cvc5::ProofRewriteRule::DT_COLLAPSE_UPDATER;
   if (s == "DT_UPDATER_ELIM") return cvc5::ProofRewriteRule::DT_UPDATER_ELIM;
-  if (s == "DT_TUPLE_PROJECT_ELIM") return cvc5::ProofRewriteRule::DT_TUPLE_PROJECT_ELIM;
   if (s == "SETS_EVAL_OP") return cvc5::ProofRewriteRule::SETS_EVAL_OP;
   if (s == "ARRAYS_SELECT_CONST") return cvc5::ProofRewriteRule::ARRAYS_SELECT_CONST;
   if (s == "MACRO_ARRAYS_NORMALIZE_OP") return cvc5::ProofRewriteRule::MACRO_ARRAYS_NORMALIZE_OP;
@@ -1947,18 +1941,12 @@ int main()
         std::cout << "-\n"; continue;
       }
       Node n;
-      if (action == "project-op") {
-        std::vector<uint32_t> indices; uint32_t i; while(in >> i) indices.push_back(i);
-        n = nm.mkConst(Kind::TUPLE_PROJECT_OP,ProjectOp(indices));
-      } else {
-        size_t i; in >> i;
-        if (action == "normalize") n = theory::datatypes::DatatypesRewriter::normalizeConstant(live[i]);
-        else if (action == "expand") n = datatypesRewriter->expandDefinition(live[i]);
-        else if (action == "updater") n = datatypesRewriter->expandUpdater(live[i]);
-        else if (action == "selector") { int flag; in >> flag; n = theory::datatypes::DatatypesRewriter::expandApplySelector(live[i],flag != 0); }
-        else if (action == "projection") { std::vector<uint32_t> indices; uint32_t j; while(in >> j) indices.push_back(j); n = theory::datatypes::TupleUtils::getTupleProjection(indices,live[i]); }
-        else std::abort();
-      }
+      size_t i; in >> i;
+      if (action == "normalize") n = theory::datatypes::DatatypesRewriter::normalizeConstant(live[i]);
+      else if (action == "expand") n = datatypesRewriter->expandDefinition(live[i]);
+      else if (action == "updater") n = datatypesRewriter->expandUpdater(live[i]);
+      else if (action == "selector") { int flag; in >> flag; n = theory::datatypes::DatatypesRewriter::expandApplySelector(live[i],flag != 0); }
+      else std::abort();
       if (n.isNull()) std::cout << "cv= null\n";
       else std::cout << "cv= " << n.getId() << " p= " << n << "\n";
       live.push_back(n); continue;

@@ -5,7 +5,6 @@ pub mod datatypes_rewriter;
 pub mod infer_proof_cons;
 pub mod inference;
 pub mod inference_manager;
-pub mod project_op;
 pub mod proof_checker;
 pub mod sygus_datatype_utils;
 pub mod sygus_extension;
@@ -13,7 +12,6 @@ pub mod sygus_simple_sym;
 pub mod theory_datatypes;
 pub mod theory_datatypes_type_rules;
 pub mod theory_datatypes_utils;
-pub mod tuple_utils;
 pub mod type_enumerator;
 
 /// The namespace `theory::datatypes::utils`, whose items are in
@@ -29,5 +27,4 @@ pub mod utils {
 }
 
 pub use self::theory_datatypes_type_rules::*;
-pub use self::tuple_utils::TupleUtils;
 pub use self::type_enumerator::*;

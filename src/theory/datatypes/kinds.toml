@@ -200,21 +200,3 @@ typerule = "::cvc5::internal::theory::datatypes::DtSygusEvalTypeRule"
 #   )
 # where notice that patterns with free variables use MATCH_BIND_CASE whereas
 # patterns with no free variables use MATCH_CASE.
-
-[[kinds]]
-type      = "constant"
-name      = "TUPLE_PROJECT_OP"
-class_key = "class"
-cpp_type  = "ProjectOp+"
-hasher    = "::cvc5::internal::ProjectOpHashFunction"
-header    = "theory/datatypes/project_op.h"
-comment   = "operator for TUPLE_PROJECT; payload is an instance of the cvc5::internal::ProjectOp class"
-typerule  = "SimpleTypeRule<RBuiltinOperator>"
-
-[[kinds]]
-type     = "parameterized"
-K1       = "TUPLE_PROJECT"
-K2       = "TUPLE_PROJECT_OP"
-children = 1
-comment  = "projects a tuple from an existing tuple using indices passed in TupleProjectOp"
-typerule = "::cvc5::internal::theory::datatypes::TupleProjectTypeRule"
