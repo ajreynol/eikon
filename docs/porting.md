@@ -80,9 +80,10 @@ The current reference is cvc5 1.5.0, released on 2026-12-09 at
 **pathos is pinned the same way.** scripts/deps.lock also pins
 [pathos](https://github.com/daniel-larraz/pathos), whose verified checker
 gives eikon's `unsat` ("The rule for `unsat`"), at `main` (decided by the
-maintainer, 2026-12-14: the latest `main` when the pin moves), now
-[`3782c7fc`](https://github.com/daniel-larraz/pathos/tree/3782c7fca75e6bf50e72963061a2d3d76321fffa)
-of 2026-12-11. [scripts/fetch-pathos](../scripts/fetch-pathos) restores it
+maintainer, 2026-12-14: the latest `main` when the pin moves, whose logos
+agrees with cvc5's, below), now
+[`98f7af80`](https://github.com/daniel-larraz/pathos/tree/98f7af801f10892a09e87abdfebd20b04c73c8ec)
+of 2026-12-22. [scripts/fetch-pathos](../scripts/fetch-pathos) restores it
 into `deps/pathos`, before eikon is built: Cargo.toml takes the checker,
 the crate `pathos-compiled-checker`, from `deps/pathos/generated/cpc-checker`,
 by path rather than from git, because pathos's repository has a second
@@ -2718,7 +2719,7 @@ multiplication), `hashbrown`, `foldhash`, `ryu`, `libm`, `itertools` and
 `either`. None binds C or C++. Accepted by the maintainer for now
 (2026-12-09), on the terms pathos accepted it, which uses malachite in the
 same way: eikon requires exactly the version pathos requires (`=0.14.0` of
-the three crates, as pathos at `b0c45276` and at the pin, `3782c7fc`), and
+the three crates, as pathos at `b0c45276` and at `3782c7fc`), and
 its `Cargo.lock` holds the same twelve crates as the lockfile of pathos's
 checker, at the same versions and checksums (checked again at the pin;
 pathos's checker, now a dependency, brings no other crate). So a
@@ -2741,6 +2742,16 @@ and `wide` and `safe_arch` stay. Replacing malachite in eikon alone, which
 pathos, whose numbers are malachite's (pathos is called in-process: "The
 rule for `unsat`", below). A change of the version of any of the twelve
 crates is made with the maintainer, and with pathos's.
+
+That premise no longer holds. Since the pin moved to pathos `98f7af80`
+(2026-12-22), pathos's checker computes with its own numbers
+(`generated/cpc-checker/src/num.rs`, which are what pathos proves), and
+malachite is an optional feature of the checker, which eikon does not turn
+on; its `Cargo.lock` lost the checker's three malachite dependencies. So
+eikon's malachite is now eikon's alone, still `=0.14.0` with the same
+twelve crates. Open (for the maintainer): whether to keep malachite, now
+that it is no longer the numbers of the checker eikon links, or to compute
+`util/integer` and `util/rational` with other numbers.
 
 Open: the reference build takes GMP from the system (Homebrew's 6.3.0 at
 present), so the GMP whose behaviour eikon matches is pinned by nothing in

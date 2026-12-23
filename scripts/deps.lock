@@ -3,14 +3,14 @@
   "cvc5": {
     "ref": "main",
     "release": "cvc5-1.5.0",
-    "commit": "2a078f06930b52bdfaa46e31d8443504b2a98c63",
-    "date": "2026-12-09",
-    "logos": "926cb3a112b288b417981f1ae2f8a4a64ef3d8d0"
+    "commit": "244089096a83abfc90721348eef7683cb1a805ad",
+    "date": "2026-12-23",
+    "logos": "84912200716d4905103e5cd504c2f9322e164c0c"
   },
   "pathos": {
     "ref": "main",
-    "commit": "3782c7fca75e6bf50e72963061a2d3d76321fffa",
-    "date": "2026-12-11",
-    "logos": "03240ccd6290e4543d6bcb53124083acb1bb720a"
+    "commit": "98f7af801f10892a09e87abdfebd20b04c73c8ec",
+    "date": "2026-12-22",
+    "logos": "3f0b4a6ad29610901e6bc9e7aa6afb4a445b9435"
   }
 }

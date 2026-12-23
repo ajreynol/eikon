@@ -655,12 +655,13 @@ pub struct EoPathosChannel<'a> {
 impl<'a> EoPathosChannel<'a> {
     pub fn new(tproc: &'a EoNodeConverter) -> Self {
         // as pathos's own binary sets them: terms and calls are not limited,
-        // and the depth is the checker's default, which its stack is sized
-        // for
+        // and the depth and the binary digits of a number are the checker's
+        // defaults, which its stack, and this thread's, are sized for
         let limits = Limits {
             terms: u32::MAX,
             calls: u64::MAX,
             depth: Limits::default().depth,
+            bits: Limits::default().bits,
         };
         let mut store = Store::new(limits);
         store.set_caching(true);
@@ -728,8 +729,31 @@ impl<'a> EoPathosChannel<'a> {
 
     /// The checker's integer for `i`, a part of the constant `n`.
     fn integer(i: &crate::util::integer_gmp_imp::Integer, n: &Node) -> PathosResult<cc::Integer> {
-        cc::Integer::parse(&i.toString(None), 10)
+        let text = i.toString(None);
+        Self::shortEnough(&text)?;
+        cc::Integer::parse(&text, 10)
             .ok_or_else(|| format!("the number {} is not readable", n.toString()))
+    }
+
+    /// Refuses the text of a number that is surely past the checker's limit
+    /// on binary digits (`Limits::bits`), as pathos's own front end does:
+    /// more decimal digits than that. Parsing it would recurse once per 32
+    /// bits, on this thread. A shorter number past the limit is refused by
+    /// the store.
+    fn shortEnough(text: &str) -> PathosResult<()> {
+        if text.len() as u64 > Limits::default().bits {
+            return Err(Self::refused(cc::CheckError::Limit));
+        }
+        Ok(())
+    }
+
+    /// Refuses a bit-vector wider than the checker's limit on binary digits,
+    /// as pathos's own front end does.
+    fn narrowEnough(width: u32) -> PathosResult<()> {
+        if u64::from(width) > Limits::default().bits {
+            return Err(Self::refused(cc::CheckError::Limit));
+        }
+        Ok(())
     }
 
     /// The nil of `+` (`one` false) or `*` (`one` true) for the type `tn` of
@@ -1286,6 +1310,7 @@ impl<'a> EoPathosChannel<'a> {
             Kind::CONST_BITVECTOR => {
                 // a binary literal of as many bits
                 let bv = n.getConst::<BitVector>();
+                Self::narrowEnough(bv.getSize())?;
                 let v = Self::integer(bv.getValue(), n)?;
                 return self
                     .d_store
@@ -1590,6 +1615,7 @@ impl<'a> EoPathosChannel<'a> {
             ));
         }
         let m = tn.getBitVectorSize();
+        Self::narrowEnough(m)?;
         let v = match nil {
             BvNil::Zero => Integer::from(0),
             BvNil::One => Integer::from(1),

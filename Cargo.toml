@@ -82,9 +82,10 @@ overflow-checks = true
 # checker of CpcMini is the other), between which Cargo would choose.
 # Changed only with the maintainer, with the pin.
 pathos-compiled-checker = { path = "deps/pathos/generated/cpc-checker" }
-# Exactly the version pathos requires, so that one malachite is linked and
-# pathos's account of its unsafe code holds (docs/porting.md,
-# "Arbitrary-precision numbers"). Changed only with the maintainer.
+# The version that pathos required when the maintainer accepted malachite;
+# pathos's checker now computes with its own numbers and links no malachite
+# (docs/porting.md, "Arbitrary-precision numbers"). Changed only with the
+# maintainer.
 malachite-base = "=0.14.0"
 malachite-nz = "=0.14.0"
 malachite-q = "=0.14.0"

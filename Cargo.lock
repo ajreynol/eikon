@@ -109,11 +109,6 @@ dependencies = [
 [[package]]
 name = "pathos-compiled-checker"
 version = "0.1.0"
-dependencies = [
- "malachite-base",
- "malachite-nz",
- "malachite-q",
-]
 
 [[package]]
 name = "ryu"
