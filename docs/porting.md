@@ -179,7 +179,7 @@ developer finds everything else where cvc5 has it. In detail:
   expert, so its value is its default.`), and its other values' branches
   go. One that cvc5 sets itself (the proof and unsat-core modes, the
   simplex pivot settings, `dt-share-sel`, `wf-checking`, ...) is an
-  internal setting (decided by Claude, 2026-12-16): an `undocumented` entry
+  internal setting (decided by an assistant, 2026-12-16): an `undocumented` entry
   of its options file with no long name, help or alias, and a comment
   naming cvc5's option. No name reaches it (`set-option`, `get-option`,
   `getOptionInfo`, the command line, `--help`), mkoptions.py makes no
@@ -235,7 +235,7 @@ developer finds everything else where cvc5 has it. In detail:
   parser reads from it where cvc5 reads `parsing-mode`. `--term-sort-overload`
   is expert and true, so the dummy terms that the symbol manager binds when
   it is false go, and `--fresh-binders` is expert and false.
-  In the linear arithmetic solver (decided by Claude, 2026-12-15, to
+  In the linear arithmetic solver (decided by an assistant, 2026-12-15, to
   confirm), only the dual simplex runs. The FC and SOI simplex procedures
   need `--use-fcsimplex` or `--use-soi`, and the approximate simplex
   `--use-approx` and GLPK, all expert; the attempt-solution simplex only
@@ -386,7 +386,7 @@ the testbed it may move a borderline case between an answer, `unknown` and a
 timeout. A difference traced to it is recorded here; if there are many, this
 decision is revisited.
 
-**Nodes that left-out code makes** (decided by Claude, 2026-12-15, to
+**Nodes that left-out code makes** (decided by an assistant, 2026-12-15, to
 confirm). Code that safe mode leaves out can still make nodes in cvc5 when
 it is constructed, and keep them. A node that only it makes (a `PI`, a bound
 variable of its own, a skolem) shifts the ids of later terms but not their
@@ -1174,7 +1174,7 @@ one found that does is recorded here:
   regression scrubs the interpolants; compare-regress expects the
   difference.
 
-**Sorting leaves ties in their order** (decided by Claude, 2026-12-14). Where
+**Sorting leaves ties in their order** (decided by an assistant, 2026-12-14). Where
 cvc5 sorts with `std::sort` and a comparison that leaves ties, the order of
 the ties is the library's: libc++, which the reference build uses, sorts up
 to five elements by fixed networks, up to 30 by insertion and more by
@@ -2166,7 +2166,7 @@ December 16, 2026. For the latest completion assessment and whole-regression
 results, see [Current state](#current-state).
 
 The December 14 estimate was **about 35% complete, with a 30–45% range**
-(Claude's estimate, revised from about 20% on 2026-12-11), for the full
+(an assistant's estimate, revised from about 20% on 2026-12-11), for the full
 safe-mode port, including proof production and the checked-`unsat`
 requirement. It estimated engineering effort.
 
@@ -2762,7 +2762,7 @@ does, in its order (both in
 [src/theory/arrays/type_enumerator.rs](../src/theory/arrays/type_enumerator.rs)).
 One case is still open (below).
 
-A `dynamic_cast` from a base class to a derived one (decided by Claude,
+A `dynamic_cast` from a base class to a derived one (decided by an assistant,
 2026-12-14; [src/parser/commands.rs](../src/parser/commands.rs),
 [src/parser/command_status.rs](../src/parser/command_status.rs)) asks the
 object: the base's trait has a required method `upcast(&self, TypeId) ->
@@ -2797,7 +2797,7 @@ trait `ostream: fmt::Write` with `iword(index) -> &mut i64`, and
 Input streams are a trait `istream` in
 [src/base/istream.rs](../src/base/istream.rs), with `read` and `get` and a
 failure flag that stays set, as C++'s does; `ifstream`, the standard input
-`cin()` and `stringstream` implement it (decided by Claude, 2026-12-14). The
+`cin()` and `stringstream` implement it (decided by an assistant, 2026-12-14). The
 parser reads its input through it. `cin()` also keeps the end-of-file flag
 apart and reads a line as `get(std::streambuf&)` does, for the driver's
 interactive shell, which reads only it.
@@ -2812,7 +2812,7 @@ name; `Warning() << a << b` is `Warning!(a, b)`.
 included. A function that takes two streams, which a caller may make the
 same (`PrintBenchmark::printDeclarationsFrom(out, out, ...)`), takes the
 second as an `Option<&mut dyn ostream>`, `None` meaning the first, since
-Rust lends one stream mutably only once (decided by Claude, 2026-12-14). `out << a << b` is `stream!(out, a, b)`, which calls
+Rust lends one stream mutably only once (decided by an assistant, 2026-12-14). `out << a << b` is `stream!(out, a, b)`, which calls
 `StreamOut::stream_out` on each item. Every `Display` type writes its text
 that way. `Node`, `TNode` and `TypeNode` implement `StreamOut` with
 `toStream(out)` and have no `Display`, so what prints them sees the stream's
@@ -3321,7 +3321,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   lent proof and before the conversion. The proof nodes are the same; a step
   that cvc5's generator would find added to the lent proof after the copy
   cannot arise, since the conversion asks for the steps at once (decided by
-  Claude, 2026-12-14;
+  an assistant, 2026-12-14;
   [src/rewriter/rewrite_db_proof_cons.rs](../src/rewriter/rewrite_db_proof_cons.rs),
   [src/smt/proof_post_processor.rs](../src/smt/proof_post_processor.rs)).
 - **Proof updaters and their callbacks.** A `ProofNodeUpdater` or
@@ -3332,7 +3332,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   itself, which Rust does not allow: the class keeps what cvc5 gives the
   updater (whether it merges subproofs, its free assumptions) and makes the
   updater each time it runs it, which is the same updater, since cvc5's
-  keeps nothing else from one run to the next (decided by Claude,
+  keeps nothing else from one run to the next (decided by an assistant,
   2026-12-14; [src/smt/proof_post_processor.rs](../src/smt/proof_post_processor.rs),
   [src/prop/proof_post_processor.rs](../src/prop/proof_post_processor.rs)).
 - **The proof manager and the environment.** cvc5's `PfManager` makes its
@@ -3345,7 +3345,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   manager, as cvc5's does; `Env::finishInit_pnm` takes a proof node manager
   alone, for the unit tests and the comparison driver, which make their own
   as cvc5's drivers do by setting `d_proofNodeManager` as friends (decided
-  by Claude, 2026-12-14; [src/smt/proof_manager.rs](../src/smt/proof_manager.rs),
+  by an assistant, 2026-12-14; [src/smt/proof_manager.rs](../src/smt/proof_manager.rs),
   [src/smt/env.rs](../src/smt/env.rs)). Statistics are registered in a
   different order, which is not compared.
 - **Trust nodes and eager generators.** `TrustNode` copies its formula and a
@@ -3361,7 +3361,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   (the linear arithmetic solver's `TheoryArithPrivate`,
   `ArithCongruenceManager` and `ConstraintDatabase`), has an
   `Option<Rc<EagerProofGenerator>>`, made when there is a proof node
-  manager (decided by Claude, 2026-12-15;
+  manager (decided by an assistant, 2026-12-15;
   [src/theory/arith/linear/congruence_manager.rs](../src/theory/arith/linear/congruence_manager.rs)).
   The same holds of the other generators that take the proof node manager:
   the bit-vector bit-blaster's term conversion and bit-blast proof
@@ -3471,7 +3471,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   theory engine; `TheoryState`; `TheoryInferenceManager`), has its
   `<Class>_data` implement the trait, with cvc5's methods and an accessor
   that returns itself; a derived class still holds it as `base` (decided by
-  Claude, 2026-12-14;
+  an assistant, 2026-12-14;
   [src/theory/output_channel.rs](../src/theory/output_channel.rs)).
 - A class whose port is partial while code already ported keeps pointers to
   it is a trait of its name with the methods that code calls, reached as
@@ -3479,7 +3479,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   a method named for the member. When the class is ported, the trait
   becomes the struct, and the tests that implement the trait with a mock are
   rewritten with dummy theories, as cvc5's test_smt.h does (decided by
-  Claude, 2026-12-14). `TheoryEngine` was such a trait until its port; its
+  an assistant, 2026-12-14). `TheoryEngine` was such a trait until its port; its
   friends now reach its members, which are `pub(crate)`, as any friend
   does. The prop tests run the real engine, with dummy theories in the
   slots of the Booleans and UF that record what they are told, a
@@ -3502,7 +3502,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   class it makes, is bound by a role trait, `TheoryClass`, with the
   constructor that cvc5 calls. `CVC5_FOR_EACH_THEORY` lists all the theories
   in scope, and `TheoryConstructor` provides their generated constructors
-  (decided by Claude, 2026-12-14;
+  (decided by an assistant, 2026-12-14;
   [src/theory/theory_traits_template.rs](../src/theory/theory_traits_template.rs),
   [src/theory/theory_engine.rs](../src/theory/theory_engine.rs)).
 - A member that cvc5 initialises from the object under construction
@@ -3510,7 +3510,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   theory that is making it) is read through that object when it is used
   (`d_out()`): the `Weak` from `Rc::new_cyclic` cannot be followed until the
   constructor returns. The value is the same, as the theory never changes
-  its output channel (decided by Claude, 2026-12-14;
+  its output channel (decided by an assistant, 2026-12-14;
   [src/theory/theory_inference_manager.rs](../src/theory/theory_inference_manager.rs)).
 - **SetDefaults changes a copy of the options.** cvc5's
   `SolverEngine::finishInit` passes `SetDefaults::setDefaults` the
@@ -3521,7 +3521,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   the caller copies them (`Options::copyValues`), SetDefaults changes the
   copy, and the caller copies it back. What SetDefaults reads through the
   environment it never changes, so it reads the same values as cvc5's
-  (decided by Claude, 2026-12-14;
+  (decided by an assistant, 2026-12-14;
   [src/smt/set_defaults.rs](../src/smt/set_defaults.rs)).
 - **A subsolver's setup info holds copies.** cvc5's `SubsolverSetupInfo`
   holds references to the options and the logic it is given, often the
@@ -3530,9 +3530,9 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   lives. Every user in cvc5 makes the info as a local just before it starts
   the subsolver, so eikon's info holds copies of the options and the logic,
   taken when it is made, which are the values cvc5's subsolver reads; the
-  parent's resource manager is a `Weak` (decided by Claude, 2026-12-14;
+  parent's resource manager is a `Weak` (decided by an assistant, 2026-12-14;
   [src/theory/smt_engine_subsolver.rs](../src/theory/smt_engine_subsolver.rs)).
-- **The parser's objects** (decided by Claude, 2026-12-14;
+- **The parser's objects** (decided by an assistant, 2026-12-14;
   [include/cvc5/cvc5_parser.rs](../include/cvc5/cvc5_parser.rs),
   [src/parser/parser.rs](../src/parser/parser.rs),
   [src/parser/smt2/smt2_parser.rs](../src/parser/smt2/smt2_parser.rs)).
@@ -3550,7 +3550,7 @@ judgment (2026-12-09), so they stand until the maintainer reverses one:
   passed by value (`Option<Grammar>`, `None` for null), as its copies share
   it. A parse error is a panic (`parseError(..) -> !`), so the code after
   it in cvc5, which never runs, is not ported.
-- **The API's objects** (decided by Claude, 2026-12-14;
+- **The API's objects** (decided by an assistant, 2026-12-14;
   [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs),
   [src/api/cpp/cvc5.rs](../src/api/cpp/cvc5.rs),
   [src/api/cpp/cvc5_checks.rs](../src/api/cpp/cvc5_checks.rs)).
@@ -3622,7 +3622,7 @@ and the equality engine already follow (above):
     the later member's `Rc::new_cyclic`: the later member's constructor
     takes a function that makes the earlier one from the `Weak` to it
     (`ExtTheory::new_with`), and the owner keeps both `Rc`s. The order of
-    construction stays cvc5's (decided by Claude, 2026-12-16, to confirm;
+    construction stays cvc5's (decided by an assistant, 2026-12-16, to confirm;
     [src/theory/ext_theory.rs](../src/theory/ext_theory.rs)).
   - A base class's pointer to a member of its derived class
     (`Theory::d_theoryState = &d_state`) is a `Weak` to that member, which
@@ -3650,14 +3650,14 @@ and the equality engine already follow (above):
   values) is not kept: its key is, and is looked up where cvc5 follows the
   iterator. A loop over such a map steps from key to key, looking the next
   one up at each step, as a `std::map` iterator, which insertions do not
-  invalidate, steps (decided by Claude, 2026-12-15, to confirm;
+  invalidate, steps (decided by an assistant, 2026-12-15, to confirm;
   [src/theory/arith/linear/constraint.rs](../src/theory/arith/linear/constraint.rs)).
 - A context-dependent list's cleanup that calls the list's owner (the
   partial model's `LowerBoundCleanUp`, which restores a bound) does nothing
   when the owner is gone. cvc5 runs the cleanups when the list is
   destroyed, inside its owner's destructor, where they restore state that
   is being destroyed; in eikon the owner's `Weak` no longer upgrades there
-  (decided by Claude, 2026-12-15, to confirm;
+  (decided by an assistant, 2026-12-15, to confirm;
   [src/theory/arith/linear/partial_model.rs](../src/theory/arith/linear/partial_model.rs)).
 - A pointer that a method returns into a map its object owns, valid until
   the object next changes the map (`TermDb::getTermArgTrie`, a
@@ -3665,12 +3665,12 @@ and the equality engine already follow (above):
   map's values are `Rc`s, and the handle (`TNodeTrieRef`) holds the value
   and, for a pointer to a child, the child's key, and dereferences to it.
   A trie is complete when it is lent: it is built before it is put in the
-  map (decided by Claude, 2026-12-15, to confirm;
+  map (decided by an assistant, 2026-12-15, to confirm;
   [src/theory/quantifiers/term_database.rs](../src/theory/quantifiers/term_database.rs)).
 - A pair of iterators into the state of an object that the caller reaches
   only for the length of a call (`Valuation::factsBegin` and `factsEnd`, into
   a theory's queue of facts, through the theory engine) is one method that
-  copies the range (`Valuation::facts`, decided by Claude, 2026-12-15, to
+  copies the range (`Valuation::facts`, decided by an assistant, 2026-12-15, to
   confirm; [src/theory/valuation.rs](../src/theory/valuation.rs)). cvc5's
   callers read the range without changing the queue.
 
@@ -3684,7 +3684,7 @@ for each pointer followed. cvc5 needs one change for this, which eikon makes:
 caller only during `getCareGraph` (cvc5-changes.md, "A theory's care graph
 points to a local of its caller").
 
-**The driver's use of the operating system** (decided by Claude,
+**The driver's use of the operating system** (decided by an assistant,
 2026-12-14; [src/main/](../src/main/)). cvc5's driver calls the C library
 for five things, which eikon, calling no C, does otherwise:
 
@@ -3716,7 +3716,7 @@ command executor, which borrows the solver that `main` owns, so it is a
 local of `main` that `runCvc5` is lent; `progName` is a local of `runCvc5`
 (its other reader is the SIGSEGV handler); `progPath` is never read.
 
-**Iterators kept as members** (decided by Claude, 2026-12-15;
+**Iterators kept as members** (decided by an assistant, 2026-12-15;
 [src/theory/uf/equality_engine_iterator.rs](../src/theory/uf/equality_engine_iterator.rs)).
 cvc5 keeps some equality-engine iterators as members, which it advances
 over several calls: a candidate generator for e-matching keeps one into a
@@ -3758,7 +3758,7 @@ parser and the step that turns the input into the proof's assumptions are
 tested, not verified.
 
 **Proofs are checked by default; `--no-check-proofs` turns them off**
-(decided by the maintainer, 2026-12-14; the spelling by Claude). By default
+(decided by the maintainer, 2026-12-14; the spelling by an assistant). By default
 eikon runs as cvc5 does with `--check-proofs`: proofs are produced, at
 `dsl-rewrite` granularity, and safe mode makes the check complete
 (`check-proofs-complete`,
@@ -3862,13 +3862,13 @@ answers `correct`; otherwise `checkProof` raises an internal error with the
 reason. cvc5 discards that scoped proof and checks only its own
 (solver_engine.cpp:1721-1758, linked above).
 
-**The adapter's limits and build are pathos's binary's** (decided by Claude,
+**The adapter's limits and build are pathos's binary's** (decided by an assistant,
 2026-12-14, so that a proof pathos's binary accepts is accepted here): the
 store limits neither terms nor calls, and nests calls as deep as the
 checker's default, which its stack is sized for; caching is on. The checker
 crate is built with overflow checks (Cargo.toml) and the adapter does not
 compile on a platform below 64 bits, the two conditions of pathos's theorem
-(pathos's docs/trust.md).
+(pathos's [account of what is proved and what is trusted](https://github.com/daniel-larraz/pathos/blob/3782c7fca75e6bf50e72963061a2d3d76321fffa/docs/trust.md)).
 
 **Initial validation (2026-12-14).** On cvc5's
 regress0 run without their options and with MiniSat, in eikon's default
