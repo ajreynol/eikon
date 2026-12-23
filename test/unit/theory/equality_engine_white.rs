@@ -691,8 +691,7 @@ fn checks_congruence_between_nary_applications_of_different_arities() {
     checkEqProof(&env, &proof, &conclusion, &premises);
 }
 
-/// cvc5 issue #13435 (cvc5-changes.md, "Congruence takes a prefix of an
-/// n-ary application for a term"): the curried prefix `(bvadd x y)` of
+/// cvc5 issue #13435, fixed by bcb276a12 (#13437): the curried prefix `(bvadd x y)` of
 /// `(bvadd x y z)` is not the term `(bvadd x y)`, so `(bvadd x y) = (bvmul x
 /// y)` does not make `(bvadd x y z)` and `(bvmul x y z)` congruent, nor does
 /// `(bvadd x y) = (bvadd u v)` make `(bvadd x y z)` and `(bvadd u v z)` so.

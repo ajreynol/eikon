@@ -2,7 +2,8 @@
 
 This list is for cvc5's maintainers. eikon ports cvc5's safe build to Rust,
 file by file, at commit
-[2a078f06](https://github.com/cvc5/cvc5/tree/2a078f06930b52bdfaa46e31d8443504b2a98c63), the release 1.5.0.
+[244089096a](https://github.com/cvc5/cvc5/tree/244089096a83abfc90721348eef7683cb1a805ad)
+of cvc5's `main` (2026-12-23, after the release 1.5.0).
 A port that close is a careful reading of the code, and it turns up things
 that look wrong. Each entry below says what happens at that commit, gives an
 input that shows it and what the safe build (`configure.sh safe`, run with no
@@ -20,7 +21,7 @@ eikon's.
 
 Safe mode turns off the extended set operators: `setDefaultsPre` sets
 `--sets-exp` to false
-([set_defaults.cpp:154](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L154)),
+([set_defaults.cpp:154](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L154)),
 and `--sets-exp` is an expert option, so it cannot be turned back on. Since
 [defbcb88](https://github.com/cvc5/cvc5/commit/defbcb8802a64f338c5b56f09c5d9391daaa9d85),
 `IllegalChecker`, which is where safe mode rejects other excluded kinds,
@@ -28,7 +29,7 @@ refuses `set.universe` and `set.complement` when `--sets-exp` is off
 ([illegal_checker.cpp:108-118](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L108-L118)),
 but not `set.comprehension`. The only check for it is in
 `TheorySets::ppRewrite`
-([theory_sets.cpp:140-151](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets.cpp#L140-L151)),
+([theory_sets.cpp:140-151](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets.cpp#L140-L151)),
 and it never sees a term that is rewritten or substituted away before then.
 So whether safe mode answers depends on how the input happens to be
 preprocessed:
@@ -96,15 +97,15 @@ $ cvc5 --sets-exp input.smt2
 
 Safe mode turns off codatatypes: `setDefaultsPre` sets `--datatypes-exp` to
 false
-([set_defaults.cpp:146](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L146)),
+([set_defaults.cpp:146](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L146)),
 and `--datatypes-exp`, which "enables reasoning about codatatypes and
 extended datatype terms", is an expert option
-([datatypes_options.toml:168-174](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/datatypes_options.toml#L168-L174)).
+([datatypes_options.toml:168-174](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/datatypes_options.toml#L168-L174)).
 With it off, `IllegalChecker` rejects `match` and nullables but nothing that
 is a codatatype
-([illegal_checker.cpp:86-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L86-L92)).
+([illegal_checker.cpp:86-92](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L87-L97)).
 The only check is in `TheoryDatatypes::preRegisterTerm`
-([theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L374-L383)),
+([theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L374-L383)),
 so `declare-codatatypes` is accepted, and an input with a codatatype is
 refused only if a term of one reaches the datatypes solver:
 
@@ -157,7 +158,7 @@ The refusal also suggests `--datatypes-exp`, which safe mode refuses (see
 the next entry). Inside cvc5, every `DType` is made with `isCo` false
 (tuples, records, nullables, sygus grammars): only the parser's
 `declare-codatatypes`
-([smt2_term_parser.cpp:1159-1166](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_term_parser.cpp#L1159-L1166))
+([smt2_term_parser.cpp:1159-1166](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_term_parser.cpp#L1159-L1166))
 and the API's `mkDatatypeDecl` make a codatatype.
 
 **Suggested change:** when `--datatypes-exp` is off, refuse to declare a
@@ -171,7 +172,7 @@ A datatype is nested-recursive when it occurs in the type of one of its
 fields under a type constructor that is not one of its own datatypes, as in
 `(Array Int DD)` for `DD`. cvc5 handles such a datatype only with
 `--dt-nested-rec`, an expert option and false by default
-([datatypes_options.toml:52-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/datatypes_options.toml#L52-L58)),
+([datatypes_options.toml:52-58](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/datatypes_options.toml#L52-L58)),
 so never in safe mode. Since
 [d5d25f17](https://github.com/cvc5/cvc5/commit/d5d25f171c43f84e7908a60e3d2db6ae3a812dc5),
 the parser refuses one with `--strict-parsing`
@@ -180,11 +181,11 @@ and each input below then gives
 `(error "Parse Error: Datatype DD has nested recursion, which is not allowed in strict parsing mode")`.
 But safe mode does not imply strict parsing, and without it the only check
 is in `TheoryDatatypes::preRegisterTerm`
-([theory_datatypes.cpp:364-372](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L364-L372)),
+([theory_datatypes.cpp:364-372](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L364-L372)),
 whereas a datatype that is not well-founded or not regular is refused when
 its sort is made
-([cvc5.cpp:5766-5769](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5766-L5769),
-[5792-5795](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5792-L5795)). So an input with a
+([cvc5.cpp:5766-5769](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L5777-L5780),
+[5792-5795](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L5803-L5806)). So an input with a
 nested-recursive datatype is refused only if a term of it reaches the
 datatypes solver:
 
@@ -251,26 +252,26 @@ nested-recursive datatype is refused by cvc5 too, or needs `--dt-nested-rec`.
 
 Safe mode turns off set cardinality: `setDefaultsPre` sets
 `--sets-card-exp` to false
-([set_defaults.cpp:149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L149)),
+([set_defaults.cpp:149](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L149)),
 and `--sets-card-exp` is an expert option
-([sets_options.toml:28-34](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/sets_options.toml#L28-L34)).
+([sets_options.toml:28-34](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/sets_options.toml#L28-L34)).
 With it off, `IllegalChecker` rejects `set.card` in assertions
-([illegal_checker.cpp:97-102](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L97-L102)),
+([illegal_checker.cpp:97-102](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L103-L108)),
 the sets rewriter leaves it alone
-([theory_sets_rewriter.cpp:307-313](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_rewriter.cpp#L307-L313)),
+([theory_sets_rewriter.cpp:307-313](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets_rewriter.cpp#L307-L313)),
 and the sets solver refuses it if it is ever registered
-([theory_sets_private.cpp:203-221](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L203-L221)).
+([theory_sets_private.cpp:203-221](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets_private.cpp#L205-L223)).
 
 But `--fmf-bound`, a regular option that safe mode allows, builds
 `set.card` itself. When a quantified variable is bounded by a set
 membership, bounded integers make `(set.card S)` the variable's range
-([bounded_integers.cpp:521-533](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L521-L533))
+([bounded_integers.cpp:521-533](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L521-L533))
 and register a decision strategy for it
-([bounded_integers.cpp:682-710](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L682-L710)).
+([bounded_integers.cpp:682-710](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L680-L708)).
 That strategy works around the missing cardinality: it always puts a proxy
 in place of a `set.card` range, and it asserts that `S` equals a
 characteristic set instead of a bound on `(set.card S)`
-([bounded_integers.cpp:40-103](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L40-L103)).
+([bounded_integers.cpp:40-103](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L40-L103)).
 So when the set is ground, the term is built but never asserted, and the
 answers are right:
 
@@ -286,10 +287,10 @@ The safe build answers `sat` with `--fmf-bound` and `unknown` without it.
 
 When the set depends on another quantified variable, it is asserted.
 Bounded integers then put a new integer `bir` in place of the range
-([bounded_integers.cpp:688-696](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L688-L696))
+([bounded_integers.cpp:688-696](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L686-L694))
 and, for each instance of the set that the model is checked on, assert
 that its cardinality is at most `bir`
-([bounded_integers.cpp:929-942](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L929-L942)).
+([bounded_integers.cpp:929-942](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L927-L940)).
 That lemma reaches the sets solver:
 
 ```smt2
@@ -342,7 +343,7 @@ The term:
 Here the `0` is from the bound on `bir`. A ground set range, such as `S`
 in the first input, gives the same error in `UFFS`, through its proxy
 `pbir`
-([bounded_integers.cpp:46-51](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L46-L51)).
+([bounded_integers.cpp:46-51](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/bounded_integers.cpp#L46-L51)).
 
 **Suggested change:** keep a set-membership bound without building
 `set.card`. Give `IntRangeDecisionHeuristic` the set and the kind of bound,
@@ -376,8 +377,8 @@ integer proxy of a ground set range, and the error it gives in `UFFS`.
 Safe mode disables floating point, finite fields and separation logic, and
 refuses their terms in assertions. But `LogicInfo` parses their logic names
 in every build
-([logic_info.cpp:531-535](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L531-L535),
-[578-589](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L578-L589)),
+([logic_info.cpp:531-535](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L531-L535),
+[578-589](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L578-L589)),
 and the safe build accepts them:
 
 ```smt2
@@ -407,8 +408,8 @@ regress1, both `AUFBVFPDTNIRA`: `arith/issue9427-cdiv-def` and
 Safe mode refuses the logic names of the other things it disables. A
 higher-order logic (`HO_`) and one with cardinality constraints (`C`) are
 refused when `TheoryUF` is set up, before any term is seen
-([theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L102-L111),
-[123-131](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L123-L131)). So a logic that safe
+([theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L100-L109),
+[123-131](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L121-L129)). So a logic that safe
 mode cannot support is accepted or refused depending on which theory it
 names. Accepting it also says that the theory is available, which it is not.
 
@@ -417,7 +418,7 @@ point, finite fields or separation logic, with a `SafeLogicException` like
 the ones for `HO_` and `C`. Check this where the user's logic is
 finalized, for instance in `setDefaultsPre`, which already holds safe
 mode's other restrictions
-([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L198)).
+([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L134-L198)).
 `ALL` names none of them and should stay accepted, with those theories
 disabled.
 
@@ -430,33 +431,33 @@ refuses the nine regressions above.
 In safe and stable builds, the illegal-kind hints in `IllegalChecker` and
 `NoOpTheoryRewriter` are compiled out with
 `#if !defined(CVC5_SAFE_MODE) && !defined(CVC5_STABLE_MODE)`
-([illegal_checker.cpp:195-213](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L195-L213),
-[theory_rewriter.cpp:143-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_rewriter.cpp#L143-L153)).
+([illegal_checker.cpp:195-213](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L230-L248),
+[theory_rewriter.cpp:143-153](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_rewriter.cpp#L143-L153)).
 Other messages keep their hints in every build. `SafeLogicException` adds a
 prefix in a safe build but keeps the rest of the message
-([logic_exception.h:48-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/logic_exception.h#L48-L61)).
+([logic_exception.h:48-61](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/logic_exception.h#L48-L61)).
 So the safe build suggests expert options that it then refuses:
 
 | Input | Safe build prints | Source |
 | --- | --- | --- |
-| `(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))` | `Logic restricted in safe mode. Codatatypes not available in this configuration, try --datatypes-exp.` | [theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L374-L383) |
-| `(set-logic HO_ALL)` and a constraint | `Logic restricted in safe mode. Higher-order logic not available in this configuration, try --uf-ho-exp.` | [theory_uf.cpp:123-131](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L123-L131) |
-| `(set-logic QF_UFC)` | `Logic restricted in safe mode. Logic with cardinality constraints not available in this configuration, try --uf-card-exp.` | [theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L102-L111) |
-| `set.comprehension`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets.cpp#L144-L150) |
+| `(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))` | `Logic restricted in safe mode. Codatatypes not available in this configuration, try --datatypes-exp.` | [theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L374-L383) |
+| `(set-logic HO_ALL)` and a constraint | `Logic restricted in safe mode. Higher-order logic not available in this configuration, try --uf-ho-exp.` | [theory_uf.cpp:123-131](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L121-L129) |
+| `(set-logic QF_UFC)` | `Logic restricted in safe mode. Logic with cardinality constraints not available in this configuration, try --uf-card-exp.` | [theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L100-L109) |
+| `set.comprehension`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets.cpp#L144-L150) |
 
 The same kind of hint is in `match` (`--datatypes-exp`,
-[theory_datatypes.cpp:393-399](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L393-L399)),
+[theory_datatypes.cpp:393-399](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L393-L399)),
 the arithmetic extensions (`--arith-exp`,
-[theory_arith.cpp:137-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L137-L144)),
+[theory_arith.cpp:137-144](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/theory_arith.cpp#L135-L142)),
 set cardinality (`--sets-card-exp`) and relations (`--rels-exp`,
-[theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L212-L237)).
+[theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets_private.cpp#L214-L239)).
 In those cases `IllegalChecker` rejects the input first, so the hint is not
 printed.
 
 `IllegalChecker` itself suggests the `HO_` logic prefix when it rejects a
 function term in first-order logic. The prefix is unavailable in safe mode.
 eikon keeps the reason for the error and omits that suggestion.
-[Function-term error](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L257-L270)
+[Function-term error](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L292-L305)
 
 Passing the suggested option makes things worse. The refusal says the
 option already has the value it was given, and that leaving it out may help:
@@ -468,9 +469,9 @@ $ cvc5 --datatypes-exp input.smt2
 
 It is the default that is `true`. `setDefaultsPre` then sets the option to
 false in safe mode
-([set_defaults.cpp:144-146](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L144-L146)).
+([set_defaults.cpp:144-146](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L144-L146)).
 The code knows this
-([solver_engine.cpp:2427-2435](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2427-L2435),
+([solver_engine.cpp:2427-2435](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L2421-L2429),
 "note this is not the case for options which safe mode explicitly
 disables"), but it prints the remark anyway. The same happens for
 `--uf-ho-exp` and `--uf-card-exp`.
@@ -485,12 +486,12 @@ parses them. Those diagnostics omit the unusable option hints. The other
 messages will follow the same convention as their checks are ported.
 TheoryUF's own errors also suggest what safe mode refuses: "Try adding the
 logic prefix HO_." for function terms and higher-order applications
-([ppRewrite](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L253-L283),
-[preRegisterTerm](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L323-L331),
-[default case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L383-L389)),
+([ppRewrite](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L251-L281),
+[preRegisterTerm](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L321-L329),
+[default case](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L381-L387)),
 and "Try using a logic containing "UFC"." for an asserted cardinality
 constraint
-([notifyFact](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L215-L227)).
+([notifyFact](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L213-L225)).
 On the inputs we tried, the parser rejects first (`->` is not a type,
 `fmf.card` is not declared, and equality of functions needs `HO_`), so the
 safe build does not print them from SMT-LIB. eikon's TheoryUF keeps the
@@ -500,9 +501,9 @@ The parser's own errors give the same hint, and the safe build prints them:
 
 | Input | Safe build prints | Source |
 | --- | --- | --- |
-| `(declare-fun f (Int) Int)` in `QF_LIA` | `Functions (of non-zero arity) cannot be declared in logic QF_LIA. Try including UF or adding the prefix HO_.` | [smt2_state.cpp:1107-1117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1107-L1117) |
-| `(= f g)` of two functions in `QF_UF` | `Cannot apply equality to functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1549-1555](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1549-L1555) |
-| `(f true)` of a binary `f` in `QF_UF` | `Cannot partially apply functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1701-1705](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1701-L1705) |
+| `(declare-fun f (Int) Int)` in `QF_LIA` | `Functions (of non-zero arity) cannot be declared in logic QF_LIA. Try including UF or adding the prefix HO_.` | [smt2_state.cpp:1107-1117](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_state.cpp#L1078-L1088) |
+| `(= f g)` of two functions in `QF_UF` | `Cannot apply equality to functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1549-1555](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_state.cpp#L1520-L1526) |
+| `(f true)` of a binary `f` in `QF_UF` | `Cannot partially apply functions unless logic is prefixed by HO_.` | [smt2_state.cpp:1701-1705](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_state.cpp#L1672-L1676) |
 
 eikon's parser keeps the reasons and omits the hints ("Try including UF.",
 "Cannot apply equality to functions.", "Cannot partially apply
@@ -511,7 +512,7 @@ functions.").
 `TheoryArrays::ppRewrite` suggests `--arrays-exp` for a constant array:
 "Term of kind `STORE_ALL` not supported in default mode, try
 `--arrays-exp`."
-([theory_arrays.cpp:318-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L318-L330)). `IllegalChecker`
+([theory_arrays.cpp:318-330](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/theory_arrays.cpp#L311-L323)). `IllegalChecker`
 rejects a constant array in an assertion first: on `(assert (= a ((as const
 (Array I Bool)) true)))` in `QF_AX`, the safe build prints "Logic
 restricted in safe mode. Cannot handle assertion with term of kind
@@ -519,7 +520,7 @@ STORE_ALL in this configuration." eikon's TheoryArrays keeps the reason and
 omits the hint.
 
 The strings solver's model construction warns about lengths beyond
-`--strings-model-max-len` ([theory_strings.cpp:345-357](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L345-L357)),
+`--strings-model-max-len` ([theory_strings.cpp:345-357](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings.cpp#L340-L352)),
 an expert option that the safe build refuses:
 
 ```
@@ -545,7 +546,7 @@ length 65536").
 The parser warns when it makes a fresh bound variable because the variable
 of that name occurs in a `let` term in scope, and the warning suggests
 `--fresh-binders`, which is expert
-([parser_state.cpp:256-270](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L256-L270),
+([parser_state.cpp:256-270](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/parser_state.cpp#L254-L268),
 the input is in "Two bound variables of one name and sort are one in a CPC
 proof"):
 
@@ -562,7 +563,7 @@ eikon's warning omits the option ("... present in the current context. Use
 
 The SyGuS solver warns when the verification of a candidate solution
 gives up, and the warning suggests `--full-sygus-verify`, which is expert
-([synth_conjecture.cpp:612-628](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.cpp#L612-L628)):
+([synth_conjecture.cpp:612-628](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/synth_conjecture.cpp#L612-L628)):
 
 ```
 $ cat d.sy
@@ -608,7 +609,7 @@ eikon's warning asks only for the proofs ("WARNING: -o rare-db requires
 ## `--strings-alpha-card` gives `unsat` answers that CPC proofs cannot justify
 
 `--strings-alpha-card` is a common option, so safe mode accepts it
-([strings_options.toml:165-172](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/strings_options.toml#L165-L172)).
+([strings_options.toml:165-172](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/strings_options.toml#L165-L173)).
 It changes the alphabet from SMT-LIB's 196608 characters, and so what is
 satisfiable. Since
 [e85ea89d](https://github.com/cvc5/cvc5/commit/e85ea89de8cff4cc34eedcde7d93508d3bd2eab7)
@@ -617,7 +618,7 @@ should be at least 128.`), and regress0/strings/alpha-card-1-unsat.smt2 is
 gone; larger values are accepted as before. cvc5's own proof checker follows the option:
 `STRING_EAGER_REDUCTION` and `STRING_REDUCTION` conclude with the option's
 cardinality
-([proof_checker.cpp:285-296](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/proof_checker.cpp#L285-L296)).
+([proof_checker.cpp:285-296](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/proof_checker.cpp#L285-L296)).
 CPC takes the alphabet from the checker: `$mk_str_eager_reduction` bounds a
 code point by `$str_alpha_card`, `eo::max_code_point` + 1, which is 196608
 unless Ethos is run with `--max-code-point=N-1`, as the signature's note
@@ -687,7 +688,7 @@ input does not use:
 `QuantifierAnnotationTypeRule::computeType` writes the message of the
 `INST_ATTRIBUTE` case in its `INST_ADD_TO_POOL` and `SKOLEM_ADD_TO_POOL`
 case
-([theory_quantifiers_type_rules.cpp:181-197](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/theory_quantifiers_type_rules.cpp#L181-L197)).
+([theory_quantifiers_type_rules.cpp:181-197](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/theory_quantifiers_type_rules.cpp#L181-L197)).
 
 The same rule also throws `TypeCheckingExceptionPrivate` in three places
 (a non-keyword head of `INST_ATTRIBUTE`, a non-set argument of `INST_POOL`,
@@ -707,12 +708,12 @@ eikon makes the suggested change, with that message.
 A type rule's `errOut` may be null: `Node::getType` and `getTypeOrNull`
 first compute the type with no stream, and `getType` computes it again with
 one only to build its exception
-([node.h:1333-1352](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node.h#L1333-L1352)).
+([node.h:1333-1352](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/node.h#L1333-L1352)).
 Every type rule checks `if (errOut)` before it writes, but for one:
 `BitVectorConstantSymbolicTypeRule::computeType`, the rule of
 `CONST_BITVECTOR_SYMBOLIC` (`@bv`), writes `(*errOut) << "expecting integer
 argument to symbolic bitvector constant"` without the check
-([theory_bv_type_rules.cpp:126-138](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_type_rules.cpp#L126-L138)).
+([theory_bv_type_rules.cpp:126-138](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/theory_bv_type_rules.cpp#L126-L138)).
 So checking the type of an `@bv` whose argument is not an integer
 dereferences a null pointer, where it should return the null type:
 
@@ -726,7 +727,7 @@ n.getTypeOrNull(true);  // or n.getType(true)
 Linked with the safe build's objects, this ends with a segmentation fault.
 No input reaches it: `@bv` is built only by `RewriteDbNodeConverter`, with
 integer constants
-([rewrite_db_term_process.cpp:80-89](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_term_process.cpp#L80-L89)).
+([rewrite_db_term_process.cpp:80-89](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/rewriter/rewrite_db_term_process.cpp#L80-L89)).
 eikon makes the suggested change: it returns the null type.
 
 **Suggested change:** wrap the write in `if (errOut)`, as the other rules
@@ -737,12 +738,12 @@ do.
 The type rules of `APPLY_CONSTRUCTOR` and `APPLY_SELECTOR` first check that
 their operator is a constructor or a selector ("expected constructor to
 apply", "expected selector to apply";
-[theory_datatypes_type_rules.cpp:53-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes_type_rules.cpp#L53-L61),
-[158-165](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes_type_rules.cpp#L158-L165)).
+[theory_datatypes_type_rules.cpp:53-61](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_type_rules.cpp#L53-L61),
+[158-165](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_type_rules.cpp#L158-L165)).
 The rule of `APPLY_TESTER` does not: when it checks, it takes the first
 child of its operator's type as the datatype tested
 (`TypeNode t = testType[0];`,
-[theory_datatypes_type_rules.cpp:239-289](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes_type_rules.cpp#L239-L289)).
+[theory_datatypes_type_rules.cpp:239-289](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_type_rules.cpp#L239-L289)).
 The API's `mkTerm` checks only the number of children before it checks the
 term's type, so an API user can apply anything as a tester:
 
@@ -763,7 +764,7 @@ Term t2 = tm.mkTerm(Kind::APPLY_TESTER, {tm.mkInteger(1), x});
 With the safe build's library, `t1` is accepted as a Boolean term, since the
 first child of `f`'s type is `D`, and printing it aborts in
 `DType::datatypeOf`
-([dtype.cpp:100-112](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype.cpp#L100-L112)):
+([dtype.cpp:100-112](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/dtype.cpp#L100-L112)):
 
 ```
 Fatal failure within static const DType &cvc5::internal::DType::datatypeOf(Node) at src/expr/dtype.cpp:111
@@ -784,12 +785,12 @@ apply" and return the null type, before anything else is checked.
 A `Cardinality` stores a finite cardinality n as `d_card` = n + 1, and one
 too large to represent (2^64 or more) as `d_card` = `s_largeFiniteCard`,
 2^64 + 1
-([cardinality.cpp:28-29](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/cardinality.cpp#L28-L29)),
+([cardinality.cpp:28-29](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/cardinality.cpp#L28-L29)),
 of which `isLargeFinite()` is true. Its `operator<<` prints a finite
 cardinality through `getFiniteCardinality()`
-([cardinality.cpp:334-350](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/cardinality.cpp#L334-L350)),
+([cardinality.cpp:334-350](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/cardinality.cpp#L334-L350)),
 which asserts that it is not large
-([cardinality.cpp:54-60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/cardinality.cpp#L54-L60)).
+([cardinality.cpp:54-60](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/cardinality.cpp#L54-L60)).
 The cardinality of `(Array (_ BitVec 64) (_ BitVec 64))`, for example, is
 large:
 
@@ -827,14 +828,14 @@ calls `getFiniteCardinality()`.
 is a bit mask over `d_elementsSoFar`, the elements drawn so far from the
 element type, and a new element is drawn each time the index reaches a power
 of 2
-([theory_sets_type_enumerator.cpp:68-108](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_type_enumerator.cpp#L68-L108)).
+([theory_sets_type_enumerator.cpp:68-108](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets_type_enumerator.cpp#L68-L108)).
 Its copy constructor copies every member but `d_elementsSoFar`
-([theory_sets_type_enumerator.cpp:32-40](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_type_enumerator.cpp#L32-L40)),
+([theory_sets_type_enumerator.cpp:32-40](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/theory_sets_type_enumerator.cpp#L32-L40)),
 so a copy made after the first element is drawn never reaches a power of 2
 again (until the index wraps around): it returns the empty set forever and
 never finishes. A `TypeEnumerator` copies the enumerator it wraps through
 `clone()`, which calls this constructor
-([type_enumerator.h:97-100, 122](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/type_enumerator.h#L97-L122)):
+([type_enumerator.h:97-100, 122](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/type_enumerator.h#L95-L120)):
 
 ```c++
 NodeManager nm;
@@ -867,7 +868,7 @@ false))` and finish; `(Set Bool)` has four values.
 Copies are made where nobody writes one. `TermEnumeration` keeps its
 enumerators in a `std::vector<TypeEnumerator>` and appends one for each new
 type
-([term_enumeration.cpp:28-49](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_enumeration.cpp#L28-L49));
+([term_enumeration.cpp:28-49](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/term_enumeration.cpp#L23-L44));
 `TypeEnumerator` has no move constructor, so when the vector grows, it copies
 every enumerator it holds, and a set enumerator that has been incremented
 loses its elements. A lost element shows only for an index above 0 (index 0
@@ -875,11 +876,11 @@ is the first value, which `d_enum_terms` keeps). The callers that ask for
 one are `SygusSampler::getRandomValue`, which falls back on the term
 enumeration for every type other than Booleans, bit-vectors, floating-point
 numbers, strings, integers and reals, at an index drawn at random
-([sygus_sampler.cpp:609-621](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L609-L621)),
+([sygus_sampler.cpp:609-621](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.cpp#L609-L621)),
 and the conjecture generator (`--conjecture-gen`, expert;
 [induction/conjecture_generator.cpp:1466-1546](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/induction/conjecture_generator.cpp#L1466-L1546)).
 Safe mode reaches the sampler through SyGuS solution reconstruction
-([rcons_type_info.cpp:45-47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/rcons_type_info.cpp#L45-L47);
+([rcons_type_info.cpp:45-47](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/rcons_type_info.cpp#L45-L47);
 `--sygus-si` and `--sygus-si-rcons` are regular options). There, once a
 second such type is enumerated, every later sample of a set is the empty set.
 We have not found an input whose output this changes; it skews the samples,
@@ -897,9 +898,9 @@ copies every member, `d_elementsSoFar` included; or add
 In a build with assertions, `TypeEnumerator::isFinished` checks that the
 enumerator it wraps throws `NoMoreValuesException` from `operator*` exactly
 when it is finished, by calling `operator*`
-([type_enumerator.h:132-169](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/type_enumerator.h#L132-L169)),
+([type_enumerator.h:132-169](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/type_enumerator.h#L130-L167)),
 and `TypeEnumerator::operator*` checks the converse
-([type_enumerator.h:170-192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/type_enumerator.h#L170-L192)).
+([type_enumerator.h:170-192](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/type_enumerator.h#L168-L190)).
 Three things are wrong with them.
 
 - The guards disagree. The check in `isFinished` is compiled when
@@ -914,14 +915,14 @@ Three things are wrong with them.
   creates nodes, and `isFinished` is called where `operator*` would not be:
   `ArrayEnumerator::operator++` increments its last constituent and asks
   whether it is finished
-  ([arrays/type_enumerator.cpp:107-119](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/type_enumerator.cpp#L107-L119)),
+  ([arrays/type_enumerator.cpp:107-119](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/type_enumerator.cpp#L107-L119)),
   so with the check the constituent's value is made there, also after the
   last increment, when nobody asks for it.
 - So a build with assertions numbers nodes differently depending on the
   compiler: with gcc it creates nodes that a production build, or a build
   with assertions and clang, does not. Node ids decide the order of children
   in many rewrites (of an equality in UF, for example,
-  [theory_uf_rewriter.cpp:65](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_rewriter.cpp#L65)),
+  [theory_uf_rewriter.cpp:65](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf_rewriter.cpp#L65)),
   so the builds can take different paths on the same input.
 
 To show the second point we compiled cvc5's `arrays/type_enumerator.cpp`
@@ -963,7 +964,7 @@ way.
 
 `operator<<` of `Language` has a case for each language but `LANG_AST`,
 which its `default` prints as `undefined_language`
-([language.cpp:19-30](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/language.cpp#L19-L30)).
+([language.cpp:19-30](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/language.cpp#L19-L30)).
 `get-option` prints the output language with it, so
 
 ```smt2
@@ -978,7 +979,7 @@ undefined_language
 ```
 
 which `toLanguage` does not read back
-([language.cpp:34-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/language.cpp#L34-L61)); every
+([language.cpp:34-61](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/language.cpp#L34-L61)); every
 other language prints as a name it reads (`LANG_AUTO`, `LANG_SMTLIB_V2_6`,
 `LANG_SYGUS_V2`). eikon makes the suggested change.
 
@@ -988,11 +989,11 @@ break;`, which `toLanguage` reads.
 ## The output language `smt2-tptp` aborts at its first output
 
 `toLanguage` reads `smt2-tptp` as `LANG_SMTLIB_V2_6_TPTP`
-([language.cpp:42-45](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/language.cpp#L42-L45)), and
+([language.cpp:42-45](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/language.cpp#L42-L45)), and
 `--lang help` lists it as an output language
-([options_handler.cpp:130](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L130)),
+([options_handler.cpp:130](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.cpp#L130)),
 but `Printer::makePrinter` has no printer for it
-([printer.cpp:36-51](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/printer.cpp#L36-L51)). So with
+([printer.cpp:36-51](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/printer.cpp#L36-L51)). So with
 
 ```smt2
 (set-option :output-language smt2-tptp)
@@ -1011,10 +1012,10 @@ Unhandled case encountered LANG_SMTLIB_V2_6_TPTP
 
 The language is what is left of the TPTP support that cvc5 has removed: there
 is no TPTP parser in `src/parser`, `setInputLanguage` refuses it as an input
-language ([options_handler.cpp:152](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L152)),
+language ([options_handler.cpp:152](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.cpp#L152)),
 and the two options of TPTP models, `--tptp-models` and
 `--tptp-model-verification`
-([main_options.toml:132-146](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/main_options.toml#L132-L146)),
+([main_options.toml:132-146](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/main_options.toml#L132-L146)),
 are read nowhere in `src/` (both are expert, so safe mode refuses them).
 No regression uses `smt2-tptp` or these options. eikon makes the suggested
 change: `smt2-tptp` is an unknown language, and the two options are not
@@ -1029,7 +1030,7 @@ the help of `--lang`, and the options `tptpModels` and
 
 `getMatch` scores each word it has, sorts the scores and reads the best one
 as `scores.begin()->first`
-([didyoumean.cpp:132-133](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/didyoumean.cpp#L132-L133)).
+([didyoumean.cpp:132-133](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/didyoumean.cpp#L132-L133)).
 With no words there are no scores, and that dereferences the begin of an
 empty vector. Compiled from cvc5's `src/util/didyoumean.cpp`,
 
@@ -1040,9 +1041,9 @@ d.getMatch("x");
 
 dies with a segmentation fault (exit code 139). Neither caller reaches it:
 the options handler passes the trace tags
-([options_handler.cpp:56-64](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L56-L64))
+([options_handler.cpp:56-64](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.cpp#L56-L64))
 and the driver the option names
-([main/options_template.cpp:172-183](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/options_template.cpp#L172-L183)),
+([main/options_template.cpp:172-183](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/options_template.cpp#L172-L183)),
 neither of them empty. eikon makes the suggested change.
 
 **Suggested change:** return no match when there are no scores, before
@@ -1062,9 +1063,9 @@ if (cindex > conds.size())
 return conds[cindex];
 ```
 
-([sygus_unif.cpp:85-96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif.cpp#L85-L96)).
+([sygus_unif.cpp:85-96](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif.cpp#L85-L96)).
 `pick<double>` promises a number in [0, 1)
-([random.h:94-104](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L94-L104)), so `cindex` is below
+([random.h:94-104](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/random.h#L94-L104)), so `cindex` is below
 `conds.size()` and the check never holds. The one value it could be meant
 for is `r` = 1.0, where `cindex` is `conds.size()`, which it lets through,
 and `conds[cindex]` reads past the end.
@@ -1078,7 +1079,7 @@ what `pick<double>(0.0, 1.0)` calls, returns 1, and `r * 3` is 3. Such a
 draw comes about once in 2^54, so no input shows it on the binary. Sygus
 problems by examples reach this function by default (`--sygus-pbe` is on, and
 `SygusUnifIo` falls back to it when it does not use information gain,
-[sygus_unif_io.cpp:1565-1571](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_io.cpp#L1565-L1571)).
+[sygus_unif_io.cpp:1565-1571](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif_io.cpp#L1565-L1571)).
 
 **Suggested change:** `if (cindex >= conds.size())`. eikon makes this
 change
@@ -1092,16 +1093,16 @@ For it, `SynthFinder` makes a callback, `SygusEnumeratorCallbackNoSym`,
 that keeps the enumerator from dropping a term whose rewritten form it has
 already seen: such a term is where an unsound rewrite would hide. But
 `SynthFinder::initialize` makes the enumerator with `d_ecb.get()` first
-([synth_finder.cpp:54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L54)),
+([synth_finder.cpp:54](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/synth_finder.cpp#L54)),
 and only then calls `initializeInternal`, which makes the callback
-([synth_finder.cpp:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L57),
-[synth_finder.cpp:134-140](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L134-L140)).
+([synth_finder.cpp:57](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/synth_finder.cpp#L57),
+[synth_finder.cpp:134-140](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/synth_finder.cpp#L134-L140)).
 `FindSynthSolver::findSynth` makes a new `SynthFinder` for each call
-([find_synth_solver.cpp:37-41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/find_synth_solver.cpp#L37-L41)), so
+([find_synth_solver.cpp:37-41](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/find_synth_solver.cpp#L37-L41)), so
 `d_ecb` is always null when the enumerator is made. The enumerator then
 makes its default callback, which drops every term whose extended rewrite
 it has seen
-([sygus_enumerator.cpp:56-62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L56-L62)),
+([sygus_enumerator.cpp:56-62](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L56-L62)),
 and `SygusEnumeratorCallbackNoSym` is never used.
 
 The safe build shows it. With
@@ -1146,10 +1147,10 @@ mode refuses regress3/regex-rrv.sy's expert `--sygus-samples`.
 `SygusSampler::initialize` draws sample points until it has `nsamples` of
 them, and drops a point that `d_samples_trie.add` says it has seen,
 stopping after `nsamples * 10` such drops
-([sygus_sampler.cpp:224-247](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L224-L247)).
+([sygus_sampler.cpp:224-247](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.cpp#L224-L247)).
 `add` walks the point down the trie, making nodes as it goes, and answers
 whether the node it ends at has no children
-([sygus_sampler.cpp:254-263](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L254-L263)).
+([sygus_sampler.cpp:254-263](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.cpp#L254-L263)).
 Every point of a sampler has one entry per variable, so the node a point
 ends at is a leaf, whether the walk made it or found it: `add` answers true
 for every point, a seen one included, and the check for duplicates, with
@@ -1159,7 +1160,7 @@ ones, and each is evaluated again for every term.
 
 Why it is wrong: the trie is there to keep the points distinct, as its
 comment says ("returns true if pt is not a duplicate",
-[sygus_sampler.h:174-183](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.h#L174-L183)).
+[sygus_sampler.h:174-183](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.h#L174-L183)).
 
 **Suggested change:** have `add` mark the end of a point (a flag in the
 node, set at the end of the walk) and answer whether it was not yet set,
@@ -1180,15 +1181,15 @@ also prints the same with and without the change.
 
 With `--sygus-min-grammar` (on by default), grammar normalization drops a
 constructor that `SygusRedundantCons` finds redundant
-([sygus_grammar_norm.cpp:280-288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_norm.cpp#L280-L288)).
+([sygus_grammar_norm.cpp:280-288](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_norm.cpp#L280-L288)).
 `SygusRedundantCons::initialize` compares the generic term of each
 constructor with those before it. When the operator is a lambda whose body
 applies one operator to its variables in order, it compares the extended
 rewrite of each argument permutation
-([sygus_grammar_red.cpp:56-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L56-L86),
-[sygus_grammar_red.cpp:146-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L146-L149));
+([sygus_grammar_red.cpp:56-86](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L56-L86),
+[sygus_grammar_red.cpp:146-149](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L146-L149));
 otherwise it compares the generic term itself, not rewritten
-([sygus_grammar_red.cpp:87-114](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L87-L114)),
+([sygus_grammar_red.cpp:87-114](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_red.cpp#L87-L114)),
 under the comment "call the extended rewriter" and a trace that says the
 two "both rewrite to" the term. So a constructor with a constant or
 variable in it is never found equal to another after rewriting. On
@@ -1212,7 +1213,7 @@ rewrites as `(>= I I)` does, and keeps `(<= 0 I)`, which rewrites to
 
 Why it is wrong: the constructors left in are redundant by the class's own
 definition ("another constructor can be used to construct values for this
-constructor", [sygus_grammar_red.h:59-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_red.h#L59-L77)),
+constructor", [sygus_grammar_red.h:59-77](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_red.h#L59-L77)),
 and the enumerator spends its effort on them. The answers stay right.
 
 **Suggested change:** in the `else` branch, push `extendedRewrite(g)`.
@@ -1232,16 +1233,16 @@ regress1/rr-verify.
 
 `mkPurifySkolem(t)` makes its skolem with `mkSkolemFunction(SkolemId::PURIFY,
 {t})`
-([skolem_manager.cpp:42-49](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L42-L49)), which means
+([skolem_manager.cpp:42-49](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/skolem_manager.cpp#L42-L49)), which means
 the overload with a vector of cache values. But the braces pick the overload
 with one cache value, `mkSkolemFunction(SkolemId id, Node cacheVal)`
-([skolem_manager.h:128-135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.h#L128-L135)): initializing a
+([skolem_manager.h:128-135](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/skolem_manager.h#L128-L135)): initializing a
 `Node` from `{t}` is an exact match, and a `std::vector<Node>` needs a
 conversion. That overload splits an `SEXPR` into its children
-([skolem_manager.cpp:51-66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L51-L66)), so a
+([skolem_manager.cpp:51-66](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/skolem_manager.cpp#L51-L66)), so a
 purification skolem of an `SEXPR` is made from the children, and
 `getTypeFor` gives it the type of the first child
-([skolem_manager.cpp:364-374](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L364-L374)). cvc5's
+([skolem_manager.cpp:364-374](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/skolem_manager.cpp#L364-L374)). cvc5's
 own `NodeManager` and `SkolemManager`, linked from the safe build (the driver
 of eikon's `scripts/compare-nodes`), show it, with a dummy skolem `x` of sort
 `Int` and `y` of sort `Bool`:
@@ -1255,7 +1256,7 @@ mkPurifySkolem((SEXPR y x))       @purify_4, of type Bool
 The purification of `(SEXPR x)` is that of `x`, and that of `(SEXPR y x)` is
 not of the type of the term it purifies, which the assertion of
 `mkSkolemFunctionTyped` requires (`Assert(cacheVal.getType() == tn)`,
-[skolem_manager.cpp:128-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/skolem_manager.cpp#L128-L136)): a build with
+[skolem_manager.cpp:128-136](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/skolem_manager.cpp#L128-L136)): a build with
 assertions stops there. The purification of an empty `SEXPR` reads the first
 of no cache values. No input we know of purifies an `SEXPR`, so the solver's
 answers do not show this.
@@ -1269,13 +1270,13 @@ last is of the type of a symbolic expression.
 
 The SMT-LIB printer writes a selection from a tuple as `(_ tuple.select i)`,
 with `i` = `DType::indexOf(op)`
-([smt2_printer.cpp:961-976](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L961-L976)),
+([smt2_printer.cpp:961-976](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/smt2/smt2_printer.cpp#L961-L976)),
 the index that the selector's `DTypeIndexAttr` records. A shared selector,
 which `DTypeConstructor::getSharedSelector` makes
-([dtype_cons.cpp:274-282](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L274-L282)), has no such
+([dtype_cons.cpp:274-282](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/dtype_cons.cpp#L274-L282)), has no such
 attribute: it is a skolem, shared by the arguments of the same type, and
 numbered among them. So `indexOf` fails its assertion
-([dtype.cpp:124-132](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype.cpp#L124-L132)) in a build with
+([dtype.cpp:124-132](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/dtype.cpp#L124-L132)) in a build with
 assertions, and returns the attribute's default, 0, in the safe build. With
 cvc5's own `NodeManager`, linked from the safe build (the driver of eikon's
 `scripts/compare-nodes`), and `t` of sort `(Tuple Int Bool)`, the
@@ -1290,7 +1291,7 @@ first through its own, and of the second through its own print as:
 
 The first is the second component, but reads back as the first. Shared
 selectors are an expert option (`--dt-share-sel`), which SyGuS turns on
-([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L918-L924)),
+([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L918-L924)),
 and since
 [7499df51](https://github.com/cvc5/cvc5/commit/7499df511896f8639792f8b8e2c30a39be57aba6)
 `utils::getSelector` shares only the selectors of SyGuS datatypes
@@ -1300,7 +1301,7 @@ tuple; only a direct call of `getSharedSelector`, as above, does.
 
 **Suggested change:** print the index that the tuple's constructor gives the
 selector, `dt[0].getSelectorIndexInternal(op)`
-([dtype_cons.cpp:284-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_cons.cpp#L284-L307)), which knows
+([dtype_cons.cpp:284-307](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/dtype_cons.cpp#L284-L307)), which knows
 shared selectors as well. eikon makes it. The datatype-rewriter comparison
 now compiles the reference printer with this correction in a temporary file,
 so that shared tuple selectors, including those nested in rewrite results,
@@ -1311,10 +1312,10 @@ can be compared by their text as well as their node ids.
 `--expr-depth=N` limits how deep the printers go: a term at the limit prints
 its operator and `(...)` for its arguments. The SMT-LIB printer's loop asks
 `toStreamBase` to print each term before it looks at the depth
-([smt2_printer.cpp:1122-1135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L1122-L1135)),
+([smt2_printer.cpp:1122-1135](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/smt2/smt2_printer.cpp#L1122-L1135)),
 and `toStreamBase` prints a quantifier, `lambda` or `witness` whole, its body
 at `newDepth = toDepth < 0 ? toDepth : toDepth - 1`
-([smt2_printer.cpp:810-900](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L810-L900)). At
+([smt2_printer.cpp:810-900](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/smt2/smt2_printer.cpp#L810-L900)). At
 the limit, `toDepth` is 0 and `newDepth` is -1, which means no limit. So a
 binder at the limit is printed in full, and without lets when `--dag-thresh`
 is 0, as a tree, however large. With `--produce-assertions` and
@@ -1342,7 +1343,7 @@ printing a `witness` at depth 0 took both cvc5's `NodeManager` and eikon's
 more than 2 GB. (`newDepth` is also a `size_t` holding a negative depth, which
 works only because it is converted back to `int`.) The parameterized case of
 the same function guards its decrement with `toDepth != 0`
-([smt2_printer.cpp:1058-1069](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L1058-L1069));
+([smt2_printer.cpp:1058-1069](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/smt2/smt2_printer.cpp#L1058-L1069));
 the others (a constant array's value, a type ascription's argument, the
 variables of a bound variable list, the constructor of a tester and the
 selector of an updater) print a constant or a leaf, which is small.
@@ -1353,7 +1354,7 @@ at the limit prints; and declare `newDepth` an `int`. eikon does the first.
 
 The help of the option also says `print exprs to depth N (0 == default, -1 ==
 no limit)`
-([printer_options.toml:17-22](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/printer_options.toml#L17-L22)): the
+([printer_options.toml:17-22](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/printer_options.toml#L17-L22)): the
 default is -1, and 0 elides every argument (`(not (...))` for both assertions
 above).
 
@@ -1361,13 +1362,13 @@ above).
 
 Safe mode turns separation logic off: the option `sep`, which is expert, is
 false, so `TheorySep` registers no rewriter
-([theory_sep.cpp:95-100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sep/theory_sep.cpp#L95-L100)) and the
+([theory_sep.cpp:95-100](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sep/theory_sep.cpp#L95-L100)) and the
 `IllegalChecker` refuses assertions with separation-logic terms
-([illegal_checker.cpp:146-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L146-L149)). But
+([illegal_checker.cpp:146-149](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L163-L166)). But
 `declare-heap` checks only that the logic has the theory of separation logic,
 which `ALL` has
-([cvc5.cpp:7918-7933](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7918-L7933),
-[solver_engine.cpp:1669-1682](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1669-L1682)), not
+([cvc5.cpp:7918-7933](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L7977-L7992),
+[solver_engine.cpp:1669-1682](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1658-L1671)), not
 the option. So the safe build accepts it:
 
 ```
@@ -1387,7 +1388,7 @@ prints
 
 at `check-sat`: the heap declared makes a constraint of the theory, which
 the rewriter that stands in for the disabled theory refuses
-([theory_rewriter.cpp:136-141](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_rewriter.cpp#L136-L141)).
+([theory_rewriter.cpp:136-141](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_rewriter.cpp#L136-L141)).
 Whether the command is an error thus depends on another option, and the
 error comes at `check-sat`, not at the command.
 
@@ -1399,7 +1400,7 @@ separation-logic terms. eikon has no separation logic and rejects
 unexpected symbol, and its printer has no `toStreamCmdDeclareHeap`.
 
 `DeclareHeapCommand::invoke` also never sets the command's status
-([commands.cpp:1349-1353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1349-L1353)), so with
+([commands.cpp:1349-1353](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/commands.cpp#L1285-L1289)), so with
 `(set-option :print-success true)` the safe build prints nothing for
 `declare-heap` where every other command prints `success`. Setting
 `CommandSuccess::instance()` after `declareSepHeap`, as the other commands
@@ -1409,8 +1410,8 @@ do, would fix it, though refusing the command fixes both.
 
 The AST printer writes `Emptycvc5::Command(`, `Echocvc5::Command(` and
 `DatatypeDeclarationcvc5::Command([`
-([ast_printer.cpp:195-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/ast/ast_printer.cpp#L195-L205),
-[375-383](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/ast/ast_printer.cpp#L375-L383)), where every other
+([ast_printer.cpp:195-205](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/ast/ast_printer.cpp#L195-L205),
+[375-383](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/ast/ast_printer.cpp#L375-L383)), where every other
 command prints as its name (`Assert(`, `CheckSat()`, `DeclareType(`): the
 text looks like the result of a search and replace of `Command` by
 `cvc5::Command`. With `-o raw-benchmark`,
@@ -1442,10 +1443,10 @@ Echocvc5::Command(hi)
 ## A verbosity of 2^31 turns warnings off
 
 `--verbosity` is an `int64_t`
-([base_options.toml:47-54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/base_options.toml#L47-L54)), but
+([base_options.toml:47-54](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/base_options.toml#L47-L54)), but
 its predicate `setVerbosity` takes an `int`
-([options_handler.h:81](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.h#L81),
-[options_handler.cpp:163-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L163-L182)),
+([options_handler.h:81](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.h#L81),
+[options_handler.cpp:163-182](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.cpp#L163-L182)),
 so the value is narrowed before `value < 0` decides whether warnings go to
 `std::cerr` or to `null_os`. A verbosity from 2^31 to 2^32 - 1 is negative
 as an `int`, and turns the warnings off while it raises the verbosity. On
@@ -1469,13 +1470,13 @@ option's type. eikon makes this change
 ## A large `--tlimit` terminates cvc5 on macOS
 
 The driver installs the time limit with `setitimer`
-([time_limit.cpp:76-110](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/time_limit.cpp#L76-L110)), and throws an
+([time_limit.cpp:76-110](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/time_limit.cpp#L76-L110)), and throws an
 `internal::Exception` when `setitimer` fails. macOS refuses a timer longer
 than 10^8 seconds (`EINVAL`), so a `--tlimit` above 10^11 milliseconds makes
 it throw. `install_time_limit` is called from `runCvc5`
-([driver_unified.cpp:94](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L94)), and `main`
+([driver_unified.cpp:94](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/driver_unified.cpp#L88)), and `main`
 catches only the API's exceptions and `OptionException`
-([main.cpp:31-88](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/main.cpp#L31-L88)), so the exception
+([main.cpp:31-88](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/main.cpp#L31-L88)), so the exception
 reaches `std::terminate`. On macOS, `cvc5 --tlimit=1000000000000` on any
 input prints
 
@@ -1488,7 +1489,7 @@ while `--tlimit=100000000000` runs normally.
 
 Two input files reach `std::terminate` the same way: `runCvc5` throws an
 `internal::Exception` for them
-([driver_unified.cpp:102-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L102-L106)).
+([driver_unified.cpp:102-106](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/driver_unified.cpp#L96-L100)).
 `cvc5 a.smt2 b.smt2` prints
 
 ```
@@ -1514,7 +1515,7 @@ the last line of the input when it does not end with a line break. When the
 read of a line meets the end of the input with something read, the shell
 prints a line break, empties what it has read, clears the end-of-file flag
 and starts over
-([interactive_shell.cpp:257-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.cpp#L257-L279)),
+([interactive_shell.cpp:257-279](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/interactive_shell.cpp#L257-L279)),
 and the next read finds the end again and stops. On a terminal this makes
 Ctrl-D after a partial line cancel it and prompt again, which may be meant;
 from a file or a pipe nothing more comes, and the command is lost:
@@ -1529,7 +1530,7 @@ sat
 The first prints an empty line and exits with 0; the second, without
 `--interactive`, answers. `--interactive` with a pipe is what the driver's
 comment recommends to avoid memory issues with tokens that span lines
-([driver_unified.cpp:183-185](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L183-L185)).
+([driver_unified.cpp:183-185](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/driver_unified.cpp#L177-L179)).
 
 **Suggested change:** when the shell is not interactive (`d_isInteractive`
 is false, as it is when the input is not a terminal), leave the input loop
@@ -1547,10 +1548,10 @@ ss << m << " does not support lazy bit-blasting." << std::endl
    << "Try --bv-sat-solver=minisat";
 ```
 
-([options_handler.cpp:303-319](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_handler.cpp#L303-L319)).
+([options_handler.cpp:303-319](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/options_handler.cpp#L303-L319)).
 `minisat` is not a mode of `--bv-sat-solver`, whose modes are
 `cryptominisat`, `cadical` and `kissat`
-([bv_options.toml:4-18](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/bv_options.toml#L4-L18)):
+([bv_options.toml:4-18](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/bv_options.toml#L4-L18)):
 `cvc5 --bv-sat-solver=minisat` answers "unknown option for
 --bv-sat-solver: `minisat'". Its condition also lists all three modes, so
 it holds for every mode. The safe build cannot reach the message: the check
@@ -1566,7 +1567,7 @@ eikon leaves the check out, as safe mode never reaches it.
 
 With a rewriter, `Evaluator::eval` asserts that a constant result is the
 same node as rewriting after substitution
-([evaluator.cpp:188-191](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L188-L191)).
+([evaluator.cpp:188-191](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/evaluator.cpp#L188-L191)).
 Those methods can return different equivalent forms. On this input the safe
 binary's `simplify` prints `(or p (not p))`:
 
@@ -1594,7 +1595,7 @@ and without assertions; the differential comparison retains this case.
 
 `Rewriter::rewriteTo` replaces `rewriteStackTop.d_node` with `newNode`
 before checking that their types are comparable
-([rewriter.cpp:279-285](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rewriter.cpp#L279-L285)):
+([rewriter.cpp:279-285](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/rewriter.cpp#L279-L285)):
 
 ```cpp
 rewriteStackTop.d_node = newNode;
@@ -1615,11 +1616,11 @@ that the pre-rewrite diagnostic fires before traversal or caching.
 ## Polynomial normalization rejects Int monomials in Real polynomials
 
 `PolyNorm::mkPolyNorm` removes `TO_REAL` while normalizing arithmetic terms
-([arith_poly_norm.cpp:377-381](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_poly_norm.cpp#L377-L381)).
+([arith_poly_norm.cpp:377-381](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/arith_poly_norm.cpp#L377-L381)).
 An Int variable can therefore be a monomial in a Real polynomial. But
 `toNode` requires the monomial's type to be comparable to the requested
 type before multiplying by a non-unit coefficient
-([:280](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_poly_norm.cpp#L280)).
+([:280](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/arith_poly_norm.cpp#L280)).
 Int and Real are not comparable under `TypeNode::isComparableTo`, although
 arithmetic multiplication accepts both as operands.
 
@@ -1674,22 +1675,22 @@ SetDefaults: setting produce-proofs to true due to option requiring proofs
 The last two lines are the subsolver of model-based instantiation, whose
 options `InstStrategyMbqi` copies from the solver's and then passes through
 `SetDefaults::disableChecking`
-([inst_strategy_mbqi.cpp:60-62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L60-L62)).
+([inst_strategy_mbqi.cpp:60-62](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/inst_strategy_mbqi.cpp#L60-L62)).
 `disableChecking` turns off `check-proofs`, `produce-proofs` and the other
 checks, but not `check-proofs-complete`
-([set_defaults.cpp:1951-1961](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1951-L1961)),
+([set_defaults.cpp:1951-1961](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L1960-L1970)),
 which safe mode sets in the solver whenever it checks proofs
-([set_defaults.cpp:183-192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L183-L192)).
+([set_defaults.cpp:183-192](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L183-L192)).
 The subsolver's own `setDefaultsPre` then takes it as implying
 `check-proofs`
-([set_defaults.cpp:199-203](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L199-L203)),
+([set_defaults.cpp:199-203](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L199-L203)),
 and `check-proofs` implies `produce-proofs`. So in safe mode with
 `--check-proofs`, every subsolver that is meant to run without checks
 (those of model-based instantiation and its enumeration, of nested
 quantifier elimination, and the model and unsat-core checkers among
 others: all the callers of `disableChecking`) produces proofs, checks the
 proof of each `unsat` (`SolverEngine::checkSatInternal`,
-[solver_engine.cpp:848-855](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L848-L855)),
+[solver_engine.cpp:848-855](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L842-L849)),
 and fails if that proof has a trusted step. On the input above with
 `--no-check-proofs`, none of the four lines is printed.
 
@@ -1711,17 +1712,17 @@ suggested change in `SetDefaults::disableChecking`
 ## Code that nothing reaches
 
 - The overloads of `Random::pick` without bounds
-  ([random.h:63-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L63-L70),
-  [84-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L84-L92)): every call of `pick` in `src/`
+  ([random.h:63-70](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/random.h#L63-L70),
+  [84-92](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/random.h#L84-L92)): every call of `pick` in `src/`
   gives its bounds.
 - The `--preprocess-only` branch of `PropEngine::checkSat`
-  ([prop_engine.cpp:507-511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L507-L511)),
+  ([prop_engine.cpp:507-511](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_engine.cpp#L507-L511)),
   in safe mode. `SmtDriverSingleCall::checkSatNext` answers `unknown` after
   preprocessing, before it asserts anything or calls the prop engine
-  ([smt_driver.cpp:241-244](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L241-L244)).
+  ([smt_driver.cpp:241-244](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/smt_driver.cpp#L204-L207)).
   Only `SmtDriverDeepRestarts`, under the expert `--deep-restart`, goes on
   to the prop engine
-  ([smt_driver_deep_restarts.cpp:32-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver_deep_restarts.cpp#L32-L37)).
+  ([smt_driver_deep_restarts.cpp:32-37](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/smt_driver_deep_restarts.cpp#L32-L37)).
   The branch prints `(incomplete REQUIRES_FULL_CHECK)` under
   `-o incomplete`, so that output differs between the two drivers: the safe
   build, with `--preprocess-only -o incomplete` on `(assert (or p q))
@@ -1736,43 +1737,43 @@ suggested change in `SetDefaults::disableChecking`
   `mkSkolemCached` and `mkTypedSkolemCached`, nor the identifier as a key of
   `d_skolemCache`.
 - What `StringsEntail::checkContains` does without a full rewriter
-  ([strings_entail.cpp:707-719](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L707-L719)),
+  ([strings_entail.cpp:707-719](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/strings_entail.cpp#L661-L673)),
   and the pointer to the `SequencesRewriter` that only this reads
-  ([strings_entail.h:440](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.h#L440),
-  set in [sequences_rewriter.cpp:102-103](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L102-L103)).
+  ([strings_entail.h:440](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/strings_entail.h#L434),
+  set in [sequences_rewriter.cpp:102-103](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/sequences_rewriter.cpp#L107-L108)).
   The engines that call `checkContains` are the theory's and the extended
   rewriter's, which have a rewriter. The proof elaborator makes engines
   without one
-  ([macro_rewrite_elaborator.cpp:1405](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1405)
+  ([macro_rewrite_elaborator.cpp:1405](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/macro_rewrite_elaborator.cpp#L1723)
   for example), but calls nothing on them that reaches it: `componentContains`
   asks for containment only in its extended form. This is as well, since the
   constructor leaves the pointer uninitialized
-  ([strings_entail.cpp:30-33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L30-L33)),
+  ([strings_entail.cpp:30-33](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/strings_entail.cpp#L30-L33)),
   and the test for null would read that.
 - The kinds that `ExtendedRewriter::partialSubstitute` may recurse on, and
   `bcp_kinds`
-  ([extended_rewrite.cpp:546](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L546),
-  [573](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L573),
-  [611](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L611)):
+  ([extended_rewrite.cpp:546](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L546),
+  [573](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L573),
+  [611](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L611)):
   each map is empty, which means every kind.
 - Three rewrites of the extended rewriter that an earlier step always forestalls.
   "ITE const return"
-  ([extended_rewrite.cpp:412-443](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L412-L443)):
+  ([extended_rewrite.cpp:412-443](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L412-L443)):
   the Boolean rewriter, which runs before, leaves no `ite` with a constant
   branch
-  ([theory_bool_rewriter.cpp:896-921](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/booleans/theory_bool_rewriter.cpp#L896-L921)).
+  ([theory_bool_rewriter.cpp:896-921](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/booleans/theory_bool_rewriter.cpp#L896-L921)).
   "Unit resolution" in an equality chain
-  ([1451-1464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1451-L1464)):
+  ([1451-1464](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L1442-L1452)):
   it needs a child that is a single atom of another child, and such a pair is
   eliminated when the atoms are collected
-  ([1307-1345](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1307-L1345)).
+  ([1307-1345](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L1302-L1336)).
   `CTN_REPL_SELF`
-  ([2070-2082](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L2070-L2082)):
+  ([2070-2082](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L2032-L2044)):
   the second argument is at least as long as the first, so that the strings
   rewriter has made the equality already, by `CTN_LEN_INEQ_NSTRICT`
-  ([sequences_rewriter.cpp:3173-3178](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L3173-L3178)).
+  ([sequences_rewriter.cpp:3173-3178](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/sequences_rewriter.cpp#L3208-L3213)).
 - `Resource::ArithNlLemmaStep`, `BitblastStep`, `NewSkolemStep` and `ParseStep`
-  ([resource_manager.h:75-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L75-L82)):
+  ([resource_manager.h:75-82](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/resource_manager.h#L75-L82)):
   nothing spends them, so a weight that `--rweight` gives them has no effect.
 - `CnfStream::d_name` is set by the constructor and read only by tracing.
   eikon omits it.
@@ -1791,7 +1792,7 @@ suggested change in `SetDefaults::disableChecking`
   of `analyze` begins with `Unreachable()`. eikon follows cvc5 and never
   removes satisfied original clauses. It still has the budget API, for
   white-box tests.
-  [`remove_satisfied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L80) · [`turn_off_elim`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L712-L724) · [Removal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1459) · [`solve(unsigned long&)`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L194-L217)
+  [`remove_satisfied`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L80) · [`turn_off_elim`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L712-L724) · [Removal](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1456) · [`solve(unsigned long&)`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/minisat.cpp#L194-L217)
 - MiniSat's own options are static objects that only
   `Minisat::parseOptions` sets, and nothing in cvc5 calls it. So
   SimpSolver's `use_asymm` and `use_rcheck` are false, and `asymm`,
@@ -1801,7 +1802,7 @@ suggested change in `SetDefaults::disableChecking`
   for up to three literals or its `solve` overloads for up to three
   assumptions. `merges`, `asymm_lits` and `eliminated_vars` are counted and
   never read, and `elimorder` is never read. eikon omits all of them.
-  [Options](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L37-L44) · [`parseOptions`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/utils/Options.cc#L26-L55) · [`asymm`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L685-L691) · [`implied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L179)
+  [Options](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L37-L44) · [`parseOptions`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/utils/Options.cc#L26-L55) · [`asymm`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L685-L691) · [`implied`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L179)
 - In the justification heuristic, nothing sets `DecisionStatus::INACTIVE`;
   only `toString` names it. eikon never had it.
   [`INACTIVE`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/decision/assertion_list.h#L35) · [`toString`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/decision/assertion_list.cpp#L22)
@@ -1811,14 +1812,14 @@ suggested change in `SetDefaults::disableChecking`
   it, which creates terms in every build: for example, asserting
   `(not (or p (and q r)))` to the CNF stream creates `(not (and q r))`.
   eikon matches cvc5, so that term ids agree.
-  [`assertClause`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L51-L72) · [A caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L590-L598)
+  [`assertClause`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L49-L70) · [A caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L569-L577)
 - `ZeroLevelLearner::d_trackSimplifications` is set to true in the
   constructor and never changed, so the six tests of it always pass the
   same way. eikon keeps the flag, so that `computeLearnedLiteralType` reads
   as cvc5's.
-  [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L60) · [Tests](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L247-L311)
+  [Set](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/zero_level_learner.cpp#L60) · [Tests](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/zero_level_learner.cpp#L247-L311)
 - `RepSet::toStream` is never called. eikon leaves it out.
-  [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.h#L104-L105) · [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.cpp#L205-L229)
+  [Declaration](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/rep_set.h#L104-L105) · [Definition](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/rep_set.cpp#L205-L229)
 - UfModelTree's only user is `TheoryModel::assignFunctionDefault`, which
   calls `UfModelTree(op)`, `setValue` with `ground` defaulted to true,
   `setDefaultValue`, `simplify` and `getFunctionValue(argPrefix, r)`. Nothing
@@ -1829,7 +1830,7 @@ suggested change in `SetDefaults::disableChecking`
   node is null, so `UfModelTreeNode::setValue` never calls
   `FirstOrderModel::isModelBasis`, and the comment on `setValue` about
   `ModelBasisAttribute` describes no caller. eikon leaves all of these out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.h#L80-L135) · [`setValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L35-L63) · [`update`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L111-L127) · [`debugPrint`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L210-L248) · [The caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L793-L840)
+  [Header](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf_model.h#L80-L135) · [`setValue`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf_model.cpp#L35-L63) · [`update`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf_model.cpp#L111-L127) · [`debugPrint`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf_model.cpp#L210-L248) · [The caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_model.cpp#L793-L840)
 
 - The private overload `TheoryUF::explain(TNode literal, Node& exp)` is
   never called; the public `explain` goes through the inference manager.
@@ -1845,13 +1846,13 @@ suggested change in `SetDefaults::disableChecking`
   filled by `initializeTheories`, but nothing reads the table. The central
   engine dispatches notifications through three lists in `CentralNotifyClass`.
   The table and both writes can go. eikon leaves them out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.h#L116-L119) · [Initialization](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L36-L41) · [Assignment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L153-L176)
+  [Header](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/ee_manager_central.h#L116-L119) · [Initialization](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/ee_manager_central.cpp#L38-L43) · [Assignment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/ee_manager_central.cpp#L155-L178)
 
 - The vectors `children` and `args` in `TheoryEngine::conflict`, built when
   a conflict is explained with proofs, are never read: the proof steps
   after them give their premises and arguments inline. eikon leaves them
   out.
-  [Locals](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1821-L1824)
+  [Locals](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_engine.cpp#L1860-L1863)
 
 - In the difficulty manager, `d_val` is set by the constructor, from its
   parameter `val`, and never read. eikon leaves out the member and the
@@ -1866,20 +1867,20 @@ suggested change in `SetDefaults::disableChecking`
   converts sorts (neither overrides `postConvertType`). If one did, the
   sort would be declared unconverted while the terms using it are
   converted. eikon prints `ctnp`.
-  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L997)
+  [Local](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/eo/eo_printer.cpp#L999)
 
 - `TermManager` declares `mkBVFromStrHelper(const std::string& s, uint32_t
   base)` and `mkCharFromStrHelper`, and defines neither; only the overload
   of `mkBVFromStrHelper` that takes a size is defined and called. eikon
   leaves them out.
-  [Declarations](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5.h#L4562-L4602) ·
-  [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L5505-L5530)
+  [Declarations](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/include/cvc5/cvc5.h#L4579-L4619) ·
+  [Definition](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L5516-L5541)
 
 - `DTypeSelector` and `DatatypeSelector` declare a friend
   `DatatypeConstructorArg`, a class that cvc5 does not define. eikon leaves
   the friend out.
-  [dtype_selector.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/dtype_selector.h#L25-L34) ·
-  [cvc5.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5.h#L2189)
+  [dtype_selector.h](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/dtype_selector.h#L25-L34) ·
+  [cvc5.h](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/include/cvc5/cvc5.h#L2189)
 
 We checked each by searching `src/` and `include/` for its name.
 
@@ -1997,26 +1998,26 @@ eikon leaves these out of its parser.
 - In the linear solver's bound inference (`infer_bounds.h`), the parts that
   only the left-out simplex algorithm uses: `entailmentCheck` asks only for
   the lookup and row-sum algorithms
-  ([theory_arith_private.cpp:5528-5529](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L5528-L5529)), so nothing makes an `InferBoundAlgorithm` of
+  ([theory_arith_private.cpp:5528-5529](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.cpp#L5488-L5489)), so nothing makes an `InferBoundAlgorithm` of
   `Simplex`, and `mkSimplex`, `getSimplexRounds`, `SimplexParamKind` and
   `InferBoundsResult` with its `operator<<` have no use
-  ([infer_bounds.h:38-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/infer_bounds.h#L38-L92), [:156](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/infer_bounds.h#L156)).
+  ([infer_bounds.h:38-92](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/infer_bounds.h#L38-L92), [:156](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/infer_bounds.h#L156)).
   `entailmentCheck` makes an `ArithEntailmentCheckSideEffects` and never
-  reads it ([theory_arith_private.cpp:5530](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L5530)). Suggested change: delete them. eikon leaves them
+  reads it ([theory_arith_private.cpp:5530](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.cpp#L5490)). Suggested change: delete them. eikon leaves them
   out of `theory/arith/linear/infer_bounds`.
 - `NlLemma::processLemma`
-  ([nl_lemma_utils.cpp:23-30](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_lemma_utils.cpp#L23-L30)), which hands the secant
+  ([nl_lemma_utils.cpp:23-30](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/nl_lemma_utils.cpp#L23-L30)), which hands the secant
   points of a transcendental lemma to the transcendental solver, never
   runs: the arithmetic inference manager takes each lemma by copy as a
   `SimpleTheoryLemma`
-  ([inference_manager.cpp:61-67](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/inference_manager.cpp#L61-L67)), which slices the
+  ([inference_manager.cpp:61-67](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/inference_manager.cpp#L61-L67)), which slices the
   `NlLemma`, and no caller passes it as a `unique_ptr<NlLemma>`. Were it to
   run, it would read `d_nlext`
-  ([nl_lemma_utils.h:66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_lemma_utils.h#L66)), which no constructor
+  ([nl_lemma_utils.h:66](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/nl_lemma_utils.h#L66)), which no constructor
   initializes and nothing sets. So the secant points that
   `TranscendentalState` records on a lemma
-  ([transcendental_state.cpp:436](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/transcendental/transcendental_state.cpp#L436),
-  [:455-455](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/transcendental/transcendental_state.cpp#L455-L455))
+  ([transcendental_state.cpp:436](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/transcendental/transcendental_state.cpp#L436),
+  [:455-455](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/transcendental/transcendental_state.cpp#L455-L455))
   are dropped, outside safe mode. Suggested change: send an `NlLemma` as a
   `unique_ptr<NlLemma>`, and initialize `d_nlext` to the extension that
   makes it (or record the secant points where the lemma is made). eikon,
@@ -2027,15 +2028,15 @@ eikon leaves these out of its parser.
   `--nl-ext-rbound` asks for them. The option's help promises
   "resolution-style inference for inferring new bounds", which
   `MonomialBoundsCheck::checkResBounds`
-  ([monomial_bounds_check.cpp:446](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial_bounds_check.cpp#L446)) implements and
+  ([monomial_bounds_check.cpp:446](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/ext/monomial_bounds_check.cpp#L446)) implements and
   the strategy step `NL_RESOLUTION_BOUNDS` runs
-  ([nonlinear_extension.cpp:642-643](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nonlinear_extension.cpp#L642-L643)); but
+  ([nonlinear_extension.cpp:642-643](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/nonlinear_extension.cpp#L626-L627)); but
   `Strategy::initializeStrategy` adds `NL_MONOMIAL_INFER_BOUNDS` for the
-  option, a second time ([strategy.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/strategy.cpp#L179-L182)), and
+  option, a second time ([strategy.cpp:179-182](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/strategy.cpp#L176-L179)), and
   nothing adds `NL_RESOLUTION_BOUNDS`. With them,
-  `ExtState::d_mono_diff` ([ext_state.h:77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/ext_state.h#L77)),
+  `ExtState::d_mono_diff` ([ext_state.h:77](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/ext/ext_state.h#L77)),
   which `MonomialCheck::setMonomialFactor` fills
-  ([monomial_check.cpp:929-941](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial_check.cpp#L929-L941)), is read by
+  ([monomial_check.cpp:929-941](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/ext/monomial_check.cpp#L929-L941)), is read by
   nothing. Suggested change: add `NL_RESOLUTION_BOUNDS` for the option, if
   the schema is wanted, or delete the step, `checkResBounds` and
   `d_mono_diff`. The option is expert, so safe mode is not affected. eikon
@@ -2082,9 +2083,9 @@ eikon leaves these out of its parser.
   only by themselves. Suggested change: delete them. eikon leaves them out
   of `theory/quantifiers/ieval/*` and `inst_match_trie`.
 - `QuantifiersEngine::d_pnm`
-  ([quantifiers_engine.h:202](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.h#L202)):
+  ([quantifiers_engine.h:202](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers_engine.h#L202)):
   the constructor sets it from its parameter `pnm`
-  ([quantifiers_engine.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.cpp#L56)),
+  ([quantifiers_engine.cpp:56](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers_engine.cpp#L56)),
   and nothing reads it; the modules that produce proofs take the proof node
   manager from `Env`. Suggested change: delete the member and the
   parameter. eikon leaves both out of `theory/quantifiers_engine`.
@@ -2227,15 +2228,15 @@ eikon leaves these out of its parser.
 
 - In the strings solver:
   - The local vectors `argTypes` in the reductions of `str.from_int` and
-    `str.to_int` ([theory_strings_preprocess.cpp:352-353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L352-L353),
-    [theory_strings_preprocess.cpp:457-458](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L457-L458)): filled and
+    `str.to_int` ([theory_strings_preprocess.cpp:352-353](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L352-L353),
+    [theory_strings_preprocess.cpp:457-458](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L457-L458)): filled and
     never read. The local `negone` of the `str.indexof` reduction
-    ([theory_strings_preprocess.cpp:190](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L190)) repeats the
-    function's `negOne` ([theory_strings_preprocess.cpp:55](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L55)).
+    ([theory_strings_preprocess.cpp:190](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L190)) repeats the
+    function's `negOne` ([theory_strings_preprocess.cpp:55](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L55)).
   - `TheoryStrings` always constructs `d_regexp_elim`
-    ([theory_strings.cpp:88-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L88-L91)), whose constructor
+    ([theory_strings.cpp:88-91](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings.cpp#L88-L91)), whose constructor
     makes an `EagerProofGenerator` when proofs are on
-    ([regexp_elim.cpp:35-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_elim.cpp#L35-L37)). Its one user is
+    ([regexp_elim.cpp:35-37](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/regexp_elim.cpp#L35-L37)). Its one user is
     `ppRewrite`, under `--re-elim`, which the safe build refuses ("cannot
     set option re-elim in safe mode, as this option does not support
     proofs"). The same holds for the other members that only expert options
@@ -2255,14 +2256,14 @@ eikon leaves these out of its parser.
     ([sygus_enumerator.cpp:194](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L194))
     and never read; the enumerator's own `d_enum` is what is used.
   - The locals `disj` and `visit` at the top of `InstStrategyMbqi::check`
-    ([inst_strategy_mbqi.cpp:135-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L135-L136)):
+    ([inst_strategy_mbqi.cpp:135-136](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/inst_strategy_mbqi.cpp#L135-L136)):
     declared and never used (`process` has its own `disj`).
   - `QuantifiersEngine::ppNotifyAssertions` notifies the MBQI module twice:
     once in its loop over `d_modules`, to which `QuantifiersModules`
     adds it
-    ([quantifiers_modules.cpp:122-126](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quantifiers_modules.cpp#L122-L126)),
+    ([quantifiers_modules.cpp:122-126](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quantifiers_modules.cpp#L122-L126)),
     and again under `options().quantifiers.mbqi`, "for mbqi-enum"
-    ([quantifiers_engine.cpp:179-189](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.cpp#L179-L189)).
+    ([quantifiers_engine.cpp:179-189](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers_engine.cpp#L179-L189)).
     The second call inserts the same symbols and the same (cached)
     skolems into `d_globalSyms`, a set, and so changes nothing.
 
@@ -2273,9 +2274,9 @@ eikon leaves these out of its parser.
 
 - In the SyGuS solver:
   - `SynthConjectureProcess::isArgRelevant`
-    ([sygus_process_conj.h:295-296](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_process_conj.h#L295-L296))
+    ([sygus_process_conj.h:295-296](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_process_conj.h#L295-L296))
     has no caller, and `SynthConjectureProcess::debugPrint`
-    ([sygus_process_conj.cpp:789](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_process_conj.cpp#L789))
+    ([sygus_process_conj.cpp:789](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_process_conj.cpp#L789))
     has an empty body and no caller.
   - `SygusUnif::getExplanationForEnumeratorExclude` and
     `SygusUnif::useStrContainsEnumeratorExclude`, declared and never
@@ -2287,30 +2288,30 @@ eikon leaves these out of its parser.
     [cegis_unif.h:319](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/cegis_unif.h#L319)): nothing reads or
     writes them.
   - The alias `NodePairMap`
-    ([sygus_unif_rl.h:34](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_rl.h#L34)), never used.
+    ([sygus_unif_rl.h:34](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif_rl.h#L34)), never used.
   - `UnifContextIo::d_nm`
-    ([sygus_unif_io.h:126](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_io.h#L126)): only the constructor
+    ([sygus_unif_io.h:126](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif_io.h#L126)): only the constructor
     reads it.
   - The local `cop_to_cindex` of `SygusUnifStrategy::buildStrategyGraph`
-    ([sygus_unif_strat.cpp:222](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_strat.cpp#L222)), never used,
+    ([sygus_unif_strat.cpp:222](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif_strat.cpp#L222)), never used,
     and `StrategyRestrictions::d_iteCondOnlyAtoms`
-    ([sygus_unif_strat.h:249-261](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_strat.h#L249-L261)), which
+    ([sygus_unif_strat.h:249-261](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif_strat.h#L249-L261)), which
     the constructor sets to true and nothing changes.
   - The local `cost_lit` of `CegisUnif::getEnumValues`
-    ([cegis_unif.cpp:130](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.cpp#L130)), never used.
+    ([cegis_unif.cpp:130](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/cegis_unif.cpp#L130)), never used.
   - `SygusInterpol::getIncludeCons` and the branch of
     `SygusInterpol::setSynthGrammar` that builds a default grammar
     restricted to the operators of the axioms or the conjecture
-    ([sygus_interpol.cpp:106-226](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_interpol.cpp#L106-L226)),
+    ([sygus_interpol.cpp:106-226](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_interpol.cpp#L106-L226)),
     and `expr::getOperatorsMap`, which only they call
-    ([node_algorithm.cpp:701-738](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node_algorithm.cpp#L701-L738)).
+    ([node_algorithm.cpp:701-738](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/node_algorithm.cpp#L702-L739)).
     They run only when `--interpolants-mode` is not `default` and
     interpolants are produced. Both `--interpolants-mode` and
     `--produce-interpolants` are regular options
-    ([smt_options.toml:462-492](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/smt_options.toml#L462-L492)),
+    ([smt_options.toml:462-492](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/smt_options.toml#L462-L492)),
     nothing sets either internally, and safe mode lets the user set only one
     regular option
-    ([solver_engine.cpp:2461-2490](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2461-L2490)).
+    ([solver_engine.cpp:2461-2490](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L2455-L2484)).
     With
 
     ```smt2
@@ -2344,15 +2345,15 @@ eikon leaves these out of its parser.
     that it was named for is gone.
   - The preprocessing pass `synth-rr`, `SynthRewRulesPass`: the registry
     registers it
-    ([preprocessing_pass_registry.cpp:136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_registry.cpp#L136)),
+    ([preprocessing_pass_registry.cpp:136](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/preprocessing_pass_registry.cpp#L136)),
     nothing applies it, and its `applyInternal` does nothing
-    ([synth_rew_rules.cpp:44-48](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/synth_rew_rules.cpp#L44-L48)).
+    ([synth_rew_rules.cpp:44-48](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/passes/synth_rew_rules.cpp#L44-L48)).
     Only its static `getGrammarsFrom` is used, by `find-synth :rewrite_input`
-    ([solver_engine.cpp:1092-1093](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1092-L1093)).
+    ([solver_engine.cpp:1092-1093](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1094-L1095)).
     Its class comment still describes the pass it was: it rewrites the input
     into a sygus conjecture and names an option
     `--sygus-rr-synth-input-bool`, which no longer exists
-    ([synth_rew_rules.h:23-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/synth_rew_rules.h#L23-L58)).
+    ([synth_rew_rules.h:23-58](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/passes/synth_rew_rules.h#L23-L58)).
     eikon registers the pass, as the registry is cvc5's, and keeps the
     comment.
 
@@ -2382,8 +2383,8 @@ throws `CVC5ApiException`:
 invalid null datatype constructor declaration in 'ctorsr' at index 0
 ```
 
-[cvc5.cpp:7031](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7031) ·
-[the macro](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5_checks.h#L934-L946)
+[cvc5.cpp:7031](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L7086) ·
+[the macro](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5_checks.h#L934-L946)
 
 **Suggested change:** pass `ctors`. eikon does; its message names `ctors`.
 
@@ -2394,7 +2395,7 @@ The comment lists lambda lifting, witness elimination, `iteSkolemMap` and
 terms in term positions, and it appends the defining lemmas and their
 skolems to `newAsserts`. Lambda lifting belongs to `LambdaLift`, and
 `runCurrentInternal` asserts that its input is never a witness.
-[Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.h#L42-L93) · [Implementation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.cpp#L264-L372) · [Lambda lifting](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/lambda_lift.cpp#L438-L452)
+[Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/term_formula_removal.h#L42-L93) · [Implementation](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/term_formula_removal.cpp#L264-L372) · [Lambda lifting](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/lambda_lift.cpp#L443-L457)
 
 Update the comment to describe those two transformations and the output
 vector. The Rust port documents the current interface.
@@ -2402,11 +2403,11 @@ vector. The Rust port documents the current interface.
 ## The BV rewrite-rule printer omits EvalUltBv
 
 `EvalUltBv` is declared in
-[theory_bv_rewrite_rules.h:92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L92),
+[theory_bv_rewrite_rules.h:92](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/theory_bv_rewrite_rules.h#L87),
 and has active `applies`/`apply` specializations in
-[theory_bv_rewrite_rules_constant_evaluation.h:310-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h#L310-L330).
+[theory_bv_rewrite_rules_constant_evaluation.h:310-330](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h#L201-L221).
 But the enum's `operator<<` has no case for it and reaches
-[the default `Unreachable()`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L321).
+[the default `Unreachable()`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/theory_bv_rewrite_rules.h#L294).
 
 A program built against the pinned safe build, including that header and
 executing `std::cout << theory::bv::EvalUltBv`, exits with SIGABRT and prints:
@@ -2424,7 +2425,7 @@ which have active specializations in the operator-elimination header, and
 `SltSelf` and `UltSelf`, which have active simplification specializations.
 The equivalent program printing either identifier also exits with SIGABRT
 at that default case; all four were checked against the safe build's objects.
-Its [`UsuboEliminate` case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules.h#L287)
+Its [`UsuboEliminate` case](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/theory_bv_rewrite_rules.h#L261)
 also prints `SsuboEliminate`, conflating unsigned
 and signed subtraction-overflow rules.
 
@@ -2438,7 +2439,7 @@ not print internal rule identifiers. No solver answer changes.
 ## Arithmetic safe approximation builds a null operand
 
 The `ARITH_STRING_PRED_SAFE_APPROX` case of
-[arith_rewriter.cpp:182-209](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_rewriter.cpp#L182-L209)
+[arith_rewriter.cpp:182-209](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/arith_rewriter.cpp#L182-L209)
 checks only whether `findApprox(n[0], true)` differs from `n[0]`. Failure is
 represented by a null node, which differs from every valid operand. For an
 unconstrained integer `x`, applying the rule to `(>= x 0)` therefore attempts
@@ -2462,7 +2463,7 @@ The first five operations finish; the sixth exits on signal 11 without
 returning a node. This invokes the pinned `ArithRewriter::rewriteViaRule`
 itself, with no changes to cvc5. `findApprox(x, true)` returns null, as its
 failure contract requires
-([arith_entail.cpp:301-311](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L301-L311)).
+([arith_entail.cpp:301-311](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/arith_entail.cpp#L301-L311)).
 
 **Suggested change:** require `!approx.isNull() && approx != n[0]` before
 constructing the result. eikon does this. The comparison expects the
@@ -2482,9 +2483,9 @@ calling `check`, which invokes the rewriter and restores the original
 recursive call returns.
 
 The relevant code is
-[findApprox and findApproxInternal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L301-L418),
+[findApprox and findApproxInternal](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/arith_entail.cpp#L301-L418),
 and the progress check and recursive call are at
-[arith_entail.cpp:576-592](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/arith_entail.cpp#L576-L592).
+[arith_entail.cpp:576-592](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/arith_entail.cpp#L576-L592).
 The guard explicitly intends to avoid an infinite loop, but misses the
 change made by the rewriter inside `check`.
 
@@ -2522,12 +2523,12 @@ one are among the other's: `x | y = ( x | y | z ) ---> ( x | y | ~z )`. It
 finds such pairs with `SimpSubsumeTrie`, which returns the clauses added so
 far whose atoms are a subset of the new one's. So smaller clauses must be
 added first, as its comment says
-([extended_rewrite.cpp:1163-1164](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1163-L1164)).
+([extended_rewrite.cpp:1163-1164](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L1162-L1163)).
 `extendedRewriteEqChain` sorts the clauses by their number of atoms for this,
 in `atom_count`
-([1366-1368](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1366-L1368)),
+([1366-1368](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L1356-L1358)),
 but then adds them in the order of `cstatus`, a `std::map` by node id
-([1378-1392](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1378-L1392)).
+([1378-1392](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/extended_rewrite.cpp#L1368-L1382)).
 Only the trace output uses `atom_count`. A larger clause that was made before
 the smaller one is added before it, and the pair is missed.
 
@@ -2575,19 +2576,19 @@ orders.
 
 A `ReferenceStat` refers to a value that its owner keeps. When it is destroyed,
 it copies the value into the registry, as `d_committed`
-([statistics_stats.h:142-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_stats.h#L142-L149),
-[statistics_value.h:273-279](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_value.h#L273-L279)).
+([statistics_stats.h:142-149](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/statistics_stats.h#L142-L149),
+[statistics_value.h:273-279](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/statistics_value.h#L273-L279)).
 From then on the registry reports `d_committed`, "even if the reference is
 still valid"
-([203-206](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_value.h#L203-L206)),
+([203-206](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/statistics_value.h#L203-L206)),
 and `set` does not clear it
-([statistics_stats.h:123-132](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/statistics_stats.h#L123-L132)).
+([statistics_stats.h:123-132](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/statistics_stats.h#L123-L132)).
 
 `reset-assertions` destroys the `PropEngine` and makes another, so that the
 new SAT solver registers the same statistics again
-([smt_solver.cpp:104-109](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_solver.cpp#L104-L109)).
+([smt_solver.cpp:104-109](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/smt_solver.cpp#L111-L116)).
 All that MiniSat counts is in `ReferenceStat`s
-([minisat.cpp:339-356](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L339-L356)),
+([minisat.cpp:339-356](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/minisat.cpp#L339-L356)),
 which keep reporting the first solver:
 
 ```smt2
@@ -2642,8 +2643,8 @@ it. eikon does the former.
 `ProofStepBuffer` can discard speculative proof steps. With `ensureUnique` and
 `autoSym` enabled, adding a step records both its conclusion and its symmetric
 (dis)equality. `popStep` removes only the original conclusion
-([proof_step_buffer.cpp:99-121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_step_buffer.cpp#L99-L121),
-[144-156](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_step_buffer.cpp#L144-L156)).
+([proof_step_buffer.cpp:99-121](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_step_buffer.cpp#L99-L121),
+[144-156](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_step_buffer.cpp#L144-L156)).
 The stale symmetric entry then rejects a step although the buffer is empty.
 
 This reproducer uses cvc5's classes from the pinned safe build, where `xy` and
@@ -2663,8 +2664,8 @@ The same failure occurs for disequalities. This matters to the safe string
 and set proof reconstruction, which use unique theory proof buffers;
 `TheoryProofStepBuffer::applyEqIntro` and `applyPredElim` call `popStep` when
 abandoning a speculative result
-([theory_proof_step_buffer.cpp:45-59](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/theory_proof_step_buffer.cpp#L45-L59),
-[126-138](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/theory_proof_step_buffer.cpp#L126-L138)).
+([theory_proof_step_buffer.cpp:45-59](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/theory_proof_step_buffer.cpp#L45-L59),
+[126-138](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/theory_proof_step_buffer.cpp#L126-L138)).
 
 Remove the symmetric conclusion as well when popping, under the same
 `d_autoSym` guard used for insertion. Since uniqueness excludes having both
@@ -2678,7 +2679,7 @@ corrected implementation and separately checks the pinned failure.
 a step for `x = z` exists and `z = x` is requested, it finds the stored step
 but calls `CDProof::addStep` with the requested conclusion and the original
 rule, premises and arguments
-([buffered_proof_generator.cpp:58-116](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/buffered_proof_generator.cpp#L58-L116)).
+([buffered_proof_generator.cpp:58-116](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/buffered_proof_generator.cpp#L58-L116)).
 With the default `proof-check=none`, this labels a step with a conclusion it
 does not prove.
 
@@ -2711,7 +2712,7 @@ implementation under a separate name and checks this difference explicitly.
 
 The rule-based overload of `EagerProofGenerator::mkTrustNode` mishandles
 `isConflict=true` with nonempty `exp`
-([eager_proof_generator.cpp:100-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eager_proof_generator.cpp#L100-L136)).
+([eager_proof_generator.cpp:100-136](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/eager_proof_generator.cpp#L100-L136)).
 It labels the rule's step with `conc`, constructs a scoped proof of
 `exp => conc`, then passes that scoped conclusion to the conflict wrapper.
 The wrapper stores the proof under the negation of its actual conclusion.
@@ -2732,7 +2733,7 @@ cached conclusion `p` while its arguments specify `(not p)`.
 
 This is an internal proof-construction defect, not an established incorrect
 SMT verdict. The current bitblast caller uses empty `exp`
-([bv_solver_bitblast.cpp:263-266](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L263-L266));
+([bv_solver_bitblast.cpp:263-266](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/bv/bv_solver_bitblast.cpp#L263-L266));
 no solver caller of the affected combination was found.
 
 Either reject that combination explicitly or construct the conflict it
@@ -2749,7 +2750,7 @@ matching conclusions in all four proof-check modes.
 
 `setLogicString` clears the theory list but can keep old arithmetic flags.
 On the pinned safe build, this prints `1 0` even though both objects describe
-`QF_NRA`. [Logic reset](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L458-L474) · [NRA clause](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L667-L679)
+`QF_NRA`. [Logic reset](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L458-L474) · [NRA clause](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L667-L679)
 
 ```cpp
 LogicInfo reused;
@@ -2767,7 +2768,7 @@ after parsing succeeds.
 
 `disableEverything` assigns from a constructor that locks the object. On the
 pinned safe build, this prints `1`, then `enableTheory` throws
-`IllegalArgumentException`. [Mutator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L748-L753) · [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/logic_info.cpp#L65-L80)
+`IllegalArgumentException`. [Mutator](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L748-L753) · [Constructor](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/logic_info.cpp#L65-L80)
 
 ```cpp
 LogicInfo logic;
@@ -2784,7 +2785,7 @@ can enable theories and then lock it.
 In an initialized eager proof environment, convert a `MERGED_THROUGH_TRANS`
 `EqProof` with conclusion `(= false (= x y))` and assumption children
 `(= x 1)` and `(= y 2)`. The pinned build aborts when checking `TRANS`,
-because the two equalities do not form a chain. [Index calculation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L543-L558)
+because the two equalities do not form a chain. [Index calculation](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/eq_proof.cpp#L543-L558)
 
 Suggested change and eikon behavior. Use `1 - i` to locate the inner
 equality, then orient the predicate equality before adding its proof steps.
@@ -2795,7 +2796,7 @@ In an eager proof environment, convert a `MERGED_THROUGH_TRANS` `EqProof`
 for `d != c` with assumption children `a != b`, `a = e`, `e = c`, and
 `b = d`. The pinned build aborts. `TRANS` derives `(= (= c d) false)`
 while the requested step concludes `(= (= d c) false)`.
-[Substitution retry](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L293-L314) · [Final step](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/eq_proof.cpp#L484-L508)
+[Substitution retry](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/eq_proof.cpp#L293-L314) · [Final step](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/eq_proof.cpp#L484-L508)
 
 Suggested change and eikon behavior. Compare the substituted equality with
 the requested orientation and apply the predicate transform when they differ.
@@ -2806,7 +2807,7 @@ In an eager proof environment, buffer two congruence steps that derive
 `f(f(a)) = f(f(b))` via `f(a) = f(b)` from `a = b`. Assert the final equality
 with `ProofEqEngine::assertFact` using the buffer and `a = b` as the reason.
 The pinned build aborts in `explain` because it encounters the intermediate
-equality as a free assumption. [Buffer registration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L137-L149) · [Lazy expansion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/lazy_proof.cpp#L142-L146)
+equality as a free assumption. [Buffer registration](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L137-L149) · [Lazy expansion](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/lazy_proof.cpp#L142-L146)
 
 Suggested change and eikon behavior. Assemble the buffer in a fact-local
 proof before registering its generator.
@@ -2816,7 +2817,7 @@ proof before registering its generator.
 Call `ProofEqEngine::assertConflict` with a zero-premise proof of `false`
 such as a `TRUST` step with arguments `THEORY_LEMMA, false`. On the pinned
 safe build the trust node says `(not true)` and its proof concludes `false`.
-[Scope handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L376-L393)
+[Scope handling](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L376-L393)
 
 Suggested change and eikon behavior. Give an unconditional conflict an
 explicit `true` scope, so the proof concludes `(not true)`.
@@ -2831,7 +2832,7 @@ lemma trust node proving `p`, but its proof concludes `(not (not p))`.
 negation, while `SCOPE` concludes `exp.notNode()`. With assertions enabled,
 `EagerProofGenerator::setProofFor` would reject the mismatch; the safe build
 stores the proof under the wrong formula.
-[Lemma formula](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L403-L406) · [Scope conclusion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L283-L286) · [Negation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/node.h#L1230-L1236) · [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eager_proof_generator.cpp#L33)
+[Lemma formula](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L403-L406) · [Scope conclusion](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L283-L286) · [Negation](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/node.h#L1230-L1236) · [Check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/eager_proof_generator.cpp#L33)
 
 Answers are not affected: `p` is equivalent to `(not (not p))`, and without
 proofs `mkLemmaExp` builds the lemma itself and never reaches this code. The
@@ -2843,7 +2844,7 @@ only caller that passes `noExplain` literals with conclusion `false` is the
 strings inference manager, for an inference concluding `false` that has
 literals it does not explain. No SMT-LIB input reaching this case has been
 found; the reproducer calls `ProofEqEngine` directly.
-[No-proof lemma](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_inference_manager.cpp#L336-L343) · [Result check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L312-L315) · [Ignored refusal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/lazy_proof.cpp#L129-L134) · [Strings lemma](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/inference_manager.cpp#L411) · [Strings conflict test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/infer_info.cpp#L49-L53)
+[No-proof lemma](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_inference_manager.cpp#L338-L345) · [Result check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L312-L315) · [Ignored refusal](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/lazy_proof.cpp#L129-L134) · [Strings lemma](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/inference_manager.cpp#L411) · [Strings conflict test](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/infer_info.cpp#L49-L53)
 
 Suggested change and eikon behavior. Build the lemma with `exp.notNode()`, so
 it matches the conclusion of `SCOPE`; here the lemma is `(not (not p))`.
@@ -2863,14 +2864,14 @@ Here the lazy proof expands the leaf with the fact's own proof instead, so
 its premise becomes a free assumption that no explanation contains. The
 same function's opening comment describes this hazard for other internal
 facts.
-[Assert fact](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L48-L78) · [Holds](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L473-L490) · [Hazard comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L496-L500) · [Early return](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/proof_equality_engine.cpp#L509-L512) · [Scope check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L245-L246)
+[Assert fact](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L48-L78) · [Holds](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L473-L490) · [Hazard comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L496-L500) · [Early return](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/proof_equality_engine.cpp#L509-L512) · [Scope check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L245-L246)
 
 Answers are not affected without proofs. With proofs, a caller would have to
 assert a reflexive equality as an internal fact, then explain it. Datatype
 unification asserts `(= s t)` only when `s` and `t` are not already equal
-([Unification](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L549-L554)).
+([Unification](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L549-L554)).
 Strings drops only inferences that conclude `true`
-([Trivial test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/infer_info.cpp#L43-L47)).
+([Trivial test](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/infer_info.cpp#L43-L47)).
 Whether a strings inference can conclude a reflexive equality has not been
 checked, and no SMT-LIB input reaching this case has been found. The
 reproducer calls `ProofEqEngine` directly, and `scripts/compare-nodes
@@ -2888,10 +2889,10 @@ member `d_careGraph`, calls `computeCareGraph()`, and sets the member back
 to null. The argument is a local of `CombinationCareGraph::combineTheories`.
 `addCarePair` and `addCarePairArgs`, which `computeCareGraph` and its
 overrides call, insert through the member.
-[Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.h#L814) ·
-[getCareGraph](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L497-L506) ·
-[addCarePair](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L423-L450) ·
-[Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/combination_care_graph.cpp#L37-L44)
+[Member](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory.h#L823) ·
+[getCareGraph](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory.cpp#L500-L509) ·
+[addCarePair](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory.cpp#L426-L453) ·
+[Caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/combination_care_graph.cpp#L37-L44)
 
 So the member is an argument in disguise. Outside `getCareGraph` it is null,
 and only an assertion, absent from production builds, keeps a call to
@@ -2930,9 +2931,9 @@ steps `MACRO_SR_PRED_INTRO` with argument `(+ 1 2)`, `(+ 0 0)`, `1` or `0`
 with the pinned checker (`ProofChecker::checkDebug`, as `scripts/compare-nodes
 --equality-engine` calls it) concludes each of them, an integer as a proven
 fact. `SCOPE` reads its premise the same way, to tell whether it is `false`.
-[MACRO_SR_PRED_INTRO](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L348-L377) ·
-[SCOPE](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L227-L232) ·
-[getConst](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/mkmetakind.py#L126-L135)
+[MACRO_SR_PRED_INTRO](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/builtin/proof_checker.cpp#L348-L377) ·
+[SCOPE](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/builtin/proof_checker.cpp#L227-L232) ·
+[getConst](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/expr/mkmetakind.py#L126-L135)
 
 cvc5 makes these steps itself, with formulas, so no input shows this, and
 answers do not change. But the checker exists to reject a wrong step, and
@@ -2961,12 +2962,12 @@ steps, covered by `scripts/compare-nodes --equality-engine`.
   bound-variable node `y` concludes `exists y. y != y`. Over integers, the
   premise is true and the conclusion is false. The inner binder captured
   the instantiation argument.
-  [Instantiation checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/proof_checker.cpp#L73-L96)
+  [Instantiation checker](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/proof_checker.cpp#L73-L96)
 - Renaming `x` to `y` in `forall x. x = y`, where `y` occurs free, produces
   `forall y. y = y`. The first formula is false over integers and the
   second is true. The rule's API description already notes the missing
   check for free occurrences of the renaming targets.
-  [Alpha-equivalence checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/proof_checker.cpp#L98-L129) · [Rule contract](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_proof_rule.h#L1555-L1570)
+  [Alpha-equivalence checker](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/proof_checker.cpp#L98-L129) · [Rule contract](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/include/cvc5/cvc5_proof_rule.h#L1555-L1570)
 
 Check argument sorts and scoping before substituting. eikon rejects an
 instantiation if its raw substitution would cross a shadowing binder or
@@ -2974,7 +2975,7 @@ capture an argument's free variable. For alpha equivalence, it checks the
 renaming's sorts, that changed variables occur only bound, and that their
 new names are fresh in the formula. CPC already enforces the analogous
 side conditions when checking printed proofs.
-[CPC rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L5-L32) · [CPC renaming rule](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/rules/Quantifiers.eo#L115-L135) · [CPC binder handling](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Quantifiers.eo#L96-L126)
+[CPC rules](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/proofs/eo/cpc/rules/Quantifiers.eo#L5-L32) · [CPC renaming rule](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/proofs/eo/cpc/rules/Quantifiers.eo#L115-L135) · [CPC binder handling](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/proofs/eo/cpc/programs/Quantifiers.eo#L96-L126)
 
 ## Proof merging can make a node its own child
 
@@ -2987,7 +2988,7 @@ conclusion. With eager proof checking, the pinned safe build aborts with
 `runFinalize` registers the current node as the representative for its
 conclusion before it looks up replacement children. The lookup for the
 new child finds that same representative and inserts a self-edge.
-[Representative insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L444-L459) · [Child replacement](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L478-L513) · [Cycle check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L396-L419)
+[Representative insertion](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_updater.cpp#L396-L411) · [Child replacement](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_updater.cpp#L430-L465) · [Cycle check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L396-L419)
 
 **Suggested change**
 
@@ -3009,13 +3010,13 @@ equiv = bcLhsm.eqNode(bcLhs);
 cdp->addStep(equiv, ProofRule::SYMM, {equiv}, {});
 ```
 
-[basic_rewrite_rcons.cpp:1284-1288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L1284-L1288)
+[basic_rewrite_rcons.cpp:1284-1288](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/rewriter/basic_rewrite_rcons.cpp#L1506-L1510)
 
 No input shows it at the pin. A `CDProof` adds symmetry by default
-([proof.h:148](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof.h#L148)),
+([proof.h:148](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof.h#L148)),
 so `addStep` first finds `(= H' HY)` as the symmetric form of the rewrite
 step. That proof is not an assumption, so `addStep` adds nothing
-([proof.cpp:141-149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof.cpp#L141-L149)).
+([proof.cpp:141-149](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof.cpp#L141-L149)).
 Without automatic symmetry, the conclusion would rest on an assumption of
 itself.
 
@@ -3035,15 +3036,15 @@ eikon does this. Its proofs are the same, since the step is never added.
 
 UF's cardinality extension reads three regular options: `--uf-ss` (its
 mode), `--uf-ss-fair` and `--uf-ss-abort-card`
-([uf_options.toml:14-45](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/uf_options.toml#L14-L45)). They act
+([uf_options.toml:14-45](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/uf_options.toml#L14-L45)). They act
 only through the extension, and TheoryUF makes the extension only with finite
 model finding
-([theory_uf.cpp:112-119](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L112-L119)). In
+([theory_uf.cpp:112-119](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L110-L117)). In
 safe mode, finite model finding comes only from `--finite-model-find`, itself
 a regular option. Its other sources are refused: `--fmf-fun` is expert, and
 logics with cardinality constraints are refused
-([set_defaults.cpp:1552-1559](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1552-L1559),
-[1617-1621](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1617-L1621)). Safe mode allows one
+([set_defaults.cpp:1552-1559](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L1561-L1568),
+[1617-1621](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L1626-L1630)). Safe mode allows one
 regular option, so none of the three can be given with it:
 
 ```smt2
@@ -3070,7 +3071,7 @@ non-default values, in
 [cardinality_extension.cpp](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp)
 (lines 595, 797, 1024-1031, 1429-1430, 1535, 1646-1725, 1765 and
 1886-1887), is not reachable in safe mode. The same holds for TheoryUF's test of `--uf-ss=none`
-([theory_uf.cpp:77-78](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L77-L78)).
+([theory_uf.cpp:77-78](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L75-L76)).
 
 **Suggested change**
 
@@ -3090,7 +3091,7 @@ stream. The pinned safe build segfaults before it submits the disjunction to
 the SAT solver. The `NOT` branch in `toCNF` checks its child's mapping and
 assumes the current term was mapped at the same time. Allocating `p` only
 adds reverse polarity for `(not p)`, leaving `(not (not p))` unmapped.
-[Pair insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L179-L205) · [NOT branch and lookup](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L536-L563)
+[Pair insertion](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L170-L196) · [NOT branch and lookup](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L515-L542)
 
 Give an unmapped `NOT` the complement of its child's literal when finishing
 its visit. `ensureLiteral` should also cache the requested negated term if
@@ -3105,7 +3106,7 @@ On a stream with the `INTERNAL` policy, call `ensureLiteral` twice on
 reverse cache by applying `notNode()` to `(not p)`. The double negation is
 absent from the owning forward cache, so the reverse `TNode` has no owning
 reference once the temporary is released.
-[Reverse mapping](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L107-L134)
+[Reverse mapping](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L105-L132)
 
 Use `negate()` to remove an outer `NOT` when computing the complement. eikon
 returns `p`, which the forward cache owns.
@@ -3122,7 +3123,7 @@ to `NOT_NOT_ELIM`. This also mutates the shared premise of the external proof.
 The callback blocks the CNF proof returned by the database. The updater copies
 its step into the existing SAT proof node, which has a different identity and
 remains eligible for traversal on the next run.
-[Blocking in the callback](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_post_processor.cpp#L79-L109) · [In-place proof update](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L385-L399)
+[Blocking in the callback](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/proof_post_processor.cpp#L79-L109) · [In-place proof update](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_updater.cpp#L356-L364)
 
 **Suggested change**
 
@@ -3134,7 +3135,7 @@ The pinned build does not reach this. `PropPfManager::getProof`, the only
 caller of `ProofPostprocess::process`, clones the SAT proof before each run.
 With `isBlocked` instrumented, 107 incremental and proof-producing inputs
 never found a blocked node.
-[Clone before processing](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L274-L280)
+[Clone before processing](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_proof_manager.cpp#L274-L280)
 The defect appears once a caller processes the same proof twice. eikon's
 `PropPfManager` clones as cvc5 does
 ([src/prop/prop_proof_manager.rs](../src/prop/prop_proof_manager.rs)).
@@ -3150,8 +3151,8 @@ unrestricted `solve()` on the same instance with no changes. It returns
 `l_True` with `p = q = true`, which violates the fourth clause.
 
 The second conflict is at decision level zero. [`Solver::search` returns
-`l_False`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1497-L1514),
-but the last budget check in [`Solver::solve_`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1758-L1787)
+`l_False`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1494-L1511),
+but the last budget check in [`Solver::solve_`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1755-L1784)
 changes the result to `l_Undef` before setting `ok` to false. Propagation
 has already drained the root queue, so the retry skips the conflicting
 clause. Record the root conflict before applying the budget to the result.
@@ -3165,7 +3166,7 @@ budget check fails only when a resource limit or an interrupt sets
 `asynch_interrupt`, through `spendResource` in `withinBudget`. With
 `--rlimit-per` from 1 to 80 on a small unsatisfiable input, we did not get a
 wrong answer.
-[`withinBudget`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L2164-L2174)
+[`withinBudget`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L2167-L2177)
 
 ## MiniSat reports a decision after backtracking over it
 
@@ -3175,9 +3176,9 @@ call `newDecisionLevel()`, then `enqueue(mkLit(p))`. `isDecision(p)` returns
 true. After `cancelUntil(0)`, `value(mkLit(p))` returns `l_Undef` and
 `isDecision(p)` still returns true.
 
-[`Solver::cancelUntil`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L685-L712)
+[`Solver::cancelUntil`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L683-L710)
 clears the assignment and trail index but retains the old decision level.
-[`Solver::isDecision`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L640-L646)
+[`Solver::isDecision`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.h#L637-L643)
 checks the retained level and reason. Require a live assignment in
 `isDecision`. eikon clears the assignment level and reason on backtrack,
 so the query returns false for a variable removed from the trail.
@@ -3223,7 +3224,7 @@ The loop that builds it means to leave out literals fixed at the root
 `user_level(var(explanation[i]) == 0)`, the user level of variable 0 or
 1. These are `varTrue` and `varFalse`, whose user level is always 0, so the
 test never holds and every root literal stays.
-[The test](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L358-L363) · [The same filter in `addClause_`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L428-L441)
+[The test](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L356-L361) · [The same filter in `addClause_`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L426-L439)
 
 The answers are right either way. The clause is only longer than meant. But
 correcting the parenthesis alone would drop these literals with proofs and
@@ -3231,7 +3232,7 @@ unsat cores too. `addClause_` drops root-false literals only when neither is
 on. With proofs, `PropPfManager::notifyExplainedPropagation` registers the
 explanation's clause with every premise, "as it will be saved in the SAT
 solver".
-[Registered clause](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L497-L531)
+[Registered clause](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_proof_manager.cpp#L497-L531)
 
 **Suggested change**
 
@@ -3274,7 +3275,7 @@ The same happens with `--sat-solver=minisat` without `--incremental`.
 `printf`, to standard output, where the responses go. cvc5's own verbose
 messages go to `Env::verbose`, which writes to the error stream. A client
 that reads the responses gets the table first.
-[Verbosity](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/minisat.cpp#L148-L153) · [Header and footer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1752-L1774) · [Progress lines](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1568-L1586) · [`Env::verbose`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/env.cpp#L187-L194)
+[Verbosity](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/minisat.cpp#L148-L153) · [Header and footer](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1749-L1771) · [Progress lines](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1565-L1583) · [`Env::verbose`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/env.cpp#L189-L196)
 
 **Suggested change**
 
@@ -3292,7 +3293,7 @@ the budget is spent. `Solver::pop` removes the popped level's clauses and
 variables (`resizeVars`) but not the queue. A lemma queued during a
 `check-sat` can then refer to variables that no longer exist, and
 `updateLemmas` adds it at the next solve.
-[Queue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L450-L463) · [Restart](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1618-L1628) · [Budget](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1761-L1767) · [`Solver::pop`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1944-L1994) · [`updateLemmas`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1996-L2140)
+[Queue](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L448-L461) · [Restart](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1615-L1625) · [Budget](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1758-L1764) · [`Solver::pop`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1941-L1991) · [`updateLemmas`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1994-L2148)
 
 We found no input that reaches this in the safe build, but
 [cvc5 issue #13345](https://github.com/cvc5/cvc5/issues/13345) reports one:
@@ -3309,7 +3310,7 @@ sequence purification, sets' `set.choose` axiom, quantifier preregistration)
 are cached for the user context. Reregistration after a backtrack sends
 them again, and the cache drops them. Any theory that sends a fresh lemma
 from `preRegisterTerm` or `notifyRestart` would reach it.
-[`notifyBacktrack`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L87-L121) · [`notifyRestart`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L4777-L4789) · [Lemma cache](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_inference_manager.cpp#L561-L570)
+[`notifyBacktrack`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/theory_preregistrar.cpp#L65-L99) · [`notifyRestart`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.cpp#L4739-L4750) · [Lemma cache](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_inference_manager.cpp#L570-L579)
 
 To show what follows, we drove the safe build's objects from C++. We set
 MiniSat's `minisat_busy` around one `addClause_` call, as the restart
@@ -3352,7 +3353,7 @@ variable 5, `newVar` resets its value, and the unit `t` goes on the trail.
 The trail holds both `t` and `(not t)` at level 0. The lemma about `p` and
 `q` stays as the clause `(or (not r) (not t))`. The answer `sat` happens to
 be right.
-[`vec::operator[]`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/mtl/Vec.h#L124-L125)
+[`vec::operator[]`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/mtl/Vec.h#L124-L125)
 
 **Suggested change**
 
@@ -3403,7 +3404,7 @@ a step (`(= (cons i d) ((as cons (P Int)) j d))` is `sat`, with and without
 eikon's daily comparison found it, with seed 20261213 of
 `--datatypes-rewriter`. That comparison checks that each rewrite keeps the
 value of a term, using cvc5's own answers.
-[`checkClash`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes_utils.cpp#L200-L244) · [Ascription](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/datatypes_rewriter.cpp#L580-L610) · [The rules](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/datatypes_rewriter.cpp#L142-L203) · [Checker](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/builtin/proof_checker.cpp#L517-L535) · [`ppStaticRewrite`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L450-L462)
+[`checkClash`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_utils.cpp#L205-L249) · [Ascription](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/datatypes_rewriter.cpp#L580-L610) · [The rules](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/datatypes_rewriter.cpp#L142-L203) · [Checker](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/builtin/proof_checker.cpp#L517-L535) · [`ppStaticRewrite`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L450-L462)
 
 **Suggested change**
 
@@ -3458,11 +3459,11 @@ another sort. In the pinned safe build:
 
 `(declare-const r RoundingMode)` with `(assert (= r RNE))` is refused, by
 the kind of `RNE`.
-[Types of variables](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L288-L300)
+[Types of variables](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L323-L335)
 
 A constant that no assertion uses is not checked at all, as
 `checkAssertions` looks only at the assertions
-([illegal_checker.cpp:169-186](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L169-L186)).
+([illegal_checker.cpp:169-186](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L185-L221)).
 So the safe build answers, and builds a model value of the excluded sort:
 
 ```smt2
@@ -3504,7 +3505,7 @@ proves `(and a b)`, not `a`. `ProofNodeManager::updateNode` refuses to
 change a node's conclusion and returns false. The loop ignores that and
 repeats while `toMerge` is not null, so it takes the same premise again.
 `toMerge == cur` would loop in the same way.
-[AND_ELIM case](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L256-L280) · [Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L356-L361) · [Refusal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L303-L318)
+[AND_ELIM case](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_updater.cpp#L234-L258) · [Loop](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_updater.cpp#L327-L332) · [Refusal](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L303-L318)
 
 We did not find an input that makes such a proof. cvc5 builds `AND_INTRO`
 with one premise in no place we found, and the `AND` of its conclusion needs
@@ -3551,7 +3552,7 @@ pushes the SAT context too. After such a push, a literal asserted at
 decision level 0 arrives with a nonzero level.
 `ZeroLevelLearner::notifyAsserted` then sets `d_nonZeroAssert` and learns
 nothing more.
-[Level](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L385-L394) · [Learner](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L186-L198) · [Global push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L122-L126) · [User push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L142-L154) · [Prop push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_solver.cpp#L231-L236) · [MiniSat push](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1930-L1940)
+[Level](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/theory_proxy.cpp#L359-L368) · [Learner](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/zero_level_learner.cpp#L186-L198) · [Global push](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/context_manager.cpp#L115-L119) · [User push](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/context_manager.cpp#L127-L139) · [Prop push](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/smt_solver.cpp#L299-L304) · [MiniSat push](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1927-L1937)
 
 **Suggested change**
 
@@ -3559,7 +3560,7 @@ Pass the SAT solver's decision level, or subtract the number of user pushes.
 Every push of the user context comes with one push of the SAT context, so
 `context()->getLevel() - userContext()->getLevel()` is the decision level;
 `PropPfManager::notifyClauseInsertedAtLevel` relies on the same coupling
-([prop_proof_manager.cpp:536-545](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L536-L545)).
+([prop_proof_manager.cpp:536-545](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_proof_manager.cpp#L536-L545)).
 
 eikon computes the level that way
 ([src/prop/theory_proxy.rs](../src/prop/theory_proxy.rs),
@@ -3587,7 +3588,7 @@ no `CnfStep` at all. `CnfStream::convertAndAssert` spends a `CnfStep` per
 call, and `ProofCnfStream::convertAndAssert`, which replaces it when proofs
 are on, spends none. So `--rlimit` and `--rlimit-per` allow more work with
 proofs than without.
-[CnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L770-L776) · [ProofCnfStream](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L62-L120)
+[CnfStream](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L749-L755) · [ProofCnfStream](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/proof_cnf_stream.cpp#L62-L109)
 
 Why it is wrong: a resource limit is meant to bound the solver's work, and
 the clausification is the same work with proofs as without. Today a limit
@@ -3626,7 +3627,7 @@ heap's comparator then reads `activity[x]` beyond the vector's size.
 its old activity put it. The heap order is then wrong.
 `pickBranchLit` skips indices at or above `nVars()`, so a retired variable
 is never decided.
-[pop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1957-L1990) · [resizeVars](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L255-L281) · [insertVarOrder](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L672-L676) · [Unchecked index](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/mtl/Vec.h#L124-L125)
+[pop](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L1954-L1987) · [resizeVars](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L253-L279) · [insertVarOrder](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.h#L669-L673) · [Unchecked index](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/mtl/Vec.h#L124-L125)
 
 A driver that runs this sequence on cvc5's own `Heap.h` and `Vec.h` uses
 activities 3 and 5 for variables 2 and 3, and 7 and 100 for variables 4 and
@@ -3683,27 +3684,27 @@ until the next `rebuildOrderHeap`.
 ## Comments in the strings solver say something else
 
 - `Strategy::addStrategyStep`'s comment
-  ([strategy.h:110-116](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.h#L110-L116)) names `d_infer_step_effort`,
+  ([strategy.h:110-116](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/strategy.h#L107-L113)) names `d_infer_step_effort`,
   which does not exist; the effort is the second member of each pair in
   `d_infer_steps`.
 - `StringSumLengthDecisionStrategy`'s comment
-  ([strings_fmf.h:55-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_fmf.h#L55-L61)) says "x_1, ..., x_n" for the
+  ([strings_fmf.h:55-61](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/strings_fmf.h#L55-L61)) says "x_1, ..., x_n" for the
   variables, where it means x_k, and names `option::stringsFmf()`, where the
   option is `stringFMF`.
 - `StringsPreprocess`'s class comment
-  ([theory_strings_preprocess.h:32-37](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.h#L32-L37)) says it is used
+  ([theory_strings_preprocess.h:32-37](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.h#L32-L37)) says it is used
   as a preprocessor with `--no-strings-lazy-pp`, an option the safe build
   refuses.
 - In the reduction of `str.indexof_re`, the comment
-  ([theory_strings_preprocess.cpp:309-310](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L309-L310)) states
+  ([theory_strings_preprocess.cpp:309-310](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L309-L310)) states
   `0 <= l < len(s) - skk`, but the formula above it
-  ([theory_strings_preprocess.cpp:300-307](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L300-L307)) bounds `l`
+  ([theory_strings_preprocess.cpp:300-307](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L300-L307)) bounds `l`
   by `l <= len(s) - skk`. In the reduction of `str.replace_re_all`, the
   comments on the shortest-match formula
-  ([theory_strings_preprocess.cpp:831-832](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L831-L832),
-  [theory_strings_preprocess.cpp:859-860](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L859-L860))
+  ([theory_strings_preprocess.cpp:831-832](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L831-L832),
+  [theory_strings_preprocess.cpp:859-860](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L859-L860))
   say `~in_re(..., y')`, but the formula
-  ([theory_strings_preprocess.cpp:823-830](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L823-L830))
+  ([theory_strings_preprocess.cpp:823-830](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/theory_strings_preprocess.cpp#L823-L830))
   uses `y`. As `l > 0` there, the two agree, so only the comment is off.
 
 **Suggested change:** correct the comments.
@@ -3713,21 +3714,21 @@ until the next `rebuildOrderHeap`.
 - `CnfStream::ensureLiteral` fails with "ProofCnfStream::ensureLiteral()
   requires a node of Boolean type", and `ProofCnfStream::ensureLiteral` has
   no such check.
-  [Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L118-L127)
+  [Check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L116-L125)
 - `CnfStream::newLiteral` traces "node already registered" in the branch
   for a node that has no literal yet.
-  [Trace](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L178-L180)
+  [Trace](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L169-L171)
 - The comment before `CnfStream::convertAndAssert` says that at the top
   level no clause except a direct assertion is unit. A lemma that is an
   atom, or a conjunction of atoms, is asserted as unit clauses.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L758-L760)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L737-L739)
 - `TheoryProxy::notifyAssertion` is documented as called after the lemma
   is pushed to the SAT solver. For input formulas, `PropEngine` calls it,
   through `notifyInputFormulas`, before.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.h#L94-L98) · [Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L176-L188)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/theory_proxy.h#L94-L98) · [Caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_engine.cpp#L176-L188)
 - theory_proxy.cpp still has the placeholder file comment "[[ Add one-line
   brief description here ]]".
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L9-L14)
+  [Header](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/theory_proxy.cpp#L9-L14)
 
 **Suggested change**
 
@@ -3738,16 +3739,16 @@ own functions.
 
 - `assertFormula` is said to return false when the formula is
   inconsistent. It returns `void`.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L68-L76)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/assertions.h#L68-L76)
 - `getAssumptions` is said to return the assumptions registered "on
   initializeCheckSat". No such function exists; `setAssumptions` registers
   them.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L104-L108)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/assertions.h#L104-L108)
 - `addFormula` is said to take `isInput` and `isAssumption` for unsat
   cores. It takes `isFunDef` and `maybeHasFv`. Its comment also says the
   formula may be preprocessed or pushed to the propositional layer, but
   it only records it or turns it into a substitution.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.h#L118-L132)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/assertions.h#L118-L135)
 
 **Suggested change**
 
@@ -3761,14 +3762,14 @@ does.
 clause reference, a word offset into the clause arena, so `pos[neg[j]]`
 reads `pos` far beyond its size, and `ca[...]` then reads the arena at
 whatever it found. The second operand was meant to be `ca[neg[j]]`.
-[Resolvents](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L569-L579)
+[Resolvents](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L569-L579)
 
 The pinned build does not reach the read. A clause enters an occurrence
 list only when `SimpSolver::addClause_` sees `clauses_persistent` grow, and
 `Solver::addClause_` gives that vector only clauses that it allocates as not
 removable. So `ca[pos[i]].removable()` is false, `&&` skips the second
 operand, and no resolvent is removable.
-[Occurrences](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L185-L204) · [Allocation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L491-L499)
+[Occurrences](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/simp/SimpSolver.cc#L185-L204) · [Allocation](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.cc#L489-L497)
 
 **Suggested change**
 
@@ -3808,7 +3809,7 @@ to that mode: a search of the source for the option names, the
 comment on `SatSolver::getProof`, and a regression,
 `issue13273-pop-check-proof-in-place.smt2`, which runs with and without
 `--prop-proof-mode=sat-external-prove` and so checks the same thing twice.
-[Options](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/proof_options.toml#L231-L253) · [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver.h#L166-L170) · [Regression](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/proofs/issue13273-pop-check-proof-in-place.smt2#L1-L2)
+[Options](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/proof_options.toml#L231-L253) · [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/sat_solver.h#L166-L170) · [Regression](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/regress/cli/regress0/proofs/issue13273-pop-check-proof-in-place.smt2#L1-L2)
 
 **Suggested change**
 
@@ -3825,10 +3826,10 @@ accepted and refused as cvc5's is, and ignores them as cvc5 does.
   `TheoryProofStepBuffer` then normalizes into the clause. The method builds
   one `CHAIN_M_RESOLUTION` step, which takes the clause as its first
   argument, and normalizes nothing.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L393-L439) · [Step](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L304-L314)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.h#L393-L439) · [Step](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L304-L314)
 - The comments on `explainLit` and `finalizeProof` also describe
   `CHAIN_RESOLUTION` steps. Both build `CHAIN_M_RESOLUTION` steps.
-  [explainLit](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L485-L528) · [finalizeProof](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.h#L530-L556) · [Steps](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L521-L531) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L673-L681)
+  [explainLit](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.h#L485-L528) · [finalizeProof](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.h#L530-L556) · [Steps](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L521-L531) · [and](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L673-L681)
 - In `endResChain`, "note that we must tell the proof generator to
   overwrite if repeated" precedes `d_resChainPg.addStep(conclusion, ps)`,
   which passes no policy and so gets the default, `NEVER`: a repeated step
@@ -3837,7 +3838,7 @@ accepted and refused as cvc5's is, and ignores them as cvc5 does.
   and it has one whenever `d_resChainPg` has a step for it, since each
   step added to `d_resChainPg` is added as a lazy step of `d_resChains`
   as well, and both depend on the user context.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L310-L314) · [Default](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/buffered_proof_generator.h#L52-L58) · [Return](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L196-L211) · [Contexts](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L33-L40)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L310-L314) · [Default](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/buffered_proof_generator.h#L52-L58) · [Return](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L196-L211) · [Contexts](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L33-L40)
 
 **Suggested change**
 
@@ -3873,7 +3874,7 @@ with `--produce-difficulty` at 5 bits, and in 2.7 s with 2.2 GB at 6 bits.
 At 7 bits it passes 5 GB within 7 s (we stopped it there).
 regress0/aufbv/bug509.smtv1.smt2 with `--produce-difficulty` passes 5 GB in
 11 s, and answers `sat` in 0.04 s with 19 MB without it.
-[Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L112-L131)
+[Loop](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.cpp#L101-L120)
 
 **Suggested change**
 
@@ -3899,15 +3900,15 @@ docs/porting.md, "What must match".
   not look at the value of `a_i`: it increments the difficulty of the
   assertion that explains why the atom of each literal is relevant, true or
   false.
-  [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L96-L97) · [Loop](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L112-L131)
+  [Comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.cpp#L85-L86) · [Loop](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.cpp#L101-L120)
 - The documentation of `notifyLemma` says that it increments difficulties
   "if the difficulty mode is LEMMA_LITERAL". It does so in the default
   mode, `LEMMA_LITERAL_ALL`, too, for every lemma; `LEMMA_LITERAL` is the
   mode that counts only the lemmas of a full effort check.
-  [Documentation](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L56-L71) · [Modes](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L78-L93)
+  [Documentation](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.h#L51-L66) · [Modes](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.cpp#L67-L82)
 - The file comment of difficulty_manager.h says "Relevance manager.", and
   `TheoryEngine::getDifficultyMap` points to "theory/difficuly_manager.h".
-  [File comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L10) · [Pointer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.h#L432)
+  [File comment](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.h#L10) · [Pointer](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_engine.h#L417)
 
 **Suggested change**
 
@@ -3929,7 +3930,7 @@ first, with its own messages, so the state's checks never fail. On
 `(error "cannot push when not solving incrementally (use --incremental)")`,
 from the API. A caller of `SolverEngine::push` that skipped the API's check
 would be told that it could not pop.
-[userPush](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L93-L108) · [Notifications](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine_state.cpp#L175-L199) · [API check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L8234-L8240)
+[userPush](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/context_manager.cpp#L86-L101) · [Notifications](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine_state.cpp#L175-L199) · [API check](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L8291-L8297)
 
 **Suggested change:** call `notifyUserPush` from `userPush` and
 `notifyUserPop` from `userPop`. eikon does.
@@ -3962,7 +3963,7 @@ although `a` is asserted. With `(check-sat)` in place of
 `--simplification=none` added, under which nothing is solved. `get-model`
 prints `(define-fun a () Bool false)` in the same way, and `--check-models`
 does not notice, as it checks no model of the subsolver.
-[getTimeoutCore](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L876-L921) · [The subsolver's assertions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/timeout_core_manager.cpp#L245-L258) · [getValue](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1246-L1253) · [getModel](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1456-L1464)
+[getTimeoutCore](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L870-L915) · [The subsolver's assertions](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/timeout_core_manager.cpp#L245-L258) · [getValue](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1248-L1255) · [getModel](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1445-L1453)
 
 **Suggested change**, which eikon makes
 ([src/smt/solver_engine.rs](../src/smt/solver_engine.rs)): apply the
@@ -4001,7 +4002,7 @@ std::cout << toSExpr(true) << " " << toSExpr(false) << " " << toSExpr(42);
 prints `true1 false0 42`. No caller in `src/` renders a Boolean today
 (`get-info` renders strings, integers and statistics), so the safe build
 prints nothing wrong.
-[sexpr.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/sexpr.h#L55-L69)
+[sexpr.h](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/util/sexpr.h#L55-L69)
 
 **Suggested change:** make the second test `else if constexpr`. eikon prints
 `true` and `false`.
@@ -4010,8 +4011,8 @@ prints nothing wrong.
 
 `operator<<` for the parser's tokens has a case for every token but
 `GET_MODEL_DOMAIN_ELEMENTS_TOK`
-([tokens.h:86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/tokens.h#L86),
-[tokens.cpp:20-127](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/tokens.cpp#L20-L127)), which it prints
+([tokens.h:86](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/tokens.h#L86),
+[tokens.cpp:20-127](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/tokens.cpp#L20-L127)), which it prints
 as `Unknown Token (57)`. Nothing shows it today: the command parser returns
 the token only where it reads a command, and handles it there, so no error
 names it.
@@ -4023,7 +4024,7 @@ names it.
 
 The smt2 lexer reads a rational literal `n/d` and, when no digit follows
 the `/`, reports the error of a decimal literal
-([smt2_lexer.cpp:237-245](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_lexer.cpp#L237-L245)):
+([smt2_lexer.cpp:237-245](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_lexer.cpp#L237-L245)):
 
 ```
 (set-logic QF_LRA)
@@ -4039,10 +4040,10 @@ following .")`, though the input has no `.`.
 ## Two commands' results are not kept as their neighbours' are
 
 `FindSynthCommand::invoke` sets no status when the call succeeds
-([commands.cpp:740-756](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L740-L756)), where every
+([commands.cpp:740-756](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/commands.cpp#L740-L756)), where every
 other command sets `CommandSuccess::instance()`. `CheckSynthCommand::invoke`
 calls `d_solution.clear()` to reset the solution it prints
-([commands.cpp:654](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L654)), which resets the
+([commands.cpp:654](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/commands.cpp#L654)), which resets the
 stream's error flags and keeps its text. Neither shows: `ok()` holds for a
 command without a status and `FindSynthCommand` prints its own result, and
 the parser invokes each command once.
@@ -4057,15 +4058,15 @@ and says so where it does.
 plain chain resolution leaves "crowding" literals, by cutting the chain at
 the premises that eliminate them and factoring in between. The first
 segment runs from premise 1 to the premise before the first eliminator
-([resolution_proofs_util.cpp:478-511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/resolution_proofs_util.cpp#L478-L511)).
+([resolution_proofs_util.cpp:478-511](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/resolution_proofs_util.cpp#L478-L511)).
 When the first eliminator is premise 1, that segment is empty, and the
 function checks and adds a `CHAIN_RESOLUTION` of premise 0 alone, with
 empty polarities and pivots. The Boolean checker asserts at least two
 premises and, without assertions, reads the first polarity and pivot of the
 empty lists
-([booleans/proof_checker.cpp:194-231](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/booleans/proof_checker.cpp#L194-L231)).
+([booleans/proof_checker.cpp:194-231](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/booleans/proof_checker.cpp#L194-L231)).
 This happens on the example of the function's own comment
-([resolution_proofs_util.h:30-79](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/resolution_proofs_util.h#L30-L79)),
+([resolution_proofs_util.h:30-79](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/resolution_proofs_util.h#L30-L79)),
 the premises `(or l0 l0 l0 l1 l2)`, `(or (not l0) l1)` and `(not l1)` with
 pivots `l0` and `l1`, whose expansion the comment draws as figure (4):
 
@@ -4108,8 +4109,8 @@ a later segment starts after the last one and ends before an eliminator
 that follows the last inclusion of a crowding literal brought in after it.
 The safe build reaches the function when it expands the `CHAIN_M_RESOLUTION`
 steps of a SAT proof
-([proof_post_processor.cpp:595](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L595),
-[sat_proof_manager.cpp:309](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/sat_proof_manager.cpp#L309)),
+([proof_post_processor.cpp:595](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/proof_post_processor.cpp#L591),
+[sat_proof_manager.cpp:309](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/sat_proof_manager.cpp#L309)),
 where premise 0 would have to repeat a literal that premise 1 eliminates
 and nothing later brings in again. We have not found an input on which the
 binary does so; the clauses of the SAT solver come from rewritten formulas,
@@ -4153,13 +4154,13 @@ chain whose eliminator moves, are those of cvc5's function with the change.
 With proofs, `--dump-instantiations` takes the instantiations and
 skolemizations of a refutation from its proof
 (`UnsatCoreManager::getRelevantQuantTermVectors`,
-[solver_engine.cpp:2077-2083](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2077-L2083)). For a
+[solver_engine.cpp:2077-2083](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L2066-L2072)). For a
 `SKOLEMIZE` step it tests its premise `q` with
 `q.getKind() == Kind::NOT && q.getKind() == Kind::FORALL`, which is never
 true, and then `q.getKind() == Kind::EXISTS`, which never is either: the
 premise of `SKOLEMIZE` is always `(not (forall ...))`
-([cvc5_proof_rule.h:1519-1534](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_proof_rule.h#L1519-L1534),
-[unsat_core_manager.cpp:203-221](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/unsat_core_manager.cpp#L203-L221)).
+([cvc5_proof_rule.h:1519-1534](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/include/cvc5/cvc5_proof_rule.h#L1519-L1534),
+[unsat_core_manager.cpp:203-221](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/unsat_core_manager.cpp#L203-L221)).
 So no skolemization is ever reported from a proof. With this input,
 
 ```
@@ -4191,7 +4192,7 @@ reports what it did, it also prints `(skolem nq ( @quantifiers_skolemize_1 ))`
 first. The same holds with `(exists ((x U)) (! (not (P x)) :qid nq))`, which
 cvc5 rewrites to the negated `forall`. Were the branch taken, it would still
 be wrong: `getSkolemConstants` asserts a `forall`
-([skolemize.cpp:98-107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/skolemize.cpp#L98-L107)),
+([skolemize.cpp:98-107](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/skolemize.cpp#L98-L107)),
 the branch builds an `exists` for it, and the skolems of an `exists` are not
 those of the step, whose indices are the `forall`. And the map is keyed by
 the premise, where the path without proofs keys it by the `forall`
@@ -4230,7 +4231,7 @@ proofs, where cvc5 with `--check-proofs` leaves out their `skolem` lists.
 
 `large_heap` in cvc5's unit test of `BinaryHeap` multiplies the values of
 its elements by 4 and by 6 again and again
-([binary_heap_black.cpp:210-212](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/unit/util/binary_heap_black.cpp#L210-L212)),
+([binary_heap_black.cpp:210-212](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/unit/util/binary_heap_black.cpp#L210-L212)),
 in `int32_t`, which overflows. Signed overflow is undefined in C++; the
 compiled test passes only as the machine wraps, and a compiler may assume it
 does not happen. The values do not depend on the heap, so this replays them:
@@ -4267,14 +4268,14 @@ relevant based on SInE style analysis") sorts the single-trigger
 candidates of a quantified formula by the number of quantified formulas
 their function symbol occurs in, and keeps only those with the lowest
 count
-([inst_strategy_e_matching.cpp:274-287](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L274-L287),
-[inst_strategy_e_matching.cpp:665-683](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L665-L683)).
+([inst_strategy_e_matching.cpp:274-287](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L274-L287),
+[inst_strategy_e_matching.cpp:665-683](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/inst_strategy_e_matching.cpp#L665-L683)).
 The count is `QuantRelevance::getNumQuantifiersForSymbol`, which reads
 the map `d_syms_quants`
-([quant_relevance.cpp:53-61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.cpp#L53-L61)). Nothing
+([quant_relevance.cpp:53-61](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_relevance.cpp#L53-L61)). Nothing
 writes that map: `registerQuantifier` records only the symbols of each
 quantified formula, in `d_syms`
-([quant_relevance.cpp:25-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.cpp#L25-L31)). Every
+([quant_relevance.cpp:25-31](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_relevance.cpp#L25-L31)). Every
 symbol then counts 0 quantified formulas, every candidate ties with the
 best, and the option changes nothing.
 
@@ -4338,7 +4339,7 @@ still has a bound variable, and `doQe` returns the formula it made,
 equal to its argument for a failure, so it takes this one for a success and
 puts `(exists x (not B))` in place of `(forall x B)`: the nested formula is
 replaced by its negation.
-[`doNestedQe`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/nested_qe.cpp#L70-L132) · [`doQe`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/nested_qe.cpp#L134-L155)
+[`doNestedQe`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/nested_qe.cpp#L70-L132) · [`doQe`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/nested_qe.cpp#L134-L155)
 
 The subsolver copies the options, so a per-query limit makes it fail:
 
@@ -4390,7 +4391,7 @@ engine's own SMT solver. The context is pushed around assumptions only with
 without `--incremental`, so this does not matter for them, but `get-qe`
 neither checks that no query was made nor counts as one. Its query stays
 asserted for every later command.
-[Query](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/quant_elim_solver.cpp#L106-L108) · [`notifyCheckSat`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L51-L68) · [`internalPush`, `internalPop`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L142-L167) · [`Solver::checkSat`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L6970-L7013) · [`Solver::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7896-L7916) · [`SolverEngine::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L2200-L2206)
+[Query](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/quant_elim_solver.cpp#L106-L108) · [`notifyCheckSat`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/context_manager.cpp#L51-L60) · [`internalPush`, `internalPop`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/context_manager.cpp#L127-L152) · [`Solver::checkSat`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L7025-L7068) · [`Solver::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L7955-L7975) · [`SolverEngine::getQuantifierElimination`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L2189-L2195)
 
 ```
 (set-logic LIA)
@@ -4442,7 +4443,7 @@ which leaves nothing asserted and is answered right today. cvc5's unit tests
 `getQuantifierElimination` and `getQuantifierEliminationDisjunct` already
 expect that call to throw, though it throws there because the formula
 belongs to another term manager
-([api_solver_black.cpp:1672-1721](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/unit/api/cpp/api_solver_black.cpp#L1672-L1721)).
+([api_solver_black.cpp:1672-1721](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/unit/api/cpp/api_solver_black.cpp#L1832-L1881)).
 regress0/quantifiers/qe-closed-str-re.smt2, which makes two `get-qe`
 queries without `--incremental`, would need the option. The other way is to
 give each query to a subsolver with the assertions, as `NestedQe::doQe`
@@ -4457,11 +4458,11 @@ query of each input above prints
 When a binder reuses the name of a bound variable that occurs in a `let`
 term in scope, the parser makes a fresh variable of the same name and sort,
 so that the `let` term keeps its meaning
-([parser_state.cpp:204-275](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L204-L275)).
+([parser_state.cpp:204-275](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/parser_state.cpp#L202-L273)).
 The CPC converter prints a bound variable by its name and sort, as
 `(@var "x" T)`, under the comment "A variable x of type T can unambiguously
 referred to as (@var "x" T)"
-([eo_node_converter.cpp:120-145](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_node_converter.cpp#L120-L145)).
+([eo_node_converter.cpp:120-145](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/eo/eo_node_converter.cpp#L120-L145)).
 In the proof, the two variables are then one:
 
 ```
@@ -4562,8 +4563,8 @@ The two normalized assertions are
 
 The normalized benchmark should be independent of what the process ran
 before it. The counters in
-[rename](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L479)
-and [renameQid](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L792)
+[rename](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/passes/normalize.cpp#L479)
+and [renameQid](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/passes/normalize.cpp#L792)
 are static. Use the sizes of the two renaming maps, which already live for
 one pass, starting the qids at one. eikon has no `-o normalize` ("`-o
 normalize` gets past safe mode", below).
@@ -4574,7 +4575,7 @@ Safe mode refuses the options that do not support proofs, such as
 `--bv-to-bool` and `--learned-rewrite` ("cannot set option bv-to-bool in
 safe mode, as this option does not support proofs"), and the safe options
 of `SetDefaults` turn the others off
-([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L198)).
+([set_defaults.cpp:134-198](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L134-L198)).
 The output tag `normalize` is a value of the regular option `-o`, and
 nothing checks it, so the safe build accepts it:
 
@@ -4601,13 +4602,13 @@ unknown
 ```
 
 `-o normalize` sets `preprocessOnly`
-([set_defaults.cpp:1063-1066](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L1063-L1066))
+([set_defaults.cpp:1063-1066](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L1063-L1066))
 and makes `ProcessAssertions` apply the top-level substitutions without
 rewriting, beta-reduce, and apply the pass normalize
-([process_assertions.cpp:130-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/process_assertions.cpp#L130-L153)).
+([process_assertions.cpp:130-153](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/process_assertions.cpp#L130-L153)).
 That pass renames the symbols and sorts, and reorders and replaces the
 assertions, with no proof
-([normalize.cpp:1085](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/normalize.cpp#L1085)).
+([normalize.cpp:1085](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/preprocessing/passes/normalize.cpp#L1085)).
 
 Why it is wrong: the pass rewrites the benchmark without proofs, like the
 passes whose options safe mode refuses. The normalized benchmark is printed
@@ -4630,7 +4631,7 @@ regress0/printer/normalize.smt2.
 
 The option `--proof-format-mode` is expert, so safe mode refuses it, and
 `get-proof` prints in its default format, CPC
-([proof_options.toml:4-23](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/proof_options.toml#L4-L23)):
+([proof_options.toml:4-23](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/proof_options.toml#L4-L23)):
 
 ```
 $ cvc5 --proof-format-mode=alethe input.smt2
@@ -4639,10 +4640,10 @@ $ cvc5 --proof-format-mode=alethe input.smt2
 
 But `Solver::proofToString` takes the format as an argument, from
 `modes::ProofFormat`, which has `DOT` and `ALETHE` too
-([cvc5_types.h:472-484](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/include/cvc5/cvc5_types.h#L472-L484)), and
+([cvc5_types.h:472-484](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/include/cvc5/cvc5_types.h#L472-L484)), and
 neither it nor `SolverEngine::printProof` checks it
-([cvc5.cpp:7709-7727](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/api/cpp/cvc5.cpp#L7709-L7727),
-[solver_engine.cpp:1624-1657](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1624-L1657)).
+([cvc5.cpp:7709-7727](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/api/cpp/cvc5.cpp#L7768-L7786),
+[solver_engine.cpp:1624-1657](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1613-L1646)).
 Linked with the safe build's library,
 
 ```c++
@@ -4676,7 +4677,7 @@ from the API too; otherwise the safe build runs, and must keep correct,
 the Alethe post-processor and printer and the DOT printer, which the
 command line cannot reach. `NONE` is different: `get-proof` of a
 component (`:preprocess`, `:theory_lemmas`, ...) prints in it
-([commands.cpp:1730-1748](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1730-L1748)),
+([commands.cpp:1730-1748](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/commands.cpp#L1666-L1684)),
 so safe mode uses it.
 
 **Suggested change:** in `Solver::proofToString`, in safe mode, refuse a
@@ -4689,7 +4690,7 @@ it has neither printer, so a program cannot ask for them.
 ## The nonlinear model check fixes a factor chosen in hash order
 
 With MiniSat, the safe build gives no answer within 180 seconds on
-[regress0/nl/issue10990-subst-model.smt2](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/nl/issue10990-subst-model.smt2),
+[regress0/nl/issue10990-subst-model.smt2](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/regress/cli/regress0/nl/issue10990-subst-model.smt2),
 whose expected answer is `sat`:
 
 ```
@@ -4712,8 +4713,8 @@ check calls `NlModel::solveEqualitySimple` on the equality, whose monomial
 `(* a a a c)` makes `a` and `c` the unconstrained factors. It collects
 them in a `std::unordered_set` and fixes the first one it iterates to its
 value in the model, then tries again
-([nl_model.cpp:420-446](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.cpp#L420-L446),
-[nl_model.cpp:505-528](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.cpp#L505-L528)). Fixing `a` leaves
+([nl_model.cpp:420-446](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/nl_model.cpp#L418-L444),
+[nl_model.cpp:505-528](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/nl/nl_model.cpp#L503-L526)). Fixing `a` leaves
 `1 + a0^3 * c = 0`, which is linear in `c` and is solved, and the model
 check succeeds. Fixing `c` leaves `a^3`, which it cannot solve, so the
 check fails, and the search goes on with tangent planes without end. On
@@ -4782,14 +4783,14 @@ difference on this regression, where cvc5 runs out of time.
 `SolverEngine::findSynth` turns the free symbols of a grammar into
 variables with `generalizeSygusType`, which collects them in a
 `std::unordered_set` and makes the grammar's variable list in its order
-([sygus_datatype_utils.cpp:574-590](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.cpp#L574-L590)). That
+([sygus_datatype_utils.cpp:574-590](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/sygus_datatype_utils.cpp#L574-L590)). That
 list is the sampler's order of variables
-([sygus_sampler.cpp:155-163](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L155-L163)), and with
+([sygus_sampler.cpp:155-163](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.cpp#L155-L163)), and with
 `find-synth :rewrite` it decides which candidate rewrites are reported:
 `CandidateRewriteFilter::filterPair` drops a pair when neither side has
 its variables in that order
-([sygus_sampler.cpp:335-365](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L335-L365),
-[candidate_rewrite_filter.cpp:73-117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_filter.cpp#L73-L117)).
+([sygus_sampler.cpp:335-365](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_sampler.cpp#L335-L365),
+[candidate_rewrite_filter.cpp:73-117](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/candidate_rewrite_filter.cpp#L73-L117)).
 On
 
 ```
@@ -4852,18 +4853,18 @@ function whose body is not constant keeps its variable: with
 `(+ x 1)` it prints `(lambda ((x Int)) (+ 1 x))`. The rewriter turns a
 constant lambda into a `FUNCTION_ARRAY_CONST`, and the printer prints that
 through `FunctionConst::toLambda`
-([smt2_printer.cpp:382-388](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.cpp#L382-L388)), which makes new
+([smt2_printer.cpp:382-388](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/printer/smt2/smt2_printer.cpp#L382-L388)), which makes new
 bound variables without names
-([function_const.cpp:36-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/function_const.cpp#L36-L73)); such a variable
+([function_const.cpp:36-73](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/function_const.cpp#L36-L73)); such a variable
 prints as `BOUND_VARIABLE_` and its node id.
 
 Why it is wrong: the printed model depends on how many nodes were made
 before, so it changes with unrelated declarations and with changes to
 cvc5's internals, such as a new kind. The regression
-[regress0/define-fun-model.smt2](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/test/regress/cli/regress0/define-fun-model.smt2)
+[regress0/define-fun-model.smt2](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/regress/cli/regress0/define-fun-model.smt2)
 needs a scrubber for it. The models of declared functions name their
 arguments `_arg_1`, `_arg_2`, ... instead
-([theory_model.cpp:845-848](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L845-L848)).
+([theory_model.cpp:845-848](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_model.cpp#L845-L848)).
 
 **Suggested change**, which eikon makes
 ([src/theory/uf/function_const.rs](../src/theory/uf/function_const.rs),
@@ -4887,12 +4888,12 @@ regress0/define-fun-model.smt2.
 
 The CPC proof printer collects the symbols to declare with
 `PrintBenchmark`, but asks it not to sort them, "to reduce overhead"
-([eo_printer.cpp:995-1005](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L995-L1005)).
+([eo_printer.cpp:995-1005](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/eo/eo_printer.cpp#L997-L1009)).
 `printDeclarationsFrom` then declares them in the order of a
 `std::unordered_set`, which its own comment says should be avoided ("We
 want to print declarations in a deterministic order, independent of the
 implementation of data structures",
-[print_benchmark.cpp:241-257](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L241-L257)). Every other user of
+[print_benchmark.cpp:241-257](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/print_benchmark.cpp#L241-L257)). Every other user of
 `PrintBenchmark` sorts. On
 
 ```

@@ -74,8 +74,9 @@ is wrong, unless cvc5 is: a bug in cvc5 is not copied (below).
 restores the source into `deps/cvc5` and builds `deps/cvc5/build/bin/cvc5`,
 as [scripts/deps.json](../scripts/deps.json) says. Never edit `deps/cvc5`.
 
-The current reference is cvc5 1.5.0, released on 2026-12-09 at
-[`2a078f06`](https://github.com/cvc5/cvc5/tree/2a078f06930b52bdfaa46e31d8443504b2a98c63).
+The current reference is cvc5's `main` at
+[`244089096a`](https://github.com/cvc5/cvc5/tree/244089096a83abfc90721348eef7683cb1a805ad)
+of 2026-12-23, 77 commits after the release 1.5.0.
 
 **pathos is pinned the same way.** scripts/deps.lock also pins
 [pathos](https://github.com/daniel-larraz/pathos), whose verified checker
@@ -102,11 +103,12 @@ check-pin requires pathos's to be cvc5's or a descendant of it with the
 same signature (`install/defs/Cpc.cached.eo`); it fetches logos's history
 into `deps/logos`, a bare repository, to check it. So the pins move
 together: cvc5 to a commit of `main`, and pathos to a commit whose logos
-agrees with the one that commit pins. At 2a078f06 they did not agree: cvc5
-pinned logos 926cb3a1, and pathos 3782c7fc's checker was compiled from
-03240ccd, whose signature has four more string rewrite rules, the
-corrected `dt-collapse-tester` and `str.replace_all` evaluation that cvc5
-took after 1.5.0.
+agrees with the one that commit pins. At 1.5.0 (2a078f06) they did not
+agree: cvc5 pinned logos 926cb3a1, and pathos 3782c7fc's checker was
+compiled from 03240ccd, whose signature has four more string rewrite rules,
+the corrected `dt-collapse-tester` and `str.replace_all` evaluation that
+cvc5 took after 1.5.0. Now cvc5 pins logos 84912200 and pathos's checker is
+compiled from 3f0b4a6a, a descendant of it with the same signature.
 
 **What is wrong in cvc5 is written down for cvc5.** Porting cvc5 file by file
 is a close reading of it, and it finds things that are wrong: a bug, a check
@@ -133,9 +135,9 @@ goes.
 CoCoA, and some error messages differ. Safe mode turns off the theories and
 extensions without full proof and model support, and allows at most one
 regular option besides the defaults; the list at the pin is in
-[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L134-L197),
+[`setDefaultsPre`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L134-L197),
 and the kinds it rejects in input are in
-[`IllegalChecker`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L39-L167).
+[`IllegalChecker`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L39-L183).
 
 eikon is faithful to cvc5 within safe mode, and takes liberties in what it
 deletes and simplifies because of safe mode, as ava6 does. What safe mode
@@ -175,10 +177,10 @@ developer finds everything else where cvc5 has it. In detail:
   [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs) list them.
 - **Not built:** tracing. The safe build is configured as the unrestricted
   one, with `ENABLE_TRACING` off
-  ([ConfigUnrestricted.cmake](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/cmake/ConfigUnrestricted.cmake)),
+  ([ConfigUnrestricted.cmake](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/cmake/ConfigUnrestricted.cmake)),
   so `Trace(tag) << ...` evaluates nothing to its right and `TraceIsOn(tag)`
   is false
-  ([output.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/base/output.h#L337-L348)),
+  ([output.h](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/base/output.h#L337-L348)),
   and the binary refuses `-t` ("cannot use trace messages in safe mode").
   Neither the `Trace` statements nor the code under `if (TraceIsOn(...))`
   are ported.
@@ -192,8 +194,8 @@ developer finds everything else where cvc5 has it. In detail:
   itself. A fixed one is not in eikon: the code that reads it uses its
   value, with a comment naming cvc5's option (`// eikon: --dio-turns is
   expert, so its value is its default.`), and its other values' branches
-  go. One that cvc5 sets itself (the proof and unsat-core modes, the
-  simplex pivot settings, `dt-share-sel`, `wf-checking`, ...) is an
+  go. One that cvc5 sets itself (the proof and unsat-core modes, the proof
+  granularity, the simplex pivot settings, `dt-share-sel`, `wf-checking`, ...) is an
   internal setting (decided by an assistant, 2026-12-16): an `undocumented` entry
   of its options file with no long name, help or alias, and a comment
   naming cvc5's option. No name reaches it (`set-option`, `get-option`,
@@ -271,7 +273,7 @@ developer finds everything else where cvc5 has it. In detail:
   eikon does not have, are left out of the operator elimination, the
   equality solver's function kinds and TheoryArith's checks.
   With `--ee-mode=central`,
-  [SetDefaults](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L902-L908)
+  [SetDefaults](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L902-L908)
   enables the arithmetic equality solver. Safe mode refuses the expert
   option `--arith-eq-solver`, so the user cannot override this setting.
   Every theory that requests an equality engine then shares the central
@@ -297,7 +299,7 @@ developer finds everything else where cvc5 has it. In detail:
   header of each file in `src/theory/strings/` lists what it leaves out.
 - **BV inversion is restricted.** Safe mode forces `cegqiBv` and
   `varEntEqElimQuant` off, and eikon has neither option
-  ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L179-L182)).
+  ([set_defaults.cpp:179-182](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L179-L182)).
   The CEGQI inverter in `TermRegistry`, its model queries, witness generation,
   nonlinear projection and inequality solving are excluded. Equality inversion
   remains reachable through `QuantifiersRewriter::getVarElimEqBv`, the Boolean
@@ -457,9 +459,22 @@ the new commit:
    version at the top of this section. Run `scripts/fetch-cvc5`,
    `scripts/check-pin`, then every comparison and the tests.
 
-The pin has moved once: on 2026-12-09, from 3c7bf3e8 (2026-12-07) to the
+The pin has moved twice. On 2026-12-09, from 3c7bf3e8 (2026-12-07) to the
 release 1.5.0, whose 17 commits changed only what eikon had already deleted
-(upstream removed `eqrange`).
+(upstream removed `eqrange`). On 2026-12-23, from 1.5.0 to `main` at
+244089096a, with pathos to its `main` at 98f7af80 so that their logos
+agree: 77 commits, which touched about 300 of the cvc5 files that eikon
+ports. Of those, the eager E-matching core and the induction files (reached
+only through expert options), finite fields, bags, coverings, the
+transcendental parts and CI were left out, and everything else was ported,
+in four batches (core; proofs and strings; arithmetic, bit-vectors, arrays,
+sets and UF; the theory engine, datatypes and quantifiers). Eleven entries
+of [cvc5-changes.md](cvc5-changes.md) were fixed upstream, several by the
+maintainer from those entries, and went; "Code that nothing reaches" lost
+the 83 of its items that upstream's "Remove dead code" (#13399) deleted.
+`scripts/pin-diff` compares trees, so it lists the changes only before the
+pin moves; the upstream commits behind them need cvc5's history, which
+`deps/cvc5` (a shallow checkout) does not have.
 
 Open: how often to re-pin, and on what trigger.
 
@@ -527,11 +542,11 @@ not settled yet), so nothing here ports it for now: the SAT solver factory
 with an error for `--sat-solver=cadical`, the default. cvc5 can also search with
 its copy of MiniSat (`src/prop/minisat`): it does so by default with
 `--incremental`
-([set_defaults.cpp:442-447](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L442-L447)),
+([set_defaults.cpp:442-447](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L442-L447)),
 and whenever it is given `--sat-solver=minisat`, a regular option, also with
 proofs. Safe mode bit-blasts into that same solver, as it sets `--bv-solver` to
 `bitblast-internal`
-([set_defaults.cpp:193-196](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L193-L196)).
+([set_defaults.cpp:193-196](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L193-L196)).
 So under that option nothing needs CaDiCaL, and until it is there whole runs
 can be compared with MiniSat on both sides. cvc5 always makes MiniSat's
 `SimpSolver` ([src/prop/minisat/simp/simp_solver.rs](../src/prop/minisat/simp/simp_solver.rs)).
@@ -542,7 +557,7 @@ and under `--minisat-simplification=all`, the default, it also eliminates
 variables. SetDefaults lowers that mode to `clause-elim` when models,
 assignments or model checks are produced, and in logics with arrays,
 datatypes, strings, sets, bags, quantifiers or nonlinear arithmetic
-([set_defaults.cpp:926-946](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L926-L946)),
+([set_defaults.cpp:926-946](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L926-L946)),
 so no model comes from eliminated variables. With `(or a b)` and
 `(or a (not b))` in QF_UF, `--sat-solver=minisat --produce-models` gives `b`
 false, and with `--incremental` it gives `b` true. The unit tests in
@@ -1031,7 +1046,7 @@ one found that does is recorded here:
   can change the search after the blocker is asserted, not the answer.
 - `ProofNodeManager::mkScope`, given an assumption twice (or asked to
   minimize), rebuilds the list of assumptions in the order of a hash set
-  ([proof_node_manager.cpp:262-272](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_manager.cpp#L262-L272)).
+  ([proof_node_manager.cpp:262-272](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/proof/proof_node_manager.cpp#L262-L272)).
   A theory lemma made by `ProofEqEngine` is the conclusion of such a scope,
   so its conjuncts, and the literals of its clause, can come in another
   order than cvc5's, which could change the search. Shown on
@@ -1040,7 +1055,7 @@ one found that does is recorded here:
   proof are the same.
 - `PropPfManager::getProofLeaves` returns the used proofs of input and
   lemma clauses. cvc5 iterates the clause sets in
-  [hash order](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_proof_manager.cpp#L444-L462).
+  [hash order](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/prop_proof_manager.cpp#L444-L462).
   eikon uses the insertion order of `CDHashSet::key_begin`. Replacing
   `:sat` in regress0/proofs/no-proof-uc.smt2 with `:preprocess` or
   `:theory_lemmas` under `--check-proofs` prints the same proofs in a
@@ -1049,12 +1064,12 @@ one found that does is recorded here:
   `CegInstantiator::registerCounterexampleLemma` registers the symbols that preprocessing
   added to a counterexample lemma (an `ite` skolem, say) as variables to
   solve for in the order of a hash set
-  ([ceg_instantiator.cpp:1718-1750](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_instantiator.cpp#L1718-L1750)),
+  ([ceg_instantiator.cpp:1718-1750](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/ceg_instantiator.cpp#L1718-L1750)),
   and so in another order than cvc5 when there are two; and
   `InstStrategyCegqi::registerCbqiLemma` takes the formulas that a nested
   formula depends on, and the quantified formulas within a lemma, in the
   order of hash sets
-  ([inst_strategy_cegqi.cpp:125-171](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L125-L171)),
+  ([inst_strategy_cegqi.cpp:125-171](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L125-L171)),
   which orders the conjuncts of a dependency lemma and the registration of
   the nested formulas. Like them, but not a hash table:
   `constructInstantiation` post-processes the solved variables in the order of their instantiators'
@@ -1091,31 +1106,31 @@ one found that does is recorded here:
   in another order than cvc5's. Found by reading.
 - SyGuS: `SygusGrammarCons::mkEmptyGrammar` makes a non-terminal for each
   type of a default grammar in the order of a hash set of types
-  ([sygus_grammar_cons.cpp:189-211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_grammar_cons.cpp#L189-L211)),
+  ([sygus_grammar_cons.cpp:189-211](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_grammar_cons.cpp#L189-L211)),
   which orders the variables made for them and the datatypes of the
   grammar; `SygusInst::registerQuantifier` adds the ground subterms of a
   quantified formula to its grammars as constants in the order of a hash
   set
-  ([sygus_inst.cpp:412-434](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_inst.cpp#L412-L434)),
+  ([sygus_inst.cpp:412-434](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_inst.cpp#L412-L434)),
   which orders the constructors and so the terms enumerated;
   `SygusInst::check` instantiates the active formulas in the order of a
   hash set
-  ([sygus_inst.cpp:312](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_inst.cpp#L312));
+  ([sygus_inst.cpp:312](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus_inst.cpp#L312));
   and `SygusExtension::assertTesterInternal`, when a term passes the size
   that fairness allows, explains the conflict by the testers of the active
   terms in the order of a `CDHashSet`
-  ([sygus_extension.cpp:293-310](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L293-L310)).
+  ([sygus_extension.cpp:293-310](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/sygus_extension.cpp#L291-L308)).
   Each can change the instances found, and so the search. Found by reading.
 - Abduction and interpolation: `SygusAbduct::mkAbductionConjecture` and
   `SygusInterpol::collectSymbols` take the free symbols of the problem in
   the order of hash sets
-  ([sygus_abduct.cpp:42-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_abduct.cpp#L42-L72),
-  [sygus_interpol.cpp:37-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_interpol.cpp#L37-L63)),
+  ([sygus_abduct.cpp:42-72](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_abduct.cpp#L42-L72),
+  [sygus_interpol.cpp:37-63](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_interpol.cpp#L37-L63)),
   which orders the arguments of the predicate to synthesize, and so the
   variables of its default grammar and the terms enumerated; and
   `InterpolationSolver::getInterpolant` makes axioms of the top-level
   substitutions in the order of a hash map
-  ([interpolation_solver.cpp:60-100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/interpolation_solver.cpp#L60-L100)).
+  ([interpolation_solver.cpp:60-100](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/interpolation_solver.cpp#L60-L100)).
   Shown on regress1/issue13082-interpol-ensure-literal.smt2: the grammar of
   its third interpolant lists the bit-vectors `c b a d` where cvc5 lists
   `b c d a`, and eikon finds another interpolant, `(and (= d (bvurem d a))
@@ -1937,8 +1952,9 @@ Below whole runs, the components are compared one by one:
   still required for every emitted `unsat`.
 
   The term conversion proof generator (`src/proof/conv_proof_generator`),
-  with the term context stack and node hash (`src/expr/term_context_stack`,
-  `term_context_node`) and RtfTermContext, shares that corpus too. Each
+  with the term context stack (`src/expr/term_context_stack`; the node
+  hash is the generator's own, as upstream moved it there with the removal
+  of `term_context_node`) and RtfTermContext, shares that corpus too. Each
   scenario makes a generator under one of the twelve combinations of policy
   (fixpoint or once), cache policy (static, dynamic, never), and term context
   (RtfTermContext or none), with or without operator rewriting, bound to the
@@ -2587,7 +2603,7 @@ template, as cvc5's header is), and their names in the printer of
 [src/api/cpp/cvc5_proof_rule_template.rs](../src/api/cpp/cvc5_proof_rule_template.rs).
 eikon leaves out cvc5's expert RARE files (arith/rewrites-transcendentals,
 sets/rewrites-card and bags/rewrites), whose rules are about what safe mode
-excludes, so the safe build's 485 RARE rules are 465 in eikon, in cvc5's
+excludes, so the safe build's 485 RARE rules are 469 in eikon, in cvc5's
 order (compare-generated). `node.py` and `rw_parser.py` leave out the
 operators and sorts that only those files use.
 
@@ -3590,13 +3606,13 @@ and the equality engine already follow (above):
   - With `--preregister-mode=eager`, a lemma that a theory sends from
     `check` is clausified at once, and its new atoms are preregistered with
     the theories, the sender included, before `check` returns
-    ([cnf_stream.cpp:222](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L222),
-    [theory_preregistrar.cpp:75-85](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L75-L85),
-    [theory_engine.cpp:298-330](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L298-L330)).
+    ([cnf_stream.cpp:222](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L213),
+    [theory_preregistrar.cpp:75-85](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/theory_preregistrar.cpp#L53-L63),
+    [theory_engine.cpp:298-330](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/theory_engine.cpp#L313-L350)).
   - The conflict handler of an equality engine asks it to explain a merge
     that it has not finished
-    ([equality_engine.cpp:2259-2276](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L2259-L2276),
-    [ee_manager_central.cpp:309-325](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L309-L325)).
+    ([equality_engine.cpp:2259-2276](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/equality_engine.cpp#L2264-L2281),
+    [ee_manager_central.cpp:309-325](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/ee_manager_central.cpp#L329-L345)).
   A loop whose body calls out reads its container by index and reads the
   length again at each step, as cvc5's index loops do. Where cvc5 iterates
   with iterators across such a call, a change to the container would be
@@ -3718,11 +3734,11 @@ tested, not verified.
 eikon runs as cvc5 does with `--check-proofs`: proofs are produced, at
 `dsl-rewrite` granularity, and safe mode makes the check complete
 (`check-proofs-complete`,
-[set_defaults.cpp:183-191](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L183-L191)),
+[set_defaults.cpp:183-191](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L183-L191)),
 so a trusted step fails it. The one difference is the final check of an
 `unsat`: where cvc5's `SolverEngine::checkProof` checks the proof with its
 own `PfManager::checkFinalProof`
-([solver_engine.cpp:1721-1758](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1721-L1758)),
+([solver_engine.cpp:1721-1758](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L1710-L1747)),
 eikon asks pathos. With `--no-check-proofs` eikon runs as cvc5 does with
 its defaults: it produces no proofs, does not call pathos, and answers
 `unsat` unchecked, as cvc5 does. That mode exists to compare eikon with
@@ -3796,13 +3812,12 @@ trusted steps with the same DSL postprocessor as a top-level solver.
 The scope is checked against the converted input and any remaining
 trusted step fails the check.
 
-With `--proof-granularity=macro`, `rewrite` or `theory-rewrite`, the proof
-requested for printing can contain trusted steps. When checking is on,
-eikon also builds the rewrite database and runs DSL reconstruction on a
-deep copy for pathos. In the first two modes it expands macros before
-eliminating subtypes, since expansion can introduce more mixed arithmetic.
-The original remains available at the requested granularity
-through `get-proof`, the API and `-o trusted-proof-steps`.
+The proof granularity is an internal setting: `--proof-granularity` is
+expert since cvc5 876eb863 (#13371), and SetDefaults sets `dsl-rewrite`
+whenever proofs are produced, as cvc5's safe build does. So the proof that
+is printed is the one pathos checks; `checkWithPathos` asserts the
+granularity, and the branches for `macro`, `rewrite` and `theory-rewrite`,
+with the reconstruction of a coarser proof on a copy for pathos, are gone.
 
 A term outside that fragment is refused. Extending the adapter requires
 matching the CPC signature for each additional operator or type.

@@ -387,9 +387,6 @@ impl EqualityEngine {
             }
             let mut id = self.d_state.borrow().getNodeId(&tOp);
             let interpreted = self.isInterpretedFunctionKind(tk);
-            // cvc5 at the pin gives every prefix the full application's type
-            // (cvc5-changes.md, "Congruence takes a prefix of an n-ary
-            // application for a term"); this is its fix, made after the pin.
             let (prefixType, fullType) = if interpreted {
                 (APP_PREFIX_INTERPRETED, APP_INTERPRETED)
             } else {

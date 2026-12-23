@@ -859,8 +859,8 @@ fn rewrite_method_ids_preserve_default_arguments_and_evaluate() {
 
 #[test]
 fn sygus_assertion_of_an_equality_is_checked_for_free_variables() {
-    // docs/cvc5-changes.md, "A SyGuS assertion of an equality skips the
-    // free-variable check": cvc5 accepts `(assert (= x 0))` over a declare-var.
+    // cvc5 1.5.0 accepted `(assert (= x 0))` over a declare-var; cvc5
+    // 5cf00513 (#13391) checks its free variables before the shortcut.
     let nm = NodeManager::new();
     let mut opts = Options::default();
     opts.write_base().inputLanguage = eikon::options::language::Language::LANG_SYGUS_V2;

@@ -95,11 +95,6 @@ impl EqualityNode {
     }
 }
 
-/// cvc5 at the pin has only the first three: a proper prefix of an
-/// application has the type of the application, so that it is merged with
-/// the term it spells, and congruence over two n-ary operators is unsound
-/// (cvc5-changes.md, "Congruence takes a prefix of an n-ary application for
-/// a term"). eikon takes cvc5's fix of that, made after the pin.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum FunctionApplicationType {
     /// This application is an equality a = b

@@ -7,9 +7,9 @@
 //! eikon: `d_illegalAssertionError`, which keeps the first legality error in
 //! the user context and throws it again on the next check, is not ported.
 //! cvc5 needs it because its traversals mark terms visited before checking
-//! them, so that a second check would skip what the failed one marked; that
-//! was its fix of "Illegal assertions can pass a second check"
-//! (docs/cvc5-changes.md). eikon's traversals publish their marks only when
+//! them, so that a second check would skip what the failed one marked
+//! (cvc5 f7fcf0be, #13349; at 1.5.0 such a second check could pass).
+//! eikon's traversals publish their marks only when
 //! they succeed, as `checkTerm`, which cvc5 does not have, shares them: a
 //! second check of the same assertions finds the same first error, which is
 //! the error cvc5 keeps.
@@ -149,8 +149,8 @@ impl IllegalChecker {
                 visit.push(cc.clone());
             }
         }
-        // Cache the traversal only after it succeeds. See
-        // docs/cvc5-changes.md, "Illegal assertions can pass a second check".
+        // Cache the traversal only after it succeeds, so that a second check
+        // finds the same first error (where cvc5 keeps the error; header).
         for term in &checked {
             self.d_visitedFun.insert(term);
         }
