@@ -2,11 +2,8 @@
 //!
 //! extended rewriting class
 //!
-//! The flag `isXor` of `extendedRewriteEqRes` and `extendedRewriteEqChain`,
-//! which is false in every call, is left out with the branches for it, and so
-//! is `solveEquality`, which returns null (docs/cvc5-changes.md, "Code that
-//! nothing reaches"). Trace output is not ported; the names of the rewrites,
-//! which only tracing prints, are kept as arguments of `debugExtendedRewrite`.
+//! Trace output is not ported; the names of the rewrites, which only tracing
+//! prints, are kept as arguments of `debugExtendedRewrite`.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -978,8 +975,6 @@ impl<'a> ExtendedRewriter<'a> {
     ///
     ///   ( A V C ) & ( A = B ) ---> ( B V C ) & ( A = B )
     ///   ( A V ~B ) & ( A = B ) ----> ( A = B )
-    ///   ( A V B ) & ( A xor B ) ----> ( A xor B )
-    ///   ( A & B ) V ( A xor B ) ----> B V ( A xor B )
     ///
     /// This function takes as arguments the kinds that specify AND, OR, EQUAL,
     /// and NOT.
@@ -1157,7 +1152,7 @@ impl ExtendedRewriter<'_> {
 
         let tn = ret[0].getType(None);
 
-        // sort/cancelling for Boolean EQUAL/XOR-chains
+        // sort/cancelling for Boolean equality chains
 
         // get the children on either side
         let mut gpol = true;
@@ -1505,8 +1500,6 @@ impl ExtendedRewriter<'_> {
             return ret;
         }
         if n.getKind() == Kind::EQUAL {
-            // see if it can be put into form x = y
-            // TODO (#1706) : implement solveEquality
             let mut v = [Node::null(), Node::null()];
             for i in 0..2 {
                 if n[i].isConst() {
@@ -1522,7 +1515,7 @@ impl ExtendedRewriter<'_> {
             for i in 0..2 {
                 let r1 = &v[i];
                 let mut r2 = v[1 - i].clone();
-                if r1.isVar() && ((r2.isVar() && *r1 < r2) || r2.isConst()) {
+                if r1.isVar() && r2.isVar() && *r1 < r2 {
                     r2 = Node::from(&n[1 - i]);
                     if v[i] != n[i] {
                         Assert!(TermUtil::isNegate(n[i].getKind()));

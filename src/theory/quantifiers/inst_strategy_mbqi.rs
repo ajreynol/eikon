@@ -199,6 +199,11 @@ impl InstStrategyMbqi {
                 continue;
             }
             processedUsort.insert(tn.clone());
+            // The sort may occur only in the quantifier. Give it a non-empty
+            // domain even if evaluating the body did not encounter any values
+            // of this sort. This also lets us map the subsolver's value back to
+            // a term.
+            fm.initializeRepresentativesForType(&tn);
             let treps: Option<Vec<Node>> = fm.getRepSet().getTypeRepsOrNull(&tn).cloned();
             if let Some(treps) = treps {
                 for r in &treps {

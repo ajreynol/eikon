@@ -13,8 +13,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use crate::base::ostream::endl;
 use crate::base::pointer::Pointer;
 use crate::context::cdhashset::CDHashSet;
+use crate::options::base_options::OutputTag;
 use crate::options::quantifiers_options::TermDbMode;
 use crate::proof::eager_proof_generator::EagerProofGenerator;
 use crate::proof::proof_generator::ProofGenerator;
@@ -32,7 +34,7 @@ use crate::theory::uf::equality_engine::EqualityEngine;
 use crate::theory::uf::proof_equality_engine::ProofEqEngine;
 use crate::util::resource_manager::Resource;
 use crate::util::statistics_stats::HistogramStat;
-use crate::{Assert, Kind, Node, ProofRule, TNode, Unimplemented};
+use crate::{Assert, Kind, Node, ProofRule, TNode, Unimplemented, stream};
 
 /// The base class for inference manager. An inference manager is a wrapper
 /// around the output channel and the official equality engine of a Theory.
@@ -606,6 +608,29 @@ pub trait TheoryInferenceManager {
         // make the node corresponding to the explanation
         let expn = nm.mkAnd(exp);
         let theory = d.theory();
+        if d.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = d.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(fact ",
+                d.base.context().getLevel(),
+                " ",
+                theory.getId(),
+                " ",
+                iid,
+                " ",
+                if pol {
+                    Node::from(atom)
+                } else {
+                    atom.notNode()
+                },
+                " ",
+                expn,
+                ")",
+                endl
+            );
+        }
         // call the pre-notify fact method with preReg = false, isInternal = true
         if theory.preNotifyFact(atom, pol, &expn, false, true) {
             // Handled in a theory-specific way that doesn't require equality engine,

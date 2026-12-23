@@ -15,9 +15,7 @@
 //! `debugPrintSummary`) are not ported.
 //!
 //! The precondition of the side condition (`scPre`), which only a trace
-//! prints, is not computed. Left out, as nothing reads it
-//! (docs/cvc5-changes.md, "Code that nothing reaches"): the member
-//! `d_false`.
+//! prints, is not computed.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

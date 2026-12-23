@@ -12,18 +12,9 @@
 //!   for the synthesis finder and true for the reconstruction of solutions,
 //!   so it is always true: the argument and `d_doCheck` go, and with them the
 //!   branch that, without a check, only refuses pairs of constants.
-//! - Its `rewAccel` is false for both callers (`--sygus-rr-synth-accel` is
-//!   read by nothing), so the argument, `d_rewAccel` and the symmetry
-//!   breaking lemmas that it enables go.
 //! - Its `rec` is `--sygus-rr-synth-rec` (expert and off) for the synthesis
 //!   finder and false for the reconstruction of solutions, so the argument,
 //!   `d_rec` and the recursive addition of subterms go.
-//! - `initializeSygus`, `enableExtendedRewriter` and `wasVerified` are
-//!   called by nothing (cvc5-changes.md, "Code that nothing reaches"), so
-//!   `d_using_sygus` and `d_useExtRewriter` are always false, and the
-//!   members that only they read or set go: `d_tds`, `d_candidate` and
-//!   `d_verified`. The terms are their own builtin analogs, and are
-//!   rewritten with the rewriter.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -122,10 +113,7 @@ impl CandidateRewriteDatabase {
             let mut is_unique_term = false;
             // should we filter the pair?
             if !self.d_filterPairs || !self.d_crewrite_filter.filterPair(sol, &eq_sol) {
-                // get the actual term
-                let solb = sol.clone();
-                // get the rewritten form
-                let solbr = self.base.base.rewrite(&solb);
+                let solbr = self.base.base.rewrite(sol);
                 let eq_solr = self.base.base.rewrite(&eq_sol);
                 let mut verified = false;
                 // verify it if applicable
@@ -189,11 +177,7 @@ impl CandidateRewriteDatabase {
                     if self.d_filterPairs {
                         self.d_crewrite_filter.registerRelevantPair(sol, &eq_sol);
                     }
-                    // The analog of terms sol and eq_sol are equivalent under
-                    // sample points but do not rewrite to the same term.
-                    // Hence, this indicates a candidate rewrite.
-                    let eq = solb.eqNode(&eq_sol);
-                    rewrites.push(eq);
+                    rewrites.push(sol.eqNode(&eq_sol));
                 }
                 // If we failed to verify, then we return the original term.
                 // This is done so that the user of this method is not told of

@@ -18,7 +18,9 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
+use crate::base::ostream::endl;
 use crate::base::pointer::Pointer;
+use crate::options::base_options::OutputTag;
 use crate::options::theory_options::EqEngineMode;
 use crate::proof::trust_node::TrustNode;
 use crate::smt::env::Env;
@@ -35,7 +37,7 @@ use crate::theory::theory_id::{
 use crate::theory::uf::equality_engine::EqualityEngine;
 use crate::theory::uf::equality_engine_notify::EqualityEngineNotify;
 use crate::theory::uf::proof_equality_engine::ProofEqEngine;
-use crate::{Assert, Options, TNode, Unreachable};
+use crate::{Assert, Options, TNode, Unreachable, stream};
 
 /// The central equality engine manager. TheoryEngine queries getEeTheoryInfo
 /// to install the engine in each theory during finishInit.
@@ -216,18 +218,72 @@ impl EqualityEngineNotify for CentralNotifyClass {
     }
 
     fn eqNotifyNewClass(&self, t: &TNode) {
+        let eemc = self.d_eemc.get();
+        let env = &eemc.base.base;
+        if env.isOutputOn(OutputTag::THEORY_EVENTS_EE) {
+            let out = env.output(OutputTag::THEORY_EVENTS_EE);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(ee-new-class ",
+                env.context().getLevel(),
+                " ",
+                t,
+                ")",
+                endl
+            );
+        }
+        // notify all theories that have new equivalence class notifications
         for notify in &self.listeners().d_newClassNotify {
             notify.get().eqNotifyNewClass(t);
         }
     }
 
     fn eqNotifyMerge(&self, t1: &TNode, t2: &TNode) {
+        let eemc = self.d_eemc.get();
+        let env = &eemc.base.base;
+        if env.isOutputOn(OutputTag::THEORY_EVENTS_EE) {
+            let out = env.output(OutputTag::THEORY_EVENTS_EE);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(ee-merge ",
+                env.context().getLevel(),
+                " ",
+                t1,
+                " ",
+                t2,
+                ")",
+                endl
+            );
+        }
+        // notify all theories that have merge notifications
         for notify in &self.listeners().d_mergeNotify {
             notify.get().eqNotifyMerge(t1, t2);
         }
     }
 
     fn eqNotifyDisequal(&self, t1: &TNode, t2: &TNode, reason: &TNode) {
+        let eemc = self.d_eemc.get();
+        let env = &eemc.base.base;
+        if env.isOutputOn(OutputTag::THEORY_EVENTS_EE) {
+            let out = env.output(OutputTag::THEORY_EVENTS_EE);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(ee-diseq ",
+                env.context().getLevel(),
+                " ",
+                t1,
+                " ",
+                t2,
+                " ",
+                reason,
+                ")",
+                endl
+            );
+        }
+        // notify all theories that have disequal notifications
         for notify in &self.listeners().d_disequalNotify {
             notify.get().eqNotifyDisequal(t1, t2, reason);
         }

@@ -408,7 +408,22 @@ pub trait InstMatchGenerator: IMGenerator {
         Assert!(!TermUtil::hasInstConstAttr(t));
         // notice that t may have a different kind or operator from our match
         // pattern, e.g. for APPLY_SELECTOR triggers.
-        // first, check if ground arguments are not equal, or a match is in conflict
+        // Check that each nested pattern has a candidate in the required
+        // equivalence class before binding variables in the parent. For
+        // f(x, g(y)), this avoids evaluating x when the second argument cannot
+        // match g.
+        let children: Vec<(Rc<RefCell<dyn InstMatchGenerator>>, usize)> = d
+            .d_children
+            .iter()
+            .cloned()
+            .zip(d.d_children_index.iter().copied())
+            .collect();
+        for (child, index) in &children {
+            if !child.borrow_mut().reset(&Node::from(&t[*index])) || qstate.isInConflict() {
+                return -1;
+            }
+        }
+        // Check ground arguments and bind immediate variables.
         for i in 0..d.d_match_pattern.getNumChildren() {
             let ct = d.d_children_types[i];
             if ct >= 0 {
@@ -502,23 +517,7 @@ pub trait InstMatchGenerator: IMGenerator {
         }
         let mut ret_val = -1;
         if success {
-            // now, fit children into match
-            // we will be requesting candidates for matching terms for each child
-            let children: Vec<(Rc<RefCell<dyn InstMatchGenerator>>, usize)> = d
-                .d_children
-                .iter()
-                .cloned()
-                .zip(d.d_children_index.iter().copied())
-                .collect();
-            for (child, index) in &children {
-                if !child.borrow_mut().reset(&Node::from(&t[*index])) {
-                    success = false;
-                    break;
-                }
-            }
-            if success {
-                ret_val = self.continueNextMatch(m);
-            }
+            ret_val = self.continueNextMatch(m);
         }
         if ret_val < 0 {
             for pv in prev {

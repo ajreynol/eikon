@@ -22,9 +22,8 @@
 //! makes the default one (`d_secd`), is kept by a `Weak`. The `Trace`
 //! statements are not ported.
 //!
-//! Left out: `TermCache::d_enum`, which `initialize` sets and nothing reads,
-//! and `TermCache::d_cToCIndices`, which nothing uses (cvc5-changes.md, "Code
-//! that nothing reaches").
+//! Left out: `TermCache::d_enum`, which `initialize` sets and nothing reads
+//! (cvc5-changes.md, "Code that nothing reaches").
 //! The statistics, which cvc5 passes by a possibly null pointer, are an
 //! `Option<Rc<_>>`.
 

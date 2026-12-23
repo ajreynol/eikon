@@ -87,6 +87,7 @@ impl QuantifiersRewriter {
             ProofRewriteRule::MACRO_QUANT_PRENEX,
             ProofRewriteRule::MACRO_QUANT_MINISCOPE,
             ProofRewriteRule::MACRO_QUANT_PARTITION_CONNECTED_FV,
+            ProofRewriteRule::MACRO_QUANT_AGG_MINISCOPE,
             ProofRewriteRule::MACRO_QUANT_VAR_ELIM_EQ,
             ProofRewriteRule::MACRO_QUANT_VAR_ELIM_INEQ,
             ProofRewriteRule::MACRO_QUANT_DT_VAR_EXPAND,
@@ -776,11 +777,7 @@ impl QuantifiersRewriter {
             return body.clone();
         }
         Assert!(vars.len() == subs.len());
-        let body = body.substitute_iter(&vars, &subs, None);
-        if !qa.d_ipl.isNull() {
-            qa.d_ipl = qa.d_ipl.substitute_iter(&vars, &subs, None);
-        }
-        body
+        body.substitute_iter(&vars, &subs, None)
     }
 
     pub fn computeDtVarExpand(nm: &NodeManager, q: &Node, index: &mut usize) -> Node {
@@ -1236,18 +1233,53 @@ impl QuantifiersRewriter {
             }
             _ => {}
         }
-        if n == f[1] && args.len() == f[0].getNumChildren() {
-            return f.clone();
+        if args.len() == f[0].getNumChildren() {
+            return if f[1] == n {
+                f.clone()
+            } else {
+                self.mkForAll(&args, &n, qa)
+            };
         }
         if args.is_empty() {
             return n;
         }
-        let nm = self.nodeManager();
-        let mut children = vec![nm.mkNode(Kind::BOUND_VAR_LIST, &args), n];
-        if !qa.d_ipl.isNull() && args.len() == f[0].getNumChildren() {
-            children.push(qa.d_ipl.clone());
+        // If the body still needs a quantifier, keep its user patterns intact.
+        // Substituting into a pattern can make it unusable, e.g. replacing y by
+        // x - 1 in the multi-trigger {f(x), f(y)}.
+        if computeOption == COMPUTE_VAR_ELIMINATION
+            && qa.d_hasPattern
+            && self.d_opts.borrow().quantifiers().userPatternsQuant != UserPatMode::IGNORE
+            && expr::hasSubterm_nodes(&n, &args, None)
+        {
+            let remaining: HashSet<Node> = args.iter().cloned().collect();
+            for v in &f[0] {
+                if !remaining.contains(&*v) && expr::hasSubterm(&qa.d_ipl, v, None) {
+                    // Retry only with variables absent from the entire annotation,
+                    // including :no-pattern, as in getVarElimIneq.
+                    let mut ineligVars = HashSet::default();
+                    expr::getFreeVariables(&qa.d_ipl, &mut ineligVars);
+                    let mut candidates: Vec<Node> = args
+                        .iter()
+                        .filter(|a| !ineligVars.contains(*a))
+                        .cloned()
+                        .collect();
+                    if candidates.is_empty() {
+                        return f.clone();
+                    }
+                    n = self.computeVarElimination(&Node::from(&f[1]), &mut candidates, qa);
+                    if n == f[1] {
+                        return f.clone();
+                    }
+                    args.clear();
+                    let fvars: Vec<Node> = f[0].begin().map(Node::from).collect();
+                    Self::computeArgVec2(&fvars, &mut args, &n, &qa.d_ipl);
+                    break;
+                }
+            }
+            return self.mkForAll(&args, &n, qa);
         }
-        nm.mkNode(Kind::FORALL, children)
+        let empty = QAttributes::new();
+        self.mkForAll(&args, &n, &empty)
     }
 
     fn doMiniscopeConj(opts: &Options) -> bool {
@@ -1302,9 +1334,16 @@ impl TheoryRewriter for QuantifiersRewriter {
             ProofRewriteRule::MACRO_QUANT_MERGE_PRENEX | ProofRewriteRule::QUANT_MERGE_PRENEX
                 if n.isClosure() =>
             {
+                let mut nq = n.clone();
+                // The non-macro version drops the instantiation attributes of the outer
+                // quantified formula, which is required for proving prenexing of
+                // quantified formulas with attributes, see MACRO_QUANT_PRENEX.
+                if id == ProofRewriteRule::QUANT_MERGE_PRENEX && n.getNumChildren() == 3 {
+                    nq = nm.mkNode(n.getKind(), (&n[0], &n[1]));
+                }
                 let q =
-                    Self::mergePrenex(n, false, id == ProofRewriteRule::MACRO_QUANT_MERGE_PRENEX);
-                if q != *n {
+                    Self::mergePrenex(&nq, false, id == ProofRewriteRule::MACRO_QUANT_MERGE_PRENEX);
+                if q != nq {
                     return q;
                 }
             }
@@ -1350,6 +1389,23 @@ impl TheoryRewriter for QuantifiersRewriter {
                 let vars: Vec<Node> = n[0].begin().map(Node::from).collect();
                 let nret = self.computeSplit(&vars, &Node::from(&n[1]));
                 if !nret.isNull() && nret.getKind() == Kind::OR {
+                    return nret;
+                }
+            }
+            ProofRewriteRule::MACRO_QUANT_AGG_MINISCOPE
+                if n.getKind() == Kind::FORALL && n[1].getKind() == Kind::OR =>
+            {
+                let vars: Vec<Node> = n[0].begin().map(Node::from).collect();
+                // computing the split assumes that all variables occur in the body
+                let mut activeVars = Vec::new();
+                Self::computeArgVec(&vars, &mut activeVars, &Node::from(&n[1]));
+                if activeVars.len() != vars.len() {
+                    return Node::null();
+                }
+                let nret = self.computeAggressiveMiniscoping(&vars, &Node::from(&n[1]));
+                // only applies if a split was computed, otherwise nret is the
+                // quantified formula n without its annotation (if any)
+                if nret.getKind() != Kind::FORALL || nret[0] != n[0] || nret[1] != n[1] {
                     return nret;
                 }
             }

@@ -7,9 +7,7 @@
 //! `checkCongruentDisequal`) are overridden only by the higher-order term
 //! database, which safe mode excludes with higher-order logic, so TermDb is a
 //! struct and they are its methods. Left out with it: `d_ho_type_match_pred`,
-//! which only the higher-order term database reads, and `d_termsContext` and
-//! `d_termsContextUse`, which nothing reads (docs/cvc5-changes.md, "Code that
-//! nothing reaches"). `--inst-max-level`, which `isTermEligibleForInstantiation`
+//! which only the higher-order term database reads. `--inst-max-level`, which `isTermEligibleForInstantiation`
 //! and `getOrMakeTypeFreshVariable` read, is an expert option, so it keeps
 //! its default, -1, and the branches for other values are left out
 //! (docs/porting.md, "Safe mode decides the scope").

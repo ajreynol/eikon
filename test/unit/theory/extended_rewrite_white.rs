@@ -121,10 +121,10 @@ fn ite_rewrites() {
     });
 }
 
-/// r = s + ite( b, to_int( r - s ), i ) is not solved for the Int ite, as this
-/// would round r - s. cvc5 makes it b | i = to_int( r - s ), which also holds
-/// where r - s is not an integer (docs/cvc5-changes.md, "Integer isolation
-/// floors a Real expression and weakens an equality").
+/// r = s + ite( b, to_int( r - s ), i ) is not solved for the Int ite, as
+/// this would round r - s: ArithMSum::isolate does not make an equality
+/// between an Int and a Real term, so b | i = to_int( r - s ), which also holds
+/// where r - s is not an integer, is not made.
 #[test]
 fn int_ite_in_a_real_equality() {
     with_rewriter(|test, nm| {

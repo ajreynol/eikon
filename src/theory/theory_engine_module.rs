@@ -2,8 +2,7 @@
 //!
 //! eikon: a class with virtual methods, so a trait whose members are in
 //! `TheoryEngineModule_data` (docs/porting.md, "Inheritance and virtual
-//! methods"). `d_name`, which cvc5 declares and never sets or reads, is left
-//! out (docs/cvc5-changes.md, "Code that nothing reaches").
+//! methods").
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};

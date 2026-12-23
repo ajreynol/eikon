@@ -7,10 +7,6 @@
 //! `getExampleInfer` returns a pointer to it), so its members are in
 //! `RefCell`s and its methods take `&self`. The `Trace` statements, and the
 //! code under `TraceIsOn`, are not ported.
-//!
-//! Left out: `isExamples` and its member `d_isExamples`, which the
-//! constructor sets to false, nothing sets to true, and nothing reads
-//! (cvc5-changes.md, "Code that nothing reaches").
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

@@ -23,9 +23,7 @@
 //!
 //! Left out, for an option that safe mode leaves at its default:
 //! `--fmf-bound-lazy` (expert; cvc5 never sets it), so only a set range has
-//! a proxy that is not itself. Left out, as nothing reaches them
-//! (docs/cvc5-changes.md, "Code that nothing reaches"): `d_setm_choice`,
-//! which nothing uses, and `d_bound_quants`, which nothing reads.
+//! a proxy that is not itself.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -497,8 +495,6 @@ impl QuantifiersModule for BoundedIntegers {
         }
 
         if bound_success {
-            // eikon: d_bound_quants, which nothing reads, is left out (see the
-            // header).
             let dm = self
                 .getInferenceManager()
                 .getDecisionManager()

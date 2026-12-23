@@ -9,10 +9,8 @@
 //!
 //! eikon: the theory owns the care graph it fills, where cvc5 points
 //! `d_careGraph` at a local of its caller (docs/cvc5-changes.md, "A theory's
-//! care graph points to a local of its caller"). `d_decManager`, which cvc5
-//! neither sets nor reads, is left out (docs/cvc5-changes.md, "Code that
-//! nothing reaches"), as is `debugPrintFacts`, which writes to the trace
-//! channel (tracing is not ported).
+//! care graph points to a local of its caller"). `debugPrintFacts`, which
+//! writes to the trace channel, is left out (tracing is not ported).
 //!
 //! The quantifiers engine, which the quantifiers theory owns, is a `Weak`.
 
@@ -21,7 +19,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use crate::base::ostream::ostream;
+use crate::base::ostream::{endl, ostream};
 use crate::base::pointer::Pointer;
 use crate::context::cdlist::{CDList, const_iterator};
 use crate::context::cdo::CDO;
@@ -29,6 +27,7 @@ use crate::expr::kind::{Kind, TypeConstant, kindToTheoryId, typeConstantToTheory
 use crate::expr::node::TNode;
 use crate::expr::type_node::TypeNode;
 use crate::options::TheoryOfMode;
+use crate::options::base_options::OutputTag;
 use crate::proof::proof_node_manager::ProofNodeManager;
 use crate::proof::proof_rule_checker::ProofRuleChecker;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
@@ -405,6 +404,9 @@ pub trait Theory {
 
     /// Assert a fact in the current context.
     fn assertFact(&self, assertion: &TNode, isPreregistered: bool) {
+        if self.Theory_data().d_outputTheoryEvents {
+            self.printAssertEvent(assertion);
+        }
         self.Theory_data()
             .d_facts
             .push_back(&Assertion::new(assertion, isPreregistered));
@@ -483,6 +485,24 @@ pub trait Theory {
         )
     }
 
+    /// Print the assert event for -o theory-events.
+    fn printAssertEvent(&self, assertion: &TNode) {
+        let d = self.Theory_data();
+        let out = d.base.output(OutputTag::THEORY_EVENTS);
+        let out = &mut *out.borrow_mut();
+        stream!(
+            out,
+            "(assert ",
+            d.base.context().getLevel(),
+            " ",
+            d.d_id,
+            " ",
+            assertion,
+            ")",
+            endl
+        );
+    }
+
     //--------------------------------- check
     /// Does this theory wish to be called to check at last call effort? This is
     /// the case for any theory that wishes to run when a model is available.
@@ -508,6 +528,21 @@ pub trait Theory {
     /// state object (d_theoryState).
     fn check(&self, level: Effort) {
         let d = self.Theory_data();
+        if d.d_outputTheoryEvents {
+            let out = d.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(check ",
+                d.base.context().getLevel(),
+                " ",
+                d.d_id,
+                " ",
+                level,
+                ")",
+                endl
+            );
+        }
         // see if we are already done (as an optimization)
         if d.d_checkEarlyExit.get() && self.done() && level < EFFORT_FULL {
             return;
@@ -1086,6 +1121,8 @@ pub struct Theory_data {
     /// Whether we can exit early from check at standard effort if no facts are
     /// asserted.
     pub(crate) d_checkEarlyExit: Cell<bool>,
+    /// Whether -o theory-events is on, cached since assertFact is hot.
+    pub(crate) d_outputTheoryEvents: bool,
 
     /// An integer identifying the type of the theory.
     d_id: TheoryId,
@@ -1136,6 +1173,7 @@ impl Theory_data {
                 None
             },
             d_checkEarlyExit: Cell::new(true),
+            d_outputTheoryEvents: base.isOutputOn(OutputTag::THEORY_EVENTS),
             d_id: id,
             d_facts: CDList::new(&context, None, None),
             d_factsHead: CDO::new(&context, Some(&0)),

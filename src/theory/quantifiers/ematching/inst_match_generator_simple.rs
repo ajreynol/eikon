@@ -150,7 +150,25 @@ impl InstMatchGeneratorSimple {
             let v = *self.d_var_num.entry(argIndex).or_insert(0);
             if v != -1 {
                 let v = v as usize;
+                // For f(x, c), follow the edge for c before binding x. This
+                // avoids calling the instantiation evaluator for every f(a, b)
+                // with b != c.
+                let mut next = argIndex + 1;
+                let mut ground = TNode::null();
+                if next < self.d_match_pattern.getNumChildren()
+                    && self.d_match_pattern[next].getKind() != Kind::INST_CONSTANT
+                {
+                    ground = qstate.getRepresentative(&self.d_match_pattern[next]);
+                    next += 1;
+                }
                 for (ttFirst, ttSecond) in &tat.d_data {
+                    let mut child = ttSecond;
+                    if !ground.isNull() {
+                        let Some(c) = child.d_data.get(&ground) else {
+                            continue;
+                        };
+                        child = c;
+                    }
                     let t = ttFirst.clone();
                     // using representatives, just check if equal
                     Assert!(t.getType(None) == self.d_match_pattern_arg_types[argIndex]);
@@ -161,7 +179,7 @@ impl InstMatchGeneratorSimple {
                     if qstate.isInConflict() {
                         break;
                     }
-                    self.addInstantiations_tat(m, addedLemmas, argIndex + 1, ttSecond);
+                    self.addInstantiations_tat(m, addedLemmas, next, child);
                     if !wasSet {
                         m.reset(v);
                     }

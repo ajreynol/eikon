@@ -38,10 +38,9 @@
 //! Left out, as nothing reaches them (docs/cvc5-changes.md, "Code that
 //! nothing reaches"): `MatchGen::isHandled`, the overload of
 //! `QuantInfo::addConstraint` that finds the variable of a term,
-//! `QuantInfo::getInferenceManager`, `QuantConflictFind::setEffort`,
+//! `QuantInfo::getInferenceManager`,
 //! `isPropagatingInstance`, which only a debug build calls and only to trace,
-//! the members `d_wasSet`, `d_tgt_orig` and `d_matched_basis` of `MatchGen`,
-//! which nothing reads, and `d_qni_bound_except`, which nothing writes, and
+//! the member `d_wasSet` of `MatchGen`, which nothing reads, and `d_qni_bound_except`, which nothing writes, and
 //! `d_quants` and `d_quant_id` of the module, which only tracing reads.
 
 use std::cell::{Cell, RefCell};

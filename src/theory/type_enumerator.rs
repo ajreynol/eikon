@@ -19,8 +19,7 @@
 //! cvc5's model builder sets after lending it are in a `Cell` and a
 //! `RefCell`.
 //!
-//! Not ported: `TypeEnumeratorProperties::getFixedCardinality`, which cvc5
-//! never calls; the constructor `TypeEnumerator(TypeEnumeratorInterface*)`,
+//! Not ported: the constructor `TypeEnumerator(TypeEnumeratorInterface*)`,
 //! which cvc5 calls only for the child enumerators of codatatypes, which
 //! safe mode excludes (src/theory/datatypes/type_enumerator.rs); and
 //! `TypeEnumerator::operator=`, which cvc5 never calls.

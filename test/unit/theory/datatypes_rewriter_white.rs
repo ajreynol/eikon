@@ -130,6 +130,9 @@ fn parametric_constructors_are_ascribed_before_rewriting() {
     });
 }
 
+/// Selectors are shared only for SyGuS datatypes (cvc5 #13320): a selector
+/// applied to a term built by another constructor has an unspecified value,
+/// which a shared selector does not preserve.
 #[test]
 fn shared_selector_expansion_uses_live_options_and_keeps_rewrite_caches_valid() {
     with_rewriter(|nm, dt, rr, opts| {
@@ -139,27 +142,46 @@ fn shared_selector_expansion_uses_live_options_and_keeps_rewrite_caches_valid() 
             c.addArg(format!("{name}_value"), &nm.integerType());
             choice.addConstructor(c);
         }
-        let tn = nm.mkDatatypeType(&choice);
+        let ctn = nm.mkDatatypeType(&choice);
+        let cdef = ctn.getDType();
+        let c = NodeManager::mkBoundVar("c", &ctn);
+        let plain = nm.mkNode(Kind::APPLY_SELECTOR, (&cdef.index(0).getSelector(0), &c));
+
+        let int = nm.integerType();
+        let x = NodeManager::mkBoundVar("x", &int);
+        let start = NodeManager::mkBoundVar("Start", &int);
+        let mut grammar = SygusGrammar::new(std::slice::from_ref(&x), std::slice::from_ref(&start));
+        grammar.addRules(
+            &start,
+            &[
+                x.clone(),
+                nm.mkNode(Kind::ADD, (&start, &start)),
+                nm.mkNode(Kind::SUB, (&start, &start)),
+            ],
+        );
+        let tn = grammar.resolve(None);
         let def = tn.getDType();
-        let x = NodeManager::mkBoundVar("x", &tn);
-        let external = nm.mkNode(Kind::APPLY_SELECTOR, (&def.index(0).getSelector(0), &x));
+        assert!(def.isSygus());
+        let y = NodeManager::mkBoundVar("y", &tn);
+        let external = nm.mkNode(Kind::APPLY_SELECTOR, (&def.index(1).getSelector(0), &y));
         let cached = rr.rewrite(&external);
         assert!(dt.expandDefinition(&external).isNull());
         opts.borrow_mut().write_datatypes().dtSharedSelectors = true;
+        assert!(dt.expandDefinition(&plain).isNull());
         let expanded = dt.expandDefinition(&external);
         assert!(!expanded.isNull());
         assert_eq!(
             expanded.getOperator(),
-            def.index(0).getSharedSelector(&tn, 0)
+            def.index(1).getSharedSelector(&tn, 0)
         );
         assert_eq!(rr.rewrite(&external), cached);
-        let one = nm.mkConstInt(&Rational::from(1));
-        let right = nm.mkNode(
+        let formal = nm.mkNode(Kind::APPLY_CONSTRUCTOR, def.index(0).getConstructor());
+        let difference = nm.mkNode(
             Kind::APPLY_CONSTRUCTOR,
-            (&def.index(1).getConstructor(), &one),
+            (&def.index(2).getConstructor(), &formal, &formal),
         );
-        let shared = nm.mkNode(Kind::APPLY_SELECTOR, (&expanded.getOperator(), &right));
-        assert_eq!(rr.rewrite(&shared), one);
+        let shared = nm.mkNode(Kind::APPLY_SELECTOR, (&expanded.getOperator(), &difference));
+        assert_eq!(rr.rewrite(&shared), formal);
         assert!(
             dt.rewriteViaRule(ProofRewriteRule::DT_COLLAPSE_SELECTOR, &shared)
                 .isNull()

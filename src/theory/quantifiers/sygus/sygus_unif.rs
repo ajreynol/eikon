@@ -15,10 +15,9 @@
 //! `initializeCandidate`. The debug printing (`indent` and `print_val`)
 //! prints only on traces, and is not ported.
 //!
-//! Left out: `getExplanationForEnumeratorExclude`,
-//! `useStrContainsEnumeratorExclude` and their cache
-//! `d_use_str_contains_eexc`, which `SygusUnif` declares and never defines;
-//! `SygusUnifIo` declares and defines its own, which hide them
+//! Left out: `getExplanationForEnumeratorExclude` and
+//! `useStrContainsEnumeratorExclude`, which `SygusUnif` declares and never
+//! defines; `SygusUnifIo` declares and defines its own, which hide them
 //! (cvc5-changes.md, "Code that nothing reaches").
 //!
 //! `constructBestConditional` keeps an index of `conds` within its bounds

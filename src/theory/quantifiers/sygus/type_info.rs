@@ -6,9 +6,7 @@
 //! `initialize` may be lent again through the database (a type is a subfield
 //! type of itself when its grammar is recursive), so the members are in
 //! `Cell`s and `RefCell`s and the methods take `&self`. `std::map` is a
-//! `BTreeMap`. Left out, as nothing reaches them (docs/cvc5-changes.md, "Code
-//! that nothing reaches"): `getMinTypeDepth`, which nothing calls, and the
-//! cache `d_sel_weight`, which nothing reads or writes. The `Trace`
+//! `BTreeMap`. The `Trace`
 //! statements, and `getExpandedDefinitionForm`, which `initialize` calls only
 //! to trace, are not ported.
 

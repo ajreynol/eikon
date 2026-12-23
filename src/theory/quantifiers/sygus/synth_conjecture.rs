@@ -23,8 +23,7 @@
 //!   suggestion (cvc5-changes.md, "Safe-mode errors suggest options that safe
 //!   mode refuses").
 //!
-//! Also left out: `d_feasible_strategy` and `getPbe`, which nothing uses (cvc5-changes.md,
-//! "Code that nothing reaches"), and `debugPrint`, which only traces.
+//! Also left out: `debugPrint`, which only traces.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

@@ -31,9 +31,6 @@
 //!   each enumerated term), as safe mode admits no bound variable of a
 //!   function sort: the safe build refuses the sort `->` and higher-order
 //!   logic.
-//!
-//! Also left out: `MQuantInfo::d_quant`, which nothing sets or reads
-//! (cvc5-changes.md, "Code that nothing reaches").
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

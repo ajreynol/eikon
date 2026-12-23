@@ -22,10 +22,9 @@
 //! the proof generator `d_nqetpg` of its lemmas, and `processNestedQe`,
 //! which does nothing without them. Left out, for an option value that safe
 //! mode never has: `--cegqi-all` (expert, never set) is off, so `doCbqi`
-//! does not pass it on. Left out, as nothing reads them
+//! does not pass it on. Left out, as nothing reads it
 //! (docs/cvc5-changes.md, "Code that nothing reaches"): the flag
-//! `d_cbqi_set_quant_inactive` and the formula being processed,
-//! `d_curr_quant`.
+//! `d_cbqi_set_quant_inactive`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -394,8 +393,6 @@ impl InstStrategyCegqi {
         // run the check
         if e == 0 {
             let cinst = self.getInstantiator(q);
-            // eikon: d_curr_quant, which nothing reads, is left out (see the
-            // header).
             if !cinst.check() {
                 self.d_incomplete_check.set(true);
             }

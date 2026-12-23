@@ -197,7 +197,7 @@ impl SygusSampler {
     pub fn new(env: &Rc<Env>) -> Self {
         Self {
             base: EnvObj::new(env),
-            d_tenum: TermEnumeration::new(None),
+            d_tenum: TermEnumeration::new(),
             d_samples: RefCell::new(Vec::new()),
             d_samples_trie: RefCell::new(PtTrie::default()),
             d_ftn: RefCell::new(TypeNode::null()),

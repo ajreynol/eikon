@@ -22,8 +22,8 @@
 //! it. The `Trace` statements, and the code under `TraceIsOn`, are not ported.
 //!
 //! Left out as code that nothing reaches (cvc5-changes.md, "Code that nothing
-//! reaches"): the members `d_null` of both classes and `CegisUnif`'s
-//! `d_cenum_to_strat_pt`, which nothing reads or writes.
+//! reaches"): the members `d_null` of both classes, which nothing reads or
+//! writes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

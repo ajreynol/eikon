@@ -25,8 +25,7 @@
 //! "The difficulty manager walks a lemma as a tree").
 //!
 //! Left out as nothing reaches them
-//! (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `getCurrentDifficulty`, which nothing calls, and `d_val` with the
+//! (docs/cvc5-changes.md, "Code that nothing reaches"): `d_val` with the
 //! constructor's parameter `val`, which nothing reads. Trace output is
 //! omitted, as in the safe build.
 

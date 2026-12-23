@@ -27,9 +27,7 @@
 //! (`d_unhandledQuant`, `isHandled`), which holds those with a bound
 //! variable of function type, which only a higher-order logic has. Left out,
 //! as nothing reaches them (docs/cvc5-changes.md, "Code that nothing
-//! reaches"): `d_array_cond` and `d_array_term_cond`, which nothing uses,
-//! `normalizeArgReps` and `useSimpleModels`, which nothing defines,
-//! `EntryTrie::d_complete`, which is never 0, the only value it is checked
+//! reaches"): `EntryTrie::d_complete`, which is never 0, the only value it is checked
 //! for, `d_rep_ids`, which only tracing reads, with the loop of
 //! `initializeFunctions` that fills it, and RepBoundFmcEntry's `d_fm`,
 //! through which cvc5 calls the static `isStar`.

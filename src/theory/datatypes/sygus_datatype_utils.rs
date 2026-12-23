@@ -10,9 +10,6 @@
 //! one of an operator is `mkSygusTerm_op`; default arguments are `Option`s.
 //! The `Trace` statements are not ported, as the safe build has no tracing
 //! (docs/porting.md, "Safe mode decides the scope").
-//!
-//! Not ported: `getEliminateKind`, which cvc5 declares but does not define
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::collections::BTreeMap;
 

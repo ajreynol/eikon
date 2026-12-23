@@ -12,11 +12,7 @@
 //! decides the scope"): the fair enumeration of `--sygus-pbe-multi-fair` and
 //! `--sygus-pbe-multi-fair-diff`, expert options that nothing sets, so
 //! `allowPartialModel` is true and `constructCandidates` registers the value of
-//! each enumerator that has one (with the sizes it computed for them). Left
-//! out as code that nothing reaches (cvc5-changes.md, "Code that nothing
-//! reaches"): `isPbe` and `d_is_pbe`, which only `SynthConjecture::getPbe`
-//! reads, which nothing calls, and `d_true` and `d_false`, which nothing
-//! reads.
+//! each enumerator that has one (with the sizes it computed for them).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

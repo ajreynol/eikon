@@ -22,9 +22,14 @@ use crate::expr::type_node::TypeNode;
 use crate::{Assert, Unhandled};
 
 /// Get the index^th selector of datatype constructor dc whose type is dtt. If
-/// shareSel is true, this returns the shared selector of dc.
+/// shareSel is true and dtt is a sygus datatype, this returns the shared
+/// selector of dc.
 pub fn getSelector(dtt: &TypeNode, dc: &DTypeConstructor, index: usize, shareSel: bool) -> Node {
-    if shareSel {
+    // A selector applied to a term built by another constructor has an
+    // unspecified value, which a shared selector does not preserve. Hence we
+    // only share the selectors of sygus datatypes, which are only applied to
+    // terms built by the right constructor.
+    if shareSel && dtt.getDType().isSygus() {
         dc.getSharedSelector(dtt, index)
     } else {
         dc.getSelector(index)

@@ -16,9 +16,8 @@
 //!
 //! Left out: the oracle checker (`getOracleChecker`, and its use in
 //! `rewriteNode`), as safe mode refuses oracles; the overload of
-//! `toStreamSygus` that prints to a trace; `getMinTypeDepth`, `computeMinTypeDepthInternal`,
-//! `getSygusNormalized` and `getNormalized`, which cvc5 declares without
-//! defining, or defines without a caller (cvc5-changes.md, "Code that
+//! `toStreamSygus` that prints to a trace; `computeMinTypeDepthInternal`,
+//! which cvc5 declares without defining (cvc5-changes.md, "Code that
 //! nothing reaches"); and `d_enum_to_using_sym_cons`, which nothing writes,
 //! so that `usingSymbolicConsForEnumerator` returns false.
 //!

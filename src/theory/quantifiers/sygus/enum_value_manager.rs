@@ -9,9 +9,6 @@
 //! cache is an `Rc`, since the conjecture hands it out. What `getEnumeratedValue`
 //! changes is in `RefCell`s, so that it takes `&self`. The `Trace`
 //! statements, and the code under `TraceIsOn`, are not ported.
-//!
-//! Left out: `d_samplerRrV`, which nothing uses (cvc5-changes.md, "Code that
-//! nothing reaches").
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};

@@ -4,14 +4,12 @@
 //! are in `OutputChannel_data`; the theory engine makes objects of the class
 //! itself, so `OutputChannel_data` implements the trait with cvc5's methods
 //! (docs/porting.md, "Inheritance and virtual methods").
-//!
-//! eikon leaves out the default constructors, which cvc5 declares but does
-//! not define, and `d_name`, which it sets but never reads
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::rc::{Rc, Weak};
 
+use crate::base::ostream::endl;
 use crate::base::pointer::Pointer;
+use crate::options::base_options::OutputTag;
 use crate::proof::trust_node::{TrustNode, TrustNodeKind};
 use crate::theory::incomplete_id::IncompleteId;
 use crate::theory::inference_id::InferenceId;
@@ -22,7 +20,7 @@ use crate::theory::theory_id::{THEORY_NONE, TheoryId, getStatsPrefix};
 use crate::util::resource_manager::Resource;
 use crate::util::statistics_registry::StatisticsRegistry;
 use crate::util::statistics_stats::IntStat;
-use crate::{Assert, TNode, throw};
+use crate::{Assert, TNode, stream, throw};
 
 /// An output channel for Theory that passes messages back to a TheoryEngine
 /// for a given Theory.
@@ -95,7 +93,23 @@ pub trait OutputChannel {
     fn preferPhase(&self, n: &TNode, phase: bool) {
         let d = self.OutputChannel_data();
         d.d_statistics.preferPhase.inc();
-        d.engine().getPropEngine().preferPhase(n, phase);
+        let engine = d.engine();
+        if engine.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = engine.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(phase ",
+                engine.base.context().getLevel(),
+                " ",
+                n,
+                " ",
+                if phase { "true" } else { "false" },
+                ")",
+                endl
+            );
+        }
+        engine.getPropEngine().preferPhase(n, phase);
     }
 
     /// Notification from a theory that it realizes it is model unsound at

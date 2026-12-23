@@ -27,8 +27,8 @@
 //!
 //! Left out (cvc5-changes.md, "Code that nothing reaches"): the arguments
 //! `tds` and `useSygusType` of `initialize`, and the members `d_tds` and
-//! `d_use_sygus_type` that they set. The only caller that passes others,
-//! `CandidateRewriteDatabase::initializeSygus`, is called by nothing, so the
+//! `d_use_sygus_type` that they set. Its only caller,
+//! `CandidateRewriteDatabase::initialize`, passes null and false, so the
 //! terms are always their own builtin analogs.
 
 use std::cell::{Cell, RefCell};

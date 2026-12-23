@@ -194,111 +194,29 @@ impl VtsTermCache {
     }
 
     /// Rewrite virtual terms in node n. This returns the rewritten form of n
-    /// after virtual term substitution.
-    /// This method ensures that the returned node is equivalent to n and does
-    /// not contain free occurrences of the virtual terms.
+    /// after virtual term substitution, which does not contain (non-free)
+    /// virtual terms.
+    ///
+    /// We replace each arithmetic literal containing a virtual term by its
+    /// limit, e.g. (>= (+ x delta) 0) becomes (>= x 0). If some occurrence of
+    /// a virtual term cannot be eliminated this way, e.g. because it occurs
+    /// nonlinearly or beneath a binder, we instead replace all virtual terms
+    /// in n by their free variants. Taking the limit of some literals while
+    /// replacing virtual terms by their free variants in others is unsound in
+    /// general.
     pub fn rewriteVtsSymbols(&self, n: &Node) -> Node {
-        let nm = self.base.nodeManager();
-        let mut n = n.clone();
-        if (n.getKind() == Kind::EQUAL && n[0].getType(None).isRealOrInt())
-            || n.getKind() == Kind::GEQ
-        {
-            let mut rew_vts_inf = Node::null();
-            let mut rew_delta = false;
-            // rewriting infinity always takes precedence over rewriting delta
-            for r in 0..2 {
-                let tn = if r == 0 {
-                    nm.realType()
-                } else {
-                    nm.integerType()
-                };
-                let inf = self.getVtsInfinity(&tn, Some(false), Some(false));
-                if !inf.isNull() && hasSubterm(&n, &inf, None) {
-                    if rew_vts_inf.isNull() {
-                        rew_vts_inf = inf;
-                    } else {
-                        // for mixed int/real with multiple infinities
-                        n = n.substitute(&inf, &rew_vts_inf, None);
-                        n = self.base.rewrite(&n);
-                        // may have cancelled
-                        if !hasSubterm(&n, &rew_vts_inf, None) {
-                            rew_vts_inf = Node::null();
-                        }
-                    }
-                }
-            }
-            let d_vts_delta = self.d_vts_delta.borrow().clone();
-            if rew_vts_inf.isNull() && !d_vts_delta.isNull() && hasSubterm(&n, &d_vts_delta, None) {
-                rew_delta = true;
-            }
-            if !rew_vts_inf.isNull() || rew_delta {
-                let mut msum: BTreeMap<Node, Node> = BTreeMap::new();
-                if ArithMSum::getMonomialSumLit(&n, &mut msum) {
-                    let vts_sym = if !rew_vts_inf.isNull() {
-                        rew_vts_inf.clone()
-                    } else {
-                        d_vts_delta.clone()
-                    };
-                    Assert!(!vts_sym.isNull());
-                    let mut iso_n = Node::null();
-                    let res = ArithMSum::isolate_literal(
-                        &vts_sym,
-                        &msum,
-                        &mut iso_n,
-                        n.getKind(),
-                        Some(true),
-                    );
-                    if res != 0 {
-                        let slv = Node::from(&iso_n[if res == 1 { 1 } else { 0 }]);
-                        // ensure the vts terms have been eliminated
-                        if self.containsVtsTerm(&slv, None) {
-                            // safe case: just convert to free symbols
-                            return self.substituteVtsFreeTerms(&n);
-                        }
-                        let nlit = if !rew_vts_inf.isNull() {
-                            nm.mkConst(&(n.getKind() == Kind::GEQ && res == 1))
-                        } else {
-                            Assert!(iso_n[if res == 1 { 0 } else { 1 }] == *d_vts_delta);
-                            if n.getKind() == Kind::EQUAL {
-                                nm.mkConst(&false)
-                            } else {
-                                let zero = NodeManager::mkConstRealOrInt_type(
-                                    &slv.getType(None),
-                                    &Rational::from(0),
-                                );
-                                if res == 1 {
-                                    nm.mkNode(Kind::GEQ, (&zero, &slv))
-                                } else {
-                                    nm.mkNode(Kind::GT, (&slv, &zero))
-                                }
-                            }
-                        };
-                        return nlit;
-                    }
-                    // safe case: just convert to free symbols
-                    return self.substituteVtsFreeTerms(&n);
-                }
-            }
-            return n;
-        } else if n.getKind() == Kind::FORALL {
-            // cannot traverse beneath quantifiers
-            return self.substituteVtsFreeTerms(&n);
+        let mut ret = self.rewriteVtsSymbolsRec(n);
+        if self.containsVtsTerm(&ret, None) {
+            // Some occurrence of a virtual term could not be eliminated by
+            // taking a limit, e.g. since it occurs nonlinearly or beneath a
+            // binder. Taking the limit of the other literals of n while fixing
+            // the remaining virtual terms to some value is unsound in general.
+            // Instead, we replace all virtual terms in n by their free
+            // variants, which is sound since this gives an ordinary instance
+            // of the quantified formula.
+            ret = self.substituteVtsFreeTerms(n);
         }
-        let mut childChanged = false;
-        let mut children: Vec<Node> = Vec::new();
-        for nc in &*n {
-            let nc = Node::from(nc);
-            let nn = self.rewriteVtsSymbols(&nc);
-            childChanged = childChanged || nn != nc;
-            children.push(nn);
-        }
-        if childChanged {
-            if n.getMetaKind() == MetaKind::PARAMETERIZED {
-                children.insert(0, n.getOperator());
-            }
-            return nm.mkNode(n.getKind(), &children);
-        }
-        n
+        ret
     }
 
     /// This method returns true iff n contains a virtual term. If isFree is
@@ -345,5 +263,127 @@ impl VtsTermCache {
             return n.clone();
         }
         n.substitute_iter(&vars, &vars_free, None)
+    }
+
+    /// Helper for rewriteVtsSymbols, which replaces the literals of n
+    /// containing virtual terms by their limits. If this is not possible for
+    /// some literal, e.g. since a virtual term occurs nonlinearly or beneath a
+    /// binder, the returned node still contains virtual terms. Such a literal
+    /// may still have been rewritten, e.g. a literal containing both the
+    /// integer and real infinity is returned after replacing the former by the
+    /// latter and rewriting. In this case, rewriteVtsSymbols discards the
+    /// returned node and instead replaces all virtual terms in n by their free
+    /// variants.
+    fn rewriteVtsSymbolsRec(&self, n: &Node) -> Node {
+        let nm = self.base.nodeManager();
+        let mut n = n.clone();
+        if (n.getKind() == Kind::EQUAL && n[0].getType(None).isRealOrInt())
+            || n.getKind() == Kind::GEQ
+        {
+            let mut rew_vts_inf = Node::null();
+            let mut rew_delta = false;
+            // rewriting infinity always takes precedence over rewriting delta
+            for r in 0..2 {
+                let tn = if r == 0 {
+                    nm.realType()
+                } else {
+                    nm.integerType()
+                };
+                let inf = self.getVtsInfinity(&tn, Some(false), Some(false));
+                if !inf.isNull() && hasSubterm(&n, &inf, None) {
+                    if rew_vts_inf.isNull() {
+                        rew_vts_inf = inf;
+                    } else {
+                        // for mixed int/real with multiple infinities
+                        n = n.substitute(&inf, &rew_vts_inf, None);
+                        n = self.base.rewrite(&n);
+                        // may have cancelled
+                        if !hasSubterm(&n, &rew_vts_inf, None) {
+                            rew_vts_inf = Node::null();
+                        }
+                    }
+                }
+            }
+            let d_vts_delta = self.d_vts_delta.borrow().clone();
+            if rew_vts_inf.isNull() && !d_vts_delta.isNull() && hasSubterm(&n, &d_vts_delta, None) {
+                rew_delta = true;
+            }
+            if !rew_vts_inf.isNull() || rew_delta {
+                let mut msum: BTreeMap<Node, Node> = BTreeMap::new();
+                if ArithMSum::getMonomialSumLit(&n, &mut msum) {
+                    let vts_sym = if !rew_vts_inf.isNull() {
+                        rew_vts_inf.clone()
+                    } else {
+                        d_vts_delta.clone()
+                    };
+                    Assert!(!vts_sym.isNull());
+                    // We only require the solved form of the vts symbol here,
+                    // which is returned by the following method also when an
+                    // equivalent literal cannot be constructed, e.g. for
+                    // integer infinity in an equality between real terms.
+                    let mut veq_c = Node::null();
+                    let mut slv = Node::null();
+                    let res =
+                        ArithMSum::isolate(&vts_sym, &msum, &mut veq_c, &mut slv, n.getKind());
+                    if res != 0 {
+                        // Ensure the vts symbol has been eliminated. For
+                        // infinity, the solved form may contain delta, which is
+                        // bounded and hence does not impact the limit.
+                        let badSlv = if !rew_vts_inf.isNull() {
+                            self.containsVtsInfinity(&slv, None)
+                        } else {
+                            self.containsVtsTerm(&slv, None)
+                        };
+                        if badSlv {
+                            // handled by the caller
+                            return n;
+                        }
+                        let nlit = if !rew_vts_inf.isNull() {
+                            nm.mkConst(&(n.getKind() == Kind::GEQ && res == 1))
+                        } else {
+                            // delta has real type, hence it has no coefficient
+                            Assert!(veq_c.isNull());
+                            if n.getKind() == Kind::EQUAL {
+                                nm.mkConst(&false)
+                            } else {
+                                let zero = NodeManager::mkConstRealOrInt_type(
+                                    &slv.getType(None),
+                                    &Rational::from(0),
+                                );
+                                if res == 1 {
+                                    nm.mkNode(Kind::GEQ, (&zero, &slv))
+                                } else {
+                                    nm.mkNode(Kind::GT, (&slv, &zero))
+                                }
+                            }
+                        };
+                        return nlit;
+                    }
+                    // handled by the caller
+                    return n;
+                }
+            }
+            return n;
+        } else if n.isClosure() {
+            // We cannot take limits beneath binders, since the limit of a
+            // literal depends on the values of the variables it binds. Virtual
+            // terms here are handled by the caller.
+            return n;
+        }
+        let mut childChanged = false;
+        let mut children: Vec<Node> = Vec::new();
+        for nc in &*n {
+            let nc = Node::from(nc);
+            let nn = self.rewriteVtsSymbolsRec(&nc);
+            childChanged = childChanged || nn != nc;
+            children.push(nn);
+        }
+        if childChanged {
+            if n.getMetaKind() == MetaKind::PARAMETERIZED {
+                children.insert(0, n.getOperator());
+            }
+            return nm.mkNode(n.getKind(), &children);
+        }
+        n
     }
 }

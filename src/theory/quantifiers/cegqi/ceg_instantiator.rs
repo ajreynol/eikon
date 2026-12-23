@@ -39,9 +39,7 @@
 //! which `--cegqi-bv` turns on: `markSolved`, and so `isSolvedAssertion` and
 //! `d_solved_asserts`, as no assertion is marked solved; `getBoundVariable`,
 //! with `d_bound_var` and `d_bound_var_index`; and
-//! `hasNestedQuantification`. Left out, as nothing calls them
-//! (docs/cvc5-changes.md, "Code that nothing reaches"): `getNumCEAtoms` and
-//! `getCEAtom`.
+//! `hasNestedQuantification`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

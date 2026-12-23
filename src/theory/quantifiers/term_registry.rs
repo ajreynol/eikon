@@ -73,7 +73,7 @@ impl TermRegistry {
             d_sygusTdb = Some(TermDbSygus::new(env, qs));
         }
         Self {
-            d_termEnum: Rc::new(TermEnumeration::new(None)),
+            d_termEnum: Rc::new(TermEnumeration::new()),
             d_termPools: Rc::new(TermPools::new(env, qs)),
             d_echeck: Rc::new(EntailmentCheck::new(env, qs, &tdb)),
             d_sygusTdb,

@@ -13,8 +13,7 @@
 //! pre-skolemization, which safe mode refuses (quantifiers_preprocess.rs),
 //! so it is left out too, and with it the skolem functions of the free
 //! variables. The sort inference, which `--sort-inference` (expert) makes,
-//! is never there to inform. getSkolemizationLemma, which nothing calls, is
-//! left out (docs/cvc5-changes.md, "Code that nothing reaches").
+//! is never there to inform.
 //!
 //! The term registry is a `Weak`; the maps that cvc5 changes in non-`const`
 //! methods are in `RefCell`s.

@@ -10,9 +10,6 @@
 //! engine also holds, is in an `Rc`, and points back to the model with a
 //! `Weak`, which the constructor is given. The quantifiers state, registry
 //! and term registry are `Weak`s.
-//!
-//! Left out, as nothing reaches them: getModelBasis and the map
-//! d_model_basis_body (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::cell::{Cell, OnceCell, Ref, RefCell, RefMut};
 use std::collections::BTreeMap;

@@ -40,10 +40,8 @@
 //! in a `RefCell`. `printModelDebug` prints only to trace tags, and is left
 //! out with the Trace statements, as tracing is not built.
 //!
-//! cvc5's members `d_conflictNode` and `d_uc_to_fresh_var`, which nothing
-//! uses, the methods `assertFact` and `addCarePairs`, which it declares but
-//! never defines, and the unused locals `typ_enum_map` and `typ_enum` of
-//! `collectModelValues` and `fconsIndex` of `checkSplit`, are left out
+//! cvc5's method `assertFact`, which it declares but never defines, and the
+//! unused local `fconsIndex` of `checkSplit`, are left out
 //! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::cell::RefCell;
@@ -1012,9 +1010,10 @@ impl TheoryDatatypes {
     /// inference manager.
     fn checkSplit(&self) {
         // get the relevant term set, currently all datatype equivalence
-        // classes in the equality engine
+        // classes in the equality engine, in the order of the equality engine
+        // (which is deterministic, unlike the order of node ids)
         let ee = self.base.ee();
-        let termSetReps: BTreeSet<Node> = EqClassesIterator::new(&ee)
+        let termSetReps: Vec<Node> = EqClassesIterator::new(&ee)
             .filter(|eqc| eqc.getType(None).isDatatype())
             .collect();
         for n in &termSetReps {

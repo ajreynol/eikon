@@ -23,9 +23,8 @@
 //! `doInferences`, `isActive`, `getActive` and
 //! `isContextIndependentInactive` take a suffix: `doInferences_terms`,
 //! `isActive_rid`, `getActive_kind` and `isContextIndependentInactive_rid`.
-//! Left out: the member `d_true`, which nothing reads (docs/cvc5-changes.md,
-//! "Code that nothing reaches"), and the default case of `toString`, which
-//! the match makes unnecessary. Trace output is omitted, as in the safe
+//! Left out: the default case of `toString`, which the match makes
+//! unnecessary. Trace output is omitted, as in the safe
 //! build.
 
 use std::cell::RefCell;

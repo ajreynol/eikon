@@ -7,9 +7,8 @@
 //! the trigger and the flag; as in cvc5, a trigger whose trigger node is
 //! already a key leaves the trigger there. The relevance module, which the
 //! instantiation engine owns, is a `Weak`. The anonymous enum `RELEVANCE_*`,
-//! which nothing uses, `d_patReqPol`, which nothing reads or writes, and
-//! `getAutoGenTrigger`, which cvc5 declares but does not define, are left
-//! out (docs/cvc5-changes.md, "Code that nothing reaches"). Trace output, and
+//! which nothing uses, is left out (docs/cvc5-changes.md, "Code that nothing
+//! reaches"). Trace output, and
 //! with it the trigger's `debugPrint`, is omitted. `std::sort`, which is not
 //! stable, is a stable sort here: the order of terms that the relevance
 //! comparison ties is not specified by cvc5.

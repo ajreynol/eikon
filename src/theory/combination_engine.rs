@@ -6,9 +6,6 @@
 //! equality engine manager, model manager and shared solver, in `Rc`s since
 //! they point to one another; the theory engine and the parametric theories,
 //! which it does not own, are `Weak`s.
-//!
-//! eikon leaves out `d_logicInfo`, which nothing reads (docs/cvc5-changes.md,
-//! "Code that nothing reaches").
 
 use std::cell::Ref;
 use std::rc::{Rc, Weak};

@@ -6,7 +6,10 @@
 //! their attributes, queries, and the context-dependent function-definition
 //! set. With no context-dependent state, the constructor needs no context.
 //! `AbsTypeFunDefAttribute` belongs to expert finite-model finding for recursive
-//! definitions and is excluded too.
+//! definitions and is excluded too. `PoolAttribute` is left out: only
+//! `TermPools::registerPool` sets it, for `declare-pool`, which safe mode
+//! refuses (`SolverEngine::declarePool`), and only the sets solver reads it
+//! (src/theory/sets/theory_sets_private.rs).
 
 use std::collections::BTreeMap;
 

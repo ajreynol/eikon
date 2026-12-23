@@ -7,9 +7,7 @@
 //! has no separation logic types, which safe mode excludes. The `Trace`
 //! statements, and the code under `TraceIsOn`, are not ported.
 //!
-//! Left out: `d_unsatQueries`, a set that cvc5 fills with the queries found
-//! unsatisfiable and never reads (docs/cvc5-changes.md, "Code that nothing
-//! reaches"). `--cegqi-all` is expert and off, so
+//! `--cegqi-all` is expert and off, so
 //! `CegInstantiator::isCbqiQuant` takes no second argument.
 
 use std::cell::{Cell, RefCell};

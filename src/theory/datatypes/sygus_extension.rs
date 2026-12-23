@@ -24,13 +24,6 @@
 //! `d_measure_value_active`, which only the sum of the sizes (no
 //! `--sygus-fair-max`) uses.
 //!
-//! Left out, as nothing reaches it in cvc5 (docs/cvc5-changes.md, "Code that
-//! nothing reaches"): `getSearchSizeFor` and `getGuardStatus`, which have no
-//! caller, and `d_anchor_to_active_guard` and
-//! `SygusSizeDecisionStrategy::d_anchors`, which are written and never read.
-//! `d_zero` is never read either, but is made, as cvc5 makes it
-//! (docs/porting.md, "Nodes that left-out code makes").
-//!
 //! cvc5 keys `d_simple_sb_pred` by a `bool` while `getSimpleSymBreakPred`
 //! computes a value from 0 to 3 for that key, so 1, 2 and 3 share an entry;
 //! eikon does the same. Since `usingSymbolicConsForEnumerator` is always
@@ -125,10 +118,6 @@ pub struct SygusExtension {
     /// Map from enumerators to a lower bound on their size in the current SAT
     /// context.
     d_currTermSize: IntMap,
-    /// zero
-    /// eikon: unread (see the header).
-    #[allow(dead_code)]
-    d_zero: Node,
     /// true
     d_true: Node,
     /// Map from terms (selector chains) to their anchors. The anchor of a
@@ -241,7 +230,6 @@ impl SygusExtension {
         let d_active_terms = CDHashSet::new(&base.context());
         let d_currTermSize = CDHashMap::new(&base.context());
         let nm = base.nodeManager();
-        let d_zero = nm.mkConstInt(&Rational::from(0));
         let d_true = nm.mkConst(&true);
         Self {
             base,
@@ -253,7 +241,6 @@ impl SygusExtension {
             d_testers_exp,
             d_active_terms,
             d_currTermSize,
-            d_zero,
             d_true,
             d_term_to_anchor: RefCell::new(HashMap::default()),
             d_anchor_to_conj: RefCell::new(BTreeMap::new()),
@@ -1678,8 +1665,6 @@ impl SygusExtension {
         self.d_register_st.borrow_mut().insert(e.clone(), true);
         let ag = tds.getActiveGuardForEnumerator(e);
         if !ag.isNull() {
-            // eikon: cvc5 records ag in d_anchor_to_active_guard, which
-            // nothing reads (see the header)
             let ds = {
                 let mut strats = self.d_anchor_to_ag_strategy.borrow_mut();
                 strats
@@ -1713,8 +1698,6 @@ impl SygusExtension {
             self.d_generic_measure_term.borrow().clone()
         };
         self.registerMeasureTerm(&m);
-        // eikon: cvc5 adds e to the strategy's d_anchors, which nothing reads
-        // (see the header)
         self.d_anchor_to_measure_term
             .borrow_mut()
             .insert(e.clone(), m.clone());

@@ -21,8 +21,7 @@
 //! `d_has_debruijn` is 1; the cases of `getTermEnum`, `getCurrentTerm`,
 //! `init` and `operator++` that only a codatatype reaches (a
 //! `CodatatypeBoundVariable`, `normalizeCodatatypeConstant`); and
-//! `hasCyclesDt` and `hasCycles`, which only codatatypes use (and
-//! `hasCycles` nothing at all).
+//! `hasCyclesDt`, which only codatatypes use.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -32,6 +31,7 @@ use crate::expr::kind::Kind;
 use crate::expr::node::Node;
 use crate::expr::node_builder::NodeBuilder;
 use crate::expr::type_node::TypeNode;
+use crate::smt::logic_exception::LogicException;
 use crate::theory::type_enumerator::{
     NoMoreValuesException, TypeEnumerator, TypeEnumeratorInterface, TypeEnumeratorInterface_data,
     TypeEnumeratorProperties,
@@ -196,6 +196,15 @@ impl DatatypesEnumerator {
         // fail for codatatype types whose only values are infinite.
         self.d_zeroTermActive = !self.d_zeroTerm.isNull();
         // find the "zero" term via mkGroundTerm
+        if self.d_zeroTerm.isNull() {
+            // No ground value exists, so the datatype is not well-founded.
+            // Calling the increment function below would construct a child
+            // enumerator for the same type and recurse without bound.
+            throw!(LogicException::new(format!(
+                "Cannot enumerate values of non-well-founded datatype {}",
+                self.d_datatype.getName()
+            )));
+        }
         Assert!(self.d_zeroTerm.getKind() == Kind::APPLY_CONSTRUCTOR);
         self.d_ctor = 0;
         for i in 0..self.d_datatype.getNumConstructors() {

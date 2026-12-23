@@ -5,8 +5,7 @@
 //! eikon: `registerQuantifier` also records, for each symbol, the quantified
 //! formulas it occurs in (`d_syms_quants`), which cvc5 reads but never writes,
 //! so that `--relevant-triggers` has no effect there (docs/cvc5-changes.md,
-//! "`--relevant-triggers` has no effect"). The relevance map `d_relevance`,
-//! which nothing reads or writes, is left out. The maps are in `RefCell`s, as
+//! "`--relevant-triggers` has no effect"). The maps are in `RefCell`s, as
 //! the instantiation engine registers quantified formulas through a shared
 //! reference.
 

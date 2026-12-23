@@ -94,6 +94,9 @@ impl TermPools {
 
     /// Register pool p with initial value initValue.
     pub fn registerPool(&self, p: &Node, initValue: &[Node]) {
+        // eikon: cvc5 marks p with PoolAttribute, which is left out, as only
+        // `declare-pool` reaches this, which safe mode refuses
+        // (src/theory/quantifiers/quantifiers_attributes.rs).
         let mut pools = self.d_pools.borrow_mut();
         let d = pools.entry(p.clone()).or_default();
         d.initialize();

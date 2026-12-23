@@ -29,26 +29,27 @@
 //! The relevance manager is made only for `--produce-difficulty`, as
 //! `--relevance-filter` is expert and off (src/theory/relevance_manager.rs).
 //! `isRelevant`, which only the nonlinear extension asks, under `--nl-rlv`
-//! (expert, `none`), is left out with the relevance manager's. Left out as
-//! nothing reaches it (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `getRelevantAssertions`, which nothing calls.
+//! (expert, `none`), is left out with the relevance manager's.
 //!
 //! User plugins are left out, so Env has none (docs/porting.md, "User plugins are not supported").
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::rc::{Rc, Weak};
 
 use crate::base::configuration::Configuration;
 use crate::base::exception::{catch, rethrow};
+use crate::base::ostream::endl;
 use crate::base::pointer::Pointer;
 use crate::context::cdhashmap::CDHashMap;
 use crate::context::cdlist::CDList;
 use crate::context::cdo::CDO;
+use crate::context::context::{ContextNotifyObj, ContextNotifyObj_data};
 use crate::expr::node_algorithm::{getFreeVariables, hasFreeVar, hasSubterm, hasSubtermKind};
 use crate::expr::node_visitor::{NodeVisitor, Visitor};
 use crate::options::TheoryOfMode;
+use crate::options::base_options::OutputTag;
 use crate::options::theory_options::EqEngineMode;
 use crate::proof::lazy_proof::LazyCDProof;
 use crate::proof::proof::CDProof;
@@ -97,7 +98,7 @@ use crate::util::resource_manager::Resource;
 use crate::util::statistics_stats::CodeTimer;
 use crate::{
     AlwaysAssert, Assert, AssertEqual, DebugUnhandled, InternalError, Kind, Node, ProofRule, TNode,
-    Unhandled, Unreachable, throw,
+    Unhandled, Unreachable, stream, throw,
 };
 
 /// IMPORTANT: The order of the theories is important. For example, strings
@@ -179,7 +180,7 @@ pub trait TheoryClass: Theory + 'static {
 /// T-solvers look like a single unit to the propositional part of
 /// cvc5.
 pub struct TheoryEngine {
-    base: EnvObj,
+    pub(crate) base: EnvObj,
 
     /// Associated PropEngine engine
     d_propEngine: RefCell<Weak<PropEngine>>,
@@ -217,16 +218,10 @@ pub struct TheoryEngine {
     /// True if a theory has notified us of model unsoundness (at this SAT
     /// context level or below). For details, see theory_inference_manager.
     d_modelUnsound: CDO<bool>,
-    /// The theory and identifier that (most recently) set model unsound
-    ///
-    /// eikon: without `d_modelUnsoundTheory`, which nothing reads.
     d_modelUnsoundId: CDO<IncompleteId>,
     /// True if a theory has notified us of refutation unsoundness (at this
     /// user context level or below).
     d_refutationUnsound: CDO<bool>,
-    /// The theory and identifier that (most recently) set incomplete
-    ///
-    /// eikon: without `d_refutationUnsoundTheory`, which nothing reads.
     d_refutationUnsoundId: CDO<IncompleteId>,
 
     /// Mapping of propagations from recievers to senders.
@@ -280,6 +275,43 @@ pub struct TheoryEngine {
 
     /// The list of modules
     d_modules: RefCell<Vec<Weak<dyn TheoryEngineModule>>>,
+    /// The pop notification object, allocated if -o theory-events is on.
+    // eikon: owned here, and notified through the context's `Weak`.
+    #[allow(dead_code)]
+    d_eventsPopNotify: Option<Rc<TheoryEventsPopNotify>>,
+}
+
+/// Prints a pop event for -o theory-events whenever the SAT context is
+/// popped, with the level after the pop.
+///
+/// eikon: a nested class of TheoryEngine in cvc5, beside it here. The
+/// context keeps a `Weak` to it (src/context/context.rs), and the engine
+/// owns it.
+struct TheoryEventsPopNotify {
+    #[allow(dead_code)]
+    notify_base: ContextNotifyObj_data,
+    d_env: Weak<Env>,
+}
+
+impl TheoryEventsPopNotify {
+    fn new(env: &Rc<Env>) -> Rc<Self> {
+        Rc::new_cyclic(|this: &Weak<Self>| {
+            let notify: Weak<dyn ContextNotifyObj> = this.clone();
+            Self {
+                notify_base: ContextNotifyObj_data::new(&env.getContext(), notify, None),
+                d_env: Rc::downgrade(env),
+            }
+        })
+    }
+}
+
+impl ContextNotifyObj for TheoryEventsPopNotify {
+    fn contextNotifyPop(&self) {
+        let env = self.d_env.get();
+        let out = env.output(OutputTag::THEORY_EVENTS);
+        let out = &mut *out.borrow_mut();
+        stream!(out, "(pop ", env.getContext().getLevel(), ")", endl);
+    }
 }
 
 /// eikon: `AtomsCollect`, the visitor of `ensureLemmaAtoms`, whose members
@@ -450,6 +482,10 @@ impl TheoryEngine {
         });
         let nm = base.nodeManager();
         let d_stats = TheoryEngineStatistics::new(&base.statisticsRegistry());
+        // eikon: the conflict processor is left out (see the header).
+        let d_eventsPopNotify = base
+            .isOutputOn(OutputTag::THEORY_EVENTS)
+            .then(|| TheoryEventsPopNotify::new(env));
         Rc::new(Self {
             d_propEngine: RefCell::new(Weak::new()),
             d_theoryTable: RefCell::new(vec![None; THEORY_LAST.0 as usize]),
@@ -482,6 +518,7 @@ impl TheoryEngine {
             d_factsAsserted: CDO::new(&context, Some(&false)),
             d_factModules: RefCell::new(Vec::new()),
             d_modules: RefCell::new(Vec::new()),
+            d_eventsPopNotify,
             base,
         })
     }
@@ -616,6 +653,19 @@ impl TheoryEngine {
     /// Preregister a Theory atom with the responsible theory (or
     /// theories).
     pub fn preRegister(&self, preprocessed: &TNode) {
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(prereg ",
+                self.base.context().getLevel(),
+                " ",
+                preprocessed,
+                ")",
+                endl
+            );
+        }
         self.d_preregisterQueue
             .borrow_mut()
             .push_back(preprocessed.clone());
@@ -1582,6 +1632,22 @@ impl TheoryEngine {
     /// Called by the output channel to propagate literals and facts
     /// @return false if immediate conflict
     pub(crate) fn propagate(&self, literal: &TNode, theory: TheoryId) -> bool {
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(propagate ",
+                self.base.context().getLevel(),
+                " ",
+                theory,
+                " ",
+                literal,
+                ")",
+                endl
+            );
+        }
+
         // Get the atom
         let polarity = literal.getKind() != Kind::NOT;
         let atom: TNode = if polarity {
@@ -1739,6 +1805,21 @@ impl TheoryEngine {
                 &[],
             );
         }
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(explain ",
+                self.base.context().getLevel(),
+                " ",
+                node,
+                " ",
+                texplanation.getNode(),
+                ")",
+                endl
+            );
+        }
         texplanation
     }
 
@@ -1855,6 +1936,35 @@ impl TheoryEngine {
         Assert!(
             tlemma.getKind() == TrustNodeKind::LEMMA || tlemma.getKind() == TrustNodeKind::CONFLICT
         );
+        // note that conflict processing may turn a conflict into a lemma
+        let isConflict = tlemma.getKind() == TrustNodeKind::CONFLICT;
+        // eikon: the conflict processor is left out (see the header).
+
+        // Print the clause as it is sent to the SAT solver, i.e. after conflict
+        // processing and, for conflicts, after explaining with theory
+        // combination. The theory-local form of a conflict is printed by
+        // TheoryEngine::conflict.
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                if isConflict {
+                    "(conflict-clause "
+                } else {
+                    "(lemma "
+                },
+                self.base.context().getLevel(),
+                " ",
+                from,
+                " ",
+                id,
+                " ",
+                tlemma.getProven(),
+                ")",
+                endl
+            );
+        }
 
         // get the node
         let lemma = tlemma.getProven();
@@ -1948,6 +2058,23 @@ impl TheoryEngine {
         Assert!(tconflict.getKind() == TrustNodeKind::CONFLICT);
 
         let conflict = tconflict.getNode();
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(conflict ",
+                self.base.context().getLevel(),
+                " ",
+                theoryId,
+                " ",
+                id,
+                " ",
+                conflict,
+                ")",
+                endl
+            );
+        }
         // doesn't require proof generator, yet, since THEORY_LEMMA is added
         // below
         tconflict.debugCheckClosed(
@@ -2094,13 +2221,43 @@ impl TheoryEngine {
 
     /// Called by the theories to notify that the current branch is
     /// incomplete.
-    pub(crate) fn setModelUnsound_theory(&self, _theory: TheoryId, id: IncompleteId) {
+    pub(crate) fn setModelUnsound_theory(&self, theory: TheoryId, id: IncompleteId) {
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(model-unsound ",
+                self.base.context().getLevel(),
+                " ",
+                theory,
+                " ",
+                id,
+                ")",
+                endl
+            );
+        }
         self.d_modelUnsound.set(&true);
         self.d_modelUnsoundId.set(&id);
     }
 
     /// Called by the theories to notify that we are unsound (user-context).
-    pub(crate) fn setRefutationUnsound_theory(&self, _theory: TheoryId, id: IncompleteId) {
+    pub(crate) fn setRefutationUnsound_theory(&self, theory: TheoryId, id: IncompleteId) {
+        if self.base.isOutputOn(OutputTag::THEORY_EVENTS) {
+            let out = self.base.output(OutputTag::THEORY_EVENTS);
+            let out = &mut *out.borrow_mut();
+            stream!(
+                out,
+                "(refutation-unsound ",
+                self.base.context().getLevel(),
+                " ",
+                theory,
+                " ",
+                id,
+                ")",
+                endl
+            );
+        }
         self.d_refutationUnsound.set(&true);
         self.d_refutationUnsoundId.set(&id);
     }
@@ -2151,8 +2308,10 @@ impl TheoryEngine {
         }
         let mut i = 0; // Index of the current literal we are processing
 
-        // the overall explanation
-        let mut exp: BTreeSet<TNode> = BTreeSet::new();
+        // the overall explanation, in the order the literals are found (the
+        // order of node ids would not be deterministic)
+        let mut exp: Vec<TNode> = Vec::new();
+        let mut expSet: HashSet<TNode> = HashSet::default();
         // vector of trust nodes to explain at the end
         let mut texplains: Vec<(TheoryId, TrustNode)> = Vec::new();
         // cache of nodes we have already explained by some theory
@@ -2196,7 +2355,9 @@ impl TheoryEngine {
 
             // If from the SAT solver, keep it
             if toExplain.d_theory == THEORY_SAT_SOLVER {
-                exp.insert(TNode::from(&explanationVector[i].d_node));
+                if expSet.insert(TNode::from(&explanationVector[i].d_node)) {
+                    exp.push(TNode::from(&explanationVector[i].d_node));
+                }
                 i += 1;
                 // it will be a free assumption in the proof
                 continue;
@@ -2290,7 +2451,7 @@ impl TheoryEngine {
             self.base.nodeManager().mkConst(&true)
         } else if exp.len() == 1 {
             // All the same, or just one
-            Node::from(exp.iter().next().expect("one literal"))
+            Node::from(&exp[0])
         } else {
             let conjunction: Vec<Node> = exp.iter().map(Node::from).collect();
             self.base.nodeManager().mkNode(Kind::AND, &conjunction)
@@ -2308,13 +2469,13 @@ impl TheoryEngine {
                 let proven = trn.getProven();
                 Assert!(proven.getKind() == Kind::IMPLIES);
                 let tConc = Node::from(&proven[1]);
-                if exp.contains(&*tConc) {
+                if expSet.contains(&*tConc) {
                     // already added to proof
                     continue;
                 }
                 // remember that we've explained this formula, to avoid cycles
                 // in lcp
-                exp.insert(TNode::from(&tConc));
+                expSet.insert(TNode::from(&tConc));
                 let ttid = *ttid;
                 let tExp = Node::from(&proven[0]);
                 if ttid == THEORY_LAST {
@@ -2387,7 +2548,7 @@ impl TheoryEngine {
             // explanation (for unit T-conflicts), it must be by symmetry. We
             // must do this manually since lcp does not have auto-symmetry
             // enabled due to the complication mentioned above.
-            if !lcp.hasStep(&conclusion) && !exp.contains(&*conclusion) {
+            if !lcp.hasStep(&conclusion) && !expSet.contains(&*conclusion) {
                 let sconc = CDProof::getSymmFact(&conclusion);
                 if !sconc.isNull() {
                     lcp.addStep(

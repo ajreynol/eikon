@@ -17,7 +17,6 @@
 #
 ##
 import argparse
-import re
 import sys
 import os
 from datetime import date
@@ -42,8 +41,6 @@ class CodeGenerator:
         self.theory_traits = ""
         self.theory_constructors = ""
         self.type_enumerator_includes = "\n"
-        self.type_kinds = ""
-        self.type_constants = ""
         self.mk_type_enumerator_type_constant_cases = ""
         self.mk_type_enumerator_cases = ""
 
@@ -104,51 +101,26 @@ class CodeGenerator:
         self.fill_template(self.template_file_path_replacement_pattern,
                            self.theory_traits_template)
 
-    def register_enumerator(self, enumerator, kind_name, theory_id, filename):
+    def register_enumerator(self, enumerator, kind_name, is_sort):
         header = enumerator["header"]
         enumerator_class = enumerator["class"]
 
         # eikon: Rust names the class by path, so the header is not included.
 
-        if re.search(rf"\b{re.escape(kind_name)}\b", self.type_constants):
+        if is_sort:
             self.mk_type_enumerator_type_constant_cases += f"        {kind_name} => {{\n          return Box::new({rust_path(enumerator_class)}::new(r#type, tep));\n        }}\n\n"
-        elif re.search(rf"\b{re.escape(kind_name)}\b", self.type_kinds):
-            self.mk_type_enumerator_cases += f"      Kind::{kind_name} => {{\n        return Box::new({rust_path(enumerator_class)}::new(r#type, tep));\n      }}\n\n"
         else:
-            print(
-                f"{filename}:{theory_id}: error: don't know anything about {kind_name}; enumerator must appear after definition"
-            )
-            print(f"type_constants: {self.type_constants}")
-            print(f"type_kinds : {self.type_kinds}")
-            sys.exit(1)
+            self.mk_type_enumerator_cases += f"      Kind::{kind_name} => {{\n        return Box::new({rust_path(enumerator_class)}::new(r#type, tep));\n      }}\n\n"
 
-    def register_kinds(self, kinds, theory_id, filename):
+    def register_kinds(self, kinds):
         if not kinds:
             return
-
-        target_kinds_types = [
-            "variable", "operator", "parameterized", "constant",
-            "nullaryoperator"
-        ]
-        target_constant_types = ["sort"]
-
         for kind in kinds:
-            kind_type = kind["type"]
-            name_property = "K1" if kind_type == "parameterized" else "name"
-            kind_name = kind[name_property]
-
-            if kind_type in target_kinds_types:
-                self.type_kinds += f"{kind_name} "
-            elif kind_type in target_constant_types:
-                self.type_constants += f"{kind_name} "
-
             if "enumerator" in kind:
-                # eikon: cvc5 passes the kind, not the file name, as
-                # `filename`, which only an unreachable error message reads
-                # (docs/cvc5-changes.md, "Code that nothing reaches"). eikon
-                # passes the file name.
-                self.register_enumerator(kind["enumerator"], kind_name,
-                                         theory_id, filename)
+                kind_type = kind["type"]
+                name = kind["K1" if kind_type == "parameterized" else "name"]
+                self.register_enumerator(kind["enumerator"], name,
+                                         kind_type == "sort")
 
     def generate_code_for_theory(self, theory, rewriter):
         self.generate_code_for_theory_includes(theory["base_class_header"])
@@ -273,7 +245,7 @@ def mktheorytraits_main():
                 kinds = kinds_data["kinds"]
 
                 cg.generate_code_for_theory(theory, rewriter)
-                cg.register_kinds(kinds, theory["id"], filename)
+                cg.register_kinds(kinds)
         except Exception as e:
             print(f"Could not parse file {filename}")
             print(e)

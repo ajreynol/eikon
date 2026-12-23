@@ -9,10 +9,6 @@
 //! proof equality engine when another owns it. `begin` returns a copy of the
 //! list of shared terms of an atom, in place of the iterators `begin` and
 //! `end`.
-//!
-//! eikon leaves out `d_registeredEqualities`, which is only inserted into,
-//! and `d_pnm`, which is never set or read (docs/cvc5-changes.md, "Code that
-//! nothing reaches").
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

@@ -35,8 +35,6 @@ pub struct InstStrategyUserPatterns {
     d_user_gen: BTreeMap<Node, Vec<Rc<Trigger>>>,
     /// waiting to be generated patterns
     d_user_gen_wait: BTreeMap<Node, Vec<Vec<Node>>>,
-    /// counter for quantifiers
-    d_counter: BTreeMap<Node, i32>,
 }
 
 impl InstStrategyUserPatterns {
@@ -52,7 +50,6 @@ impl InstStrategyUserPatterns {
             base: InstStrategy_data::new(env, td, qs, qim, qr, tr),
             d_user_gen: BTreeMap::new(),
             d_user_gen_wait: BTreeMap::new(),
-            d_counter: BTreeMap::new(),
         }
     }
 
@@ -139,7 +136,6 @@ impl InstStrategy for InstStrategyUserPatterns {
         if e != peffort {
             return InstStrategyStatus::STATUS_UNKNOWN;
         }
-        *self.d_counter.entry(q.clone()).or_insert(0) += 1;
 
         if upm == UserPatMode::RESORT {
             let ugw = std::mem::take(self.d_user_gen_wait.entry(q.clone()).or_default());

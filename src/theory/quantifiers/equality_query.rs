@@ -5,10 +5,7 @@
 //! The model, whose member this is, is a `Weak`. Left out, for option values
 //! that safe mode never has (`--quant-rep-mode` and `--inst-max-level` are
 //! expert, so they keep their defaults, `first` and -1): the scores of the
-//! modes `ee` and `depth`, and the score by instantiation level. Left out,
-//! as nothing reaches them: `d_eqi_counter`, which nothing reads, and
-//! `processInferences`, which cvc5 declares and never defines (docs/
-//! cvc5-changes.md, "Code that nothing reaches").
+//! modes `ee` and `depth`, and the score by instantiation level.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};

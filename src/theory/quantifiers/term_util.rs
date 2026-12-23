@@ -8,9 +8,8 @@
 //! `(bvsdiv x #b00)` and `(str.indexof x "" n)` for constants. We found no
 //! input on which that changes what cvc5 synthesizes, so they are kept.
 //!
-//! `isAntisymmetric` has no caller in cvc5 (docs/cvc5-changes.md, "Code that
-//! nothing reaches"). Left out with their theories: the operators of relations
-//! and tables and `SEP_STAR`.
+//! Left out with their theories: the operators of relations and tables and
+//! `SEP_STAR`.
 
 use std::collections::BTreeMap;
 
@@ -386,10 +385,8 @@ impl TermUtil {
         val_o
     }
 
-    /// Make const, returns pol ? mkTypeMaxValue(tn) : mkTypeValue(tn,0).
-    /// In other words, this returns either the maximum element of tn if pol is
-    /// true, and the minimum element if pol is false. The type tn should have
-    /// minimum and maximum elements, for example tn is Bool or BitVector.
+    /// Return the maximum element if pol is true and the minimum otherwise.
+    /// The type tn must have both extrema, as Bool and BitVector do.
     pub fn mkTypeConst(tn: &TypeNode, pol: bool) -> Node {
         if pol {
             Self::mkTypeMaxValue(tn)
