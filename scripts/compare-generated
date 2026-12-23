@@ -783,7 +783,7 @@ def main():
     # The inferences, whose numbers proofs store, and the resources: all but
     # those of what safe mode excludes, and the resources that nothing spends.
     excluded = re.compile(r"(BAGS|TABLES|SEP|FP|FF|ARITH_NL_(T|IAND|PIAND|COVERING|ICP)|ARITH_LIA_STAR|SETS_(RELS|CARD|MAP|FILTER)|QUANTIFIERS_ORACLE|UF_HO|QUANTIFIERS_HO)_\w+"
-                          r"|QUANTIFIERS_INST_E_MATCHING_HO|QUANTIFIERS_MBQI_ENUM_CHOICE|UF_ARITH_BV_CONV_VALUE_REFINE|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
+                          r"|QUANTIFIERS_INST_E_MATCHING_HO|QUANTIFIERS_INST_EAGER_E_MATCHING|QUANTIFIERS_MBQI_ENUM_CHOICE|UF_ARITH_BV_CONV_VALUE_REFINE|ARITH_NL_CONGRUENCE|SETS_(COMPREHENSION|FOLD|UP_UNIV)")
     def members(text, start, end):
         """Those of an enumeration with braces in its comments, or whose names
         are not all in upper case."""
