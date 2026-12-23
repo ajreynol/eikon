@@ -1253,7 +1253,7 @@ impl QuantifiersRewriter {
         {
             let remaining: HashSet<Node> = args.iter().cloned().collect();
             for v in &f[0] {
-                if !remaining.contains(&*v) && expr::hasSubterm(&qa.d_ipl, v, None) {
+                if !remaining.contains(v) && expr::hasSubterm(&qa.d_ipl, v, None) {
                     // Retry only with variables absent from the entire annotation,
                     // including :no-pattern, as in getVarElimIneq.
                     let mut ineligVars = HashSet::default();

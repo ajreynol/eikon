@@ -2632,7 +2632,7 @@ impl TheoryArithPrivate {
             }
         }
         if allStandard {
-            Assert!(min == Rational::from(2));
+            Assert!(min == 2);
             return &min / &Rational::from(2);
         }
 

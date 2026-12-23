@@ -707,7 +707,7 @@ fn prefixes_of_nary_applications_are_not_terms() {
         let bv = nm.mkBitVectorType(32);
         let [x, y, z, u, v, w] =
             ["x", "y", "z", "u", "v", "w"].map(|name| NodeManager::mkDummySkolem(name, &bv, None));
-        let app = |k, c: &[&Node]| nm.mkNode(k, &c.iter().map(|&n| n.clone()).collect::<Vec<_>>());
+        let app = |k, c: &[&Node]| nm.mkNode(k, c.iter().map(|&n| n.clone()).collect::<Vec<_>>());
         let add = |c: &[&Node]| app(Kind::BITVECTOR_ADD, c);
         let mul = |c: &[&Node]| app(Kind::BITVECTOR_MULT, c);
         let terms = [

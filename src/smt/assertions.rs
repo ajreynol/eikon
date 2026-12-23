@@ -234,7 +234,6 @@ impl Assertions {
                 .clone()
                 .map(|g| g as Rc<dyn ProofGenerator>);
             tsm.addSubstitution(&n[0], &defRew, pg.as_ref());
-            return;
         }
 
         // eikon: cvc5 ends with a check that a function definition that is
