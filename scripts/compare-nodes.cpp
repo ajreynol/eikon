@@ -44,7 +44,6 @@
 //                               is left of a..., the prefix and the suffix
 //   ST strip dir strict|- n a... curr     stripSymbolicLength; push curr
 //   ST endpoints dir n a... b...          stripConstantEndpoints
-//   ST endpoints-pinned dir n a... b...   the same, as it is at the pin
 //   ST substr i                 StringsEntail::rewriteViaMacroSubstrStripSymLength;
 //                               push, and print the Rewrite and both outputs
 //   ST eqext|lengthpreserve|indexofprefix i     rewriteEqualityExt,
@@ -66,10 +65,7 @@
 //                               getFixedLengthForRegexp; push the last's result
 //   SR nullable init i          isNullable, with the output parameter's old value
 //   SR member s i               testConstStringInRegExp
-//   SR includes i j             regExpIncludes, with the correction of
-//                               "Regular expression inclusion in a star forgets
-//                               the intersection case" (docs/cvc5-changes.md)
-//   SR pinned i j               the same, as the pin has it
+//   SR includes i j             regExpIncludes
 //   SR cached i j ...           the same as includes on the pairs i j, with one
 //                               cache; print its size too
 //   SE new rec|-; drop engine   manage no-rewriter ArithEntail caches
@@ -206,7 +202,6 @@
 //   AS isolate m v k c r isolate with initial coefficient c (null) and side r; push both
 //   AS decompose i v - c r decompose with initial outputs c,r; push both
 //   AS literal m v k doCoeff init isolate as a literal; push it
-//   AS mixed m v EQUAL doCoeff init documented mixed-equality rejection; no node output
 //   AS build m           mkNode; push it
 //   AS coeff c|- v       mkCoeffTerm with null or constant coefficient; push
 //   AS cast i            castToReal; push
@@ -364,7 +359,6 @@
 //                         mkNegate, ensureType, getRemoveQuantifiers,
 //                         getInstConstAttr; push
 //   EVR ...               EV with the configured rewriter
-//   EVP ...               EV, by the evaluator as the pin has it
 //   NC <i>                identity NodeConverter, pushed
 //   CS <i>                SubtypeElimNodeConverter, pushed
 //   SH <i>                ElimShadowNodeConverter::eliminateShadow, pushed
@@ -534,30 +528,12 @@
 #include "theory/strings/strings_entail.h"
 #include "theory/strings/strings_rewriter.h"
 #include "theory/strings/theory_strings_utils.h"
-// compare-nodes links cvc5's regexp_entail.cpp, strings_entail.cpp,
-// evaluator.cpp, arith_msum.cpp and extended_rewrite.cpp twice: with one correction each under their own
-// names, which is what everything else calls, and as they are under these.
 #include "theory/strings/regexp_entail.h"
-#undef CVC5__THEORY__STRINGS__REGEXP_ENTAIL_H
-#define RegExpEntail RegExpEntailPinned
-#include "theory/strings/regexp_entail.h"
-#undef RegExpEntail
-#undef CVC5__THEORY__STRINGS__STRING_ENTAIL_H
-#define StringsEntail StringsEntailPinned
-#include "theory/strings/strings_entail.h"
-#undef StringsEntail
 #include "theory/evaluator.h"
-#undef CVC5__THEORY__EVALUATOR_H
-#define Evaluator EvaluatorPinned
-#define EvalResult EvalResultPinned
-#include "theory/evaluator.h"
-#undef Evaluator
-#undef EvalResult
 #include "theory/arith/arith_msum.h"
-#undef CVC5__THEORY__ARITH__MSUM_H
-#define ArithMSum ArithMSumPinned
-#include "theory/arith/arith_msum.h"
-#undef ArithMSum
+// compare-nodes links cvc5's extended_rewrite.cpp twice: with one correction
+// under its own names, which is what everything else calls, and as it is
+// under these.
 #include "theory/quantifiers/extended_rewrite.h"
 #undef CVC5__THEORY__QUANTIFIERS__EXTENDED_REWRITE_H
 #define ExtendedRewriter ExtendedRewriterPinned
@@ -1444,13 +1420,6 @@ static cvc5::ProofRewriteRule rewriteRuleOf(const std::string& s)
   std::abort();
 }
 
-/** Whether the overlap rule id may read n's arguments as concatenations. */
-static bool overlapsConcatenations(cvc5::ProofRewriteRule id, const Node& n)
-{
-  if (n.getNumChildren() < 2 || n[0].getKind() != Kind::STRING_CONCAT) { return false; }
-  return id == cvc5::ProofRewriteRule::STR_OVERLAP_SPLIT_CTN || n[1].getKind() == Kind::STRING_CONCAT;
-}
-
 template <theory::bv::RewriteRuleId RULE>
 static std::pair<bool, Node> bvRuleOp(const std::string& op, bool checked, Kind kind, const Node& n)
 {
@@ -2160,11 +2129,10 @@ int main()
         int r=ext == "ext" ? se.componentContainsExt(n1,n2,nb,ne,rem == "rem",dir) : se.componentContains(n1,n2,nb,ne,rem == "rem",dir);
         std::cout << "st= at:" << r; ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
       }
-      if (action == "endpoints" || action == "endpoints-pinned") {
+      if (action == "endpoints") {
         int dir; size_t n; in >> dir >> n;
         std::vector<Node> n1,n2,nb,ne; read(n,n1,n2);
-        bool r=action == "endpoints" ? StringsEntail::stripConstantEndpoints(n1,n2,nb,ne,dir)
-                                     : theory::strings::StringsEntailPinned::stripConstantEndpoints(n1,n2,nb,ne,dir);
+        bool r=StringsEntail::stripConstantEndpoints(n1,n2,nb,ne,dir);
         std::cout << "st= " << tf(r); ids("n1",n1); ids("nb",nb); ids("ne",ne); std::cout << "\n"; continue;
       }
       if (action == "strip") {
@@ -2246,7 +2214,6 @@ int main()
       else if (action == "nullable") {std::string init; size_t i; in >> init >> i; bool res=init == "1"; bool ok=RegExpEntail::isNullable(live[i],res); std::cout << "sr= known:" << tf(ok) << " res:" << tf(res) << "\n";}
       else if (action == "member") {size_t s,i; in >> s >> i; String str=live[s].getConst<String>(); std::cout << "sr= " << tf(RegExpEntail::testConstStringInRegExp(str,live[i])) << "\n";}
       else if (action == "includes") {size_t i,j; in >> i >> j; std::cout << "sr= " << tf(RegExpEntail::regExpIncludes(live[i],live[j])) << "\n";}
-      else if (action == "pinned") {size_t i,j; in >> i >> j; std::cout << "sr= " << tf(theory::strings::RegExpEntailPinned::regExpIncludes(live[i],live[j])) << "\n";}
       else if (action == "cached") {
         std::map<std::pair<Node,Node>,bool> cache; size_t i,j; std::cout << "sr=";
         while (in >> i >> j) std::cout << " " << tf(RegExpEntail::regExpIncludes(live[i],live[j],cache));
@@ -2534,15 +2501,12 @@ int main()
         std::cout << "as= res:" << status << " " << c.getId() << " " << val.getId() << " p= " << c << " | " << val << "\n";
         live.push_back(c); live.push_back(val);
       }
-      else if (action == "literal" || action == "mixed")
+      else if (action == "literal")
       {
         size_t m,v,initial; std::string k; bool doCoeff; in >> m >> v >> k >> doCoeff >> initial;
         Node veq = live[initial];
-        // "mixed" is what cvc5 does at the pin
-        int status = action == "mixed" ? theory::ArithMSumPinned::isolate(live[v],msums[m],veq,kindOf(k),doCoeff) : ArithMSum::isolate(live[v],msums[m],veq,kindOf(k),doCoeff);
-        if (action == "mixed")
-          std::cout << "asguard= res:" << status << " floor:" << tf(status != 0 && veq.getKind() == Kind::EQUAL && veq[1].getKind() == Kind::TO_INTEGER) << "\n";
-        else { std::cout << "as= res:" << status << " " << veq.getId() << " p= " << veq << "\n"; live.push_back(veq); }
+        int status = ArithMSum::isolate(live[v],msums[m],veq,kindOf(k),doCoeff);
+        std::cout << "as= res:" << status << " " << veq.getId() << " p= " << veq << "\n"; live.push_back(veq);
       }
       else
       {
@@ -2777,7 +2741,7 @@ int main()
       std::cout << "nt= " << c.convertType(live[i].getType()).getId() << "\n";
       continue;
     }
-    if (op == "EV" || op == "EVR" || op == "EVP")
+    if (op == "EV" || op == "EVR")
     {
       uint32_t alpha;
       size_t i, count, a, v;
@@ -2792,8 +2756,7 @@ int main()
       std::unordered_map<Node, Node> visited;
       while (in >> a >> v) { visited[live[a]] = live[v]; }
       if (live[i].isNull()) { std::cout << "ev= null\n"; continue; }
-      Node r = op == "EVP" ? theory::EvaluatorPinned(nullptr, alpha).eval(live[i], args, vals, visited)
-                           : theory::Evaluator(op == "EVR" ? &rr : nullptr, alpha).eval(live[i], args, vals, visited);
+      Node r = theory::Evaluator(op == "EVR" ? &rr : nullptr, alpha).eval(live[i], args, vals, visited);
       if (r.isNull()) { std::cout << "ev= null\n"; }
       else { std::cout << "ev= " << r.getId() << " p= " << r << "\n"; }
       continue;
@@ -3240,12 +3203,7 @@ int main()
       size_t i;
       in >> mode >> rule >> i;
       auto id = rewriteRuleOf(rule);
-      // The correction to "The overlap rules take any term for a concatenation"
-      // (docs/cvc5-changes.md). Mode 'p' runs the rule as it is at the pin.
-      bool skip = mode == 's' && rule.rfind("STR_OVERLAP_", 0) == 0
-                  && !overlapsConcatenations(id, live[i]);
-      if (skip) n = Node::null();
-      else n = mode == 'q' ? quantRewriter->rewriteViaRule(id,live[i]) : mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'c' ? datatypesRewriter->rewriteViaRule(id,live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' || mode == 'p' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
+      n = mode == 'q' ? quantRewriter->rewriteViaRule(id,live[i]) : mode == 'd' ? uf->rewriteViaRule(id, live[i]) : mode == 'b' ? boolean->rewriteViaRule(id, live[i]) : mode == 'v' ? bv->rewriteViaRule(id, live[i]) : mode == 'a' ? arith->rewriteViaRule(id, live[i]) : mode == 'c' ? datatypesRewriter->rewriteViaRule(id,live[i]) : mode == 't' ? sets->rewriteViaRule(id,live[i]) : mode == 'x' ? arrays->rewriteViaRule(id, live[i]) : mode == 's' ? strings->rewriteViaRule(id, live[i]) : rr.rewriteViaRule(id, live[i]);
     }
     else if (op == "RX")
     {

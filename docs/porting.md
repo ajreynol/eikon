@@ -151,13 +151,12 @@ developer finds everything else where cvc5 has it. In detail:
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
-  logic; cvc5 lets some through `simplify`, `get-value` and global
-  definitions, see
+  logic; cvc5 lets some through `simplify` and `get-value`, see
   [cvc5-changes.md](cvc5-changes.md#simplify-and-get-value-accept-operators-safe-mode-refuses));
   oracles, whose option `--oracles` is expert; the extended set
   operators `set.universe`, `set.complement` and `set.comprehension`, which
   safe mode means to exclude (`--sets-exp` is expert) although cvc5 lets
-  some inputs with them through
+  some inputs with `set.comprehension` through
   ([cvc5-changes.md](cvc5-changes.md#extended-set-operators-get-past-safe-mode));
   codatatypes, likewise (`--datatypes-exp` is expert;
   [cvc5-changes.md](cvc5-changes.md#codatatypes-get-past-safe-mode));
@@ -170,8 +169,7 @@ developer finds everything else where cvc5 has it. In detail:
   ([cvc5-changes.md](cvc5-changes.md#bounded-integers-build-setcard-in-safe-mode));
   and code that only the libraries the safe build lacks reach (libpoly:
   irrational algebraic numbers, indexed root predicates, coverings; CoCoA;
-  normaliz: `int.star-contains`). Kinds that nothing in cvc5 builds
-  (`ARRAY_LAMBDA`, `BITVECTOR_ACKERMANNIZE_*`) go too. The API's kinds, sort kinds
+  normaliz: `int.star-contains`). The API's kinds, sort kinds
   and methods for what is deleted go with it; the headers of
   [include/cvc5/cvc5_kind.rs](../include/cvc5/cvc5_kind.rs) and
   [include/cvc5/cvc5.rs](../include/cvc5/cvc5.rs) list them.
@@ -584,28 +582,13 @@ how the comparisons treat them:
     `_arg_1`, `_arg_2`, ..., where cvc5 prints their ids ("Constant
     functions print with numbered variable names"): regress0/define-fun-model.smt2
     prints `(lambda ((_arg_1 Int)) 7)` where cvc5 prints
-    `(lambda ((BOUND_VARIABLE_377 Int)) 7)`. compare-regress expects it.
+    `(lambda ((BOUND_VARIABLE_374 Int)) 7)`. compare-regress expects it.
   - The CPC printer declares the symbols of a proof sorted by node id
     ("Proofs declare their symbols in hash order"), so proofs can declare
     them in another order than cvc5 (regress0/proofs/scope.smt2 and
     regress0/proofs/issue10278-pf-clone.smt2, which compare-regress
     expects). Pathos accepts either order.
 
-- The equality engine gives a proper prefix of a curried application its
-  own application type, so that it is congruent only to prefixes, never to
-  the term it spells ("Congruence takes a prefix of an n-ary application
-  for a term"; cvc5 issue #13435, fixed after the pin, whose fix eikon
-  takes). From `(bvadd x y) = (bvmul x y)` cvc5 concludes
-  `(bvadd x y z) = (bvmul x y z)`: it answers `unsat` on a satisfiable
-  input, or with `--check-proofs` fails its proof check, where eikon
-  answers `sat`. A unit test checks it. No regression at the pin reaches
-  the difference in answers: in an instrumented run of all of them, 181
-  merge a prefix with a term of its own operator (`str.++`,
-  `NONLINEAR_MULT`, `concat`, `bvmul`, `bvadd`), which eikon no longer
-  does, and none reaches a congruence between two operators.
-  compare-regress finds the same output on those 181 in both proof modes,
-  so it expects no difference. `--equality-engine` builds no application of
-  more than two arguments, so it cannot show one.
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.
@@ -630,10 +613,6 @@ how the comparisons treat them:
   `AND_INTRO` into an `AND_ELIM` only if it proves the same fact ("Pre-
   simplification loops on AND_ELIM over a one-child AND_INTRO"). cvc5 loops.
   No input is known to reach it.
-- A SyGuS assertion `(= x t)` over a `declare-var` is refused for its free
-  variable outside incremental mode too ("A SyGuS assertion of an equality
-  skips the free-variable check"). cvc5 solves for `x` as for a constant
-  and can print a wrong solution.
 - `utils::checkClash` compares constructor indices, so a parametric
   constructor does not clash with its own ascription ("A parametric
   constructor clashes with its own ascription"). The comparison links the
@@ -681,10 +660,11 @@ how the comparisons treat them:
   regression uses that, and compare-nodes prints no commands.
 - A selection from a tuple through a shared selector prints the index of
   its component, where cvc5 prints 0 ("A shared selector of a tuple prints
-  as that of its first component"). Only SyGuS makes shared selectors, and
-  we know of no solver output that prints one of a tuple. The datatype
-  comparison compiles cvc5's SMT-LIB printer with the documented correction;
-  the base comparison still avoids these terms in its printer cases, and
+  as that of its first component"). cvc5 shares only the selectors of SyGuS
+  datatypes, which are never tuples, so no solver output prints one. The
+  datatype comparison compiles cvc5's SMT-LIB printer with the documented
+  correction; the base comparison still avoids these terms in its printer
+  cases, and
   [printer_differences.rs](../test/unit/printer/printer_differences.rs)
   tests eikon's.
 - `mkPurifySkolem` purifies an `SEXPR` as it does any term, where cvc5
@@ -750,15 +730,6 @@ how the comparisons treat them:
   reverse mapping can retain an expired term"). The reference reproductions
   call `CnfStream` directly. The Rust CNF tests check both corrections and
   compare ordinary Boolean clause sequences against the pinned implementation.
-- `ArithMSum::isolate` returns failure when constructing an equality would
-  round a Real right side to Int, where cvc5 floors it and so introduces
-  solutions ("Integer isolation floors a Real expression and weakens an
-  equality"). The extended rewriter uses it, so cvc5 can answer `sat` for an
-  unsatisfiable input with `--mbqi`, and give a wrong answer to `get-qe`. The
-  verdicts then differ, and eikon's is right. The coefficient/value overload
-  retains the exact side. compare-nodes links cvc5's side with the suggested
-  change, and `--arith-msum` also runs the code at the pin, after its exact id
-  checks.
 - The arithmetic safe-approximation named rule returns null when no
   approximation exists, where cvc5 constructs a comparison with a null
   operand and crashes ("Arithmetic safe approximation builds a null operand").
@@ -768,13 +739,6 @@ how the comparisons treat them:
   The entailment comparison reproduces both crashes in isolated processes
   and checks that Rust returns failure; ordinary cases still compare ids
   and terms exactly.
-- A star includes an intersection if it includes one of its operands, where
-  cvc5 looks only at the star's body and so misses some ("Regular expression
-  inclusion in a star forgets the intersection case"). eikon can then make a
-  rewrite or find a conflict that cvc5 misses, which can change how soon an
-  answer comes, and which model. compare-nodes links cvc5's side with the suggested change, and
-  `--regexp-entail` also runs the code at the pin and lets only it miss
-  inclusions.
 - The extended rewriter simplifies an equality of clauses whose atoms are one
   among the other's whichever clause was made first, where cvc5 misses it when
   the larger was ("Subsumption in an equality chain depends on which clause is
@@ -785,26 +749,6 @@ how the comparisons treat them:
 - A statistic that refers to a value elsewhere follows the one it was given
   last ("Statistics stay at their first value after reset-assertions"). No
   comparison registers one twice.
-- The four `STR_OVERLAP_*` rules rewrite only concatenations, where cvc5 also
-  takes other terms with as many children for them, and can then change a
-  term's value, or crash ("The overlap rules take any term for a
-  concatenation"). No input shows it in cvc5. `--strings-rewriter` asks
-  cvc5's side for these rules on concatenations only, and checks in isolated
-  processes that cvc5 is wrong on two other terms and that eikon does not
-  rewrite them.
-- `StringsEntail::stripConstantEndpoints` concludes nothing from the empty
-  string where `(str.from_int i)` ends one of several components; cvc5 reads
-  past the end of its characters and crashes ("Stripping endpoints reads a
-  character of the empty string"). No input shows it in cvc5.
-  `--strings-rewriter` compiles cvc5's function with the change, checks in
-  isolated processes that the pinned function crashes, and that cvc5's
-  corrected function and eikon's strip nothing.
-- The evaluator evaluates `str.indexof` from a start beyond the string to -1,
-  where cvc5 takes the start modulo 2^32 ("The evaluator takes the start of
-  `str.indexof` modulo 2^32"). Answers do not change, as the rewriter is
-  right, but eikon can justify a rewrite by evaluation where cvc5's proof has
-  a trusted step. compare-nodes links cvc5's side with the suggested change,
-  and `--evaluator` also runs the evaluator at the pin.
 - `RewriteRuleId::EvalUltBv`, `NegoEliminate`, `SdivoEliminate`, `SltSelf`
   and `UltSelf` print their
   names instead of aborting ("The BV
@@ -823,24 +767,11 @@ how the comparisons treat them:
   `INSTANTIATE` and `ALPHA_EQUIV` before substituting. `--equality-engine`
   expects a rejection for two steps that the pinned checker accepts
   ("Quantifier proof steps can capture variables").
-- `IllegalChecker` caches a traversal after it succeeds. `--equality-engine`
-  expects both attempts to reject an array constant in an assertion and an
-  equality involving a defined function. The pinned checker rejects each
-  input on the first attempt and accepts it on the second
-  ("Illegal assertions can pass a second check").
-- `IllegalChecker` checks the assertions after the global definitions join
-  them, in `SmtDriver::getNextAssertionsInternal`, so that
-  `refreshAssertions` (`get-timeout-core`, `get-interpolant`, `get-abduct`,
-  `simplify` with substitutions, `push`) checks them too, where cvc5 checks
-  in `checkSat`, before they join ("Safe mode checks the assertions before
-  global definitions join them"). It also checks the terms of `simplify`
-  and of the user's `get-value` ("`simplify` and `get-value` accept
-  operators safe mode refuses"). So eikon refuses with an error inputs that
-  cvc5's safe build answers: an illegal term (`int.pow2`, `int.log2`, an
-  array constant) in a definition under `--global-declarations`, in the
-  input of `get-timeout-core`, or in a `simplify` or `get-value` term. Under
-  `--incremental` an assertion with one is refused at the `push` after it,
-  where cvc5 refuses it at the next `check-sat`.
+- `IllegalChecker` also checks the terms of `simplify` and of the user's
+  `get-value` ("`simplify` and `get-value` accept operators safe mode
+  refuses"). So eikon refuses with an error inputs that cvc5's safe build
+  answers: an illegal term (`int.pow2`, `int.log2`, an array constant) in a
+  `simplify` or `get-value` term.
 - A user pop removes the variables it retires from MiniSat's decision heap,
   where cvc5 keeps them, so that the heap orders the remaining variables by
   their own scores ("A user pop leaves retired variables in MiniSat's
@@ -916,14 +847,15 @@ how the comparisons treat them:
   maintainer, 2026-12-17, for now; eikon may support it later). With
   another cardinality, the eager reduction that an `unsat` answer rests on
   concludes the option's cardinality, which cvc5's checker accepts and
-  pathos rejects, as CPC fixes the alphabet ("`--strings-alpha-card` gives
+  pathos rejects, as its checker has SMT-LIB's alphabet and the proof does
+  not say which alphabet it was made for ("`--strings-alpha-card` gives
   `unsat` answers that CPC proofs cannot justify"). In eikon's
   strings_options.toml the option is regular, not common, with
   `no_support = ["proofs"]`, so `--help` lists it among the regular
   options. The code that reads its value is kept, so that supporting it
-  again is a change to the options file. The five `alpha-card`
-  regressions of regress0/strings show it, and compare-regress expects the
-  difference.
+  again is a change to the options file. The four `alpha-card`
+  regressions of regress0/strings that cvc5 answers, and the two of
+  regress0/proofs, show it, and compare-regress expects the difference.
 - With proofs (eikon's default), clausification spends a `CnfStep`
   resource per `ProofCnfStream::convertAndAssert`, as it does without,
   where cvc5's spends none ("Proof-producing clausification spends no
@@ -1410,9 +1342,6 @@ Below whole runs, the components are compared one by one:
   `compare-generated` checks every active specialization in the five headers
   (122 rules plus `EmptyRule`), including its source order, as well as enum
   order and printing.
-  The unused `AllRewriteRules`
-  aggregate and dead BV evaluation entries are omitted as recorded in
-  [cvc5-changes.md](cvc5-changes.md#dead-bv-constant-evaluation-rules).
   `scripts/compare-nodes --bv-rewriter` adds
   `src/theory/bv/theory_bv_rewriter.{h,cpp}` to the Boolean/builtin/UF
   harness: all 53 kind-table entries, pre/post response statuses, full
@@ -1463,10 +1392,9 @@ Below whole runs, the components are compared one by one:
   The trace-only `debugPrintMonomialSum` and its no-op calls are omitted.
   Native tests check exact values under substitutions, mixed Int/Real
   coefficients and casts, coefficient restrictions, relation orientation,
-  zero coefficients, duplicate/failure state and the unsafe mixed-equality
-  rejection recorded above. The twelve documented rejections run last in
-  the comparison: no later id can depend on the invalid nodes allocated
-  only by cvc5. Other results, construction order and ids match exactly.
+  zero coefficients, duplicate/failure state and the rejection of an Int
+  isolated from a Real side. Results, construction order and ids match
+  exactly.
   This mode has the same assertion-only self-check option.
 
   `scripts/compare-nodes --arith-ordering` compares
@@ -1703,11 +1631,11 @@ Below whole runs, the components are compared one by one:
   expressions are random trees over every operator safe mode has, also with
   variables, ranges that are not of characters, and characters beyond ASCII.
   Inclusions come last, after every id is compared: cvc5 visits a hash set of
-  positions, whose order decides in which order nodes are made. cvc5's side is
-  compiled with one correction (above). Native tests port
-  regexp_operation_black.cpp, and compare membership, nullability, lengths,
-  inclusion and consumption on small regular expressions with their languages
-  up to length 3, computed from the meaning of each operator. This mode has
+  positions, whose order decides in which order nodes are made. Native
+  tests port regexp_operation_black.cpp, and compare membership,
+  nullability, lengths, inclusion and consumption on small regular
+  expressions with their languages up to length 3, computed from the
+  meaning of each operator. This mode has
   the same assertion-only self-check option. `compare-generated` checks the
   identifiers and names of `rewrites.{h,cpp}`.
 
@@ -1742,7 +1670,8 @@ Below whole runs, the components are compared one by one:
   The mode also checks what rewriting means: a term and what it is
   rewritten to, also by a named rule, are evaluated under the same random
   values for the variables, and must agree whenever both reach a value. That
-  is how the flaw in the overlap rules (above) showed on cvc5's side.
+  is how a flaw in the overlap rules, since fixed in cvc5, showed on cvc5's
+  side.
   Inclusion visits a hash set of characters, so the terms for characters are
   made first. Native tests port sequences_rewriter_white.cpp and
   strings_rewriter_white.cpp; as in cvc5, the former compares the results of

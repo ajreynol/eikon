@@ -365,7 +365,8 @@ impl SolverEngine {
             {
                 // eikon: cvc5 also asks for --proof-granularity=dsl-rewrite,
                 // an expert option that safe mode refuses and that cvc5 sets
-                // itself with proofs.
+                // itself with proofs (cvc5-changes.md, "Safe-mode errors
+                // suggest options that safe mode refuses").
                 Warning!("WARNING: -o rare-db requires --produce-proofs", endl);
             }
         }

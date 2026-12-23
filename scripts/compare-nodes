@@ -277,39 +277,10 @@ CORRECTED = [
     ("printer/smt2/smt2_printer.cpp", [],
      [('out << "(_ tuple.select " << DType::indexOf(op) << ")";',
        'out << "(_ tuple.select " << dt[0].getSelectorIndexInternal(op) << ")";')]),
-    # "Stripping endpoints reads a character of the empty string"
-    ("theory/strings/strings_entail.cpp", ["StringsEntail"],
-     [("            Assert(tvec.size() > 0);\n", ""),
-      ("            if (!String::isDigit(tvec[i]))",
-       "            if (!tvec.empty() && !String::isDigit(tvec[i]))")]),
-    # "Regular expression inclusion in a star forgets the intersection case"
-    ("theory/strings/regexp_entail.cpp", ["RegExpEntail"], [("""    if (r1[0].getKind() == Kind::REGEXP_ALLCHAR)
-    {
-      ret = true;
-    }
-    else
-    {
-      ret = regExpIncludes(""", """    if (ret || r1[0].getKind() == Kind::REGEXP_ALLCHAR)
-    {
-      ret = true;
-    }
-    else
-    {
-      ret = regExpIncludes(""")]),
     # "A parametric constructor clashes with its own ascription"
     ("theory/datatypes/theory_datatypes_utils.cpp", [],
      [("    if (n1.getOperator() != n2.getOperator())",
        "    if (indexOf(n1.getOperator()) != indexOf(n2.getOperator()))")]),
-    # "The evaluator takes the start of str.indexof modulo 2^32"
-    ("theory/evaluator.cpp", ["Evaluator", "EvalResult"], [("""          Integer i = results[currNode[2]].d_rat.getNumerator();
-
-          if (i.strictlyNegative())
-""", """          Integer i = results[currNode[2]].d_rat.getNumerator();
-
-          if (i.strictlyNegative() || i > s_len)
-""")]),
-    # "Integer isolation floors a Real expression and weakens an equality"
-    ("theory/arith/arith_msum.cpp", ["ArithMSum"], [("        val = nm->mkNode(Kind::TO_INTEGER, val);\n", "        return 0;\n")]),
     # "Subsumption in an equality chain depends on which clause is older"
     ("theory/quantifiers/extended_rewrite.cpp", ["ExtendedRewriter", "ExtRewriteAttributeId", "ExtRewriteAggAttributeId"],
      [("  std::sort(atom_count.begin(),", "  std::stable_sort(atom_count.begin(),"),
@@ -1630,13 +1601,12 @@ def evaluator_script(seed, count):
         query(node("CONST_BITVECTOR_SYMBOLIC", val, w))
         query(node("BITVECTOR_SIZE", node("CONST_BITVECTOR_SYMBOLIC", val, w)))
     # The start of str.indexof at and beyond the length of the string, and
-    # beyond 32 bits, where cvc5 at the pin differs.
+    # beyond 32 bits, where cvc5 took the start modulo 2^32 before 5f981231.
     for s, x in [("66", "66"), ("65,66", "66"), ("66", "-"), ("-", "-")]:
         s, x = push(f"A {s}"), push(f"A {x}")
         for start in [-1, 0, 1, 2, 3, 2**32 - 1, 2**32, 2**32 + 1, 2**62]:
             n = node("STRING_INDEXOF", s, x, push(f"Z {start}"))
             query(n)
-            lines.append(f"EVP 196608 {n} 0")
     return "\n".join(lines) + "\n"
 
 
@@ -2683,7 +2653,8 @@ def regexp_entail_script(seed,count):
     pairs=[]
     abStar=("REGEXP_STAR",cat(aStar,lit(b)))
     span=("REGEXP_RANGE",(a,),(c,))
-    # "Regular expression inclusion in a star forgets the intersection case"
+    # A star includes an intersection if it includes one of its operands,
+    # which cvc5 missed before 5f981231.
     pairs += [(abStar,("REGEXP_INTER",abStar,cat(span,("REGEXP_STAR",span)))),
               (aStar,("REGEXP_INTER",SIGMA,aStar)),(("REGEXP_STAR",span),("REGEXP_INTER",SIGMA,STAR,aStar))]
     simple=[lit(),lit(a),lit(a,b),SIGMA,STAR,span,("REGEXP_RANGE",(a,),(b,)),("REGEXP_RANGE",(b,),(a,)),aStar,abStar,
@@ -2692,7 +2663,7 @@ def regexp_entail_script(seed,count):
             ("REGEXP_COMPLEMENT",lit(a)),ab,ac,cat(STAR,lit(a,b),STAR,lit(b),STAR)]
     pairs += [(p,q) for p in simple for q in simple]
     for p,q in pairs: build(p),build(q)
-    while len(lines)+2*len(pairs) < count:
+    while len(lines)+len(pairs) < count:
         r=rng.choice(pool) if rng.randrange(2) else draw(rng.randrange(1,4),rng.randrange(4) > 0)
         g=r
         for _ in range(rng.randrange(1,4)): g=generalize(g)
@@ -2705,7 +2676,7 @@ def regexp_entail_script(seed,count):
     for i in range(0,len(pairs)-7,8):
         lines.append("SR cached "+" ".join(f"{build(p)} {build(q)}" for p,q in pairs[i:i+8]))
     for p,q in pairs:
-        for action in ["includes","pinned"]: lines.append(f"SR {action} {build(p)} {build(q)}")
+        lines.append(f"SR includes {build(p)} {build(q)}")
     return "\n".join(lines)+"\n"
 
 
@@ -3562,9 +3533,9 @@ def extended_rewriter_script(seed,count):
     ics=[push(f"TU instconst {q} I","I") for _ in range(2)]+[push(f"TU instconst {push(f'N NOT {q}','B')} I","I")]
     for n in [push(f"N GEQ {ics[0]} {ics[2]}","B"),push(f"N ADD {ics[1]} {ics[0]} {x}","I"),push(f"N ADD {x} {y}","I")]:
         lines.extend([f"TU info {n}",f"TU contains {q} {n}"]); push(f"TU inst {n}","?"); push(f"TU inst {push(f'P {n}',types[n])}","?")
-    # An Int ite in a Real equality: "Integer isolation floors a Real expression
-    # and weakens an equality" in docs/cvc5-changes.md. At the pin, these are
-    # rewritten to a disjunction with b1, which the evaluations would refute.
+    # An Int ite in a Real equality. Before ecf58affb, cvc5 floored the Real
+    # side when it isolated the Int, and rewrote these to a disjunction with
+    # b1, which the evaluations would refute.
     b,i=g.variables["B"][1],g.variables["I"][0]; r0,r1=g.variables["R"][:2]
     for s,d in [(r1,node("SUB",r0,r1,t="R")),(once("Q 1 2","R"),node("SUB",r0,once("Q 1 2","R"),t="R"))]:
         ite=node("ITE",b,node("TO_INTEGER",d,t="I"),i,t="I")
@@ -4687,10 +4658,8 @@ def arith_msum_script(seed, count):
         fill("sum",m,n)
         build(m)
         check(m,rx)
-    # The corrected cvc5 rejects these too. Prepare what it does at the pin now,
-    # and run it after every id comparison, since it allocates the unsound
-    # floor/equality nodes.
-    guards = []
+    # An Int variable isolated from a Real side: cvc5 fails, as it has since
+    # ecf58affb, rather than floor the side.
     for coefficient in [-3,-1,1,2]:
         for numerator in [-3,1,3]:
             c = const("I",coefficient)
@@ -4700,7 +4669,6 @@ def arith_msum_script(seed, count):
             m = new("R")
             fill("lit",m,lit)
             push(f"AS literal {m} {ix} EQUAL 1 {constants['I'][1]}","I")
-            guards.append(f"AS mixed {m} {ix} EQUAL 1 {constants['I'][1]}")
     while len(lines) < count:
         t = rng.choice(["I","R"])
         x,y,z,missing,_ = variables[t]
@@ -4738,7 +4706,6 @@ def arith_msum_script(seed, count):
             n = node("MULT",c,v)
             lines.append(f"AS split {n} {constants[t][1]} {missing}")
             push(f"AS coeff {c} {v}",t)
-    lines.extend(guards)
     return "\n".join(lines)+"\n"
 
 
@@ -7519,7 +7486,7 @@ def main():
         # Ask for the statistics now and then, not between lines that are read
         # in pairs below.
         lines = data.splitlines()
-        data = "".join(f"{line}\n" + ("HS\n" if i % 40 == 39 and i+1 < len(lines) and not lines[i+1].startswith(("EV", "SR pinned ")) else "")
+        data = "".join(f"{line}\n" + ("HS\n" if i % 40 == 39 and i+1 < len(lines) and not lines[i+1].startswith("EV") else "")
                        for i, line in enumerate(lines)) + "HS\n"
     if args.self_check:
         ours = run_limited([eikon], data, args.max_memory, args.timeout)
@@ -7620,25 +7587,6 @@ def main():
         if lines[i].startswith("PF prop-post ") and a == "propguard= ASSUME NOT_NOT_ELIM" and b == "propguard= ASSUME ASSUME":
             expected_differences += 1
             continue
-        if lines[i].startswith("AS mixed "):
-            # See "Integer isolation floors a Real expression and weakens an
-            # equality" in cvc5-changes.md. These final operations have no id
-            # output; the reference alone allocates its unsound floor/equality.
-            if a == "asguard= res:1 floor:t" and b == "asguard= res:0 unchanged:t":
-                expected_differences += 1
-                continue
-        if lines[i].startswith("SR pinned ") and a == "sr= f" and b == "sr= t":
-            # See "Regular expression inclusion in a star forgets the
-            # intersection case" in cvc5-changes.md. The line before asks the
-            # corrected cvc5 the same, and there they must agree.
-            expected_differences += 1
-            continue
-        if (lines[i].startswith("EVP ") and "p= " in a and not a.endswith("p= (- 1)") and b.endswith("p= (- 1)")
-                and o[i-1] == b and rel(r[i-1], base_r) == rel(b, base_o)):
-            # See "The evaluator takes the start of str.indexof modulo 2^32"
-            # in cvc5-changes.md. The line before asks the corrected cvc5.
-            expected_differences += 1
-            continue
         if lines[i].startswith("EQ check MACRO_SR_PRED_INTRO 0 1 ") and a != "p= null" and b == "p= null":
             # See "The builtin proof checker reads other constants as
             # Booleans" in cvc5-changes.md: cvc5 proves an integer sum, which
@@ -7672,43 +7620,36 @@ def main():
                 return 1
     last = max((i - base_r for x in r for i in ids(x)), default=0)
     if args.strings_rewriter:
-        # See "The overlap rules take any term for a concatenation" in
-        # cvc5-changes.md: the comparison runs corrected rules in cvc5's place.
-        # As they are at the pin, they rewrite the first term to
-        # (str.contains s1 (str.++ "C" s2 "D")), whose value is true where the
-        # term's is false, and they abort on the second.
+        # The overlap rules on terms that are not concatenations, which cvc5
+        # before 5f981231 rewrote, the first to (str.contains s1 (str.++ "C"
+        # s2 "D")), whose value is true where the term's is false, and the
+        # second with an abort. Neither rewrites them now.
         case = ("RI strings\nB s1 G\nB s2 G\nA 65\nA 66\nA 67\nA 68\n"
                 "N STRING_REPLACE 2 0 3\nN STRING_CONCAT 4 1 5\nN STRING_CONTAINS 6 7\n"
-                "UR {} STR_OVERLAP_ENDPOINTS_CTN 8\nA 67,68\nA -\n"
+                "UR s STR_OVERLAP_ENDPOINTS_CTN 8\nA 67,68\nA -\n"
                 "EVR 196608 8 2 0 10 1 11\nEVR 196608 9 2 0 10 1 11\n")
-        for command, rules, expected in [(driver, "p", ["p= false", "p= true"]), (driver, "s", ["p= false", "null"]),
-                                         (eikon, "s", ["p= false", "null"])]:
-            values = run_limited([command],case.format(rules),args.max_memory,args.timeout).splitlines()[-2:]
-            if not all(v.endswith(e) for v, e in zip(values, expected)):
+        for command in (driver, eikon):
+            values = run_limited([command],case,args.max_memory,args.timeout).splitlines()[-2:]
+            if not all(v.endswith(e) for v, e in zip(values, ["p= false", "null"])):
                 print(f"compare-nodes: overlap rule without a concatenation: unexpected values: {values}")
                 return 1
         case = ("RI strings\nB s G\nB i I\nZ 3\nA 65\n"
-                "N STRING_SUBSTR 0 2 1\nN STRING_CONTAINS 4 3\nUR {} STR_OVERLAP_SPLIT_CTN 5\n")
-        run_limited([driver],case.format("p"),args.max_memory,args.timeout,expect_crash=True)
-        if "null" not in run_limited([eikon],case.format("s"),args.max_memory,args.timeout).splitlines()[-1]:
-            print("compare-nodes: overlap rule on a substring: expected no rewrite")
-            return 1
-        expected_differences += 2
-        # See "Stripping endpoints reads a character of the empty string" in
-        # cvc5-changes.md: the comparison runs the corrected function in
-        # cvc5's place. As it is at the pin, it reads past the end of "" when
-        # (str.from_int i) ends the first list.
+                "N STRING_SUBSTR 0 2 1\nN STRING_CONTAINS 4 3\nUR s STR_OVERLAP_SPLIT_CTN 5\n")
+        for command in (driver, eikon):
+            if "null" not in run_limited([command],case,args.max_memory,args.timeout).splitlines()[-1]:
+                print("compare-nodes: overlap rule on a substring: expected no rewrite")
+                return 1
+        # Stripping endpoints when (str.from_int i) ends the first list and
+        # the second is "", whose last character cvc5 read before 5f981231.
         case = ("RI strings\nB s G\nB i I\nN STRING_ITOS 1\nA -\n"
                 "N STRING_CONCAT 0 2\nN STRING_CONTAINS 4 3\nUR s MACRO_STR_STRIP_ENDPOINTS 5\n"
-                "ST {} -1 2 0 2 3\n")
-        run_limited([driver],case.format("endpoints-pinned"),args.max_memory,args.timeout,expect_crash=True)
-        answers = [run_limited([command],case.format("endpoints"),args.max_memory,args.timeout).splitlines()[-2:]
+                "ST endpoints -1 2 0 2 3\n")
+        answers = [run_limited([command],case,args.max_memory,args.timeout).splitlines()[-2:]
                    for command in (driver, eikon)]
         # the node ids differ: nothing is stripped, and both lists stay as they were
         if not all(a[0] == "cv= null" and re.fullmatch(r"st= f n1:2 \d+ \d+ nb:0 ne:0", a[1]) for a in answers):
             print(f"compare-nodes: stripping endpoints with an empty constant: unexpected answers: {answers}")
             return 1
-        expected_differences += 1
     if args.extended_rewriter:
         # See "Subsumption in an equality chain depends on which clause is
         # older" in cvc5-changes.md: the comparison runs corrected code in
@@ -7779,8 +7720,9 @@ EQ check ALPHA_EQUIV 0 3 12 11 9
             print(f"compare-nodes: quantifier proof checks: unexpected answers: {answers}")
             return 1
         expected_differences += 2
-        # The pinned checker caches failed traversals, so its second call
-        # misses an illegal array constant or defined function in the term.
+        # Each check is made twice: before f7fcf0be, cvc5's checker kept the
+        # marks of a failed traversal, so its second call missed an illegal
+        # array constant or defined function in the term.
         case = """Z 0
 AW AII 0
 S a AII
@@ -7802,11 +7744,9 @@ EQ illegal 12 9
         reference, rust = [run_limited([command], case, args.max_memory, args.timeout).splitlines()[-4:]
                            for command in (driver, eikon)]
         accepted = ["p= accepted / accepted"] * 2
-        if (reference != ["p= rejected / accepted"] * 2 + accepted
-                or rust != ["p= rejected / rejected"] * 2 + accepted):
+        if reference != rust or rust != ["p= rejected / rejected"] * 2 + accepted:
             print(f"compare-nodes: repeated assertion checks: cvc5 {reference}, eikon {rust}")
             return 1
-        expected_differences += 2
     verdict = f"as expected ({expected_differences} documented corrections)" if expected_differences else "the same"
     print(f"compare-nodes: all {len(lines)} operations {verdict} ({made} nodes and types made, "
           f"{declared} datatypes declared, {consts} constants found, "
@@ -7817,7 +7757,7 @@ EQ illegal 12 9
           f"{models} models and {cores} unsat cores printed, "
           f"{grammars} grammars resolved and printed, "
           f"{builtins} sygus terms converted or measured, "
-          f"{sum(line.startswith(('EV ', 'EVP ')) for line in lines)} evaluations, "
+          f"{sum(line.startswith('EV ') for line in lines)} evaluations, "
           f"{sum(line.startswith('EVR ') for line in lines)} evaluations with rewriting, "
           f"{sum(line.startswith(('RW ', 'RX ', 'RB ', 'RU ', 'RV ', 'RA ', 'RS ', 'RZ ', 'RT ', 'RD ', 'RQ ', 'UR ', 'BN ', 'BA ', 'BR ', 'BC ', 'BL ', 'BE ')) for line in lines)} rewrites, "
           f"{sum(line.startswith('RF ') for line in lines)} named-rule lookups, "

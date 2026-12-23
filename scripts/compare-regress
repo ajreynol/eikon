@@ -104,15 +104,12 @@ EXPECTED = {
         "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
         "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
         "justify\")",
-    "regress1/sets/arjun-set-univ.cvc.smt2":
-        "eikon has no set.universe or set.complement, which safe mode turns "
-        "off but lets through (cvc5-changes.md, \"Extended set operators get "
-        "past safe mode\")",
-    "regress1/sets/univ-set-uf-elim.smt2":
-        "eikon has no set.universe or set.complement, which safe mode turns "
-        "off but lets through (cvc5-changes.md, \"Extended set operators get "
-        "past safe mode\")",
-    "regress0/strings/alpha-card-1-unsat.smt2":
+    "regress0/proofs/alpha-card-128-from-code.smt2":
+        "eikon refuses --strings-alpha-card, as an option that does not support "
+        "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
+        "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "
+        "justify\")",
+    "regress0/proofs/alpha-card-128-to-code.smt2":
         "eikon refuses --strings-alpha-card, as an option that does not support "
         "proofs (porting.md, \"What must match\"; cvc5-changes.md, "
         "\"`--strings-alpha-card` gives `unsat` answers that CPC proofs cannot "

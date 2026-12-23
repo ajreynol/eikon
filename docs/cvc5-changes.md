@@ -21,11 +21,12 @@ eikon's.
 Safe mode turns off the extended set operators: `setDefaultsPre` sets
 `--sets-exp` to false
 ([set_defaults.cpp:154](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L154)),
-and `--sets-exp` is an expert option, so it cannot be turned back on. But
-`set.universe`, `set.complement` and `set.comprehension` are not in
-`IllegalChecker`, which is where safe mode rejects other excluded kinds
-([illegal_checker.cpp:39-167](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L39-L167);
-the relations are at lines 103-114). The only check is in
+and `--sets-exp` is an expert option, so it cannot be turned back on. Since
+[defbcb88](https://github.com/cvc5/cvc5/commit/defbcb8802a64f338c5b56f09c5d9391daaa9d85),
+`IllegalChecker`, which is where safe mode rejects other excluded kinds,
+refuses `set.universe` and `set.complement` when `--sets-exp` is off
+([illegal_checker.cpp:108-118](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L108-L118)),
+but not `set.comprehension`. The only check for it is in
 `TheorySets::ppRewrite`
 ([theory_sets.cpp:140-151](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets.cpp#L140-L151)),
 and it never sees a term that is rewritten or substituted away before then.
@@ -36,7 +37,7 @@ preprocessed:
 (set-logic ALL)
 (set-option :produce-models true)
 (declare-const x (Set Int))
-(assert (= x (as set.universe (Set Int))))
+(assert (= x (set.comprehension ((z Int)) (> z 0) z)))
 (check-sat)
 (get-model)
 ```
@@ -44,14 +45,15 @@ preprocessed:
 ```
 sat
 (
-(define-fun x () (Set Int) (as set.universe (Set Int)))
+(define-fun x () (Set Int) (set.comprehension ((z Int)) (>= z 1) z))
 )
 ```
 
 ```smt2
 (set-logic ALL)
 (declare-const y (Set Int))
-(assert (not (= (set.complement y) (set.complement y))))
+(assert (not (= (set.comprehension ((z Int)) (set.member z y) z)
+                (set.comprehension ((z Int)) (set.member z y) z))))
 (check-sat)
 ```
 
@@ -65,8 +67,8 @@ sets solver, safe mode refuses it:
 ```smt2
 (set-logic ALL)
 (declare-const x (Set Int))
-(assert (= x (as set.universe (Set Int))))
-(assert (= x (as set.empty (Set Int))))
+(assert (= x (set.comprehension ((z Int)) (> z 0) z)))
+(assert (set.member 0 x))
 (check-sat)
 ```
 
@@ -86,12 +88,9 @@ $ cvc5 --sets-exp input.smt2
 (error "Fatal error in option parsing: expert option sets-exp cannot be set in safe mode.")
 ```
 
-**Suggested change:** when `--sets-exp` is off, put `SET_UNIVERSE`,
-`SET_COMPLEMENT` and `SET_COMPREHENSION` into `IllegalChecker`, as the
-relations are when `--rels-exp` is off. `SET_UNIVERSE` is also built
-internally, but only on paths that need `--sets-exp` or `--sets-card-exp`.
-Make the error in `ppRewrite` a `SafeLogicException`, or let it give way to
-the `IllegalChecker` check.
+**Suggested change:** put `SET_COMPREHENSION` into `IllegalChecker` with
+`SET_UNIVERSE` and `SET_COMPLEMENT`. Make the error in `ppRewrite` a
+`SafeLogicException`, or let it give way to the `IllegalChecker` check.
 
 ## Codatatypes get past safe mode
 
@@ -173,8 +172,14 @@ fields under a type constructor that is not one of its own datatypes, as in
 `(Array Int DD)` for `DD`. cvc5 handles such a datatype only with
 `--dt-nested-rec`, an expert option and false by default
 ([datatypes_options.toml:52-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/datatypes_options.toml#L52-L58)),
-so never in safe mode. But the only check is in
-`TheoryDatatypes::preRegisterTerm`
+so never in safe mode. Since
+[d5d25f17](https://github.com/cvc5/cvc5/commit/d5d25f171c43f84e7908a60e3d2db6ae3a812dc5),
+the parser refuses one with `--strict-parsing`
+([parser_state.cpp:395-403](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/parser_state.cpp#L395-L403)),
+and each input below then gives
+`(error "Parse Error: Datatype DD has nested recursion, which is not allowed in strict parsing mode")`.
+But safe mode does not imply strict parsing, and without it the only check
+is in `TheoryDatatypes::preRegisterTerm`
 ([theory_datatypes.cpp:364-372](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L364-L372)),
 whereas a datatype that is not well-founded or not regular is refused when
 its sort is made
@@ -231,8 +236,11 @@ unsat
 **Suggested change:** when `--dt-nested-rec` is off, refuse a
 nested-recursive datatype when its sort is made, as one that is not
 well-founded is refused. The `TermManager` does not see a solver's options,
-so the check belongs where the solver first takes the sort, such as the
-parser's `ParserState::mkMutualDatatypeTypes`. eikon, whose
+so the check belongs where the solver first takes the sort: the check that
+`ParserState::mkMutualDatatypeTypes` makes in strict mode can be made
+whenever `--dt-nested-rec` is off, in the solver's terms (a
+`SafeLogicException` in safe mode), and a solver that takes the sort from
+the API needs it too. eikon, whose
 `--dt-nested-rec` is always false, refuses it in
 `TermManager::mkDatatypeSort` and `mkDatatypeSorts`, where it refuses a
 datatype that is not well-founded; the check in `preRegisterTerm` stays,
@@ -434,7 +442,7 @@ So the safe build suggests expert options that it then refuses:
 | `(declare-codatatypes ((S 0)) (((cons (hd Int) (tl S)))))` | `Logic restricted in safe mode. Codatatypes not available in this configuration, try --datatypes-exp.` | [theory_datatypes.cpp:374-383](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L374-L383) |
 | `(set-logic HO_ALL)` and a constraint | `Logic restricted in safe mode. Higher-order logic not available in this configuration, try --uf-ho-exp.` | [theory_uf.cpp:123-131](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L123-L131) |
 | `(set-logic QF_UFC)` | `Logic restricted in safe mode. Logic with cardinality constraints not available in this configuration, try --uf-card-exp.` | [theory_uf.cpp:102-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L102-L111) |
-| `set.universe`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets.cpp#L144-L150) |
+| `set.comprehension`, as above | `Extended set operators are not supported in default mode, try --sets-exp.` | [theory_sets.cpp:144-150](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets.cpp#L144-L150) |
 
 The same kind of hint is in `match` (`--datatypes-exp`,
 [theory_datatypes.cpp:393-399](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L393-L399)),
@@ -442,9 +450,8 @@ the arithmetic extensions (`--arith-exp`,
 [theory_arith.cpp:137-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L137-L144)),
 set cardinality (`--sets-card-exp`) and relations (`--rels-exp`,
 [theory_sets_private.cpp:212-218, 231-237](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/theory_sets_private.cpp#L212-L237)).
-In those cases `IllegalChecker` usually rejects the input first, so the
-hint is not printed. It does not on the paths of "Safe mode checks the
-assertions before global definitions join them".
+In those cases `IllegalChecker` rejects the input first, so the hint is not
+printed.
 
 `IllegalChecker` itself suggests the `HO_` logic prefix when it rejects a
 function term in first-order logic. The prefix is unavailable in safe mode.
@@ -574,19 +581,53 @@ $ cvc5 --full-sygus-verify d.sy
 eikon's warning omits the option ("... likely due to the base logic being
 undecidable. Use -q to silence this warning.").
 
+Since `--proof-granularity` became expert
+([876eb8632](https://github.com/cvc5/cvc5/commit/876eb8632), #13371), the
+warning for `-o rare-db` without proofs suggests it too
+([solver_engine.cpp:187-197](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L187-L197)).
+In a safe build `--produce-proofs` alone is enough: `setDefaults` then sets
+the granularity to `dsl-rewrite`, and the database is printed without the
+warning.
+
+```
+$ cat raredb.smt2
+(set-logic QF_UF)
+(declare-const a Bool)
+(assert (and a (not a)))
+(check-sat)
+$ cvc5 -o rare-db raredb.smt2
+WARNING: -o rare-db requires --produce-proofs and --proof-granularity=dsl-rewrite
+unsat
+$ cvc5 -o rare-db --proof-granularity=dsl-rewrite raredb.smt2
+(error "Fatal error in option parsing: expert option proof-granularity cannot be set in safe mode.")
+```
+
+eikon's warning asks only for the proofs ("WARNING: -o rare-db requires
+--produce-proofs").
+
 ## `--strings-alpha-card` gives `unsat` answers that CPC proofs cannot justify
 
 `--strings-alpha-card` is a common option, so safe mode accepts it
 ([strings_options.toml:165-172](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/strings_options.toml#L165-L172)).
 It changes the alphabet from SMT-LIB's 196608 characters, and so what is
-satisfiable. cvc5's own proof checker follows it: `STRING_EAGER_REDUCTION`
-and `STRING_REDUCTION` conclude with the option's cardinality
+satisfiable. Since
+[e85ea89d](https://github.com/cvc5/cvc5/commit/e85ea89de8cff4cc34eedcde7d93508d3bd2eab7)
+it is at least 128 (`strings-alpha-card = 127 is not a legal setting, value
+should be at least 128.`), and regress0/strings/alpha-card-1-unsat.smt2 is
+gone; larger values are accepted as before. cvc5's own proof checker follows the option:
+`STRING_EAGER_REDUCTION` and `STRING_REDUCTION` conclude with the option's
+cardinality
 ([proof_checker.cpp:285-296](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/proof_checker.cpp#L285-L296)).
-CPC fixes the alphabet: `$mk_str_eager_reduction` bounds a code point by
-`$str_alpha_card`, `eo::max_code_point` + 1
-([programs/Strings.eo:114-116, 845-857](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/proofs/eo/cpc/programs/Strings.eo#L114-L857)).
-So with another cardinality cvc5 answers `unsat`, accepts its own proof with
-`--check-proofs`, and prints a proof that a CPC checker rejects:
+CPC takes the alphabet from the checker: `$mk_str_eager_reduction` bounds a
+code point by `$str_alpha_card`, `eo::max_code_point` + 1, which is 196608
+unless Ethos is run with `--max-code-point=N-1`, as the signature's note
+asks and cvc5's regression runner does
+([programs/Strings.eo:102-116, 845-857](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/proofs/eo/cpc/programs/Strings.eo#L102-L857),
+[run_regression.py:319-344](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/test/regress/cli/run_regression.py#L319-L344)).
+The proof does not say which alphabet it was made for. So with another
+cardinality cvc5 answers `unsat`, accepts its own proof with
+`--check-proofs`, and prints a proof that a CPC checker with SMT-LIB's
+alphabet rejects:
 
 ```
 ; regress0/strings/alpha-card-256-unsat.smt2
@@ -601,13 +642,17 @@ So with another cardinality cvc5 answers `unsat`, accepts its own proof with
 SMT-LIB's semantics the input is satisfiable (the character with code point
 256). The proof printed by `--dump-proofs` concludes
 `(and (>= t 0) (< t 256))` with `string_eager_reduction`, and pathos at
-eikon's pin answers `incorrect`: the rule concludes `(< t 196608)`. A
-cardinality above the default (`regress0/strings/alpha-card-large.smt2`,
-`--strings-alpha-card=1114112`) is rejected the same way.
+eikon's pin, whose verified checker has SMT-LIB's alphabet, answers
+`incorrect`: the rule concludes `(< t 196608)`. A cardinality above the
+default (`regress0/strings/alpha-card-large.smt2`,
+`--strings-alpha-card=1114112`) is rejected the same way, and so are the
+proofs of regress0/proofs/alpha-card-128-from-code.smt2 and
+alpha-card-128-to-code.smt2, which e85ea89d added.
 
 Why it is wrong: safe mode is meant to give answers that a checked proof
 backs, and here an answer that holds only under an option's non-standard
-semantics passes cvc5's own check. Suggested change: in safe mode, refuse a
+semantics passes cvc5's own check, with a proof that is correct only for a
+checker configured to match. Suggested change: in safe mode, refuse a
 value of `--strings-alpha-card` other than the default (making the option
 expert would do it), or make the reductions with another cardinality
 trusted steps, so that `--check-proofs` does not report them as checked.
@@ -620,31 +665,6 @@ does not support proofs`). The option is regular in eikon, with
 options, and `--strings-alpha-card` is common), so another way to make the
 suggested change is that. eikon keeps the code that reads the option's
 value, as it may support the option again.
-
-## Kinds that nothing builds
-
-Three kinds are declared and handled in places, but nothing constructs them:
-
-- `ARRAY_LAMBDA`
-  ([arrays/kinds.toml:63-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/kinds.toml#L63-L73)).
-  Its comment says it is "used internally for substitutions in models (e.g.
-  the Boolean terms converter)", and that converter is gone. Only its type
-  rule
-  ([theory_arrays_type_rules.cpp:230](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays_type_rules.cpp#L230))
-  and the Alethe node converter mention it.
-- `BITVECTOR_ACKERMANNIZE_UDIV` and `BITVECTOR_ACKERMANNIZE_UREM`
-  ([bv/kinds.toml:381-393](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/kinds.toml#L381-L393)).
-  `TheoryBV` registers them as semi-evaluated
-  ([theory_bv.cpp:86-87](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv.cpp#L86-L87)),
-  and the Alethe node converter has a case for them, but nothing makes a
-  node of either kind.
-
-We checked by searching `src/`, `include/` and the RARE files for each name,
-and for anything that would build them.
-
-**Suggested change:** delete them, together with their type rules and the
-cases that handle them. Each one takes a `Kind` value, and so a slot in
-every table indexed by kind.
 
 ## A pool annotation's type error names another attribute
 
@@ -857,7 +877,7 @@ enumeration for every type other than Booleans, bit-vectors, floating-point
 numbers, strings, integers and reals, at an index drawn at random
 ([sygus_sampler.cpp:609-621](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus_sampler.cpp#L609-L621)),
 and the conjecture generator (`--conjecture-gen`, expert;
-[conjecture_generator.cpp:1463-1543](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/conjecture_generator.cpp#L1463-L1543)).
+[induction/conjecture_generator.cpp:1466-1546](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/induction/conjecture_generator.cpp#L1466-L1546)).
 Safe mode reaches the sampler through SyGuS solution reconstruction
 ([rcons_type_info.cpp:45-47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/rcons_type_info.cpp#L45-L47);
 `--sygus-si` and `--sygus-si-rcons` are regular options). There, once a
@@ -1270,8 +1290,13 @@ first through its own, and of the second through its own print as:
 
 The first is the second component, but reads back as the first. Shared
 selectors are an expert option (`--dt-share-sel`), which SyGuS turns on
-([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L918-L924)); we have
-not found an input whose output prints one of a tuple.
+([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/set_defaults.cpp#L918-L924)),
+and since
+[7499df51](https://github.com/cvc5/cvc5/commit/7499df511896f8639792f8b8e2c30a39be57aba6)
+`utils::getSelector` shares only the selectors of SyGuS datatypes
+([theory_datatypes_utils.cpp:25-36](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_utils.cpp#L25-L36)),
+which are never tuples. So no solver path makes a shared selector of a
+tuple; only a direct call of `getSharedSelector`, as above, does.
 
 **Suggested change:** print the index that the tuple's constructor gives the
 selector, `dt[0].getSelectorIndexInternal(op)`
@@ -1403,7 +1428,7 @@ prints
 (set-option :output-language ast)
 SetBenchmarkLogic(ALL)
 
-DatatypeDeclarationcvc5::Command([var_370;
+DatatypeDeclarationcvc5::Command([var_367;
 ])
 
 Echocvc5::Command(hi)
@@ -1623,77 +1648,6 @@ does so; its assertion and semantic regressions retain the mixed case.
 The release-reference comparison remains exact because only the assertion
 changes. This does not change safe-build normal forms or solver answers.
 
-## Integer isolation floors a Real expression and weakens an equality
-
-**The safe build answers `sat` for an unsatisfiable input.** With `--mbqi`,
-which is a regular option:
-
-```smt2
-(set-logic ALL)
-(declare-fun p (Real) Bool)
-(assert (forall ((y Real) (w Int))
-  (or (p y) (<= w 0)
-      (= y (+ 0.5 (to_real (ite (> w 0) (to_int (- y 0.5)) w)))))))
-(assert (not (p 0.0)))
-(check-sat)
-```
-
-```text
-sat
-```
-
-The formula is false for `y = 0` and `w = 1`: `(p 0.0)` and `(<= 1 0)` are
-false, and the equality is `0 = 0.5 + (-1)`. The safe build says `unsat` if
-that instance is given in place of the quantified formula. Without `--mbqi`
-it says `unknown`.
-
-`get-qe`, without options, gives a wrong answer for the same reason:
-
-```smt2
-(set-logic ALL)
-(declare-const b Bool)
-(declare-const i Int)
-(declare-const r Real)
-(declare-const s Real)
-(get-qe (exists ((x Int))
-  (and (> x 0) (= r (+ s (to_real (ite b (to_int (- r s)) i)))))))
-```
-
-```text
-(or b (= i (to_int (+ r (* (- 1.0) s)))))
-```
-
-This is true for `b = true`, `r = 0.5` and `s = 0`, where the quantified
-formula is false, as `0.5 = 0` is.
-
-The cause is in `ArithMSum::isolate`. Asked to solve an equality for a term
-of type Int, its overload that returns a literal converts a Real right side
-with `TO_INTEGER`
-([arith_msum.cpp:265-280](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_msum.cpp#L265-L280)).
-So `r = s + t` becomes `t = (to_int (- r s))`, which follows from it but is
-weaker, as it also holds where `r - s` is not an integer. The function's
-contract is an equivalent literal. The extended rewriter relies on that: when
-an equality has an `ite` among its monomials, it solves for the `ite` and
-pulls it out of the result
-([extended_rewrite.cpp:332-362](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L332-L362)).
-In the examples, one branch of the `ite` is the same `to_int`, and the
-equality for that branch becomes true. Model-based instantiation then asks
-whether the negated formula has a model, rewrites that query to false, and
-takes the quantified formula for true
-([inst_strategy_mbqi.cpp:286-288](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L286-L288)).
-
-It takes an equality whose sides have type Real and that has an `ite` of type
-Int as a monomial. The rewriter makes these, as it removes `to_real` from the
-terms of a Real sum.
-
-**Suggested change:** return 0 when constructing an equality would require
-rounding a Real right side to Int. The other overload, which returns the
-coefficient and the value apart, can still give the exact Real side. eikon
-does this. `scripts/compare-nodes` links cvc5's side with the suggested
-change, where eikon agrees; `--arith-msum` also runs the code at the pin and
-expects it to floor in twelve cases, and `--extended-rewriter` evaluates the
-equalities above and what they are rewritten to under the same values.
-
 ## Subsolvers check proofs in safe mode after `disableChecking`
 
 Run the pinned safe build with `--check-proofs --sat-solver=minisat --mbqi
@@ -1737,9 +1691,7 @@ others: all the callers of `disableChecking`) produces proofs, checks the
 proof of each `unsat` (`SolverEngine::checkSatInternal`,
 [solver_engine.cpp:848-855](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L848-L855)),
 and fails if that proof has a trusted step. On the input above with
-`--no-check-proofs`, none of the four lines is printed; with
-`--check-proofs --proof-granularity=theory-rewrite`, which keeps
-`check-proofs-complete` off, no `check-proofs` line is.
+`--no-check-proofs`, none of the four lines is printed.
 
 **Suggested change**
 
@@ -1758,137 +1710,10 @@ suggested change in `SetDefaults::disableChecking`
 
 ## Code that nothing reaches
 
-- The `SEQ_NTH` arm of `Evaluator::evalInternal`
-  ([evaluator.cpp:726-744](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L726-L744)):
-  it asserts that the operand is a string and reads its `EvalResult::STRING`.
-  But `SeqNthTypeRule` rejects strings, even with `check` false
-  ([theory_strings_type_rules.cpp:554-561](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_type_rules.cpp#L554-L561)).
-  For a sequence operand, evaluation fails earlier: `EvalResult` has no
-  sequence alternative, so `doEval` becomes false and the application is
-  reconstructed and returned as invalid. With the reference driver,
-  `Evaluator(nullptr).eval(SEQ_NTH("A", 0), {}, {})` throws
-  `TypeCheckingExceptionPrivate` ("expecting a sequence term in nth");
-  on `SEQ_NTH` of an empty integer sequence it returns null. The arm cannot
-  evaluate a well-typed term. eikon leaves it out; its evaluator comparison
-  includes `SEQ_NTH` of a sequence, which still returns null.
-- `RewriteDbProofCons::d_false`
-  ([rewrite_db_proof_cons.h:392](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.h#L392)):
-  the constructor sets it to `false`
-  ([rewrite_db_proof_cons.cpp:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.cpp#L58)), and
-  nothing reads it. Nor does anything read the local `currContext` of
-  `getRuleConclusion`
-  ([rewrite_db_proof_cons.cpp:1716](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/rewrite_db_proof_cons.cpp#L1716)),
-  which is declared and initialised only. eikon leaves both out.
-- The parameter `autoSym` of `ProofNodeConverter`'s constructor
-  ([proof_node_converter.h:93-98](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.h#L93-L98)):
-  documented as whether the CDProof objects given to the callback add
-  symmetry steps, it is marked unused
-  ([proof_node_converter.cpp:29](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.cpp#L29)), and
-  `processInternal` makes its CDProof without them whatever it says
-  ([proof_node_converter.cpp:120](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_converter.cpp#L120)). Its
-  one caller leaves the default, true
-  ([smt/proof_post_processor.cpp:1142](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L1142)).
-  eikon keeps the parameter, unused. Also the local `tn` of
-  `SubtypeElimConverterCallback::convert`
-  ([subtype_elim_proof_converter.cpp:204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/subtype_elim_proof_converter.cpp#L204)),
-  declared only; eikon leaves it out.
-- `smt::ProofPostprocessCallback::d_wfAssumptions`
-  ([proof_post_processor.h:85-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.h#L85-L86)),
-  documented as the witness form assumptions used in the proof: only
-  `initializeUpdate` touches it, to clear it
-  ([proof_post_processor.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L56)). And
-  where `expandMacros` expands `TRUST`, it reads the step's trust id into a
-  local that nothing uses
-  ([proof_post_processor.cpp:192-193](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L192-L193)).
-  eikon leaves out both.
-- `smt::PfManager::d_false`
-  ([proof_manager.h:182](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.h#L182)),
-  documented as the false node: the constructor sets it
-  ([proof_manager.cpp:170](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.cpp#L170))
-  and nothing reads it; `translateDifficultyMap` makes its own. eikon
-  leaves it out.
-- `proof::EoPrinter::d_pfType`
-  ([eo_printer.h:229](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.h#L229)):
-  the constructor sets it to a new sort `proofType`
-  ([eo_printer.cpp:66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L66))
-  and nothing reads it. Nor does anything read the local `key` of
-  `allocateAssumePushId`
-  ([eo_printer.cpp:1516](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L1516)),
-  which is only constructed. eikon leaves both out.
-- `proof::EoPrintChannelOut::d_termLetPrefix`
-  ([eo_print_channel.h:120](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.h#L120)),
-  set from the constructor's `tprefix`
-  ([eo_print_channel.cpp:36](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.cpp#L36))
-  and never read, and `proof::EoPrintChannelPre::d_keep`
-  ([eo_print_channel.h:159](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.h#L159)),
-  to which `processInternal` adds each node it processes ("probably not
-  necessary",
-  [eo_print_channel.cpp:249](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_print_channel.cpp#L249))
-  and which nothing reads: the let binding it processes the node with
-  already holds the node. eikon leaves both out; its constructor still
-  takes the prefix.
-- `DatatypesEnumerator::hasCycles`
-  ([datatypes/type_enumerator.h:67-77](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.h#L67-L77)):
-  never called; the constructor calls `hasCyclesDt` directly
-  ([datatypes/type_enumerator.cpp:242](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/type_enumerator.cpp#L242)).
-- `TermEnumeration::getDomain`
-  ([term_enumeration.cpp:53-71](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_enumeration.cpp#L53-L71)):
-  never called. `d_qbi`, which only it reads, is null in every
-  `TermEnumeration` cvc5 makes (the term registry's,
-  [term_registry.cpp:35](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_registry.cpp#L35),
-  and the sygus sampler's).
-- `TypeEnumeratorProperties::getFixedCardinality`
-  ([type_enumerator.h:80](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/type_enumerator.h#L80)):
-  never called. It reads `d_fixed_card` with `operator[]`, so a call would
-  also insert 0 for a type that has no entry.
-- The locals `typ_enum_map` and `typ_enum` in
-  `TheoryDatatypes::collectModelValues`
-  ([theory_datatypes.cpp:1170-1171](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L1170-L1171)):
-  declared, never used.
-- The error branch of `register_enumerator` in the generator of
-  `type_enumerator.cpp`
-  ([mktheorytraits.py:111-117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/mktheorytraits.py#L111-L117)).
-  `register_kinds` adds the kind's name to `type_kinds` or `type_constants`
-  just before it registers the kind's enumerator
-  ([mktheorytraits.py:128-142](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/mktheorytraits.py#L128-L142)),
-  for each of the six kind types that the validator accepts; it stops on any
-  other type before (`found kind with invalid type: ...`,
-  [theory_validator.py:194-196](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/theory_validator.py#L194-L196)).
-  The message, "enumerator must appear after definition", dates from when
-  enumerators were declared apart from kinds, and it would print the kind's
-  table as the file name: `register_kinds` passes `kind` for `filename`.
-
 - The overloads of `Random::pick` without bounds
   ([random.h:63-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L63-L70),
   [84-92](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/random.h#L84-L92)): every call of `pick` in `src/`
   gives its bounds.
-- `ContextObj::makeSaveRestorePoint`
-  ([context.h:500-509](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.h#L500-L509),
-  [718](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.h#L718)):
-  never called. Its comment points to CDOhash_map for an example, but
-  CDOhash_map does not call it. Called on an object that is current, it
-  would put the object and its saved copy in the same scope's list.
-- `InsertHashMap::push_front` and `pop_front`
-  ([cdinsert_hashmap.h:121-155](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/cdinsert_hashmap.h#L121-L155)):
-  never called; CDInsertHashMap, the only user of InsertHashMap, pushes and
-  pops at the back. The comments of cdhashmap.h and cdinsert_hashmap.h also
-  point to a `CDTrailHashMap`, which cvc5 no longer has.
-- The bound variable identifiers `BoundVarId::NONE`,
-  `STRINGS_VALUE_FOR_LENGTH` and `QUANT_DT_EXPAND`
-  ([bound_var_id.h:28](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L28),
-  [106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L106),
-  [127](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/bound_var_id.h#L127)):
-  nothing makes a variable with them. `toString` has no case for `NONE`,
-  which it prints as `?`.
-- `Smt2Printer::toStreamWithLetify`
-  ([smt2_printer.h:376-384](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/printer/smt2/smt2_printer.h#L376-L384)):
-  declared, never defined or called; the SMT-LIB printer letifies in
-  `toStream(out, n, toDepth, dag)`. The AST printer's method of that name is
-  its own.
-- `Rewriter::callRewriteEquality`
-  ([rewriter.h:160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rewriter.h#L160)):
-  declared, never defined or called. The core calls the registered theory's
-  equality rewriter in `rewriteEqualityExt` instead. eikon leaves it out.
 - The `--preprocess-only` branch of `PropEngine::checkSat`
   ([prop_engine.cpp:507-511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L507-L511)),
   in safe mode. `SmtDriverSingleCall::checkSatNext` answers `unknown` after
@@ -1903,64 +1728,13 @@ suggested change in `SetDefaults::disableChecking`
   (check-sat)` in QF_UF, prints only `unknown`. Either the single-call
   driver should print the reason too, or the branch can go. eikon keeps the
   branch (`PropEngine::checkSat`), as harmless.
-- `theory::datatypes::utils::getEliminateKind`
-  ([sygus_datatype_utils.h:82-86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_datatype_utils.h#L82-L86)):
-  declared, never defined or called.
-- `TheoryBVRewriter::UndefinedRewrite`
-  ([theory_bv_rewriter.cpp:836-847](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewriter.cpp#L836-L847)):
-  never called or stored in the rewrite table. The default table entry is
-  `IdentityRewrite`; `UndefinedRewrite` occurs there only in a comment.
-  The same class declares `RewriteUdivTotal` and `RewriteUremTotal`
-  ([theory_bv_rewriter.h:96-97](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewriter.h#L96-L97)),
-  with no definitions, callers or table entries. There is no input reaching
-  any of these functions; eikon omits them when porting the BV rewriter.
-- The `REGEXP_LOOP` case of `RegExpEntail::testConstStringInRegExpInternal`
-  ([regexp_entail.cpp:666-740](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L666-L740)):
-  every caller first checks that the regular expression is constant, and
-  `isConstRegExp` rejects loops
-  ([regexp_entail.cpp:394-402](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L394-L402)).
-  Reached, the case would be wrong: it reads the bounds from `r[1]` and
-  `r[2]`, but a loop has one child and keeps its bounds in its operator,
-  `RegExpLoop`.
-- `utils::isSimpleRegExp`
-  ([theory_strings_utils.cpp:346-369](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L346-L369)):
-  never called. The comment of `RegExpEntail::regExpIncludes` still says that
-  the method works on what passes this check
-  ([regexp_entail.h:143-144](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.h#L143-L144)); it now takes
-  any rewritten regular expression.
-- `utils::mkPrefixExceptLen`
-  ([theory_strings_utils.cpp:168-175](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L168-L175))
-  and `utils::mkSubstrChain`
-  ([theory_strings_utils.cpp:233-242](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L233-L242)):
-  never called.
-- The `SEQ_NTH` case of `utils::eagerReduce`
-  ([theory_strings_utils.cpp:515-535](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_utils.cpp#L515-L535)):
-  it makes a lemma only if the first argument is a string, which the type rule
-  of `SEQ_NTH` rejects, as in the evaluator (above).
-- In `SkolemCache`, the identifiers `SK_ID_V_SPT`, `SK_ID_V_SPT_REV`,
-  `SK_ID_DC_SPT`, `SK_ID_DC_SPT_REM`, `SK_ID_DEQ_X` and `SK_ID_DEQ_Y`, which no
-  inference asks for, and, for every identifier, all of the switch in
-  `mkTypedSkolemCached` but `SK_PURIFY`
-  ([skolem_cache.cpp:83-115](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/skolem_cache.cpp#L83-L115)):
-  `normalizeStringSkolem` turns each one into `SK_PURIFY`. So nothing uses the
-  name and the type that callers pass to `mkSkolemCached` and
-  `mkTypedSkolemCached`, nor the identifier as a key of `d_skolemCache`. The
-  comment on `SK_ID_V_UNIFIED_SPT` there
-  ([skolem_cache.cpp:227-228](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/skolem_cache.cpp#L227-L228))
-  also says that it purifies prefixes of `x` and `y`, where the code rightly
-  takes what follows them.
-- Twelve identifiers of the string rewriter's `Rewrite`
-  ([rewrites.h:27-235](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/rewrites.h#L27-L235)):
-  `CTN_SPLIT_ONES`, `IDOF_PULL_ENDPT`, `INDEXOF_RE_MAX_INDEX`,
-  `RE_INTER_CONST_RE_CONFLICT`, `SS_GEQ_ZERO_START_ENTAILS_EMP_S`,
-  `SS_NON_ZERO_LEN_ENTAILS_OOB`, `SS_START_ENTAILS_ZERO_LEN`,
-  `STR_EMP_REPL_EMP_R`, `STR_EMP_SUBSTR_ELIM`, `STR_REV_CONST`,
-  `SEQ_NTH_EVAL_OOB` and `UNKNOWN`. Only `toString` mentions them, and
-  `print_enums.cpp` takes `UNKNOWN` as the end of the range it prints. The
-  extended rewriter names three of them, but in strings of its own.
-- `StringsEntail::canConstantContainConcat`
-  ([strings_entail.cpp:35-81](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L35-L81)):
-  never called.
+- In `SkolemCache::mkTypedSkolemCached`, all of the switch but `SK_PURIFY`
+  ([skolem_cache.cpp:91-108](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/skolem_cache.cpp#L91-L108)):
+  `normalizeStringSkolem` turns every identifier into `SK_PURIFY`
+  ([skolem_cache.cpp:137-252](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/strings/skolem_cache.cpp#L137-L252)).
+  So nothing uses the name and the type that callers pass to
+  `mkSkolemCached` and `mkTypedSkolemCached`, nor the identifier as a key of
+  `d_skolemCache`.
 - What `StringsEntail::checkContains` does without a full rewriter
   ([strings_entail.cpp:707-719](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L707-L719)),
   and the pointer to the `SequencesRewriter` that only this reads
@@ -1975,35 +1749,6 @@ suggested change in `SetDefaults::disableChecking`
   constructor leaves the pointer uninitialized
   ([strings_entail.cpp:30-33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L30-L33)),
   and the test for null would read that.
-- `SequencesRewriter::rewriteStringToCode`
-  ([sequences_rewriter.h:393](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.h#L393)):
-  declared, never defined or called; `StringsRewriter` has the one in use.
-- The case of the empty string in a star in
-  `SequencesRewriter::rewriteMembership`, with `Rewrite::RE_EMPTY_IN_STR_STAR`
-  ([sequences_rewriter.cpp:2312-2317](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L2312-L2317)):
-  `rewriteViaStrInReEval`, tried before, decides membership of the empty
-  string in anything known to be nullable, as every star is
-  ([sequences_rewriter.cpp:1457-1467](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L1457-L1467)).
-- `OptionsListener`
-  ([options_listener.h:22-31](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_listener.h#L22-L31)):
-  nothing derives from it or holds one. Only its forward declaration in
-  options_template.h
-  ([:33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/options_template.h#L33)) and
-  two `#include`s (options_template.cpp and options_public_template.cpp)
-  remain, and the comments of `Options`'s deleted copy constructor and
-  assignment still give "an explicit list of Listeners to respond to" as
-  their reason.
-- The flag `isXor` of `ExtendedRewriter::extendedRewriteEqRes` and
-  `extendedRewriteEqChain`
-  ([extended_rewrite.h:164](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.h#L164), [180](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.h#L180))
-  and the branches for it: every call passes or defaults to false.
-- `ExtendedRewriter::solveEquality`
-  ([extended_rewrite.cpp:1656-1662](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1656-L1662)):
-  it returns null, so what its caller does with another result
-  ([1679-1683](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1679-L1683))
-  does not happen. In the same function, `r2.isConst()`
-  ([1705](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L1705))
-  is never true, since `v` holds only variables.
 - The kinds that `ExtendedRewriter::partialSubstitute` may recurse on, and
   `bcp_kinds`
   ([extended_rewrite.cpp:546](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/extended_rewrite.cpp#L546),
@@ -2026,99 +1771,12 @@ suggested change in `SetDefaults::disableChecking`
   the second argument is at least as long as the first, so that the strings
   rewriter has made the equality already, by `CTN_LEN_INEQ_NSTRICT`
   ([sequences_rewriter.cpp:3173-3178](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L3173-L3178)).
-- `TermUtil::isAntisymmetric`
-  ([term_util.h:154-157](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_util.h#L154-L157)):
-  never called. (In the same file, the comment of `mkTypeConst`
-  ([206-211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_util.h#L206-L211))
-  has the polarity the wrong way round: the function returns the maximum if
-  `pol` is true.)
-- `ResourceManager::d_thisCallResourceBudget`
-  ([resource_manager.h:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L236)):
-  `beginCall` computes it
-  ([resource_manager.cpp:262-275](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.cpp#L262-L275)),
-  but nothing reads it; `outOfResources` compares with the options. And
-  `getResourceRemaining`
-  ([200-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.cpp#L200-L205)),
-  which is never called.
 - `Resource::ArithNlLemmaStep`, `BitblastStep`, `NewSkolemStep` and `ParseStep`
   ([resource_manager.h:75-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/resource_manager.h#L75-L82)):
   nothing spends them, so a weight that `--rweight` gives them has no effect.
-- `InQuantTermContext`
-  ([term_context.h:94-110](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.h#L94-L110),
-  [term_context.cpp:73-84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.cpp#L73-L84)):
-  nothing constructs it, in `src/` or in `test/`.
-- `PolarityTermContext::getValue`
-  ([term_context.h:153-157](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.h#L153-L157),
-  [term_context.cpp:122-125](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context.cpp#L122-L125)):
-  the context's two users, the relevance manager and the relevant domain,
-  call only `getFlags`, and nothing in `src/` or `test/` calls it.
-- Of `TCtxNode`
-  ([term_context_node.h:30-73](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_node.h#L30-L73)),
-  everything but the static `computeNodeHash`: the term conversion proof
-  generator calls only that, and the constructors, `getChild`, `getNode`,
-  `getContextId`, `getTermContext`, `getNodeHash` and `decomposeNodeHash`
-  have no other caller than each other and `TCtxStack::getCurrentNode`.
-- `TCtxStack::clear`, `size` and `getCurrentNode`
-  ([term_context_stack.h:51-60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_stack.h#L51-L60),
-  [term_context_stack.cpp:60-74](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/expr/term_context_stack.cpp#L60-L74)):
-  the five users of the stack (the term conversion proof generator, term
-  formula removal, the theory preprocessor, the relevance manager and the
-  relevant domain) call only `pushInitial`, the other pushes, `pop`, `empty`
-  and `getCurrent`.
-- The default context of `TConvSeqProofGenerator`, none
-  ([conv_seq_proof_generator.h:40-47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/conv_seq_proof_generator.h#L40-L47)),
-  which its comment says makes the class context-independent. It cannot:
-  the constructor gives the context to its map of converted terms
-  ([conv_seq_proof_generator.cpp:26](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/conv_seq_proof_generator.cpp#L26)),
-  and a context-dependent object asserts that its context is not null and
-  then reads it
-  ([context.cpp:258-263](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/context/context.cpp#L258-L263)).
-  The one user passes the user context
-  ([theory_preprocessor.cpp:65-66](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_preprocessor.cpp#L65-L66)).
-  The default should go, or the class should keep a context of its own for
-  it, as `CDProof` does.
-- `RemoveTermFormulas::getTConvProofGenerator` has no callers, and
-  `RemoveTermFormulas::isBooleanTermSkolem` has only a declaration. Callers
-  use `Env::isBooleanTermSkolem`.
-  [Getter](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.cpp#L454-L457) · [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/term_formula_removal.h#L130-L136) · [Env method](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/env.cpp#L328-L331)
-- `PreprocessProofGenerator::checkEagerPedantic` and
-  `AssertionPipeline::markModelUnsound` have no callers. Consequently the
-  pipeline's model-unsound flag is always false. `AssertionPipeline::d_true`
-  is also unused. eikon omits these members and the pipeline flag's accessor.
-  [Pedantic check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/preprocess_proof_generator.cpp#L247-L263) · [Flag writer](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.cpp#L287-L292) · [Constant field](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/assertion_pipeline.h#L195-L199)
-- `WitnessFormGenerator` initializes `d_rewriter` and `d_pskPf` and never
-  reads either field. Its rewrite calls use `EnvObj`, and it records
-  `SKOLEM_INTRO` steps in `d_wintroPf`. eikon omits the two unused fields.
-  [Initializers](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L34-L48) · [Fields](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.h#L103-L116)
-- `SatClauseSetHashFunction` and `SatClauseLessThan` have no callers.
-  The comparator duplicates the lexicographic order of a vector of
-  `SatLiteral`s. eikon uses vector order and omits the unused hasher.
-  [Declarations](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.h#L175-L193) · [Comparator](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/sat_solver_types.cpp#L20-L23)
-- `CnfStream` is constructed with `TRACK` by `PropEngine` and `INTERNAL` by
-  the BV bit-blaster. Its `TRACK_AND_NOTIFY` and `TRACK_AND_NOTIFY_VAR`
-  policies have no users, and nothing calls `isNotifyFormula`. The
-  `ProofCnfStream::dumpDimacs` overloads have no callers and are the only
-  external callers of `CnfStream::dumpDimacs`. `dumpDimacsInternal` has only
-  a declaration. `d_resourceManager` is unused and `d_name` is read only by
-  tracing. eikon omits these paths and members.
-  [Policies](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.h#L46-L54) · [Main solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/prop_engine.cpp#L89-L95) · [BV solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bv_solver_bitblast.cpp#L375-L383) · [DIMACS forwarding](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L848-L859)
-- `ProofNodeUpdater`'s free-assumption debugging. Only
-  `smt::ProofPostprocess::setAssertions` sets `doDebug`, and its one caller
-  passes false. So `d_debugFreeAssumps` is always false, and the checks of
-  closed proofs in `process`, `updateProofNode` and `runFinalize` never run.
-  eikon drops the flag and the checks, and `setFreeAssumptions` takes only
-  the assumptions.
-  [Caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_manager.cpp#L243-L246) · [`setAssertions`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.cpp#L1168-L1173) · [Checks](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L83-L102) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L390-L412) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L515-L523)
-- `WitnessFormGenerator::getWitnessFormEqs` has no caller, so `d_eqs`, which
-  only it reads, is unused. The comments of `getProofFor` and of
-  `smt::ProofPostprocessCallback::addProofForWitnessForm` still promise the
-  set. eikon omits both.
-  [Insertion](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L104) · [Getter](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.cpp#L162-L165) · [Comment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/witness_form.h#L61-L68) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/proof_post_processor.h#L142-L150)
-- In `ProofNodeUpdater::preSimplify`, the lookahead looks things up in
-  `processed` and never adds to it, so its test never skips a node. The
-  test `depthLimit > 0` always holds: `--proof-pre-simp-lookahead` is
-  expert and stays at 2. eikon omits the map and the test.
-  [Lookahead](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/proof_node_updater.cpp#L314-L355)
+- `CnfStream::d_name` is set by the constructor and read only by tracing.
+  eikon omits it.
+  [Member](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.h#L274) · [Set](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/cnf_stream.cpp#L44)
 - MiniSat's budgets and the rest of its API that cvc5 does not use. No
   caller passes `true` to `SimpSolver::eliminate`, so `remove_satisfied`,
   which SimpSolver's constructor clears, is never set again. The removal of
@@ -2144,30 +1802,9 @@ suggested change in `SetDefaults::disableChecking`
   assumptions. `merges`, `asymm_lits` and `eliminated_vars` are counted and
   never read, and `elimorder` is never read. eikon omits all of them.
   [Options](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L37-L44) · [`parseOptions`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/utils/Options.cc#L26-L55) · [`asymm`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L685-L691) · [`implied`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/simp/SimpSolver.cc#L179)
-- In the justification heuristic, nothing calls `JustifyInfo::revertChildIndex`
-  or `JustifyCache::hasValue`, and nothing sets `DecisionStatus::INACTIVE`.
-  eikon omits the two methods. It never had `INACTIVE`.
-  [`revertChildIndex`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/justify_info.cpp#L36-L40) · [`hasValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/justify_cache.cpp#L65-L68) · [`INACTIVE`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/decision/assertion_list.h#L35)
-- `TheoryPreregistrar`'s hooks for a preregistration that follows
-  relevance. `check`, `addAssertion` and `notifyActiveSkolemDefs` are empty,
-  `needsActiveSkolemDefs` returns false, `notifyAsserted` always returns
-  true, the private `preRegisterToTheory` is never called, and the
-  constructor's `ss` and `cs` are unused. Nothing derives from the class. In
-  `TheoryProxy`, `d_trackActiveSkDefs` therefore equals
-  `d_dmTrackActiveSkDefs`, the inner test of it is always true, and the
-  `isLemma` of `notifyAssertion` reaches only the empty `addAssertion`. The
-  comments still describe the removed mode. `notifyAsserted`'s comment says
-  that it returns false for Boolean variables. `d_notify` is said to notify
-  on SAT context pops, but it is attached to the user context. The header
-  guard is `PREREGISTER_RLV_H`, and theory_proxy.cpp mentions a
-  "preregistration mode relevant", which does not exist. eikon omits the
-  hooks.
-  [Hooks](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.cpp#L60-L75) · [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_preregistrar.h#L48-L90) · [TheoryProxy](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/theory_proxy.cpp#L230-L256)
-- In `ProofCnfStream::convertAndAssert`, the default case never sees a `NOT`
-  (it has its own case), so `node.negate()` is `node.notNode()` and the
-  `NOT_NOT_ELIM` step under `negated && nnode != node.notNode()` is never
-  added. eikon omits the branch.
-  [Branch](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/proof_cnf_stream.cpp#L95-L111)
+- In the justification heuristic, nothing sets `DecisionStatus::INACTIVE`;
+  only `toString` names it. eikon never had it.
+  [`INACTIVE`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/decision/assertion_list.h#L35) · [`toString`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/decision/assertion_list.cpp#L22)
 - `CnfStream::assertClause` reads its `node` only for tracing, and no caller
   reads the Boolean it returns, which the header documents as "whether the
   clause was asserted". Its callers still build `node.negate()` only to pass
@@ -2175,24 +1812,11 @@ suggested change in `SetDefaults::disableChecking`
   `(not (or p (and q r)))` to the CNF stream creates `(not (and q r))`.
   eikon matches cvc5, so that term ids agree.
   [`assertClause`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L51-L72) · [A caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/cnf_stream.cpp#L590-L598)
-- MiniSat's `Solver::theoryConflict` is set by `propagate` and
-  `updateLemmas` and never read. The static `Solver::TCRef_Lazy` is defined
-  and never used. eikon omits both.
-  [`TCRef_Lazy`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L68) · [`theoryConflict`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.h#L519) · [Writes](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L1154) · [and](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/minisat/core/Solver.cc#L2137-L2139)
 - `ZeroLevelLearner::d_trackSimplifications` is set to true in the
   constructor and never changed, so the six tests of it always pass the
   same way. eikon keeps the flag, so that `computeLearnedLiteralType` reads
   as cvc5's.
   [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L60) · [Tests](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/prop/zero_level_learner.cpp#L247-L311)
-- `Theory::d_decManager` is declared and never set or read. `setDecisionManager`
-  hands the decision manager to the theory's inference manager, which keeps
-  its own `d_decManager`. eikon leaves the member out.
-  [Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.h#L816-L817) · [`setDecisionManager`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory.cpp#L110-L117)
-- `OutputChannel`'s default constructor, and that of its `Statistics`, are
-  declared, never defined or called. `OutputChannel::d_name` is set by both
-  other constructors and never read; nothing in `src/` derives from the
-  class. eikon leaves out all three.
-  [Constructors](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L48-L59) · [`Statistics()`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L171) · [`d_name`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.h#L179-L180) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/output_channel.cpp#L35-L53)
 - `RepSet::toStream` is never called. eikon leaves it out.
   [Declaration](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.h#L104-L105) · [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/rep_set.cpp#L205-L229)
 - UfModelTree's only user is `TheoryModel::assignFunctionDefault`, which
@@ -2207,23 +1831,15 @@ suggested change in `SetDefaults::disableChecking`
   `ModelBasisAttribute` describes no caller. eikon leaves all of these out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.h#L80-L135) · [`setValue`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L35-L63) · [`update`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L111-L127) · [`debugPrint`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf_model.cpp#L210-L248) · [The caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_model.cpp#L793-L840)
 
-- `TheoryUF::d_true` is set in the constructor and never read, and the
-  private overload `TheoryUF::explain(TNode literal, Node& exp)` is never
-  called; the public `explain` goes through the inference manager. eikon
-  leaves both out.
-  [Constructor](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L61) · [`explain`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L410-L426)
+- The private overload `TheoryUF::explain(TNode literal, Node& exp)` is
+  never called; the public `explain` goes through the inference manager.
+  eikon leaves it out.
+  [Declaration](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.h#L155-L156) · [Definition](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L409-L426) · [The public `explain`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/theory_uf.cpp#L428)
 
-- `SharedTermsDatabase::d_registeredEqualities` is inserted into by
-  `addEqualityToPropagate` and never read, and `SharedTermsDatabase::d_pnm`
-  is declared, never initialized and never read. The statistic
-  `theory::shared_terms` (`d_statSharedTerms`) is registered and never
-  incremented, so it is always 0. eikon leaves out the first two and keeps
-  the statistic, which `--stats-all` lists.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.h#L45-L75) · [`addEqualityToPropagate`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/shared_terms_database.cpp#L66-L77)
-
-- `CombinationEngine::d_logicInfo` is set in the constructor and never
-  read. eikon leaves it out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/combination_engine.h#L109-L110)
+- The statistic `theory::shared_terms` (`SharedTermsDatabase::d_statSharedTerms`)
+  is registered and never incremented, so it is always 0. eikon keeps the
+  statistic, which `--stats-all` lists.
+  [Member](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/shared_terms_database.h#L46-L47) · [Registration](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/shared_terms_database.cpp#L27-L28)
 
 - `EqEngineManagerCentral::d_theoryNotify` is initialized to null and
   filled by `initializeTheories`, but nothing reads the table. The central
@@ -2231,39 +1847,16 @@ suggested change in `SetDefaults::disableChecking`
   The table and both writes can go. eikon leaves them out.
   [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.h#L116-L119) · [Initialization](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L36-L41) · [Assignment](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ee_manager_central.cpp#L153-L176)
 
-- `TheoryEngineModule::d_name` is declared and never set or read, by the
-  class or by any module derived from it. eikon leaves it out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine_module.h#L94-L95)
-
-- `TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory` are
-  set by `setModelUnsound` and `setRefutationUnsound` and never read; only
-  the flags and the `IncompleteId`s are. eikon leaves both out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.h#L611-L622) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1884-L1898)
-
 - The vectors `children` and `args` in `TheoryEngine::conflict`, built when
   a conflict is explained with proofs, are never read: the proof steps
   after them give their premises and arguments inline. eikon leaves them
   out.
   [Locals](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1821-L1824)
 
-- `TheoryEngine::getRelevantAssertions` is never called, in `src/` or
-  `test/`: `checkTheoryAssertionsWithModel`, the one user of relevant
-  assertions, asks the relevance manager directly. eikon leaves it out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.h#L414-L426) · [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L1438-L1448) · [The direct call](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_engine.cpp#L2252-L2256)
-
 - In the difficulty manager, `d_val` is set by the constructor, from its
-  parameter `val`, and never read, and `getCurrentDifficulty` is never
-  called, in `src/` or `test/`. eikon leaves out the member, the
-  parameter and the method.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L52-L55) · [Member](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.h#L89-L90) · [Set](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/difficulty_manager.cpp#L27-L37)
-
-- `PreprocessingPassContext::printSubstitution` is declared and never
-  defined or called. eikon leaves it out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_context.h#L124-L125)
-
-- The vector `toProcess` in `StaticLearning::applyInternal` is declared and
-  never used. eikon leaves it out.
-  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/passes/static_learning.cpp#L36)
+  parameter `val`, and never read. eikon leaves out the member and the
+  parameter.
+  [Constructor](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.h#L40) · [Member](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.h#L85-L86) · [Set](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/difficulty_manager.cpp#L27-L37) · [Caller](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/relevance_manager.cpp#L44)
 
 - The local `ctnp` in `PrintBenchmark::printDeclarationsFrom` is the sort
   converted by the printer's node converter, and is never read: the
@@ -2274,29 +1867,6 @@ suggested change in `SetDefaults::disableChecking`
   sort would be declared unconverted while the terms using it are
   converted. eikon prints `ctnp`.
   [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/print_benchmark.cpp#L89-L94) · [Eunoia's caller](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/proof/eo/eo_printer.cpp#L997)
-
-- The local `orig` in `ExpandDefs::expandDefinitions` is declared and never
-  read. eikon leaves it out.
-  [Local](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/expand_definitions.cpp#L43)
-
-- `SolverEngineState::notifyFullyInited` is declared and never defined or
-  called; `markFinishInit` sets the flag. eikon leaves it out.
-  [Header](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine_state.h#L55-L59)
-
-- The private `ContextManager::pop` is never called; the manager pops with
-  `popto` and through the driver. eikon leaves it out.
-  [Definition](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/context_manager.cpp#L128-L132)
-
-- In `SolverEngine`, `getStatusOfLastCommand` and `getValues` are defined
-  and never called (the API's `getValue` calls `getValue` for each term);
-  `getPfManager` is never called; `setSolver` sets `d_solver`, which nothing
-  reads; and the private `checkInterpol` is declared and never defined (the
-  interpolation solver has its own). eikon leaves them out.
-  [getStatusOfLastCommand](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L152-L155) ·
-  [getValues](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.cpp#L1425-L1434) ·
-  [setSolver, getPfManager](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L916-L920) ·
-  [checkInterpol](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L970-L979) ·
-  [d_solver](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/solver_engine.h#L1105)
 
 - `TermManager` declares `mkBVFromStrHelper(const std::string& s, uint32_t
   base)` and `mkCharFromStrHelper`, and defines neither; only the overload
@@ -2313,135 +1883,47 @@ suggested change in `SetDefaults::disableChecking`
 
 We checked each by searching `src/` and `include/` for its name.
 
-**Suggested change:** delete them, and the mentions of `CDTrailHashMap`;
-for `ctnp`, print it instead of `ctn` (or delete it).
-eikon leaves out the evaluator's `SEQ_NTH` arm, `hasCycles`,
-`getFixedCardinality`, the overloads of
-`pick`, `makeSaveRestorePoint`, `push_front` and `pop_front`, the
-three bound variable identifiers, `Smt2Printer::toStreamWithLetify`,
-`Rewriter::callRewriteEquality`,
-the `REGEXP_LOOP` case, `isSimpleRegExp`, `mkPrefixExceptLen`, `mkSubstrChain`,
-the `SEQ_NTH` case of `eagerReduce`, the six identifiers and the rest of the
-switch of `SkolemCache`, the twelve `Rewrite` identifiers and
-`RE_EMPTY_IN_STR_STAR` with its case, `canConstantContainConcat`,
-`checkContains` without a rewriter, the undefined `rewriteStringToCode`,
-options_listener.h, `isXor`, `solveEquality`, `isAntisymmetric`,
-`d_thisCallResourceBudget`, `getResourceRemaining`, the four resources,
-`getEliminateKind`, `UndefinedRewrite`, `RewriteUdivTotal`
-and `RewriteUremTotal`, `InQuantTermContext`, all of `TCtxNode` but
-`computeNodeHash`, `clear`, `size` and `getCurrentNode` of `TCtxStack`,
-the default context of `TConvSeqProofGenerator`, which it requires,
-the two unused `RemoveTermFormulas` members, MiniSat's
-`theoryConflict` and `TCRef_Lazy`, `ProofNodeUpdater`'s free-assumption
-debugging and lookahead map, `getWitnessFormEqs`, `revertChildIndex`,
-`hasValue`, `TheoryPreregistrar`'s hooks, the double negation branch of
-`ProofCnfStream::convertAndAssert`, MiniSat's removal of satisfied
-original clauses, SimpSolver's asymmetric branching, implication check,
-substitution, overloads and counters, `Theory::d_decManager`,
-OutputChannel's default constructors and `d_name`, `RepSet::toStream`,
-the parts of UfModelTree above, `TheoryUF::d_true` and its private
-`explain`, `SharedTermsDatabase::d_registeredEqualities` and `d_pnm`,
-`CombinationEngine::d_logicInfo`, `EqEngineManagerCentral::d_theoryNotify`,
-`TheoryEngineModule::d_name`,
-`TheoryEngine::d_modelUnsoundTheory` and `d_refutationUnsoundTheory`,
-the two unused vectors of `TheoryEngine::conflict`,
-`PreprocessingPassContext::printSubstitution`, the vector `toProcess` of
-`StaticLearning::applyInternal`, `orig` of `ExpandDefs::expandDefinitions`,
-`SolverEngineState::notifyFullyInited`, `ContextManager::pop`, and
-`SolverEngine`'s `getStatusOfLastCommand`, `getValues`, `getPfManager`,
-`setSolver`, `d_solver` and `checkInterpol`, the undefined
+**Suggested change:** delete them; for `ctnp`, print it instead of `ctn`
+(or delete it).
+eikon leaves out the overloads of `pick`, the rest of the switch of
+`SkolemCache`, `checkContains` without a rewriter, the four resources,
+`CnfStream::d_name`, MiniSat's removal of satisfied original clauses,
+SimpSolver's asymmetric branching, implication check, substitution,
+overloads and counters, `INACTIVE`, `RepSet::toStream`, the parts of
+UfModelTree above, the private `TheoryUF::explain`,
+`EqEngineManagerCentral::d_theoryNotify`, the two unused vectors of
+`TheoryEngine::conflict`, the difficulty manager's `d_val`, the undefined
 `mkBVFromStrHelper` and `mkCharFromStrHelper`, and the friend
 `DatatypeConstructorArg`; it prints `ctnp`.
 It keeps the maps of kinds
 and the three extended rewrites, which are unreachable only because of what
-other code does today. It also keeps the generator's branch,
-which guards against a kinds file that the validator might let through one day,
-and passes it the file name.
+other code does today.
 
-- In the parser's state
-  ([parser_state.h](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h)):
-  `getForcedLogic` and `logicIsForced` are declared
-  ([:112-113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L112-L113)) but defined nowhere
-  (the symbol manager's `isLogicForced` is what the parser uses);
-  `enableChecks`, `disableChecks`, `enableStrictMode`, `disableStrictMode`
-  ([:95-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L95-L106)) and
-  `unimplementedFeature`
-  ([:464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L464)) are never called, so
-  `d_checksEnabled` is always true and the parsing mode never changes after
-  construction; `d_commandQueue`
-  ([:611](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L611)) is never used; and
-  `d_logicOperators` ([:599](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.h#L599)) is
-  written by `addOperator`
-  ([parser_state.cpp:664](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/parser_state.cpp#L664)) and never
-  read.
-- In the smt2 parser's state: `isIndexedOperatorEnabled`
-  ([smt2_state.cpp:353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L353)),
-  `hasGrammars`, whose comment says it enables the grammar token `Constant`
-  ([smt2_state.cpp:1048](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1048)),
-  `mkAnd` ([:1943](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1943)) and
-  `isConstInt` ([:1956](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/smt2/smt2_state.cpp#L1956)) are never
+- In the smt2 parser's state: `mkAnd`
+  ([smt2_state.cpp:1915](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_state.cpp#L1915)) and
+  `isConstInt` ([:1928](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/smt2/smt2_state.cpp#L1928)) are never
   called.
-- Among the commands: `DeclareSygusVarCommand::getVar` is declared
-  ([commands.h:502](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.h#L502)) but defined nowhere;
-  `GetUnsatCoreLemmasCommand::d_solver` is set
-  ([commands.cpp:2249](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L2249)) and never read;
-  and nothing constructs a `DeclareOracleFunCommand`, as the parser makes an
-  `EmptyCommand` for `declare-oracle-fun`, while its `invoke` computes the
-  argument and return sorts and drops them
-  ([commands.cpp:1069-1085](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L1069-L1085)).
 
 eikon leaves these out of its parser.
 
 - In the driver: no command is ever interrupted, as nothing sets the status
   `CommandInterrupted` (commands.cpp only tests for it,
-  [commands.cpp:108-112](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/parser/commands.cpp#L108-L112)), so the
+  [commands.cpp:108-112](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/commands.cpp#L108-L112)), so the
   branches on `interrupted()`
-  ([portfolio_driver.cpp:67-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L67-L72),
-  [:142-147](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L142-L147),
-  [:205-210](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/portfolio_driver.cpp#L205-L210),
-  [interactive_shell.cpp:353-357](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.cpp#L353-L357))
-  never run. `CommandExecutor::getResult`
-  ([command_executor.h:78](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/command_executor.h#L78)), and so the
-  member `d_result` it reads, and `InteractiveShell::getParser`
-  ([interactive_shell.h:63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/interactive_shell.h#L63)) are never
-  called, and `progPath` is set
-  ([driver_unified.cpp:62](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/main/driver_unified.cpp#L62)) and never
-  read. eikon leaves them out of its driver.
-- `BasicRewriteRCons::proveSymm` and `BasicRewriteRCons::proveDualImplication`
-  ([basic_rewrite_rcons.cpp:2053-2107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L2053-L2107)):
-  private, and never called. The strings macro elaborator, which uses them,
-  has its own copies
-  ([theory/strings/macro_rewrite_elaborator.cpp:1677-1701](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1677-L1701)).
-  Suggested change: delete them, with their declarations. eikon leaves
-  them out of `rewriter/basic_rewrite_rcons`.
-- The local `obvs` of
-  `BasicRewriteRCons::ensureProofMacroQuantPartitionConnectedFv`
-  ([basic_rewrite_rcons.cpp:883](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L883)):
-  the set of the quantified formula's variables is built and never read.
-  Suggested change: delete it. eikon leaves it out.
-- In the theory of arrays, members that are set and never read, or never
-  used at all. `TheoryArrays::d_literalsToPropagate` and
-  `d_literalsToPropagateIndex`
-  ([theory_arrays.h:201-204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L201-L204)), `d_conflictNode`
-  ([:372](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L372)), `d_lemmasSaved` and `d_lemmas`
-  ([:439-440](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L439-L440)) are initialised and nothing else;
-  `d_isPreRegistered` and `d_sharedOther`
-  ([:211](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L211), [:393](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L393)) are written only in builds
-  with assertions
-  ([theory_arrays.cpp:760](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L760), [:914](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L914)) and never
-  read; `d_modelConstraints`
-  ([theory_arrays.h:438](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L438)) is written
-  ([theory_arrays.cpp:1512](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L1512)) and never read;
-  `isShared` ([theory_arrays.h:244-247](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L244-L247)) is never
-  called; `removeRepLoops` and `expandStores`
-  ([:459-464](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L459-L464)) are declared and never defined. Five
-  statistics, `d_numExplain` to `d_numSetModelValConflicts`
-  ([:117-129](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.h#L117-L129)), are registered and never updated, so
-  `--stats-all` always shows them as 0. In `ArrayInfo`, `rIntro1Applied`
-  and `modelRep` ([array_info.h:59-60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/array_info.h#L59-L60)) have setters and
-  getters, of which only `setModelRep` is called
-  ([theory_arrays.cpp:837](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/theory_arrays.cpp#L837)); `getInfo` and `emptyInfo`
-  ([array_info.h:131, 160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arrays/array_info.h#L131-L160)) serve only tracing.
+  ([portfolio_driver.cpp:67-72](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/portfolio_driver.cpp#L67-L72),
+  [:142-147](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/portfolio_driver.cpp#L142-L147),
+  [:205-210](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/portfolio_driver.cpp#L205-L210),
+  [interactive_shell.cpp:353-357](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/main/interactive_shell.cpp#L353-L357))
+  never run. eikon leaves them out of its driver.
+- In the theory of arrays, `TheoryArrays::isShared`
+  ([theory_arrays.h:234-237](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/theory_arrays.h#L234-L237)) is never
+  called. Five statistics, `d_numExplain`, `d_numGetModelValSplits`,
+  `d_numGetModelValConflicts`, `d_numSetModelValSplits` and
+  `d_numSetModelValConflicts`
+  ([:117](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/theory_arrays.h#L117), [:123-129](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/theory_arrays.h#L123-L129)), are registered
+  ([theory_arrays.cpp:61-74](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/theory_arrays.cpp#L61-L74)) and never updated, so
+  `--stats-all` always shows them as 0. In `ArrayInfo`, `getInfo` and
+  `emptyInfo` ([array_info.h:129](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/array_info.h#L129), [:155](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arrays/array_info.h#L155)) serve only tracing.
   Suggested change: delete them (keeping the five statistics only if their
   names are meant to be stable). eikon leaves them out of
   `theory/arrays/theory_arrays` and `theory/arrays/array_info`, and
@@ -2450,119 +1932,68 @@ eikon leaves these out of its parser.
 - In the arithmetic normal form, members that nothing calls, most of them
   left behind when the Diophantine solver moved from `SumPair` to
   `DioLinearForm`: `SumPair::computeQR`, `gcd`, `maxLength`, `size`,
-  `isIntegral`, its operators `+`, `*` and `-`, `mkSumPair(const
-  Variable&)` and `parseSumPair`
-  ([normal_form.h:1270-1337](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1270-L1337)); `Polynomial::exactDivide`,
-  `computeQR`, `maxLength`, `sumPolynomials` and both `makeAbsCondition`
-  ([normal_form.h:1039](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1039), [:1095-1129](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1095-L1129),
-  [:1189-1195](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1189-L1195)); `Monomial::coefficientLength`,
-  `parseVarListOf` and the constructor `Monomial(Node, const Constant&,
-  const VarList&)` ([:640](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L640), [:707](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L707),
-  [:805](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L805)); `Constant::length` and `Constant::absCmp`, which is
-  declared and never defined ([:404](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L404), [:467](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L467));
-  `Variable::isDivLike`, `areChildrenPolynomialMembers` and
-  `isMetaKindVariable` ([:279-290](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L279-L290)); and
-  `DioLinearForm::minAbsTermIndex` and `minAbsTerm`
-  ([:1590-1592](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.h#L1590-L1592),
-  [normal_form.cpp:1667](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/normal_form.cpp#L1667)). Suggested change: delete them.
+  `isIntegral`, its operators `+`, `*` and `-`, and `mkSumPair(const
+  Variable&)`
+  ([normal_form.h:1244-1309](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L1244-L1309)); `Polynomial::exactDivide`,
+  `computeQR`, `maxLength` and both `makeAbsCondition`
+  ([normal_form.h:1069](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L1069), [:1090-1115](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L1090-L1115),
+  [:1163-1169](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L1163-L1169)); `Monomial::coefficientLength` and the
+  constructor `Monomial(Node, const Constant&, const VarList&)`
+  ([:782](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L782), [:631](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L631)); and `Constant::length` and
+  `Constant::absCmp`, which is declared and never defined
+  ([:458-462](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L458-L462), [:395](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/normal_form.h#L395)). Suggested change: delete them.
   eikon leaves them out of `theory/arith/linear/normal_form`.
-- In the linear solver's sparse matrix, members that nothing calls or
-  reads: `Matrix::loadSignQueries`, `densityMeasure` (with the
-  `numNonZeroEntries` functions only it calls), `getEntryCapacity`,
-  `getNumEntriesInTableau`, `debugCountRowLength`, and the field `d_zero`,
-  which only the constructors and the copy operations set
-  ([matrix.h:405](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L405), [:929-930](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L929-L930),
-  [:978](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L978), [:1003](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1003),
-  [:1080](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/matrix.h#L1080)); and `Tableau::avgRowComplexity`, the only
-  caller of `rowComplexity` ([tableau.h:150-153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/tableau.h#L150-L153));
-  and the class `ArithVarNodeMap`, of which only the two map types are used
-  ([arithvar_node_map.h:37-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/arithvar_node_map.h#L37-L91)).
-  Suggested change: delete them. eikon leaves them out of
-  `theory/arith/linear/matrix`, `tableau` and `arithvar_node_map`.
+- In the linear solver, the class `ArithVarNodeMap`, of which only the two
+  map types are used
+  ([arithvar_node_map.h:37-91](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/arithvar_node_map.h#L37-L91)).
+  Suggested change: delete it. eikon leaves it out of
+  `theory/arith/linear/arithvar_node_map`.
 - In the linear solver's constraints, members that nothing calls or reads.
-  `ValueCollection::mkFromConstraint`
-  ([constraint.h:192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L192)), `PerVariableDatabase::IsEmpty`
-  [:262](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L262), whose only caller is `ConstraintDatabase::emptyDatabase`
-  [:1101](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1101), which has none; `Constraint::satisfiedBy` [:739](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L739);
-  `hasSimpleFarkasProof` [:506](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L506), the only caller of
-  `isPossiblyTightenedAssumption` [:511](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L511); `antecentListIsEmpty`, whose
-  only caller is `antecedentListLengthIsOne` [:894-896](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L894-L896), which has none;
+  `PerVariableDatabase::IsEmpty`
+  [constraint.h:260](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L260) has no caller; `Constraint::satisfiedBy` [:737](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L737);
+  `hasSimpleFarkasProof` [:504](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L504), the only caller of
+  `isPossiblyTightenedAssumption` [:509](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L509); `antecentListIsEmpty`
+  [:892](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L892), which has no caller;
   the static `externalExplainByAssertions` of three constraints
-  [:571-574](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L571-L574); the two-argument `assertionFringe` [:583](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L583);
-  `ConstraintDatabase::getAntecedent` [:1264](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1264), which only the members
-  above and the printing calls, as does `Constraint::getDatabase`
-  [:767](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L767); and the members `d_congruenceManager`, `d_one` and `d_negOne` of
-  `ConstraintDatabase` [:1108](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1108), [:1117-1118](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1117-L1118), which its constructor sets
-  ([constraint.cpp:1050-1056](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.cpp#L1050-L1056)) and nothing
-  reads. `Constraint::externalExplain(AssertionOrder)` [:857](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L857) and
-  `ConstraintDatabase::lookupConstraint` [:1188](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/constraint.h#L1188) are declared and never
+  [:569-572](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L569-L572); the two-argument `assertionFringe` [:581](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L581);
+  `ConstraintDatabase::getAntecedent` [:1249](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L1249), which only the members
+  above and the printing call, as does `Constraint::getDatabase`
+  [:765](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L765); and the member `d_congruenceManager` of
+  `ConstraintDatabase` [:1101](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L1101), which its constructor sets
+  ([constraint.cpp:1035](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.cpp#L1035)) and nothing
+  reads. `Constraint::externalExplain(AssertionOrder)` [:855](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/constraint.h#L855) is declared and never
   defined. In callbacks.h, the class `NodeCallBack`
-  ([callbacks.h:64-69](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/callbacks.h#L64-L69)) has no implementation and
+  ([callbacks.h:64-69](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/callbacks.h#L64-L69)) has no implementation and
   no use. Suggested change: delete them, and the constructor parameter
   that sets `d_congruenceManager`. eikon leaves them out of
   `theory/arith/linear/constraint` and `callbacks`. Likewise,
   `ArithCongruenceManager` declares
-  `watchedVariableCannotBeZero(ConstraintCP, ConstraintCP)`,
-  `enableSharedTerms` and `dequeueLiterals` and never defines them
-  ([congruence_manager.h:90](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/congruence_manager.h#L90),
-  [:230-231](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/congruence_manager.h#L230-L231)); eikon leaves them out
+  `watchedVariableCannotBeZero(ConstraintCP, ConstraintCP)` and never
+  defines it
+  ([congruence_manager.h:90](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/congruence_manager.h#L90)); eikon leaves it out
   of `congruence_manager`.
-- In the linear solver's simplex, members that nothing calls, sets or
-  increments. Nothing calls `ErrorInformation::setRelaxed`
-  ([error_set.h:153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L153)), so the
-  relaxed state (`d_relaxed`, `isRelaxed`, `setUnrelaxed`, [:122](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L122),
-  [:152-162](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L152-L162)) is always false, and the branch of
-  `ErrorSet::transitionVariableOutOfError` that undoes it
-  ([error_set.cpp:313-326](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.cpp#L313-L326)) never runs. Nothing calls
-  `ErrorSet::signalIfInconsistent` [error_set.h:324](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L324), the only
-  caller of `signalUnderCnd` [:312](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L312);
-  `ComparatorPivotRule()` [:72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L72) is declared and never
+- In the linear solver's simplex, members that nothing defines or
+  increments. `ComparatorPivotRule()`
+  [error_set.h:72](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/error_set.h#L72) is declared and never
   defined; and the six statistics `theory::arith::pqueue::enqueues*`
-  [:409-415](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/error_set.h#L409-L415) are registered and never incremented, as are
+  [:378-384](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/error_set.h#L378-L384) are registered
+  ([error_set.cpp:143-154](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/error_set.cpp#L143-L154)) and never incremented, as are
   `theory::arith::dual::UpdateConflicts` and `dual::simplexConflicts`
-  ([dual_simplex.h:104-106](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.h#L104-L106)), whose increments are commented
-  out ([dual_simplex.cpp:202-204](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.cpp#L202-L204), [:222-224](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dual_simplex.cpp#L222-L224)).
-  Nothing calls `SimplexDecisionProcedure::maybeGenerateConflictForBasic`
-  ([simplex.cpp:133](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/simplex.cpp#L133)), `LinearEqualityModule::noPreference`
-  ([linear_equality.h:524](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/linear_equality.h#L524)) or `BinaryHeap::swapPointers`
-  ([util/bin_heap.h:313](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/util/bin_heap.h#L313)). Suggested change: delete them, and the
-  statistics. eikon leaves out the members, and keeps the statistics,
-  which cvc5 reports with `--stats`, in `theory/arith/linear/error_set`,
-  `simplex`, `dual_simplex`, `linear_equality` and `util/bin_heap`.
-- In the linear solver's Diophantine solver, `DioSolver`, members that
-  nothing calls, advances or reads. Nothing calls
-  `hasMorePureSubstitutions` or `nextPureSubstitution`
-  ([dio_solver.h:193-198](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L193-L198)), and there would be none to
-  return: nothing but the constructor sets `d_lastPureSubstitution`
-  [:180](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L180), so `d_pureSubstitionIter` [:181](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L181) never
-  moves. `decomposeIndex` sets `d_usedDecomposeIndex` [:178](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L178), which
-  nothing reads, and nothing calls `pushToQueueFront` [:353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/dio_solver.h#L353).
-  Suggested change: delete them. eikon leaves them out of
-  `theory/arith/linear/dio_solver`.
-- `listToSet` in the linear solver's static learner
-  ([arith_static_learner.cpp:309](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/arith_static_learner.cpp#L309)), a free function that the
-  header does not declare and that nothing calls. Suggested change: delete
-  it. eikon leaves it out of `theory/arith/linear/arith_static_learner`.
-- In the linear solver's `TheoryArithPrivate`, members that nothing calls
-  or reads. Declared and never defined: `propagateArithVar`,
-  `setupAuxiliary`, `isImpliedUpperBound`, `isImpliedLowerBound`,
-  `internalExplain` and `branchVector`
-  ([theory_arith_private.h:550](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L550), [:617](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L617), [:720-723](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L720-L723), [:754](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L754)). Defined and never
-  called: `findShortestBasicRow`, `cautiousSetupPolynomial`, both
-  `determineArithVar`, `canSafelyAvoidEqualitySetup`, `cutAllBounded` and
-  `safeToReset` ([:711](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L711), [:217](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L217), [:555-556](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L555-L556), [:694](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L694),
-  [theory_arith_private.cpp:4212](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L4212), [:397](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L397)). Written and never read: `d_restartsCounter`,
-  `d_fullCheckCounter` and `d_tableauSizeHasBeenModified`, which only
-  `safeToReset` asserts on ([:327](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L327), [:751](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L751), [:335](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L335)). Never read
-  at all: `d_tableauResetDensity`, `d_tableauResetPeriod`,
-  `s_TABLEAU_RESET_INCREMENT`, `RESET_START`, `d_DELTA_ZERO` and
-  `d_smallTableauCopy`, which only `safeToReset` reads ([:336-338](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L336-L338),
-  [:86](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L86), [:547](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L547), [:387](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L387)); `d_cutInContext`, which only
-  `cutAllBounded` reads and nothing fills ([:757](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L757)). The statistics
-  `d_currSetToSmaller` and `d_smallerSetToCurr` are registered and never
-  updated ([:835-836](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.h#L835-L836)). Suggested change: delete them. eikon leaves
-  them out of `theory/arith/linear/theory_arith_private`, and registers the
-  two statistics, which cvc5 reports with `--stats`, without keeping them.
+  ([dual_simplex.h:104-106](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/dual_simplex.h#L104-L106)), whose increments are commented
+  out ([dual_simplex.cpp:202-204](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/dual_simplex.cpp#L202-L204), [:222-224](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/dual_simplex.cpp#L222-L224)).
+  Suggested change: delete them, and the statistics. eikon leaves out the
+  constructor, and keeps the statistics, which cvc5 reports with
+  `--stats`, in `theory/arith/linear/error_set` and `dual_simplex`.
+- In the linear solver's `TheoryArithPrivate`, `d_cutInContext`
+  ([theory_arith_private.h:685](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.h#L685)) is constructed
+  ([theory_arith_private.cpp:153](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.cpp#L153)) and never filled or
+  read. The statistics `d_currSetToSmaller` and `d_smallerSetToCurr` are
+  registered
+  ([theory_arith_private.cpp:279-280](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.cpp#L279-L280)) and never
+  updated ([theory_arith_private.h:763-764](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/arith/linear/theory_arith_private.h#L763-L764)). Suggested change: delete
+  them. eikon leaves `d_cutInContext` out of
+  `theory/arith/linear/theory_arith_private`, and registers the two
+  statistics, which cvc5 reports with `--stats`, without keeping them.
 - In the linear solver's bound inference (`infer_bounds.h`), the parts that
   only the left-out simplex algorithm uses: `entailmentCheck` asks only for
   the lookup and row-sum algorithms
@@ -2573,20 +2004,6 @@ eikon leaves these out of its parser.
   `entailmentCheck` makes an `ArithEntailmentCheckSideEffects` and never
   reads it ([theory_arith_private.cpp:5530](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/linear/theory_arith_private.cpp#L5530)). Suggested change: delete them. eikon leaves them
   out of `theory/arith/linear/infer_bounds`.
-- `ArithPreprocess::reduceAssertion` and `isReduced`
-  ([arith_preprocess.h:66-72](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_preprocess.h#L66-L72)): nothing calls them, and
-  only they use the members `d_im` and `d_reduced`
-  ([:76-80](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/arith_preprocess.h#L76-L80)). Suggested change: delete
-  them. eikon leaves them out of `theory/arith/arith_preprocess`.
-- `OperatorElim::d_arithSkolem`
-  ([operator_elim.h:84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/operator_elim.h#L84)), documented as a cache of the
-  division-by-zero skolems: nothing reads or writes it, and
-  `getArithSkolemApp` asks the skolem manager each time. Suggested change:
-  delete it. eikon leaves it out of `theory/arith/operator_elim`.
-- `TheoryArith::getProofEqEngine`
-  ([theory_arith.h:153](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.h#L153), [theory_arith.cpp:595-598](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/theory_arith.cpp#L595-L598)),
-  a private method that nothing calls. Suggested change: delete it. eikon
-  leaves it out of `theory/arith/theory_arith`.
 - `NlLemma::processLemma`
   ([nl_lemma_utils.cpp:23-30](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_lemma_utils.cpp#L23-L30)), which hands the secant
   points of a transcendental lemma to the transcendental solver, never
@@ -2606,14 +2023,6 @@ eikon leaves these out of its parser.
   which has no transcendental solver, makes an `NlLemma` a
   `SimpleTheoryLemma` (`theory/arith/nl/nl_lemma_utils`), and leaves out
   `NonlinearExtension::processSideEffect`, which only `processLemma` calls.
-- Members that nothing reads in the nonlinear extension and in
-  `ExtTheory`: `ExtTheory::d_true`
-  ([ext_theory.cpp:101](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/ext_theory.cpp#L101)), `MonomialDb::d_one`, which nothing
-  sets either ([monomial.h:135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/monomial.h#L135)), and
-  `NlModel::d_false` and `d_null`
-  ([nl_model.h:266-267](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nl_model.h#L266-L267)). Suggested change: delete
-  them. eikon leaves them out of `theory/ext_theory`,
-  `theory/arith/nl/ext/monomial` and `theory/arith/nl/nl_model`.
 - The resolution bounds of the nonlinear extension never run, also when
   `--nl-ext-rbound` asks for them. The option's help promises
   "resolution-style inference for inferring new bounds", which
@@ -2633,103 +2042,45 @@ eikon leaves these out of its parser.
   leaves out the step and `checkResBounds`, and keeps `d_mono_diff`, as the
   monomials `setMonomialFactor` makes take node ids
   (`theory/arith/nl/ext/monomial_check`).
-- Other code of the nonlinear extension that nothing reaches:
-  `Interleaving::resetCounter`
-  ([strategy.cpp:84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/strategy.cpp#L84)),
-  `NonlinearExtension::computeRelevantAssertions`
-  ([nonlinear_extension.cpp:124-137](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/nonlinear_extension.cpp#L124-L137)), which nothing
-  calls, and `FactoringCheck::d_zero`
-  ([factoring_check.h:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/arith/nl/ext/factoring_check.h#L58)), which nothing sets or
-  reads. Suggested change: delete them. eikon leaves them out of
-  `theory/arith/nl/strategy`, `nonlinear_extension` and
-  `ext/factoring_check`.
-- Members of the bit-blaster template `TBitblaster<T>` that its only
-  instance, `NodeBitblaster`, never uses: the model cache `d_modelCache`
-  and `invalidateModelCache`, which nothing calls
-  ([bitblaster.h:60](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L60),
-  [bitblaster.h:230-234](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L230-L234)); the context
-  `d_nullContext`, made in the constructor and never read, and the CNF
-  stream `d_cnfStream`, never set
-  ([bitblaster.h:62-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L62-L63)); `getSatSolver`, which
-  `NodeBitblaster` implements as `Unreachable()`
-  ([node_bitblaster.h:58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/node_bitblaster.h#L58)); and `getTermModel`,
-  declared and never defined
-  ([bitblaster.h:96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblaster.h#L96)). Of the strategies,
-  `AdderUltBB` ([bitblast_strategies_template.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblast_strategies_template.h#L70))
-  is never registered, and `DefaultSdivBB`, `DefaultSremBB` and
-  `DefaultSmodBB`
-  ([bitblast_strategies_template.h:650-675](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/bitblast/bitblast_strategies_template.h#L650-L675))
-  are not either: `initTermBBStrategies` maps their kinds to
-  `UndefinedTermBBStrategy`, as the rewriter eliminates them. Suggested
-  change: delete them. eikon leaves them out of
-  `theory/bv/bitblast/bitblaster` and `bitblast_strategies_template`.
 - Code of the datatypes theory that nothing reaches. `TheoryDatatypes`
-  declares the members `d_conflictNode` and `d_uc_to_fresh_var`, which
-  nothing sets or reads
-  ([theory_datatypes.h:149](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L149),
-  [theory_datatypes.h:158](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L158)), and the methods
-  `assertFact` and `addCarePairs`, which it never defines or calls
-  ([theory_datatypes.h:168](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L168),
-  [theory_datatypes.h:180-184](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.h#L180-L184)):
-  `computeCareGraph` uses `nodeTriePathPairProcess`. In
-  `collectModelValues`, the locals `typ_enum_map` and `typ_enum` are
-  declared and never used
-  ([theory_datatypes.cpp:1170-1171](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L1170-L1171)),
-  and in `checkSplit`, `fconsIndex` is set and never read
-  ([theory_datatypes.cpp:1936-1968](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/theory_datatypes.cpp#L1936-L1968)).
+  declares the method `assertFact`, which it never defines or calls
+  ([theory_datatypes.h:163-164](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.h#L163-L164)). In `checkSplit`,
+  `fconsIndex` is set and never read
+  ([theory_datatypes.cpp:1943-1976](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes.cpp#L1943-L1976)).
   In `InferProofCons::convert`, the case `DATATYPES_COLLAPSE_SEL` makes
   the node `asn` and never uses it
-  ([infer_proof_cons.cpp:216](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/infer_proof_cons.cpp#L216)). Suggested
+  ([infer_proof_cons.cpp:216](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/infer_proof_cons.cpp#L216)). Suggested
   change: delete them. eikon leaves them out of
   `theory/datatypes/theory_datatypes` and `infer_proof_cons`.
 - Code of the sets theory that nothing reaches. In the sets
   `InferenceManager`, `assertFactRec` handles an inference as a fact, by
   asserting its atoms to the equality engine, only when `inferType` is -1
-  ([inference_manager.cpp:45-107](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/inference_manager.cpp#L45-L107)), as
+  ([inference_manager.cpp:45-107](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/inference_manager.cpp#L45-L107)), as
   `assertInference` documents
-  ([inference_manager.h:50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/inference_manager.h#L50)); but no caller
+  ([inference_manager.h:50](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/inference_manager.h#L50)); but no caller
   passes -1 (the callers in `theory_sets_private.cpp`,
   `cardinality_extension.cpp` and `theory_sets_rels.cpp` pass 0, by
   default, or 1), so every inference takes the first branch, and is sent
   as a lemma unless it is entailed, and 0 and 1 mean the same. The
   `SkolemCache` declares the identifier `SK_DISEQUAL`
-  ([skolem_cache.h:50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/skolem_cache.h#L50)), which nothing uses (the
-  disequality skolem is `SkolemId::SETS_DEQ_DIFF`), and defines
-  `mkTypedSkolem`
-  ([skolem_cache.cpp:65-70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/sets/skolem_cache.cpp#L65-L70)), which nothing
-  calls. Suggested change: delete them, and either drop `inferType` or let
-  -1 reach the fact branch where it is meant to. eikon leaves them out of
+  ([skolem_cache.h:50](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/sets/skolem_cache.h#L50)), which nothing uses (the
+  disequality skolem is `SkolemId::SETS_DEQ_DIFF`). Suggested change:
+  delete it, and either drop `inferType` or let -1 reach the fact branch
+  where it is meant to. eikon leaves them out of
   `theory/sets/inference_manager` and `skolem_cache`, and asserts that
   `inferType` is not -1.
-- Code of the quantifiers utilities that nothing reaches.
-  `TermDb` declares a context `d_termsContext` and a pointer
-  `d_termsContextUse`
-  ([term_database.h:234-236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/term_database.h#L234-L236)), which
-  nothing initialises or reads. `EqualityQuery` makes a context-dependent
-  `d_eqi_counter`
-  ([equality_query.h:74](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.h#L74), [equality_query.cpp:33](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.cpp#L33)),
-  which nothing reads, and declares `processInferences`
-  ([equality_query.h:81-83](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/equality_query.h#L81-L83)), which
-  nothing defines or calls. `FirstOrderModel::getModelBasis`
-  ([first_order_model.cpp:369](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/first_order_model.cpp#L369)) has no
-  caller, and its map `d_model_basis_body`
-  ([first_order_model.h:214](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/first_order_model.h#L214)) is never
-  used. `Skolemize::getSkolemizationLemma`
-  ([skolemize.cpp:165](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/skolemize.cpp#L165)) has no caller.
-  The parameters `canonize` and `trackAssignedQuant` of `InstEvaluator`
-  ([inst_evaluator.h:82-84](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/inst_evaluator.h#L82-L84))
+- Code of the quantifiers utilities that nothing reaches. The parameters
+  `canonize` and `trackAssignedQuant` of `InstEvaluator`
+  ([inst_evaluator.h:82-84](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ieval/inst_evaluator.h#L82-L84))
   default to false, and the one place that makes an evaluator passes
-  neither ([inst_evaluator_manager.cpp:75](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/inst_evaluator_manager.cpp#L75)),
+  neither ([inst_evaluator_manager.cpp:75](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ieval/inst_evaluator_manager.cpp#L75)),
   so the term canonizer, the tracking of fully assigned quantified
   formulas (with `FreeVarInfo` and the count of unassigned variables in
   `QuantInfo`) and the overload of `push` that returns them are never used.
-  `QuantInfo::d_reqTerms`
-  ([quant_info.h:105](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ieval/quant_info.h#L105)) is never
-  written. The `print` methods of `InstMatchTrie` and `CDInstMatchTrie`
-  ([inst_match_trie.h:80](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_match_trie.h#L80)) are called
+  The `print` methods of `InstMatchTrie` and `CDInstMatchTrie`
+  ([inst_match_trie.h:80](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/inst_match_trie.h#L80)) are called
   only by themselves. Suggested change: delete them. eikon leaves them out
-  of `theory/quantifiers/term_database`, `equality_query`,
-  `first_order_model`, `skolemize`, `ieval/*` and `inst_match_trie`.
+  of `theory/quantifiers/ieval/*` and `inst_match_trie`.
 - `QuantifiersEngine::d_pnm`
   ([quantifiers_engine.h:202](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers_engine.h#L202)):
   the constructor sets it from its parameter `pnm`
@@ -2740,57 +2091,45 @@ eikon leaves these out of its parser.
 - Code of E-matching that nothing reaches. `PatternTermSelector` has a
   second constructor, which takes `purifyTriggers` and
   `relationalTriggers` as arguments
-  ([pattern_term_selector.h:52-58](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/pattern_term_selector.h#L52-L58)),
+  ([pattern_term_selector.h:52-58](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/pattern_term_selector.h#L52-L58)),
   which nothing calls. `InstMatchGeneratorMultiLinear`'s constructor
   fills a local `pats_ordered_independent`
-  ([inst_match_generator_multi_linear.cpp:44](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_match_generator_multi_linear.cpp#L44)),
+  ([inst_match_generator_multi_linear.cpp:44](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/inst_match_generator_multi_linear.cpp#L44)),
   and `InstMatchGeneratorMulti::addInstantiations` declares a local
   `newMatches`
-  ([inst_match_generator_multi.cpp:160](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_match_generator_multi.cpp#L160)),
+  ([inst_match_generator_multi.cpp:160](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/inst_match_generator_multi.cpp#L160)),
   which nothing reads. `InstStrategyAutoGenTriggers` declares an enum
   `RELEVANCE_NONE`, `RELEVANCE_DEFAULT`
-  ([inst_strategy_e_matching.h:34-38](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L34-L38))
-  and a map `d_patReqPol`
-  ([inst_strategy_e_matching.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L70)),
-  which nothing uses, and `getAutoGenTrigger`
-  ([inst_strategy_e_matching.h:113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L113)),
-  which nothing defines or calls. `InstStrategyUserPatterns::d_counter`
-  ([inst_strategy_e_matching_user.cpp:76](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/ematching/inst_strategy_e_matching_user.cpp#L76))
-  is incremented and never read, and `QuantRelevance::d_relevance`
-  ([quant_relevance.h:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_relevance.h#L57)) is never used.
-  Suggested change: delete them. eikon leaves them out of
-  `theory/quantifiers/ematching/pattern_term_selector`,
-  `inst_match_generator_multi_linear`, `inst_match_generator_multi`,
-  `inst_strategy_e_matching` and `theory/quantifiers/quant_relevance`,
-  and keeps `d_counter`, which a reader of the strategy may look for.
+  ([inst_strategy_e_matching.h:34-38](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/ematching/inst_strategy_e_matching.h#L34-L38)),
+  which nothing uses. Suggested change: delete them. eikon leaves them out
+  of `theory/quantifiers/ematching/pattern_term_selector`,
+  `inst_match_generator_multi_linear`, `inst_match_generator_multi` and
+  `inst_strategy_e_matching`.
 - Code of conflict-based instantiation that nothing reaches. In
   `MatchGen`, `isHandled`
-  ([quant_conflict_find.cpp:2495](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L2495))
-  is called only by itself; `d_tgt_orig`, `d_wasSet` and `d_matched_basis`
-  ([quant_conflict_find.h:62-63](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L62-L63),
-  [quant_conflict_find.h:121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L121))
-  are written and never read; `d_qni_bound_except`
-  ([quant_conflict_find.h:117](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L117))
+  ([quant_conflict_find.cpp:2491](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L2491))
+  is called only by itself; `d_wasSet`
+  ([quant_conflict_find.h:62](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.h#L62))
+  is written and never read; `d_qni_bound_except`
+  ([quant_conflict_find.h:116](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.h#L116))
   is read and never written, so the search in it
-  ([quant_conflict_find.cpp:1880-1882](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1880-L1882))
+  ([quant_conflict_find.cpp:1876-1878](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L1876-L1878))
   always fails; and `reset_round` stores, for each ground side of an
   equality, its entailed term in `d_ground_eval`
-  ([quant_conflict_find.cpp:1685-1689](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1685-L1689)),
+  ([quant_conflict_find.cpp:1681-1688](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L1681-L1688)),
   which is read only for a ground formula, at index 0
-  ([quant_conflict_find.cpp:1723](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L1723)).
+  ([quant_conflict_find.cpp:1720-1721](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L1720-L1721)).
   In `QuantInfo`, `getInferenceManager`
-  ([quant_conflict_find.cpp:169](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L169))
+  ([quant_conflict_find.cpp:169](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L169))
   and the overload of `addConstraint` that finds the variable of the term
-  ([quant_conflict_find.cpp:443](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L443))
-  have no caller. In `QuantConflictFind`, `setEffort`
-  ([quant_conflict_find.h:274](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L274))
-  has no caller, `isPropagatingInstance`
-  ([quant_conflict_find.cpp:2999](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L2999))
+  ([quant_conflict_find.cpp:443](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L443))
+  have no caller. In `QuantConflictFind`, `isPropagatingInstance`
+  ([quant_conflict_find.cpp:2995](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L2995))
   is called only in a debug build, whose result only chooses a trace
   message
-  ([quant_conflict_find.cpp:849-863](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.cpp#L849-L863)),
+  ([quant_conflict_find.cpp:849-865](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.cpp#L849-L865)),
   and `d_quants` and `d_quant_id`
-  ([quant_conflict_find.h:305-306](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_conflict_find.h#L305-L306))
+  ([quant_conflict_find.h:301-302](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_conflict_find.h#L301-L302))
   are read only by tracing. Suggested change: delete them (and the stores
   into `d_ground_eval` for equalities, keeping the calls to
   `getEntailedTerm`, after which `reset_round` checks for a conflict).
@@ -2799,159 +2138,94 @@ eikon leaves these out of its parser.
 
 - Code of the full model checker and the model engine that nothing
   reaches. `QRepBoundExt::d_instMatch`
-  ([quant_rep_bound_ext.h:70](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/quant_rep_bound_ext.h#L70))
-  is built and never used. In `FullModelChecker`, `d_array_cond` and
-  `d_array_term_cond`
-  ([full_model_check.h:112-113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L112-L113))
-  are never used; `normalizeArgReps` and `useSimpleModels`
-  ([full_model_check.h:134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L134),
-  [full_model_check.h:206](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L206))
-  are declared and never defined; and `d_rep_ids`
-  ([full_model_check.h:100](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L100))
+  ([quant_rep_bound_ext.h:70](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/quant_rep_bound_ext.h#L70))
+  is built and never used. In `FullModelChecker`, `d_rep_ids`
+  ([full_model_check.h:100](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/full_model_check.h#L100))
   is read only by `debugPrintCond`, which only traces
-  ([full_model_check.cpp:759-763](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.cpp#L759-L763)).
+  ([full_model_check.cpp:759-763](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/full_model_check.cpp#L759-L763)).
   `EntryTrie::d_complete`
-  ([full_model_check.h:32](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.h#L32))
+  ([full_model_check.h:32](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/full_model_check.h#L32))
   is set to -1 and to nothing else, so its test for 0
-  ([full_model_check.cpp:156-159](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/full_model_check.cpp#L156-L159))
+  ([full_model_check.cpp:156-159](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/full_model_check.cpp#L156-L159))
   always fails. In `ModelEngine`, `d_triedLemmas` and `d_totalLemmas`
-  ([model_engine.h:42-43](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.h#L42-L43))
+  ([model_engine.h:42-43](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/model_engine.h#L42-L43))
   are read only by tracing
-  ([model_engine.cpp:292-293](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.cpp#L292-L293)),
+  ([model_engine.cpp:292-293](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/model_engine.cpp#L292-L293)),
   and computing the latter loops over the asserted quantified formulas
-  ([model_engine.cpp:211-230](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/model_engine.cpp#L211-L230)),
+  ([model_engine.cpp:211-230](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/fmf/model_engine.cpp#L211-L230)),
   though only when that trace is on. Suggested change: delete them. eikon
   leaves them out of `theory/quantifiers/quant_rep_bound_ext`,
   `theory/quantifiers/fmf/full_model_check` and
   `theory/quantifiers/fmf/model_engine`.
 
 - Code of UF's cardinality extension that nothing reaches. In
-  `SortModel`, `d_totality_lems`, `d_sym_break_terms`, `d_sym_break_index`
-  and `d_cliques`
-  ([cardinality_extension.h:51-53](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L51-L53),
-  [cardinality_extension.h:284](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L284))
-  are never used; `d_disequalities` and `d_disequalities_index`
-  ([cardinality_extension.h:241-243](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L241-L243))
+  `SortModel`, `d_disequalities` and `d_disequalities_index`
+  ([cardinality_extension.h:236-239](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.h#L236-L239))
   are written by `assertDisequal` and never read
-  ([cardinality_extension.cpp:747-755](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L747-L755));
+  ([cardinality_extension.cpp:747-755](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L747-L755));
   `setSplitScore`
-  ([cardinality_extension.cpp:967](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L967)),
+  ([cardinality_extension.cpp:967](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L967)),
   which alone uses `d_split_score`, has no caller but itself, nor have
-  `getNumRegions`, `getType` and `getCardinality`
-  ([cardinality_extension.h:318-342](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L318-L342))
+  `getType` and `getCardinality`
+  ([cardinality_extension.h:312-316](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.h#L312-L316))
   but the uncalled methods below and tracing. In `Region`,
   `getNumExternalDisequalities`
-  ([cardinality_extension.cpp:474](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L474))
+  ([cardinality_extension.cpp:474](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L474))
   has no caller and `sortExternalDegree`
-  ([cardinality_extension.cpp:268](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L268))
-  no user. In `CardinalityExtension`, `d_card_assertions_eqv_lemma`,
-  `d_min_pos_tn_master_card` and `d_min_pos_tn_master_card_set`
-  ([cardinality_extension.h:462-466](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L462-L466))
-  are constructed and never used; `ensureEqcRec`
-  ([cardinality_extension.cpp:1480](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L1480))
+  ([cardinality_extension.cpp:268](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L268))
+  no user. In `CardinalityExtension`, `ensureEqcRec`
+  ([cardinality_extension.cpp:1464](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L1464))
   has no caller but itself, and with it `ensureEqc`, `hasEqc` and
   `d_rel_eqc` serve nothing; `areDisequal`, the two `getCardinality` and
   `identify`
-  ([cardinality_extension.h:385-401](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.h#L385-L401))
+  ([cardinality_extension.h:377-391](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.h#L377-L391))
   have no caller, and `SortModel::areDisequal` is called only by the
   former. The statistic `d_clique_conflicts`
-  ([cardinality_extension.cpp:1954-1955](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp#L1954-L1955))
+  ([cardinality_extension.cpp:1938-1939](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp#L1938-L1939))
   is registered and never incremented, so
   `CardinalityExtension::Clique_Conflicts` is always 0. Suggested change:
   delete them, and either count the conflicts or delete the statistic.
   eikon leaves them out of `theory/uf/cardinality_extension`, but keeps the
   statistic, which `--stats-internal` prints.
 
-- Members of bounded integers that nothing uses. `d_setm_choice`
-  ([bounded_integers.h:79](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.h#L79))
-  is never used, and `d_bound_quants`
-  ([bounded_integers.h:96](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.h#L96))
-  is written
-  ([bounded_integers.cpp:677](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/fmf/bounded_integers.cpp#L677))
-  and never read. Suggested change: delete them. eikon leaves them out of
-  `theory/quantifiers/fmf/bounded_integers`.
-
-- Members of counterexample-guided instantiation that nothing reads or
-  calls. `CegInstantiator::getNumCEAtoms` and `getCEAtom`
-  ([ceg_instantiator.h:130-135](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_instantiator.h#L130-L135)) have no
-  caller. `ArithInstantiator::d_mbp_lit`
-  ([ceg_arith_instantiator.h:146](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.h#L146)) is
+- Members of counterexample-guided instantiation that nothing reads.
+  `ArithInstantiator::d_mbp_lit`
+  ([ceg_arith_instantiator.h:146](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/ceg_arith_instantiator.h#L146)) is
   cleared and appended to
-  ([ceg_arith_instantiator.cpp:57](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L57),
-  [:293](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L293)) and never read. In
+  ([ceg_arith_instantiator.cpp:57](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L57),
+  [:293](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/ceg_arith_instantiator.cpp#L293)) and never read. In
   `InstStrategyCegqi`, `d_cbqi_set_quant_inactive`
-  ([inst_strategy_cegqi.h:124](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.h#L124)) is set
-  ([inst_strategy_cegqi.cpp:201](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L201),
-  [:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L236),
-  [:319](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L319)) and `d_curr_quant`
-  ([inst_strategy_cegqi.h:150](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.h#L150)) is set
-  around each check
-  ([inst_strategy_cegqi.cpp:480-485](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L480-L485)),
-  and neither is read. Suggested change: delete them. eikon leaves them out
-  of `theory/quantifiers/cegqi`.
+  ([inst_strategy_cegqi.h:124](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/inst_strategy_cegqi.h#L124)) is set
+  ([inst_strategy_cegqi.cpp:201](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L201),
+  [:236](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L236),
+  [:319](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/cegqi/inst_strategy_cegqi.cpp#L319)) and never read.
+  Suggested change: delete them. eikon leaves them out of
+  `theory/quantifiers/cegqi`.
 
 - Members of the SyGuS term database and its helpers that nothing defines,
   sets, reads or calls. `TermDbSygus` declares
   `computeMinTypeDepthInternal`
-  ([term_database_sygus.h:359-362](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L359-L362)),
-  `getSygusNormalized` and `getNormalized`
-  ([term_database_sygus.h:411-414](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L411-L414))
-  and defines none of them. It reads `d_enum_to_using_sym_cons`
-  ([term_database_sygus.cpp:584-591](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.cpp#L584-L591))
+  ([term_database_sygus.h:359-362](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/term_database_sygus.h#L359-L362))
+  and never defines it. It reads `d_enum_to_using_sym_cons`
+  ([term_database_sygus.cpp:584-591](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/term_database_sygus.cpp#L584-L591))
   but nothing writes it
-  ([term_database_sygus.h:326](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/term_database_sygus.h#L326)),
-  so `usingSymbolicConsForEnumerator` is always false. In
-  `SygusTypeInfo`, `d_sel_weight`
-  ([type_info.h:236](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/type_info.h#L236)) is never used,
-  and `getMinTypeDepth`
-  ([type_info.cpp:337-346](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/type_info.cpp#L337-L346)),
-  which has no caller, tests the wrong way round: it fails on a type it
-  knows and dereferences the end of the map for one it does not. The
-  overload of `SygusExplain::getExplanationFor` that takes `vnr` and `sz`
-  without `var_count`
-  ([sygus_explain.h:198-203](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_explain.h#L198-L203))
+  ([term_database_sygus.h:326](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/term_database_sygus.h#L326)),
+  so `usingSymbolicConsForEnumerator` is always false. The overload of
+  `SygusExplain::getExplanationFor` that takes `vnr` and `sz` without
+  `var_count`
+  ([sygus_explain.h:198-203](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_explain.h#L198-L203))
   has no caller. `SygusEvalUnfold::registerModelValue` builds `antec` and
   `vars`
-  ([sygus_eval_unfold.cpp:108-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L108-L111),
-  [:131-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L131-L136)) and
-  reads neither. In `SygusExtension`, `getSearchSizeFor`
-  ([sygus_extension.cpp:1508-1514](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1508-L1514))
-  and `getGuardStatus`
-  ([sygus_extension.cpp:1899-1917](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1899-L1917))
-  have no caller, `d_anchor_to_active_guard` is written
-  ([sygus_extension.cpp:1388](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1388)) and
-  never read, as is `SygusSizeDecisionStrategy::d_anchors`
-  ([sygus_extension.h:561](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.h#L561),
-  written at [sygus_extension.cpp:1420](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L1420)),
-  and `d_zero` is made
-  ([sygus_extension.cpp:56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/datatypes/sygus_extension.cpp#L56)) and
-  never read. Suggested change: delete them (or, for symbolic
+  ([sygus_eval_unfold.cpp:108-111](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L108-L111),
+  [:131-136](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_eval_unfold.cpp#L131-L136)) and
+  reads neither. Suggested change: delete them (or, for symbolic
   constructors, set `d_enum_to_using_sym_cons` where the enumerator is
   registered, if it is still meant to be used). eikon leaves them out of
-  `theory/quantifiers/sygus` and `theory/datatypes`; it computes `antec`
-  and makes `d_zero`, as both make nodes that change the ids of later
-  terms (docs/porting.md, "Nodes that left-out code makes"), and leaves
-  out the rest.
+  `theory/quantifiers/sygus`; it computes `antec`, as it makes nodes that
+  change the ids of later terms (docs/porting.md, "Nodes that left-out
+  code makes"), and leaves out the rest.
 
 - In the strings solver:
-  - `InferStep::CHECK_REGISTER_TERMS_NF`
-    ([strategy.h:61](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.h#L61)): `Strategy::initializeStrategy`
-    never adds it ([strategy.cpp:113-184](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strategy.cpp#L113-L184)), and
-    `addStrategyStep` is private with no other caller. With it,
-    `TheoryStrings::runInferStep`'s case
-    ([theory_strings.cpp:1306-1308](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L1306-L1308)) and
-    `CoreSolver::checkRegisterTermsNormalForms`
-    ([core_solver.cpp:2610-2625](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.cpp#L2610-L2625)) are never run.
-  - `StringsFmf::StringSumLengthDecisionStrategy::isInitialized`
-    ([strings_fmf.cpp:64-67](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_fmf.cpp#L64-L67)): nothing calls it.
-  - `TheoryStrings::d_zero`, `d_neg_one`, `d_true` and `d_false`
-    ([theory_strings.cpp:105-109](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings.cpp#L105-L109)): set in the
-    constructor, never read; only `d_one` is. `RegExpSolver::d_true`
-    ([regexp_solver.cpp:47](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_solver.cpp#L47)) likewise, and
-    `CoreSolver::d_zero`, `d_neg_one`
-    ([core_solver.cpp:54-56](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.cpp#L54-L56))
-    and `d_emptyVec`
-    ([core_solver.h:475](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/core_solver.h#L475)).
   - The local vectors `argTypes` in the reductions of `str.from_int` and
     `str.to_int` ([theory_strings_preprocess.cpp:352-353](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L352-L353),
     [theory_strings_preprocess.cpp:457-458](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/theory_strings_preprocess.cpp#L457-L458)): filled and
@@ -2969,24 +2243,17 @@ eikon leaves these out of its parser.
     past its first line (`--re-inter-mode`), `checkMembershipsEager`
     (`--strings-re-posc-eager`) and `deriveRegExp` (`--strings-re-derive-conf`).
 
-  **Suggested change:** delete the step, the methods and the members, and
-  build the modules behind refused options only when their option is set.
-  eikon leaves all of these out.
+  **Suggested change:** delete the locals, and build the modules behind
+  refused options only when their option is set. eikon leaves all of these
+  out.
 
 - In model-based instantiation (`--mbqi`, `--mbqi-enum`) and the sygus
   enumerator it uses:
-  - `SygusEnumerator::TermCache::d_cToCIndices`
-    ([sygus_enumerator.h:218-219](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.h#L218-L219)),
-    documented as constructor to indices: nothing reads or writes it.
-    `TermCache::d_enum`
-    ([sygus_enumerator.h:191-192](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.h#L191-L192)) is
+  - `SygusEnumerator::TermCache::d_enum`
+    ([sygus_enumerator.h:191-192](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_enumerator.h#L191-L192)) is
     set by `initialize`
-    ([sygus_enumerator.cpp:194](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L194))
+    ([sygus_enumerator.cpp:194](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_enumerator.cpp#L194))
     and never read; the enumerator's own `d_enum` is what is used.
-  - `MQuantInfo::d_quant`
-    ([mbqi_enum.h:123-124](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/mbqi_enum.h#L123-L124)),
-    documented as the quantified formula: `initialize` takes `q` as a
-    parameter and never stores it, and nothing reads the member.
   - The locals `disj` and `visit` at the top of `InstStrategyMbqi::check`
     ([inst_strategy_mbqi.cpp:135-136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/inst_strategy_mbqi.cpp#L135-L136)):
     declared and never used (`process` has its own `disj`).
@@ -2999,9 +2266,9 @@ eikon leaves these out of its parser.
     The second call inserts the same symbols and the same (cached)
     skolems into `d_globalSyms`, a set, and so changes nothing.
 
-  **Suggested change:** delete the members and locals, and the second
-  notification with its comment. eikon leaves out the members and locals;
-  it keeps the second notification, which has no effect, so that
+  **Suggested change:** delete the member and the locals, and the second
+  notification with its comment. eikon leaves out the member and the
+  locals; it keeps the second notification, which has no effect, so that
   `ppNotifyAssertions` reads as cvc5's.
 
 - In the SyGuS solver:
@@ -3010,44 +2277,14 @@ eikon leaves these out of its parser.
     has no caller, and `SynthConjectureProcess::debugPrint`
     ([sygus_process_conj.cpp:789](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_process_conj.cpp#L789))
     has an empty body and no caller.
-  - `EnumValueManager::d_samplerRrV`
-    ([enum_value_manager.h:81-82](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/enum_value_manager.h#L81-L82)),
-    documented as the sampler for `--sygus-rr-verify`: nothing makes or
-    reads it.
-  - `SynthConjecture::d_feasible_strategy`
-    ([synth_conjecture.h:204-205](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.h#L204-L205)),
-    documented as the decision strategy for the feasible guard: nothing
-    makes or reads it.
-  - `SygusRepairConst::d_unsatQueries`
-    ([sygus_repair_const.h:120-121](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_repair_const.h#L120-L121)):
-    `repairSolution` inserts each unsatisfiable query
-    ([sygus_repair_const.cpp:229](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_repair_const.cpp#L229))
-    and nothing reads the set.
-  - `CegisCoreConnective::d_false`
-    ([cegis_core_connective.h:181](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_core_connective.h#L181)):
-    the constructor sets it
-    ([cegis_core_connective.cpp:41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_core_connective.cpp#L41))
-    and nothing reads it.
-  - `SynthConjecture::getPbe`
-    ([synth_conjecture.h:130](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_conjecture.h#L130)) has no caller.
-  - `ExampleInfer::isExamples` and `d_isExamples`
-    ([example_infer.h:54](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/example_infer.h#L54),
-    [example_infer.h:113](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/example_infer.h#L113)): the constructor sets
-    the member to false, nothing else writes it, and nothing calls the
-    method.
-  - `SygusPbe::isPbe`, `d_is_pbe`, `d_true` and `d_false`
-    ([sygus_pbe.h:145-152](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_pbe.h#L145-L152)): `initialize` sets
-    `d_is_pbe` and nothing calls `isPbe`; the constructor makes `d_true` and
-    `d_false` and nothing reads them.
   - `SygusUnif::getExplanationForEnumeratorExclude` and
-    `SygusUnif::useStrContainsEnumeratorExclude`, declared and never defined,
-    and `SygusUnif::d_use_str_contains_eexc`, never used
-    ([sygus_unif.h:116-134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif.h#L116-L134)): `SygusUnifIo`
+    `SygusUnif::useStrContainsEnumeratorExclude`, declared and never
+    defined
+    ([sygus_unif.h:116-132](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/sygus_unif.h#L116-L132)): `SygusUnifIo`
     declares and defines its own.
-  - `CegisUnif::d_null`, `CegisUnif::d_cenum_to_strat_pt` and
-    `CegisUnifEnumDecisionStrategy::d_null`
-    ([cegis_unif.h:118](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.h#L118),
-    [cegis_unif.h:319-327](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/cegis_unif.h#L319-L327)): nothing reads or
+  - `CegisUnifEnumDecisionStrategy::d_null` and `CegisUnif::d_null`
+    ([cegis_unif.h:118](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/cegis_unif.h#L118),
+    [cegis_unif.h:319](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/quantifiers/sygus/cegis_unif.h#L319)): nothing reads or
     writes them.
   - The alias `NodePairMap`
     ([sygus_unif_rl.h:34](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/sygus_unif_rl.h#L34)), never used.
@@ -3101,23 +2338,10 @@ eikon leaves these out of its parser.
     default-grammar branch and `getOperatorsMap`, and keeps the option, as
     `get-option` reads it.
 
-  - `CandidateRewriteDatabase::initializeSygus`, `enableExtendedRewriter`
-    and `wasVerified`
-    ([candidate_rewrite_database.cpp:65-85](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L65-L85),
-    [candidate_rewrite_database.cpp:292-295](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L292-L295))
-    have no caller, so `d_using_sygus` and `d_useExtRewriter` stay false
-    and what only they enable never runs: the sygus analogs of terms
-    (`d_tds`, `d_candidate`), the extended rewriter, and the set
-    `d_verified`. The constructor's `rewAccel` is false at both callers
-    ([rcons_type_info.cpp:41](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/rcons_type_info.cpp#L41),
-    [synth_finder.cpp:150-155](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/sygus/synth_finder.cpp#L150-L155)),
-    and the branch it guards also needs `d_using_sygus`
-    ([candidate_rewrite_database.cpp:235](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.cpp#L235)).
-    The expert option `--sygus-rr-synth-accel`, which the header names for
-    it
-    ([candidate_rewrite_database.h:46-50](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/quantifiers/candidate_rewrite_database.h#L46-L50)),
-    is read by nothing
-    ([quantifiers_options.toml:1494-1500](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/options/quantifiers_options.toml#L1494-L1500)).
+  - The expert option `--sygus-rr-synth-accel`
+    ([quantifiers_options.toml:1494-1500](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/quantifiers_options.toml#L1494-L1500))
+    is read by nothing: the symmetry breaking of `CandidateRewriteDatabase`
+    that it was named for is gone.
   - The preprocessing pass `synth-rr`, `SynthRewRulesPass`: the registry
     registers it
     ([preprocessing_pass_registry.cpp:136](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/preprocessing/preprocessing_pass_registry.cpp#L136)),
@@ -3174,46 +2398,6 @@ skolems to `newAsserts`. Lambda lifting belongs to `LambdaLift`, and
 
 Update the comment to describe those two transformations and the output
 vector. The Rust port documents the current interface.
-
-## Dead BV constant-evaluation rules
-
-`EvalAnd`, `EvalOr` and `EvalXor` in
-[theory_bv_rewrite_rules_constant_evaluation.h:28-87](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h#L28-L87)
-start both `applies` and `apply` with `Unreachable()`. `EvalRotateLeft` and
-`EvalRotateRight` have identifiers, printer cases and empty objects in
-`AllRewriteRules`, but no specialization of either method. Their primary
-methods also abort. Searching `src/`, `include/` and `test/` finds no rule
-execution using these five identifiers. Their only non-printer references
-are empty members of `AllRewriteRules`, itself never used outside its
-declaration. Active bitwise rewriting uses
-`AndSimplify`, `OrSimplify` and `XorSimplify`; rotations use
-`RotateLeftEliminate`/`RotateRightEliminate` instead.
-
-There is no supported input that reaches these five rule implementations.
-On the safe binary, simplifying `(bvand #x01 #x02)`, `(bvor #x01 #x02)`,
-`(bvxor #x01 #x02)` and `((_ rotate_left 1) #b10)` produces `#b00000000`,
-`#b00000011`, `#b00000011` and `#b01`, respectively, through the active rules.
-
-`UdivEliminate` is likewise declared only in the rule enum, with no
-specialization or callers anywhere in `src/`, `include/` or `test/`.
-eikon omits it when porting the active operator-elimination rules.
-
-The same audit of all five rule headers finds nine more identifiers with
-no specializations or execution: `NegEliminate`, `OrEliminate`,
-`XorEliminate`, `OrZero`, `OrOne`, `SltZero`, `DoubleNeg`, `NotConcat` and
-`ConcatToMult`. Their exact names occur only in the enum, its printer and
-the unused `AllRewriteRules` aggregate; searching the source, public headers
-and tests finds no other references. eikon omits them too. Its enum now
-contains every active specialization (122 rules plus `EmptyRule`) in the
-source headers' order.
-
-**Suggested change:** remove the five dead identifiers, their printer and
-unused `AllRewriteRules` aggregate, the undefined `UdivEliminate`, and the
-additional nine obsolete identifiers and their printer entries, and the
-three aborting specializations, along
-with the commented-out evaluation definitions. eikon omits them; its
-incremental rule enum contains only implementations already ported. These
-omissions change neither rule results nor answers on safe inputs.
 
 ## The BV rewrite-rule printer omits EvalUltBv
 
@@ -3331,206 +2515,6 @@ predicate result. A native regression repeats the check to cover both the
 initial failure and the cached failure. Polynomial-only and simple checks
 retain their existing normalization.
 
-## Regular expression inclusion in a star forgets the intersection case
-
-`RegExpEntail::regExpIncludes(r1, r2)` shows that `r1` includes an
-intersection `r2` when `r1` includes one of its operands
-([regexp_entail.cpp:941-953](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L941-L953)).
-If `r1` is a star, the next branch assigns `ret` again without looking at
-what the first one found
-([regexp_entail.cpp:954-967](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/regexp_entail.cpp#L954-L967)).
-It tests whether the body of `r1` includes `r2`, which usually fails, so
-the inclusion is lost: `R*` is not shown to include `(re.inter R* S)`.
-
-The rewriter asks for such an inclusion to find that an intersection with a
-complement is empty. Here `x R y` includes `x (R ∩ S) y`, first with a
-star for `R` and then with a union:
-
-```smt2
-(set-logic ALL)
-(simplify (re.inter
-  (re.comp (re.++ (str.to_re "x") (re.* (str.to_re "ab")) (str.to_re "y")))
-  (re.++ (str.to_re "x")
-         (re.inter (re.* (str.to_re "ab")) (re.++ (re.range "a" "c") (re.* (re.range "a" "c"))))
-         (str.to_re "y"))))
-(simplify (re.inter
-  (re.comp (re.++ (str.to_re "x") (re.union (str.to_re "ab") (re.range "d" "e")) (str.to_re "y")))
-  (re.++ (str.to_re "x")
-         (re.inter (re.union (str.to_re "ab") (re.range "d" "e")) (re.++ (re.range "a" "c") (re.* (re.range "a" "c"))))
-         (str.to_re "y"))))
-```
-
-The safe build returns the first intersection as it is, and rewrites the
-second to `re.none`:
-
-```text
-(let ((_let_1 (str.to_re "y"))) (let ((_let_2 (re.range "a" "c"))) (let ((_let_3 (re.* (str.to_re "ab")))) (let ((_let_4 (str.to_re "x"))) (re.inter (re.comp (re.++ _let_4 _let_3 _let_1)) (re.++ _let_4 (re.inter _let_3 (re.++ _let_2 (re.* _let_2))) _let_1))))))
-re.none
-```
-
-No answer is wrong, since `false` only means that the inclusion was not
-shown; the rewriter and the regular expression solver miss a
-simplification or a conflict. The union branch before has no such problem:
-the intersection branch runs only if the union's has found nothing. The
-proof checker needs no change, as `$str_re_includes_base` accepts the
-inclusion if any of the cases holds.
-
-**Suggested change:** keep what was found, by making the test of the star's
-body `if (ret || r1[0].getKind() == Kind::REGEXP_ALLCHAR)`. eikon tries the
-star only if nothing was found, which is the same.
-`scripts/compare-nodes --regexp-entail` compares eikon both with cvc5's file
-so changed, where every inclusion agrees, and with the file at the pin,
-where eikon may show inclusions that cvc5 does not, but none the other way.
-
-## The overlap rules take any term for a concatenation
-
-`SequencesRewriter::rewriteViaOverlap` implements
-`STR_OVERLAP_SPLIT_CTN`, `STR_OVERLAP_ENDPOINTS_CTN`,
-`STR_OVERLAP_ENDPOINTS_INDEXOF` and `STR_OVERLAP_ENDPOINTS_REPLACE`, which
-are about concatenations with a given number of children. It checks the
-number, but not that the term is a concatenation
-([sequences_rewriter.cpp:2070-2115](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L2070-L2115)).
-A `str.replace` and a `str.substr` have three children too, and a `str.at` has
-two. With these the rules are wrong:
-
-- `STR_OVERLAP_ENDPOINTS_CTN` rewrites
-
-  ```smt2
-  (str.contains (str.replace "A" s1 "B") (str.++ "C" s2 "D"))
-  ```
-
-  to `(str.contains s1 (str.++ "C" s2 "D"))`. With `s1` = `"CD"` and `s2` =
-  `""`, the first is false and the second true.
-- `STR_OVERLAP_SPLIT_CTN` on `(str.contains (str.substr s 3 i) "A")` asks
-  `Word::hasOverlap` about the integer 3, which aborts
-  ([word.cpp:410](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/word.cpp#L410)):
-
-  ```text
-  Fatal failure within static bool cvc5::internal::theory::strings::Word::hasOverlap(TNode, TNode, bool) at .../src/theory/strings/word.cpp:410
-  Unimplemented code encountered
-  ```
-
-- If the integer comes second, as with `(str.substr "C" i 3)` for the second
-  argument of `STR_OVERLAP_ENDPOINTS_CTN`, the assertion that it is a string
-  is compiled out, and `hasOverlap` reads the integer's value as a string
-  ([word.cpp:380-384](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/word.cpp#L380-L384)).
-  One of our runs crashed in this way.
-
-We called `rewriteViaRule` from a small program linked with the safe build.
-We know of no input to the binary that shows this. The rewriter does not
-register these rules, and the proof elaborator, the one caller besides the
-proof checker, makes the concatenations itself
-([macro_rewrite_elaborator.cpp:1377-1379](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/macro_rewrite_elaborator.cpp#L1377-L1379)).
-But the internal proof checker runs a `THEORY_REWRITE` step through the same
-method, so it would accept a wrong step. The Eunoia signature is right: it
-matches `str.++`.
-
-**Suggested change:** test `n[0].getKind() != Kind::STRING_CONCAT` in all four
-cases, and the same of `n[1]` in all but `STR_OVERLAP_SPLIT_CTN`. eikon does.
-`scripts/compare-nodes --strings-rewriter` tests this before it calls cvc5's
-rule, and also runs the first two examples on cvc5 as it is.
-
-## Stripping endpoints reads a character of the empty string
-
-`StringsEntail::stripConstantEndpoints` compares the components at the ends
-of two concatenations. When the component of the first is `(str.from_int i)`,
-that of the second is a string constant, and the first has more than one
-component, it reads the first or last character of the constant to see
-whether it is a digit
-([strings_entail.cpp:642-658](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/strings_entail.cpp#L642-L658)).
-It asserts that the constant is not empty, which the safe build compiles out,
-and for the empty string reads `tvec[0]` or `tvec[size() - 1]` of an empty
-vector. A program linked with the safe build that calls
-
-```c++
-std::vector<Node> n1{x, (str.from_int i)}, n2{""}, nb, ne;
-StringsEntail::stripConstantEndpoints(n1, n2, nb, ne, -1);
-```
-
-crashes:
-
-```text
-Segmentation fault (core dumped)
-```
-
-`MACRO_STR_STRIP_ENDPOINTS` gets there through
-`rewriteViaMacroStrStripEndpoints`
-([sequences_rewriter.cpp:1645-1729](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L1645-L1729)),
-for example on `(str.contains (str.++ x (str.from_int i)) "")`, which
-strips from the end first because the pattern is a constant.
-`scripts/compare-nodes --strings-rewriter` found it on
-`(str.contains (str.++ s2 s1 "ABC" (str.to_lower s2) (str.from_int i2)) "")`.
-
-We know of no input to the binary that shows this. The rewriter answers
-`str.contains`, `str.indexof` and `str.replace` with an empty pattern before
-it strips endpoints (for `str.contains`,
-[sequences_rewriter.cpp:3035-3043](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L3035-L3043)),
-a rewritten concatenation has no empty component, and RARE proves those
-rewrites (`str-contains-emp`, `str-indexof-find-emp`, `str-replace-empty`).
-But proof reconstruction tries the rule on rewrites that RARE does not prove:
-`BasicRewriteRCons::postProve` has `findRule` apply each rule registered for
-`POST_DSL`, as this one is
-([sequences_rewriter.cpp:90-91](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/strings/sequences_rewriter.cpp#L90-L91)),
-to the left side
-([basic_rewrite_rcons.cpp:113-134](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/rewriter/basic_rewrite_rcons.cpp#L113-L134),
-[theory_rewriter.cpp:98-111](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/theory_rewriter.cpp#L98-L111)). And
-the internal proof checker runs a `THEORY_REWRITE` step through the same
-method.
-
-**Suggested change:** the empty string has no first or last character, so
-nothing follows from it: drop the assertion and test
-`!tvec.empty() && !String::isDigit(tvec[i])`. The function then strips
-nothing, as it already does for the empty string against a constant
-component. eikon does. `scripts/compare-nodes --strings-rewriter` compiles
-cvc5's function with this change, and checks that the pinned function still
-crashes on the example.
-
-## The evaluator takes the start of `str.indexof` modulo 2^32
-
-`Evaluator::evalInternal` converts the start position of `str.indexof` to a
-32-bit integer without comparing it with the length of the string
-([evaluator.cpp:786-810](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/evaluator.cpp#L786-L810)),
-so it evaluates `(str.indexof "B" "B" 4294967296)` as if the start were 0:
-to 0, where the value is -1. The length is there, as `s_len`, but nothing
-uses it; the cases of `str.substr`, `str.update` and `str.at` compare theirs.
-
-The rewriter gets this right, and the evaluator is usually given terms that
-have been rewritten, or is followed by it, so that the safe build's answer is
-right for
-
-```smt2
-(set-logic QF_SLIA)
-(assert (= (str.indexof "B" "B" 4294967296) 0))
-(check-sat)
-```
-
-But its proof has a hole. With
-`--dump-proofs --proof-granularity=dsl-rewrite`, the safe build prints
-`unsat` and
-
-```text
-; WARNING: add trust step for TRUST_THEORY_REWRITE
-; trust TRUST_THEORY_REWRITE
-(step @p4 :rule trust :premises () :args ((= @t1 -1)))
-```
-
-where with 5 for 4294967296 it prints
-
-```text
-(step @p4 :rule evaluate :args (@t1))
-```
-
-The reconstruction evaluates the term without the rewriter, gets 0, and so
-cannot use the rule `evaluate`. The internal proof checker, which uses the
-same evaluator for that rule, would accept a step that proves the wrong
-value.
-
-**Suggested change:** return -1 if `i.strictlyNegative() || i > s_len`. A start
-equal to the length stays with `String::find`, as the empty string occurs
-there. eikon does this. `scripts/compare-nodes` links cvc5's side with the
-suggested change, and `--evaluator` also runs the evaluator at the pin, and
-expects it to differ for such a start only.
-
 ## Subsumption in an equality chain depends on which clause is older
 
 The extended rewriter simplifies an equality of two clauses if the atoms of
@@ -3607,6 +2591,7 @@ All that MiniSat counts is in `ReferenceStat`s
 which keep reporting the first solver:
 
 ```smt2
+(set-option :global-declarations true)
 (set-logic QF_UF)
 (declare-const a Bool)
 (declare-const b Bool)
@@ -4082,9 +3067,9 @@ unknown
 `--no-uf-ss-fair` and `--uf-ss-abort-card=1` behave the same way. Alone,
 each option is accepted and changes nothing. So the code for their
 non-default values, in
-[cardinality_extension.cpp](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/cardinality_extension.cpp)
-(lines 595, 797, 1024-1031, 1445-1446, 1551, 1662-1741, 1781 and
-1902-1903), is not reachable in safe mode. The same holds for TheoryUF's test of `--uf-ss=none`
+[cardinality_extension.cpp](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/uf/cardinality_extension.cpp)
+(lines 595, 797, 1024-1031, 1429-1430, 1535, 1646-1725, 1765 and
+1886-1887), is not reachable in safe mode. The same holds for TheoryUF's test of `--uf-ss=none`
 ([theory_uf.cpp:77-78](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/theory_uf.cpp#L77-L78)).
 
 **Suggested change**
@@ -4153,24 +3138,6 @@ never found a blocked node.
 The defect appears once a caller processes the same proof twice. eikon's
 `PropPfManager` clones as cvc5 does
 ([src/prop/prop_proof_manager.rs](../src/prop/prop_proof_manager.rs)).
-
-## Illegal assertions can pass a second check
-
-In the pinned safe build, create an `Assertions` store in `QF_AUFLIA`, assert
-`(= a ((as const (Array Int Int)) 0))`, and call `IllegalChecker::checkAssertions`
-twice on that store, catching the first exception. The first call rejects
-`STORE_ALL`. The second accepts the same assertion. The same happens if the
-store defines `f` as the identity function and asserts `(= f g)` for another
-function `g`. The first call rejects a defined function used as an equality
-operand, and the second returns successfully. Both cases are exercised by
-`scripts/compare-nodes --equality-engine` using the internal assertion store.
-
-`checkInternal` caches a parent before exploring its children, and
-`checkFunctionTerms` caches a term before testing its operands. A failed
-check leaves those entries in the user context. Retrying then skips the
-cached terms. eikon keeps new entries local to each traversal and publishes
-them only on success, so either input is rejected on each attempt.
-[Kind traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L276-L306) · [Function traversal](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L238-L274)
 
 ## MiniSat can lose a root conflict when its budget expires
 
@@ -4448,115 +3415,6 @@ rewritten terms, which always carry the ascription, nothing changes.
 which only loses a rewrite. eikon compares the indices, and the comparison
 links cvc5 with this change (`scripts/compare-nodes`, `CORRECTED`).
 
-## A SyGuS assertion of an equality skips the free-variable check
-
-Run the pinned safe build on this SyGuS file:
-
-```
-(set-logic LIA)
-(synth-fun f ((y Int)) Int)
-(declare-var x Int)
-(assert (= x 0))
-(constraint (= (f x) x))
-(check-synth)
-```
-
-It prints `(define-fun f ((y Int)) Int 0)`. That is not a solution: the
-constraint holds for every `x`, and `x` is not fixed by `(assert (= x 0))`.
-With `(assert (= 0 x))`, with `(assert (> x 0))`, or with `--incremental`,
-it prints `(error "Cannot process assertion with free variable. Perhaps you
-meant `constraint` instead of `assert`?")`. With `(assert (= x 1))` and
-`(assert (= x 2))` it prints `infeasible`, although `f(y) = y` is a
-solution.
-
-Outside incremental mode, `Assertions::addFormula` treats an equality whose
-left side is a variable as a possible definition. If it is not one, it
-returns early. That return skips the free-variable check at the end of the
-function, which is what refuses `assert` over a `declare-var`. The
-assertion stays in the list, and the variable is solved for as if it were a
-constant.
-[Shortcut](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L121-L134) · [Free-variable check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L262-L288)
-
-**Suggested change**
-
-Run the free-variable check before that early return. Do not move the whole
-check ahead of the shortcut: a SyGuS `define-fun` may use a `declare-var`,
-which the substitution then replaces, and the safe build accepts that
-today. eikon checks before returning (`Assertions::addFormula`). It keeps
-only the message for assertions: every definition becomes a substitution,
-so the message for a definition with a free variable cannot be reached.
-
-## Safe mode checks the assertions before global definitions join them
-
-Run the pinned safe build with `--global-declarations` on
-
-```
-(set-logic ALL)
-(declare-const x Real)
-(define-fun g () Real (exp x))
-(assert (distinct g g))
-(check-sat)
-```
-
-It prints `unsat`. Without the option it prints `(error "Logic restricted in
-safe mode. Cannot handle assertion with term of kind exp in this
-configuration.")`. With `(define-fun g () Int (int.pow2 y))` and
-`(assert (= x g))` it prints `sat`. With an array constant in a definition,
-and with `--incremental`, the first `check-sat` answers `unsat` and the
-second refuses the same input (`STORE_ALL`).
-
-`SmtDriver::checkSat` calls `IllegalChecker::checkAssertions` after setting
-the assumptions. Global definitions enter the assertion list later, in
-`Assertions::refresh`, which `getNextAssertionsInternal` calls when
-preprocessing starts. The checker covers only the assertions it has not
-seen, counted before the refresh. The next `check-sat` sees the definitions.
-`SmtDriver::refreshAssertions` preprocesses without any check. It serves
-`get-timeout-core`, `get-interpolant`, `get-abduct`, `simplify` with
-substitutions, and `push`:
-
-```
-(set-logic ALL)
-(set-option :produce-unsat-cores true)
-(declare-const x Int)
-(assert (! (= x (int.pow2 3)) :named A1))
-(assert (! (= x 9) :named A2))
-(get-timeout-core)
-```
-
-prints `unsat` and the core `(A1 A2)`, where `check-sat` refuses the input.
-Through these paths, the hints of "Safe-mode errors suggest options that
-safe mode refuses" are printed. That entry says `IllegalChecker` prevents
-them: `(define-fun g () Int (int.pow2 y))` with `(assert (> g 5))` under
-`--global-declarations` prints `... not available in this configuration,
-try --arith-exp.`
-[Check](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L60-L67) · [Refresh](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/smt_driver.cpp#L198-L215) · [Global definitions](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/assertions.cpp#L50-L61) · [Checked range](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/smt/illegal_checker.cpp#L178-L236)
-
-**Suggested change**, which eikon makes
-([src/smt/smt_driver.rs](../src/smt/smt_driver.rs)): call the checker after
-`refresh`, in `getNextAssertionsInternal`, so that `refreshAssertions`
-checks too:
-
-```cpp
-void SmtDriver::getNextAssertionsInternal(preprocessing::AssertionPipeline& ap)
-{
-  ap.clear();
-  // must first refresh the assertions, in the case global declarations is true
-  Assertions& as = d_smt.getAssertions();
-  as.refresh();
-  // the assertions are now finalized, we call the illegal checker to verify
-  // that any new assertions are legal
-  d_illegalChecker.checkAssertions(as);
-  // get the next assertions based on the implementation of this driver
-  getNextAssertions(ap);
-}
-```
-
-and drop the call in `checkSat`.
-
-What eikon does: the suggested change. It refuses the inputs above, with
-or without `--global-declarations`, and `get-timeout-core` refuses the
-input with `int.pow2`.
-
 ## `simplify` and `get-value` accept operators safe mode refuses
 
 `IllegalChecker` sees only assertions. In the pinned safe build,
@@ -4677,7 +3535,7 @@ Run the pinned safe build with `--incremental` on
 (get-learned-literals)
 ```
 
-It prints `sat` and `( (= x z) (= y z) (= x y) )`. With `(push 1)` before
+It prints `sat` and `( (= y z) (= x z) (= x y) )`. With `(push 1)` before
 `(check-sat)`, which changes nothing else, it prints `sat` and `( )`. So
 does `(check-sat-assuming (true))` in place of `(check-sat)`, without the
 push.
@@ -5988,8 +4846,8 @@ three variables.
 (get-value (f))
 ```
 
-prints `((f (lambda ((BOUND_VARIABLE_358 Int)) 7)))` on the safe build,
-and `BOUND_VARIABLE_360` with two unused constants declared before `f`. A
+prints `((f (lambda ((BOUND_VARIABLE_355 Int)) 7)))` on the safe build,
+and `BOUND_VARIABLE_357` with two unused constants declared before `f`. A
 function whose body is not constant keeps its variable: with
 `(+ x 1)` it prints `(lambda ((x Int)) (+ 1 x))`. The rewriter turns a
 constant lambda into a `FUNCTION_ARRAY_CONST`, and the printer prints that
@@ -6075,64 +4933,3 @@ without declarations before it. On regress0/proofs/scope.smt2 and
 regress0/proofs/issue10278-pf-clone.smt2 its proofs declare their symbols
 in another order than cvc5's; compare-regress expects the difference.
 
-## Congruence takes a prefix of an n-ary application for a term
-
-The equality engine curries an application: it adds `(bvadd x y z)` as the
-application of the prefix `(bvadd x y)` to `z`, and looks the prefix up as
-it looks up any application, by its type and its two arguments. A prefix
-has the type of the whole application, `APP_INTERPRETED` or
-`APP_UNINTERPRETED`, so when the term `(bvadd x y)` is in the engine as
-well, the lookup finds it and the two are merged by congruence. The
-bit-vector theory registers three n-ary kinds for congruence in one engine,
-`concat`, `bvmul` and `bvadd`. From `(bvadd x y) = (bvmul x y)` the engine
-then concludes `(bvadd x y z) = (bvmul x y z)`.
-[`addTermInternal`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L381-L397) · [Application lookup](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine.cpp#L227-L250) · [`FunctionApplicationType`](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/uf/equality_engine_types.h#L269-L277) · [BV's congruence kinds](https://github.com/cvc5/cvc5/blob/2a078f06930b52bdfaa46e31d8443504b2a98c63/src/theory/bv/theory_bv.cpp#L95-L106)
-
-```
-(set-logic QF_BV)
-(declare-const x (_ BitVec 32))
-(declare-const y (_ BitVec 32))
-(declare-const z (_ BitVec 32))
-(assert (= (bvadd x y) (bvmul x y)))
-(assert (not (= (bvadd x y z) (bvmul x y z))))
-(check-sat)
-```
-
-The safe build answers `unsat`, from the lemma
-`(=> (= (bvadd x y) (bvmul x y)) (= (bvadd x y z) (bvmul x y z)))`
-(`-o lemmas`, source `EXPLAINED_PROPAGATION`). The input is satisfiable,
-with x = y = 0 and z = 1. With `--check-proofs` the safe build stops:
-"The proof was incomplete due to an unhandled instance of proof rule
-MACRO_SR_PRED_INTRO."
-
-Why it is wrong: a proper prefix of an application is not a term. Merging
-it with the term it spells is sound for one associative operator, but not
-across two operators, whose prefixes of the same arguments are different
-functions of the next argument.
-
-No regression at the pin reaches it. With the engine instrumented, 181 of
-the regressions merge a prefix with a term of its own operator (`str.++`,
-`NONLINEAR_MULT`, `concat`, `bvmul`, `bvadd`), which is sound, and none
-reaches a congruence between two operators.
-
-We did not find this. It was reported as
-[cvc5 issue #13435](https://github.com/cvc5/cvc5/issues/13435) and fixed by
-[pull request #13437](https://github.com/cvc5/cvc5/pull/13437), merged on
-2026-12-22 as
-[bcb276a1](https://github.com/cvc5/cvc5/commit/bcb276a128df5db2523f3a764a3072250c59e616),
-after the pin. The fix gives a proper prefix its own application type,
-`APP_PREFIX_UNINTERPRETED` or `APP_PREFIX_INTERPRETED`, so that a prefix is
-congruent only to prefixes. This entry goes when the pin moves past that
-commit.
-
-What eikon does: that fix (`FunctionApplicationType` in
-[src/theory/uf/equality_engine_types.rs](../src/theory/uf/equality_engine_types.rs),
-`addTermInternal` in
-[src/theory/uf/equality_engine.rs](../src/theory/uf/equality_engine.rs)).
-On the input above it answers `sat`, by default and with
-`--no-check-proofs`. Before the fix eikon did what the safe build does:
-`unsat` with `--no-check-proofs`, and by default the same incomplete-proof
-error, so pathos was never asked. Like cvc5 after the fix, eikon no longer
-concludes `(bvadd x y z) = (bvadd u v z)` from `(bvadd x y) = (bvadd u v)`
-by congruence alone. The unit test
-`prefixes_of_nary_applications_are_not_terms` checks both.
