@@ -153,7 +153,9 @@ developer finds everything else where cvc5 has it. In detail:
   (transcendental functions, `^`, `sqrt`, `iand`, `match`, nullables,
   relations, `set.map` and the other set operators that take a
   function, recursive function definitions, `declare-pool`, higher-order
-  logic; cvc5 lets some through `simplify` and `get-value`, see
+  logic, and since cvc5 defbcb880 (#13262) `tuple.project`, whose
+  elimination only the expert CPC signature proves; cvc5 lets some through
+  `simplify` and `get-value`, see
   [cvc5-changes.md](cvc5-changes.md#simplify-and-get-value-accept-operators-safe-mode-refuses));
   oracles, whose option `--oracles` is expert; the extended set
   operators `set.universe`, `set.complement` and `set.comprehension`, which
@@ -956,7 +958,8 @@ output, which are decided as they come up and recorded here.
 The parser keeps cvc5's messages but for what safe mode excludes. It does
 not declare the symbols and sorts of the deleted theories and extensions
 (`Float32`, `fp.add`, `(_ FiniteField 3)`, `bag.union_max`, `set.universe`,
-`rel.join`, `real.pi`, `iand`, `nullable.some`, `match`, `lambda`, `->`, the
+`rel.join`, `real.pi`, `iand`, `nullable.some`, `match`, `tuple.project`,
+`lambda`, `->`, the
 skolem symbols, ...), nor the commands `declare-codatatype(s)` and
 `declare-heap`, so an input with one is a parse error ("Symbol ... not
 declared", "Expected SMT-LIBv2 command") where cvc5 rejects it later, or, for
@@ -1744,15 +1747,14 @@ Below whole runs, the components are compared one by one:
   `--assertions --self-check`.
 
   `scripts/compare-nodes --datatypes-rewriter` compares the datatype rewriter
-  (`src/theory/datatypes/datatypes_rewriter.{h,cpp}`) and tuple projection
-  construction (`src/theory/datatypes/tuple_utils.{h,cpp}`). It enables the scalar,
+  (`src/theory/datatypes/datatypes_rewriter.{h,cpp}`). It enables the scalar,
   array and set rewriters too. It compares pre/post response statuses, full
-  rewriting, caches, relative node ids, resource counts, all eleven supported
-  named rules and lookup of the nine registered ones. Cases include recursive
+  rewriting, caches, relative node ids, resource counts, all ten supported
+  named rules and lookup of the eight registered ones. Cases include recursive
   and mutually recursive datatypes, single-constructor datatypes, parametric
   list constructors with and without ascriptions, selectors of matching and
   other constructors, shared selectors, updater collapse and expansion, cycle
-  rules, tuple projections with empty and repeated indices, and size and height
+  rules, and size and height
   bounds. Shared-selector options may change between definition expansions;
   pre/post rewriting remains independent of them, as in cvc5.
   SyGuS cases cover ground and partial grammar terms, formal substitutions,

@@ -23,7 +23,7 @@ Safe mode turns off the extended set operators: `setDefaultsPre` sets
 `--sets-exp` to false
 ([set_defaults.cpp:154](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L154)),
 and `--sets-exp` is an expert option, so it cannot be turned back on. Since
-[defbcb88](https://github.com/cvc5/cvc5/commit/defbcb8802a64f338c5b56f09c5d9391daaa9d85),
+[#13262](https://github.com/cvc5/cvc5/pull/13262) (defbcb88),
 `IllegalChecker`, which is where safe mode rejects other excluded kinds,
 refuses `set.universe` and `set.complement` when `--sets-exp` is off
 ([illegal_checker.cpp:108-118](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L108-L118)),
@@ -174,7 +174,7 @@ fields under a type constructor that is not one of its own datatypes, as in
 `--dt-nested-rec`, an expert option and false by default
 ([datatypes_options.toml:52-58](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/datatypes_options.toml#L52-L58)),
 so never in safe mode. Since
-[d5d25f17](https://github.com/cvc5/cvc5/commit/d5d25f171c43f84e7908a60e3d2db6ae3a812dc5),
+[#13352](https://github.com/cvc5/cvc5/pull/13352) (d5d25f17),
 the parser refuses one with `--strict-parsing`
 ([parser_state.cpp:395-403](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/parser/parser_state.cpp#L395-L403)),
 and each input below then gives
@@ -583,7 +583,7 @@ eikon's warning omits the option ("... likely due to the base logic being
 undecidable. Use -q to silence this warning.").
 
 Since `--proof-granularity` became expert
-([876eb8632](https://github.com/cvc5/cvc5/commit/876eb8632), #13371), the
+([#13371](https://github.com/cvc5/cvc5/pull/13371), 876eb863), the
 warning for `-o rare-db` without proofs suggests it too
 ([solver_engine.cpp:187-197](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/solver_engine.cpp#L187-L197)).
 In a safe build `--produce-proofs` alone is enough: `setDefaults` then sets
@@ -612,7 +612,7 @@ eikon's warning asks only for the proofs ("WARNING: -o rare-db requires
 ([strings_options.toml:165-172](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/options/strings_options.toml#L165-L173)).
 It changes the alphabet from SMT-LIB's 196608 characters, and so what is
 satisfiable. Since
-[e85ea89d](https://github.com/cvc5/cvc5/commit/e85ea89de8cff4cc34eedcde7d93508d3bd2eab7)
+[#13381](https://github.com/cvc5/cvc5/pull/13381) (e85ea89d)
 it is at least 128 (`strings-alpha-card = 127 is not a legal setting, value
 should be at least 128.`), and regress0/strings/alpha-card-1-unsat.smt2 is
 gone; larger values are accepted as before. cvc5's own proof checker follows the option:
@@ -1293,7 +1293,7 @@ The first is the second component, but reads back as the first. Shared
 selectors are an expert option (`--dt-share-sel`), which SyGuS turns on
 ([set_defaults.cpp:918-924](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/set_defaults.cpp#L918-L924)),
 and since
-[7499df51](https://github.com/cvc5/cvc5/commit/7499df511896f8639792f8b8e2c30a39be57aba6)
+[#13320](https://github.com/cvc5/cvc5/pull/13320) (7499df51)
 `utils::getSelector` shares only the selectors of SyGuS datatypes
 ([theory_datatypes_utils.cpp:25-36](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/theory/datatypes/theory_datatypes_utils.cpp#L25-L36)),
 which are never tuples. So no solver path makes a shared selector of a
@@ -3429,6 +3429,13 @@ The first two are not values. With `S` a `(Set Int)` and
 `(assert (set.member 3 S))`, `(get-value ((set.card S)))` prints
 `(((set.card S) (set.card (set.singleton 3))))`, which is not a value
 either.
+
+The same holds for `tuple.project`, which safe mode refuses in assertions
+since [#13262](https://github.com/cvc5/cvc5/pull/13262) (defbcb88),
+because only the expert CPC signature has the rule that eliminates it
+([illegal_checker.cpp:87-97](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/smt/illegal_checker.cpp#L87-L97)).
+With `x` a `(Tuple Int Int)`, `(simplify ((_ tuple.project 0) x))` prints
+`(tuple ((_ tuple.select 0) x))`: the rewriter applies that elimination.
 
 **Suggested change**, which eikon makes
 ([src/smt/illegal_checker.rs](../src/smt/illegal_checker.rs),
