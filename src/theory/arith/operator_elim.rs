@@ -6,9 +6,7 @@
 //! eikon does not have (docs/porting.md, "Safe mode decides the scope"): the
 //! inverse transcendental functions and `SQRT`, and `REAL_ALGEBRAIC_NUMBER`,
 //! which only libpoly builds create; and the check in `eliminate` that
-//! returns null for a transcendental kind when `--arith-exp` is off. It
-//! leaves out `d_arithSkolem`, which nothing reads or writes
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
+//! returns null for a transcendental kind when `--arith-exp` is off.
 
 use std::rc::{Rc, Weak};
 

@@ -10,9 +10,8 @@
 //! every `BREAK`. With them goes `initializeStrategy`'s test of
 //! `--nl-ext-rbound` (expert), and `--nl-cov` (off in safe mode) which
 //! `--nl-cov-force` would override. Also left out: `NL_RESOLUTION_BOUNDS`,
-//! which nothing adds, and `Interleaving::resetCounter`, which nothing calls
-//! (docs/cvc5-changes.md, "Code that nothing reaches"); the printing of
-//! steps, which only tracing uses.
+//! which nothing adds (docs/cvc5-changes.md, "Code that nothing reaches");
+//! the printing of steps, which only tracing uses.
 //!
 //! A `StepGenerator` holds a copy of its sequence, where cvc5's holds a
 //! reference into the interleaving, so that no borrow of the strategy is

@@ -57,9 +57,7 @@
 //! sign tables (`sgn_table` and its hash, `determinizeSgn`, `addSgn`,
 //! `addRowSgns`, `find_basic_in_sgns`, `find_sgns`), `requestVariable` and
 //! `releaseVariable` with the TempVarMalloc they use, and `d_errorSize`,
-//! `d_zero`, `d_posOne` and `d_negOne`, which only they read. Left out as
-//! nothing calls it (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `maybeGenerateConflictForBasic`.
+//! `d_zero`, `d_posOne` and `d_negOne`, which only they read.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

@@ -6,9 +6,7 @@
 //! rather than references into them (docs/porting.md, "Ownership"). The
 //! index (`d_m_index`) is taken out of its cell while a term is added to
 //! it, as adding calls back into the database. The local `toString` of
-//! `MonomialRelation` is left out, as only tracing uses it, and so is the
-//! member `d_one`, which nothing sets or reads (docs/cvc5-changes.md, "Code
-//! that nothing reaches").
+//! `MonomialRelation` is left out, as only tracing uses it.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

@@ -14,8 +14,8 @@
 //! `computeRelevantTerms`. It leaves out the branches for logics with
 //! cardinality constraints, which LogicInfo also rejects. It leaves out the
 //! symmetry breaker (`d_symb`), which safe mode always turns off
-//! (`ufSymmetryBreaker`), and `d_true` and the private `explain`, which
-//! nothing reads (docs/cvc5-changes.md, "Code that nothing reaches"). The
+//! (`ufSymmetryBreaker`), and the private `explain`, which nothing calls
+//! (docs/cvc5-changes.md, "Code that nothing reaches"). The
 //! errors that suggest the `HO_` or `UFC` logics keep their reasons and omit
 //! the hints (docs/cvc5-changes.md, "Safe-mode errors suggest options that
 //! safe mode refuses").

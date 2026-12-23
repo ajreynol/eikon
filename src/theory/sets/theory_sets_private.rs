@@ -37,6 +37,10 @@
 //!   `checkReduceComprehensions`;
 //! - the branch of the expert option `setsProxyLemmas` in
 //!   `checkDownwardsClosure`, which keeps its default (false);
+//! - the case of `VARIABLE` in `preRegisterTerm`, which refuses a pool used
+//!   as a set: only `TermPools::registerPool` marks a pool, for
+//!   `declare-pool`, which safe mode refuses (`SolverEngine::declarePool`),
+//!   so a variable is added to the equality engine, as by the default case;
 //! - `getSolverState`, which only the relations solver calls.
 //!
 //! Trace output is omitted, as in the safe build.

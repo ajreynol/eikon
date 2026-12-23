@@ -34,7 +34,6 @@ use crate::theory::bv::theory_bv_rewrite_rules::{
     RewriteRule, RewriteRuleId::SolveEq, RewriteRuleId::UltAddOne,
 };
 use crate::theory::bv::theory_bv_rewriter::TheoryBVRewriter;
-use crate::theory::bv::utils;
 use crate::theory::ee_setup_info::EeSetupInfo;
 use crate::theory::output_channel::OutputChannel;
 use crate::theory::skolem_lemma::SkolemLemma;
@@ -260,10 +259,6 @@ impl Theory for TheoryBV {
 
     /// finish initialization
     fn finishInit(&self) {
-        // eikon: cvc5 first marks BITVECTOR_ACKERMANNIZE_UDIV and
-        // BITVECTOR_ACKERMANNIZE_UREM semi-evaluated in getModelValue;
-        // nothing builds those kinds, and eikon does not have them
-        // (theory/bv/theory_bv_type_rules).
         self.d_internal.finishInit();
 
         if let Some(ee) = self.getEqualityEngine() {
@@ -413,54 +408,9 @@ impl Theory for TheoryBV {
     }
 
     fn ppStaticLearn(&self, in_: &TNode, learned: &mut Vec<TrustNode>) {
-        if in_.getKind() == Kind::EQUAL {
-            // Only useful in combination with --bv-intro-pow2 on
-            // QF_BV/pspace/power2sum benchmarks.
-            //
-            // Matches for equality:
-            //
-            // (= (bvadd (bvshl 1 x) (bvshl 1 y)) (bvshl 1 z))
-            //
-            // and does case analysis on the sum of two power of twos.
-            if (in_[0].getKind() == Kind::BITVECTOR_ADD && in_[1].getKind() == Kind::BITVECTOR_SHL)
-                || (in_[1].getKind() == Kind::BITVECTOR_ADD
-                    && in_[0].getKind() == Kind::BITVECTOR_SHL)
-            {
-                let p = if in_[0].getKind() == Kind::BITVECTOR_ADD {
-                    in_[0].clone()
-                } else {
-                    in_[1].clone()
-                };
-                let s = if in_[0].getKind() == Kind::BITVECTOR_ADD {
-                    in_[1].clone()
-                } else {
-                    in_[0].clone()
-                };
-
-                if p.getNumChildren() == 2
-                    && p[0].getKind() == Kind::BITVECTOR_SHL
-                    && p[1].getKind() == Kind::BITVECTOR_SHL
-                    && utils::isOne(&s[0])
-                    && utils::isOne(&p[0][0])
-                    && utils::isOne(&p[1][0])
-                {
-                    let nm = self.base.base.nodeManager();
-                    let zero = utils::mkZero(&nm, utils::getSize(&s));
-                    let b = p[0].clone();
-                    let c = p[1].clone();
-                    // (s : 1 << S) = (b : 1 << B) + (c : 1 << C)
-                    let b_eq_0 = b.eqNode(&zero);
-                    let c_eq_0 = c.eqNode(&zero);
-                    let b_eq_c = b.eqNode(&c);
-
-                    let dis = nm.mkNode(Kind::OR, (&b_eq_0, &c_eq_0, &b_eq_c));
-                    let imp = in_.impNode(&dis);
-                    let trn = TrustNode::mkTrustLemma(&imp, None);
-                    learned.push(trn);
-                }
-            }
-        }
-
+        // eikon: --bv-static-learn-pow2 is expert, so its value is its
+        // default. It is false, so the lemma it guards for sums of two powers
+        // of two, which has no proof support, is not ported.
         self.d_internal.ppStaticLearn(in_, learned);
     }
 }

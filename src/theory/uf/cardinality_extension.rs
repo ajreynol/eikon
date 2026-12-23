@@ -41,15 +41,12 @@
 //! (docs/cvc5-changes.md, "The cardinality extension's options have no
 //! effect in safe mode"). Left out, as nothing
 //! reaches them (docs/cvc5-changes.md, "Code that nothing reaches"): in
-//! SortModel, `d_totality_lems`, `d_sym_break_terms`, `d_sym_break_index`
-//! and `d_cliques`, which nothing uses, `d_disequalities` and
-//! `d_disequalities_index`, which nothing reads, `d_split_score` with
-//! `setSplitScore`, `getNumRegions`, `areDisequal`, `getCardinality`,
-//! `getType` and `hasCardinalityAsserted`, which nothing calls but tracing;
-//! in Region, `getNumExternalDisequalities`, `sortExternalDegree` and
-//! `gmcCount`; in CardinalityExtension, `d_card_assertions_eqv_lemma`,
-//! `d_min_pos_tn_master_card` and `d_min_pos_tn_master_card_set`, which
-//! nothing uses, `ensureEqc`, `ensureEqcRec`, `hasEqc` and `d_rel_eqc`,
+//! SortModel, `d_disequalities` and `d_disequalities_index`, which nothing
+//! reads, `d_split_score` with `setSplitScore`, `areDisequal`,
+//! `getCardinality`, `getType` and `hasCardinalityAsserted`, which nothing
+//! calls but tracing; in Region, `getNumExternalDisequalities`,
+//! `sortExternalDegree` and `gmcCount`; in CardinalityExtension,
+//! `ensureEqc`, `ensureEqcRec`, `hasEqc` and `d_rel_eqc`,
 //! which only an uncalled `ensureEqcRec` reaches, and `areDisequal`, both
 //! `getCardinality`, `getTheory`'s callers that only trace, and `identify`,
 //! which nothing calls.

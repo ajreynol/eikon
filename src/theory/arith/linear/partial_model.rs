@@ -225,6 +225,11 @@ impl VarInfo {
     }
 }
 
+/// Whether c is a constraint whose value has a non-zero infinitesimal part
+fn isNonStandardBound(c: &ConstraintP) -> bool {
+    *c != NullConstraint && !c.get().getValue().infinitesimalIsZero()
+}
+
 /// Maps from ArithVar -> VarInfo
 type VarInfoVec = DenseMap<VarInfo>;
 
@@ -279,6 +284,12 @@ pub struct ArithVariables {
     // Everything in deleted is not yet fair game.
     // There may be outstanding references to the constraints.
     d_released: RefCell<Vec<ArithVar>>,
+    /// The number of variables, including released ones that have not been
+    /// reclaimed yet, whose assignment has a non-zero infinitesimal part.
+    d_numNonStandardAssignments: Cell<usize>,
+    /// The number of lower and upper bounds of variables, including released
+    /// ones, whose value has a non-zero infinitesimal part.
+    d_numNonStandardBounds: Cell<usize>,
 
     d_nodeToArithVarMap: RefCell<NodeToArithVarMap>,
 
@@ -332,6 +343,8 @@ impl ArithVariables {
             d_numberOfVariables: Cell::new(0),
             d_pool: RefCell::new(Vec::new()),
             d_released: RefCell::new(Vec::new()),
+            d_numNonStandardAssignments: Cell::new(0),
+            d_numNonStandardBounds: Cell::new(0),
             d_nodeToArithVarMap: RefCell::new(NodeToArithVarMap::default()),
             d_boundsQueue: RefCell::new(DenseMap::default()),
             d_enqueueingBoundCounts: Cell::new(true),
@@ -408,6 +421,76 @@ impl ArithVariables {
         self.isInteger(x) && !self.isAuxiliary(x)
     }
 
+    /// Whether the assignment or a bound of some variable may have a non-zero
+    /// infinitesimal part. If this returns false, no variable has one. This
+    /// may return true when only released variables have one.
+    pub fn hasNonStandardValues(&self) -> bool {
+        self.d_numNonStandardAssignments.get() > 0 || self.d_numNonStandardBounds.get() > 0
+    }
+
+    /// Calls vi.setAssignment, maintaining d_numNonStandardAssignments
+    fn setAssignmentCounted(
+        &self,
+        vi: &mut VarInfo,
+        a: &DeltaRational,
+        prev: &mut BoundsInfo,
+    ) -> bool {
+        let wasNonStandard = !vi.d_assignment.infinitesimalIsZero();
+        let ret = vi.setAssignment(a, prev);
+        let isNonStandard = !vi.d_assignment.infinitesimalIsZero();
+        if wasNonStandard != isNonStandard {
+            let n = &self.d_numNonStandardAssignments;
+            n.set(if isNonStandard {
+                n.get() + 1
+            } else {
+                n.get() - 1
+            });
+        }
+        ret
+    }
+
+    /// Calls vi.setLowerBound, maintaining d_numNonStandardBounds
+    fn setLowerBoundCounted(
+        &self,
+        vi: &mut VarInfo,
+        c: &ConstraintP,
+        prev: &mut BoundsInfo,
+    ) -> bool {
+        let wasNonStandard = isNonStandardBound(&vi.d_lb);
+        let ret = vi.setLowerBound(c, prev);
+        let isNonStandard = isNonStandardBound(&vi.d_lb);
+        if wasNonStandard != isNonStandard {
+            let n = &self.d_numNonStandardBounds;
+            n.set(if isNonStandard {
+                n.get() + 1
+            } else {
+                n.get() - 1
+            });
+        }
+        ret
+    }
+
+    /// Calls vi.setUpperBound, maintaining d_numNonStandardBounds
+    fn setUpperBoundCounted(
+        &self,
+        vi: &mut VarInfo,
+        c: &ConstraintP,
+        prev: &mut BoundsInfo,
+    ) -> bool {
+        let wasNonStandard = isNonStandardBound(&vi.d_ub);
+        let ret = vi.setUpperBound(c, prev);
+        let isNonStandard = isNonStandardBound(&vi.d_ub);
+        if wasNonStandard != isNonStandard {
+            let n = &self.d_numNonStandardBounds;
+            n.set(if isNonStandard {
+                n.get() + 1
+            } else {
+                n.get() - 1
+            });
+        }
+        ret
+    }
+
     pub fn releaseArithVar(&self, v: ArithVar) {
         let (node, canBeReclaimed) = {
             let mut d_vars = self.d_vars.borrow_mut();
@@ -457,7 +540,19 @@ impl ArithVariables {
         }
         let pooled = self.d_pool.borrow_mut().pop();
         let varX = match pooled {
-            Some(varX) => varX,
+            Some(varX) => {
+                // the assignment of varX is reset below, which we account for
+                // here
+                let d_vars = self.d_vars.borrow();
+                let old = &d_vars[varX];
+                Assert!(old.d_lb == NullConstraint && old.d_ub == NullConstraint);
+                if !old.d_assignment.infinitesimalIsZero() {
+                    let n = &self.d_numNonStandardAssignments;
+                    Assert!(n.get() > 0);
+                    n.set(n.get() - 1);
+                }
+                varX
+            }
             None => {
                 let varX = self.d_numberOfVariables.get();
                 self.d_numberOfVariables.set(varX + 1);
@@ -513,7 +608,7 @@ impl ArithVariables {
                 self.d_safeAssignment.borrow_mut().set(x, &vi.d_assignment);
             }
             self.invalidateDelta();
-            vi.setAssignment(r, &mut prev)
+            self.setAssignmentCounted(vi, r, &mut prev)
         };
         if changed {
             self.addToBoundQueue(x, &prev);
@@ -532,7 +627,7 @@ impl ArithVariables {
 
         self.invalidateDelta();
         let mut prev = BoundsInfo::default();
-        let changed = self.d_vars.borrow_mut().get(x).setAssignment(r, &mut prev);
+        let changed = self.setAssignmentCounted(self.d_vars.borrow_mut().get(x), r, &mut prev);
         if changed {
             self.addToBoundQueue(x, &prev);
         }
@@ -605,7 +700,7 @@ impl ArithVariables {
         self.invalidateDelta();
         self.pushLowerBound(x);
         let mut prev = BoundsInfo::default();
-        let changed = self.d_vars.borrow_mut().get(x).setLowerBound(c, &mut prev);
+        let changed = self.setLowerBoundCounted(self.d_vars.borrow_mut().get(x), c, &mut prev);
         if changed {
             self.addToBoundQueue(x, &prev);
         }
@@ -632,7 +727,7 @@ impl ArithVariables {
         self.invalidateDelta();
         self.pushUpperBound(x);
         let mut prev = BoundsInfo::default();
-        let changed = self.d_vars.borrow_mut().get(x).setUpperBound(c, &mut prev);
+        let changed = self.setUpperBoundCounted(self.d_vars.borrow_mut().get(x), c, &mut prev);
         if changed {
             self.addToBoundQueue(x, &prev);
         }
@@ -768,11 +863,11 @@ impl ArithVariables {
             if revert {
                 let safe = self.d_safeAssignment.borrow()[atBack].clone();
                 let mut prev = BoundsInfo::default();
-                let changed = self
-                    .d_vars
-                    .borrow_mut()
-                    .get(atBack)
-                    .setAssignment(&safe, &mut prev);
+                let changed = self.setAssignmentCounted(
+                    self.d_vars.borrow_mut().get(atBack),
+                    &safe,
+                    &mut prev,
+                );
                 if changed {
                     self.addToBoundQueue(atBack, &prev);
                 }
@@ -824,7 +919,7 @@ impl ArithVariables {
         let changed = {
             let mut d_vars = self.d_vars.borrow_mut();
             let vi = d_vars.get(x);
-            let changed = vi.setUpperBound(&c.1, &mut prev);
+            let changed = self.setUpperBoundCounted(vi, &c.1, &mut prev);
             vi.d_pushCount -= 1;
             changed
         };
@@ -838,7 +933,7 @@ impl ArithVariables {
         let changed = {
             let mut d_vars = self.d_vars.borrow_mut();
             let vi = d_vars.get(x);
-            let changed = vi.setLowerBound(&c.1, &mut prev);
+            let changed = self.setLowerBoundCounted(vi, &c.1, &mut prev);
             vi.d_pushCount -= 1;
             changed
         };

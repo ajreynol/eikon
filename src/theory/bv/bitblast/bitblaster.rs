@@ -7,12 +7,6 @@
 //! and virtual methods"); its only instance in cvc5 is `TBitblaster<Node>`
 //! (theory/bv/bitblast/node_bitblaster). Its strategy tables are vectors of
 //! function pointers indexed by kind, as in cvc5.
-//!
-//! Left out, as nothing uses them (docs/cvc5-changes.md, "Code that nothing
-//! reaches"): the model cache (`d_modelCache`, `invalidateModelCache`), the
-//! null context and CNF stream (`d_nullContext`, `d_cnfStream`), which
-//! `NodeBitblaster` never makes, `getSatSolver`, which it implements as
-//! unreachable, and `getTermModel`, which cvc5 declares but never defines.
 
 use std::cell::RefCell;
 

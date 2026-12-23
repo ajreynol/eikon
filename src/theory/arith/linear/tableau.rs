@@ -4,9 +4,8 @@
 //! holds the matrix as `base`. Like the matrix, its methods take `&self`, and
 //! its maps are in cells (docs/porting.md, "Mutual references").
 //!
-//! Left out: beginBasic and endBasic, debugPrintIsBasic, printBasicRow,
-//! rowComplexity and avgRowComplexity, whose callers are all tracing, which
-//! is omitted, as in the safe build, or are themselves not called.
+//! Left out: beginBasic and endBasic, debugPrintIsBasic and printBasicRow,
+//! whose callers are all tracing, which is omitted, as in the safe build.
 
 use std::cell::{Ref, RefCell};
 

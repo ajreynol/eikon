@@ -48,19 +48,9 @@
 //! others of the left-out code are not registered.
 //!
 //! Also left out, as nothing reaches them in cvc5 (docs/cvc5-changes.md,
-//! "Code that nothing reaches"): `findShortestBasicRow`,
-//! `cautiousSetupPolynomial`, both `determineArithVar`,
-//! `canSafelyAvoidEqualitySetup`, `cutAllBounded`, `safeToReset`,
-//! `propagateArithVar`, `setupAuxiliary`, `isImpliedUpperBound`,
-//! `isImpliedLowerBound`, `internalExplain` and `branchVector`, which are
-//! declared and never called or never defined; the members that are only
-//! written (`d_restartsCounter`, `d_fullCheckCounter`), only read by
-//! `safeToReset` (`d_tableauSizeHasBeenModified`, `d_smallTableauCopy`),
-//! never read (`d_tableauResetDensity`, `d_tableauResetPeriod`,
-//! `s_TABLEAU_RESET_INCREMENT`, `RESET_START`, `d_DELTA_ZERO`), or only
-//! read by `cutAllBounded` (`d_cutInContext`, which nothing fills); and the
-//! statistics `d_currSetToSmaller` and `d_smallerSetToCurr`, registered
-//! here and never updated.
+//! "Code that nothing reaches"): `d_cutInContext`, which nothing fills or
+//! reads, and the statistics `d_currSetToSmaller` and `d_smallerSetToCurr`,
+//! registered here and never updated.
 //!
 //! The containers of nodes have not been audited for their order of
 //! destruction (docs/porting.md, "Order of destruction").
@@ -1826,6 +1816,45 @@ impl TheoryArithPrivate {
     fn nextIntegerViolation(&self, assumeBounds: bool) -> ArithVar {
         let numVars = self.d_partialModel.getNumberOfVariables();
         let mut v = self.d_nextIntegerCheckVar.get();
+        if numVars > 0 && v < numVars && self.d_preregisteredNodes.size() < numVars as usize {
+            // d_nextIntegerCheckVar is the first variable in round-robin
+            // order, which we check first, since it is often still the
+            // violating variable
+            if self.isIntegerInput(v)
+                && !self.d_partialModel.integralAssignment(v)
+                && (assumeBounds || self.d_partialModel.assignmentIsConsistent(v))
+            {
+                return v;
+            }
+            // Only variables whose node is preregistered in the current
+            // context are integer inputs, see isIntegerInput. We consider them
+            // via the set of preregistered nodes if it is smaller than the set
+            // of all variables, which is typically the case in incremental
+            // mode, since variables of previous queries are kept. Among the
+            // violating variables, we return the first one in round-robin
+            // order starting at d_nextIntegerCheckVar, as the scan over all
+            // variables below does.
+            let mut best = ARITHVAR_SENTINEL;
+            let mut bestDist = numVars;
+            for n in self.d_preregisteredNodes.key_begin().iter() {
+                let n = TNode::from(n);
+                if !self.d_partialModel.hasArithVar(&n) {
+                    continue;
+                }
+                let x = self.d_partialModel.asArithVar(&n);
+                if self.d_partialModel.isIntegerInput(x)
+                    && !self.d_partialModel.integralAssignment(x)
+                    && (assumeBounds || self.d_partialModel.assignmentIsConsistent(x))
+                {
+                    let dist = if x >= v { x - v } else { x + numVars - v };
+                    if dist < bestDist {
+                        best = x;
+                        bestDist = dist;
+                    }
+                }
+            }
+            return best;
+        }
         if numVars > 0 {
             let rrEnd = self.d_nextIntegerCheckVar.get();
             loop {
@@ -2567,6 +2596,46 @@ impl TheoryArithPrivate {
             relevantDeltaValues.insert(val);
         }
 
+        // If all relevant values have a zero infinitesimal part, every value
+        // of delta preserves the order, see DeltaRational::seperatingDelta,
+        // and the result is min / 2 = 1. We check this first since it is much
+        // cheaper than sorting the values of all variables. This is the
+        // common case for integer problems, and it matters in incremental
+        // mode, where the variables of previous queries are kept.
+        let mut allStandard = true;
+        for dr in &relevantDeltaValues {
+            if !dr.infinitesimalIsZero() {
+                allStandard = false;
+                break;
+            }
+        }
+        // the partial model tracks whether a variable has a non-standard
+        // assignment or bound, so that we do not have to check all variables
+        // here
+        allStandard = allStandard && !self.d_partialModel.hasNonStandardValues();
+        #[cfg(feature = "assertions")]
+        if allStandard {
+            for v in self.var_begin() {
+                Assert!(
+                    self.d_partialModel
+                        .getAssignment(v, None)
+                        .infinitesimalIsZero()
+                );
+                Assert!(
+                    !self.d_partialModel.hasLowerBound(v)
+                        || self.d_partialModel.getLowerBound(v).infinitesimalIsZero()
+                );
+                Assert!(
+                    !self.d_partialModel.hasUpperBound(v)
+                        || self.d_partialModel.getUpperBound(v).infinitesimalIsZero()
+                );
+            }
+        }
+        if allStandard {
+            Assert!(min == Rational::from(2));
+            return &min / &Rational::from(2);
+        }
+
         for v in self.var_begin() {
             let value = self.d_partialModel.getAssignment(v, None).clone();
             relevantDeltaValues.insert(value);
@@ -2627,13 +2696,19 @@ impl TheoryArithPrivate {
         // TODO:
         // This is not very good for user push/pop....
         // Revisit when implementing push/pop
-        for v in self.var_begin() {
-            if !self.isAuxiliaryVariable(v) {
-                let term = self.d_partialModel.asNode(v);
+        // We consider the terms of termSet that have a variable, rather than
+        // all variables, since in incremental mode the variables of previous
+        // queries are kept, and most variables are not in termSet.
+        for term in termSet {
+            if !self.d_partialModel.hasArithVar(&TNode::from(term)) {
+                continue;
+            }
+            let v = self.d_partialModel.asArithVar(&TNode::from(term));
 
-                if (self.theoryOf(&TNode::from(&term)) == THEORY_ARITH || shared.contains(&term))
-                    && termSet.contains(&term)
-                {
+            if !self.isAuxiliaryVariable(v) {
+                Assert!(self.d_partialModel.asNode(v) == *term);
+                let term = term.clone();
+                if self.theoryOf(&TNode::from(&term)) == THEORY_ARITH || shared.contains(&term) {
                     let qmodel = self
                         .d_partialModel
                         .getAssignment(v, None)
@@ -2669,9 +2744,8 @@ impl TheoryArithPrivate {
     /// Notify restart.
     pub fn notifyRestart(&self) {
         let _codeTimer = CodeTimer::new(&self.d_statistics.d_restartTimer, None);
-        // eikon: cvc5 also counts the restarts, which nothing reads, and
-        // resets two counters that only the approximate simplex reads (see
-        // the header).
+        // eikon: cvc5 also resets two counters that only the approximate
+        // simplex reads (see the header).
     }
 
     /// Presolve.

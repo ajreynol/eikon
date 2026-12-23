@@ -31,8 +31,7 @@
 //!
 //! The database keeps no reference to the congruence manager: cvc5's
 //! `d_congruenceManager` is set and never read, and goes with its
-//! constructor parameter; nor does it keep `d_one` and `d_negOne`, which
-//! nothing reads either.
+//! constructor parameter.
 //!
 //! Left out, as only the approximate simplex reaches them, which needs
 //! GLPK and the expert option `--use-approx`, and TheoryArithPrivate's
@@ -43,14 +42,12 @@
 //! InternalAssumeAP and IntHoleAP proofs are therefore never made, but the
 //! code that reads them is kept. Left out as nothing reaches them
 //! (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! ValueCollection::mkFromConstraint, PerVariableDatabase::IsEmpty and
-//! ConstraintDatabase::emptyDatabase; Constraint::satisfiedBy,
-//! hasSimpleFarkasProof, isPossiblyTightenedAssumption, getDatabase,
-//! antecentListIsEmpty and antecedentListLengthIsOne, the static
-//! externalExplainByAssertions of three constraints and the two-argument
-//! assertionFringe; ConstraintDatabase::getAntecedent; and the declared but
-//! never defined `Constraint::externalExplain(AssertionOrder)` and
-//! `ConstraintDatabase::lookupConstraint`. The member
+//! PerVariableDatabase::IsEmpty; Constraint::satisfiedBy,
+//! hasSimpleFarkasProof, isPossiblyTightenedAssumption, getDatabase and
+//! antecentListIsEmpty, the static externalExplainByAssertions of three
+//! constraints and the two-argument assertionFringe;
+//! ConstraintDatabase::getAntecedent; and the declared but never defined
+//! `Constraint::externalExplain(AssertionOrder)`. The member
 //! externalExplainByAssertions without arguments, printProofTree,
 //! ConstraintRule's print and the stream operators, which only tracing
 //! calls, are omitted with it, as in the safe build.

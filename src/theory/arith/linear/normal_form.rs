@@ -13,14 +13,11 @@
 //! absent from the safe build, makes.
 //!
 //! Left out, as nothing calls them (see "Code that nothing reaches" in
-//! docs/cvc5-changes.md): Variable::isDivLike, areChildrenPolynomialMembers
-//! and isMetaKindVariable; Constant::absCmp (declared only) and length;
-//! the constructor Monomial(n, c, vl), Monomial::parseVarListOf and
-//! coefficientLength;
-//! Polynomial::sumPolynomials, exactDivide, computeQR, maxLength and
-//! makeAbsCondition; SumPair's arithmetic operators, mkSumPair(Variable),
-//! parseSumPair, isIntegral, size, gcd, maxLength and computeQR; and
-//! DioLinearForm::minAbsTermIndex and minAbsTerm. The printing functions
+//! docs/cvc5-changes.md): Constant::absCmp (declared only) and length; the
+//! constructor Monomial(n, c, vl) and Monomial::coefficientLength;
+//! Polynomial::exactDivide, computeQR, maxLength and makeAbsCondition; and
+//! SumPair's arithmetic operators, mkSumPair(Variable), isIntegral, size,
+//! gcd, maxLength and computeQR. The printing functions
 //! (Monomial::print, printList, Polynomial::printList, DioLinearForm::print
 //! and toString) serve only tracing, which is omitted, as in the safe build.
 

@@ -13,13 +13,7 @@
 //! `addTrailElementAsLemma`, `hasMoreDecompositionLemmas`,
 //! `nextDecompositionLemma`, `trailIndexToEquality`), which only the expert
 //! `--dio-decomps` queues, so that the queue is always empty in safe mode
-//! (docs/porting.md, "Safe mode decides the scope"); and, as nothing reaches
-//! them (docs/cvc5-changes.md, "Code that nothing reaches"), the pure
-//! substitutions (`hasMorePureSubstitutions`, `nextPureSubstitution`,
-//! `d_lastPureSubstitution`, `d_pureSubstitionIter`), which nothing calls
-//! and of which there are none, as nothing advances
-//! `d_lastPureSubstitution`; `d_usedDecomposeIndex`, which nothing reads;
-//! and `pushToQueueFront`, which nothing calls.
+//! (docs/porting.md, "Safe mode decides the scope").
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};

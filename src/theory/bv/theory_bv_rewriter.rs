@@ -1,10 +1,9 @@
 //! Port of src/theory/bv/theory_bv_rewriter.{h,cpp}.
 //!
 //! Theory BV rewriter, including named rules and overflow definitions.
-//! Tracing, commented-out rewrites, the unused UndefinedRewrite and the two
-//! undefined total-division declarations are omitted. See "Code that nothing
-//! reaches" in cvc5-changes.md. Private table functions always receive the
-//! prerewrite argument explicitly, so their unused C++ defaults are omitted.
+//! Tracing and commented-out rewrites are omitted. Private table functions
+//! always receive the prerewrite argument explicitly, so their unused C++
+//! defaults are omitted.
 
 use super::theory_bv_rewrite_rules::*;
 use crate::expr::node::{Node, TNode};

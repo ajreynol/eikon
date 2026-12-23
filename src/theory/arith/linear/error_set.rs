@@ -43,12 +43,9 @@
 //! `dropFromFocusAll`, `addBackIntoFocus`, `focusDownToJust`, `clearFocus`,
 //! `pushErrorInto`, `inFocus`, `focusSize`, `getViolated`, `d_outOfFocus`)
 //! (docs/porting.md, "Safe mode decides the scope"). Left out as nothing
-//! reaches them (docs/cvc5-changes.md, "Code that nothing reaches"): the
-//! relaxed state of an ErrorInformation, which nothing sets, with the
-//! branch of `transitionVariableOutOfError` that undoes it, and
-//! `signalIfInconsistent` and `signalUnderCnd`, which nothing calls; and
-//! the constructor of ComparatorPivotRule without arguments, which is
-//! declared and never defined. The printing is omitted with tracing.
+//! reaches it (docs/cvc5-changes.md, "Code that nothing reaches"): the
+//! constructor of ComparatorPivotRule without arguments, which is declared
+//! and never defined. The printing is omitted with tracing.
 
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};

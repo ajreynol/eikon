@@ -3,8 +3,7 @@
 //!
 //! The check holds ExtState by `Weak` (cvc5's `ExtState*`) and its skolems
 //! in a cell (docs/porting.md, "Ownership"). Trace output is omitted, as in
-//! the safe build. Left out: `d_zero`, which nothing sets or reads
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
+//! the safe build.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

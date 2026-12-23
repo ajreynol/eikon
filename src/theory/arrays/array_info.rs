@@ -12,9 +12,7 @@
 //!
 //! eikon leaves out what only the expert option `--arrays-weak-equiv` reaches
 //! (docs/porting.md, "Safe mode decides the scope"): the weak equivalence
-//! members of `Info` and their accessors. It leaves out what nothing reads
-//! (docs/cvc5-changes.md, "Code that nothing reaches"): `rIntro1Applied` and
-//! `modelRep` with their accessors, which only set them, and `emptyInfo`,
+//! members of `Info` and their accessors. It leaves out `emptyInfo`,
 //! `getInfo`, `print` and `printList`, which only tracing reads (tracing is
 //! not ported).
 

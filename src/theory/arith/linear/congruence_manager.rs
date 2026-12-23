@@ -10,9 +10,8 @@
 //! `equalsConstant` are `_pair`.
 //!
 //! Left out: `watchedVariableCannotBeZero(ConstraintCP, ConstraintCP)`,
-//! `enableSharedTerms` and `dequeueLiterals`, which are declared and never
-//! defined (docs/cvc5-changes.md, "Code that nothing reaches"), and the
-//! destructor, which does nothing.
+//! which is declared and never defined (docs/cvc5-changes.md, "Code that
+//! nothing reaches"), and the destructor, which does nothing.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -551,7 +550,24 @@ impl ArithCongruenceManager {
                         && PolyNorm::isArithPolyNormRel(&lit2, &lit1[0], &mut rx, &mut ry)
                     {
                         let lit10 = Node::from(&lit1[0]);
-                        if lit10 != lit2 {
+                        if CDProof::isSame(&lit10, &lit2) {
+                            // If lit1[0] and lit2 are symmetric equalities, we
+                            // must use SYMM. Since cdp treats symmetric
+                            // equalities as the same fact, deriving lit1[0]
+                            // from lit2 by EQ_RESOLVE would lead cdp to prove
+                            // lit2 by SYMM of lit1[0] when lit2 is an
+                            // assumption, which is cyclic.
+                            if lit10 != lit2 {
+                                cdp.addStep(
+                                    &lit10,
+                                    ProofRule::SYMM,
+                                    std::slice::from_ref(&lit2),
+                                    &[],
+                                    false,
+                                    CDPOverwrite::ASSUME_ONLY,
+                                );
+                            }
+                        } else {
                             let eqa = lit2.eqNode(&lit10);
                             let premise =
                                 PolyNorm::getArithPolyNormRelPremise(&lit2, &lit10, &rx, &ry);

@@ -1,11 +1,6 @@
 //! Port of src/theory/arrays/theory_arrays_type_rules.{h,cpp}.
 //!
 //! Typing and cardinality rules for the theory of arrays.
-//!
-//! Not ported: `ArrayLambdaTypeRule`, the type rule of `ARRAY_LAMBDA`, which
-//! nothing in cvc5 builds (docs/cvc5-changes.md, "Kinds that nothing
-//! builds"); the kind is deleted (docs/porting.md, "Safe mode decides the
-//! scope").
 
 use crate::Assert;
 use crate::base::ostream::ostream;

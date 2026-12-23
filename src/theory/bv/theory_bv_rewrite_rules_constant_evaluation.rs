@@ -1,8 +1,7 @@
 //! Port of src/theory/bv/theory_bv_rewrite_rules_constant_evaluation.h.
 //!
-//! Active constant-evaluation rule specializations. Dead EvalAnd/EvalOr/EvalXor
-//! are omitted (see "Dead BV constant-evaluation rules" in cvc5-changes.md),
-//! as are commented-out definitions and tracing.
+//! Constant-evaluation rule specializations. Tracing is omitted, as in the
+//! safe build.
 
 use super::theory_bv_rewrite_rules::*;
 use super::utils;

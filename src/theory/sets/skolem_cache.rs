@@ -7,12 +7,11 @@
 //! dummy skolem that the others get; `isSkolem` and `d_allSkolems`, which
 //! only SolverState::registerTerm reads, to keep skolems out of the variable
 //! sets that only the cardinality solver and the universe set use (see
-//! solver_state.rs). cvc5's identifier SK_DISEQUAL, which nothing uses, and
-//! `mkTypedSkolem`, which nothing calls, are left out too (docs/
-//! cvc5-changes.md, "Code that nothing reaches"). The cache is keyed by the
-//! rewritten term alone, as the key's second term is always null here. The
-//! node manager, which cvc5 keeps for its skolem manager, is not kept, as
-//! eikon's `mkPurifySkolem` is static.
+//! solver_state.rs). cvc5's identifier SK_DISEQUAL, which nothing uses, is
+//! left out too (docs/cvc5-changes.md, "Code that nothing reaches"). The
+//! cache is keyed by the rewritten term alone, as the key's second term is
+//! always null here. The node manager, which cvc5 keeps for its skolem
+//! manager, is not kept, as eikon's `mkPurifySkolem` is static.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

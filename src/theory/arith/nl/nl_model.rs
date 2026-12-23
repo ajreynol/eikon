@@ -22,9 +22,8 @@
 //! `STAR_CONTAINS` in `computeModelValue` and the exclusion of
 //! transcendental kinds, `IAND`, `PIAND` and `POW2` in `checkModel`, kinds
 //! eikon does not have or arithmetic refuses (`POW2`, theory_arith.rs);
-//! `printModelValue` and the approximations printed on traces, which only
-//! tracing uses; and the members `d_false` and `d_null`, which nothing
-//! reads.
+//! and `printModelValue` and the approximations printed on traces, which
+//! only tracing uses.
 //!
 //! `d_check_model_solved` is a hash table, as in cvc5. The unconstrained
 //! variables of `solveEqualitySimple`, which cvc5 keeps in hash sets and
@@ -440,7 +439,7 @@ impl NlModel {
     /// Have we assigned v in the current checkModel(...) call?
     /// This method returns true if variable v is in the domain of
     /// d_check_model_bounds or if it occurs in d_substitutions.
-    fn hasAssignment(&self, v: &Node) -> bool {
+    pub fn hasAssignment(&self, v: &Node) -> bool {
         // eikon: cvc5 first looks v up in the model bounds; there are none
         // (see the header).
         self.d_substitutions.contains(v)

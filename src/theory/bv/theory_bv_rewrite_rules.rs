@@ -2,12 +2,7 @@
 //!
 //! Incremental rule identifiers and the RewriteRule, ApplyRuleToChildren and
 //! LinearRewriteStrategy templates, using the existing const-generic and
-//! static-member trait conventions. Only identifiers with
-//! active, ported implementations are declared.
-//! The unused AllRewriteRules aggregate is omitted.
-//! The 15 dead/undefined identifiers and the unused aggregate are omitted; see
-//! "Dead BV constant-evaluation rules" in cvc5-changes.md.
-//! Tracing is omitted, as in the safe build.
+//! static-member trait conventions. Tracing is omitted, as in the safe build.
 
 use crate::expr::node::{Node, TNode};
 use crate::expr::node_builder::NodeBuilder;

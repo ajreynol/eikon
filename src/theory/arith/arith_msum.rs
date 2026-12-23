@@ -211,6 +211,15 @@ impl ArithMSum {
     }
 
     /// The literal-producing overload, with C++'s default doCoeff=false.
+    ///
+    /// This function returns 0 indicating a failure if msum does not contain
+    /// a (non-zero) monomial having variable v, or if veq_c must be non-null
+    /// for an integer constraint and doCoeff is false. It also returns 0 if k
+    /// is EQUAL, ([veq_c] * v) has integer type and val would have real type,
+    /// since an equality of the above form would then require rounding val to
+    /// an integer, which in general does not give a literal equivalent to
+    /// ([msum] = 0). The other isolate method may be used in this case to
+    /// obtain the solved form of v.
     pub fn isolate_literal(
         v: &Node,
         msum: &BTreeMap<Node, Node>,
@@ -238,11 +247,11 @@ impl ArithMSum {
                 if !vci && vi {
                     val = nm.mkNode(Kind::TO_REAL, &val);
                 } else if vci && !vi {
-                    // cvc5 floors a Real side here, weakening the equality
-                    // when it is not integral. See "Integer isolation floors
-                    // a Real expression and weakens an equality" in
-                    // cvc5-changes.md. This API returns a single literal;
-                    // fail instead of dropping the integrality condition.
+                    // Since val has real type, an equality of the required
+                    // form would require rounding val to an integer. However,
+                    // (= vc (to_int val)) is weaker than ([msum] = 0) when val
+                    // is not integral, e.g. when val is (- r s) for reals r
+                    // and s. Hence, we fail.
                     return 0;
                 }
                 AssertEqual!(val.getType(None), vc.getType(None));

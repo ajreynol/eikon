@@ -38,9 +38,7 @@
 //! functions' `substitutePlusTimesConstant`, `directlyAddToCoefficient` and
 //! `stopTrackingRowIndex`); and what the approximate simplex and the
 //! attempt-solution simplex use (`updateMany`, `forceNewBasis`,
-//! `applySolution`, and the statistic `d_forceTime`). Left out as nothing
-//! calls it (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `noPreference`.
+//! `applySolution`, and the statistic `d_forceTime`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

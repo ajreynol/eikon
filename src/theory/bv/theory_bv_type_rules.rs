@@ -4,11 +4,6 @@
 //!
 //! eikon: `BitVectorConstantSymbolicTypeRule` writes to `errOut` without
 //! checking that it is not null, as cvc5 does; see its comment.
-//!
-//! Not ported: `BitVectorAckermanizationUdivTypeRule` and
-//! `BitVectorAckermanizationUremTypeRule`, the type rules of
-//! `BITVECTOR_ACKERMANNIZE_UDIV` and `BITVECTOR_ACKERMANNIZE_UREM`, kinds that
-//! nothing in cvc5 builds (docs/porting.md, "Safe mode decides the scope").
 
 use crate::Assert;
 use crate::base::ostream::ostream;

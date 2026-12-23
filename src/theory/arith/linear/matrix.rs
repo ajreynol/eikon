@@ -16,13 +16,9 @@
 //!
 //! Left out: multiplyRowByConstant, rowPlusRowTimesConstant and
 //! increaseSizeTo, which only the approximate simplex calls, and it needs
-//! GLPK, which the safe build does not link; loadSignQueries,
-//! densityMeasure with the numNonZeroEntries functions it alone calls,
-//! getEntryCapacity, getNumEntriesInTableau and debugCountRowLength, which
-//! nothing calls; `d_zero`, which nothing reads, and with it the argument of
-//! the constructor that sets it; the copy constructor and assignment, as
-//! nothing copies a matrix; and the printing functions, which serve only
-//! tracing, omitted as in the safe build.
+//! GLPK, which the safe build does not link; the copy constructor and
+//! assignment, as nothing copies a matrix; and the printing functions, which
+//! serve only tracing, omitted as in the safe build.
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::VecDeque;

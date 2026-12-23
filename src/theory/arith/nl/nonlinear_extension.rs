@@ -33,9 +33,8 @@
 //!   counter that numbers the names of skolems, which output shows
 //!   (`@div_by_zero_2`): eikon makes and keeps it (`d_covSlvRanVariable`).
 //! - `--nl-rlv` is expert and its default is `none`, so `getAssertions`
-//!   does not ask relevance, `computeRelevantAssertions` (which nothing
-//!   calls) goes, and so does `d_checkCounter`, which only the interleaved
-//!   relevance mode reads.
+//!   does not ask relevance, and `d_checkCounter`, which only the
+//!   interleaved relevance mode reads, goes.
 //! - `STAR_CONTAINS` is a kind eikon does not have (the liastar extension,
 //!   Normaliz builds only), and `ExtTheory` is told only the function kinds
 //!   eikon has (`NONLINEAR_MULT`; `POW2` is refused before it reaches the

@@ -34,15 +34,10 @@
 //! safe mode refuses").
 //!
 //! eikon leaves out what nothing reads (docs/cvc5-changes.md, "Code that
-//! nothing reaches"): `d_literalsToPropagate` and
-//! `d_literalsToPropagateIndex`, `d_isPreRegistered` and `d_sharedOther`,
-//! which only assertion-enabled builds write, `d_conflictNode`,
-//! `d_modelConstraints`, `d_lemmasSaved`, `d_lemmas`, `isShared`, and the
-//! statistics that are registered but never updated (`d_numExplain`,
-//! `d_numGetModelValSplits`, `d_numGetModelValConflicts`,
-//! `d_numSetModelValSplits`, `d_numSetModelValConflicts`), which are
-//! registered here and not kept. `removeRepLoops` and `expandStores` are
-//! declared in cvc5 and never defined.
+//! nothing reaches"): `isShared`, and the statistics that are registered but
+//! never updated (`d_numExplain`, `d_numGetModelValSplits`,
+//! `d_numGetModelValConflicts`, `d_numSetModelValSplits`,
+//! `d_numSetModelValConflicts`), which are registered here and not kept.
 //!
 //! The maps of nodes have not been audited for their order of destruction
 //! (docs/porting.md, "Order of destruction").
@@ -654,9 +649,6 @@ impl TheoryArrays {
         if ee.hasTerm(node) {
             // Notice that array terms may be added to its equality engine before
             // being preregistered in the central equality engine architecture.
-            // Prior to this, an assertion in this case was:
-            // Assert(nk != Kind::SELECT
-            //         || d_isPreRegistered.find(node) != d_isPreRegistered.end());
             return;
         }
         ee.addTerm(node);
@@ -2022,8 +2014,6 @@ impl Theory for TheoryArrays {
                 );
                 self.d_numExt.inc();
             }
-            // eikon: cvc5 keeps the fact in `d_modelConstraints` otherwise,
-            // which nothing reads (see the header).
         }
     }
     //--------------------------------- end standard check

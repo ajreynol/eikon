@@ -3,11 +3,8 @@
 //! Implementation of bitblasting functions for various operators.
 //!
 //! The strategies are generic over the bits a bit-blaster makes, as cvc5's
-//! templates are (theory/bv/bitblast/bitblast_utils). Left out, as nothing
-//! refers to them (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `AdderUltBB`, and `DefaultSdivBB`, `DefaultSremBB` and `DefaultSmodBB`,
-//! whose kinds the bit-blaster maps to `UndefinedTermBBStrategy`. Trace
-//! output is omitted, as in the safe build.
+//! templates are (theory/bv/bitblast/bitblast_utils). Trace output is
+//! omitted, as in the safe build.
 
 use crate::expr::node::{Node, TNode};
 use crate::theory::bv::bitblast::bitblast_utils::*;

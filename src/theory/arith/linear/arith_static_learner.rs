@@ -3,9 +3,6 @@
 //! The learner gives itself as the proof generator of the lemmas it learns,
 //! so it is shared (`Rc`), built with `Rc::new_cyclic`, and gives itself out
 //! with `this()` (docs/porting.md, "Mutual references").
-//!
-//! Left out: `listToSet`, which nothing calls (docs/cvc5-changes.md, "Code
-//! that nothing reaches").
 
 use std::collections::{BTreeMap, HashSet};
 use std::rc::{Rc, Weak};

@@ -26,9 +26,6 @@
 //! (docs/cvc5-changes.md, "Safe-mode errors suggest options that safe mode
 //! refuses").
 //!
-//! eikon leaves out `getProofEqEngine`, which nothing calls
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
-//!
 //! The maps of nodes have not been audited for their order of destruction
 //! (docs/porting.md, "Order of destruction").
 
@@ -43,7 +40,6 @@ use crate::proof::trust_node::TrustNode;
 use crate::smt::env::Env;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::theory::arith::arith_evaluator::isExpressionZero;
-use crate::theory::arith::arith_preprocess::ArithPreprocess;
 use crate::theory::arith::arith_rewriter::ArithRewriter;
 use crate::theory::arith::arith_subs::ArithSubs;
 use crate::theory::arith::arith_utilities::{castToReal, isExtendedNonLinearKind};
@@ -98,10 +94,7 @@ pub struct TheoryArith {
     /// non-linear arithmetic.
     d_nonlinearExtension: RefCell<Option<Rc<NonlinearExtension>>>,
     /// The operator elimination utility
-    #[allow(dead_code)]
     d_opElim: Rc<OperatorElim>,
-    /// The preprocess utility
-    d_arithPreproc: ArithPreprocess,
     /// The theory rewriter for this theory.
     d_rewriter: Rc<ArithRewriter>,
     /// Caches the current arithmetic model with the following life cycle:
@@ -146,7 +139,6 @@ impl TheoryArith {
             let d_internal =
                 LinearSolver::new(env, &state, &Rc::downgrade(&d_im), &Rc::downgrade(&d_bab));
             let d_opElim = OperatorElim::new(env);
-            let d_arithPreproc = ArithPreprocess::new(env, &d_opElim);
             let d_rewriter = Rc::new(ArithRewriter::new(&nm, &Rc::downgrade(&d_opElim)));
             let d_checker = Rc::new(ArithProofRuleChecker::new(&nm));
             // indicate we are using the theory state object and inference
@@ -168,7 +160,6 @@ impl TheoryArith {
                 d_internal,
                 d_nonlinearExtension: RefCell::new(None),
                 d_opElim,
-                d_arithPreproc,
                 d_rewriter,
                 d_arithModelCache: RefCell::new(BTreeMap::new()),
                 d_arithModelCacheIllTyped: RefCell::new(BTreeMap::new()),
@@ -419,7 +410,7 @@ impl Theory for TheoryArith {
         // call eliminate operators. In contrast to expandDefinitions, we
         // eliminate *all* extended arithmetic operators here, including total
         // ones.
-        self.d_arithPreproc.eliminate(atom, lems, false)
+        self.d_opElim.eliminate(&Node::from(atom), lems, false)
     }
 
     fn ppStaticRewrite(&self, atom: &TNode) -> TrustNode {
@@ -666,6 +657,13 @@ impl Theory for TheoryArith {
     }
 
     fn presolve(&self) {
+        // Clear lemmas that were buffered in a previous call to check-sat but
+        // never sent, e.g. since we backtracked before reaching a last call
+        // effort check. Their proofs may have been deallocated by a user pop,
+        // and the presolve of the non-linear extension below sends all
+        // pending lemmas.
+        self.d_im.clearPending();
+        self.d_im.clearWaitingLemmas();
         self.d_internal.presolve();
         if let Some(nl) = self.nonlinearExtension() {
             nl.presolve();
