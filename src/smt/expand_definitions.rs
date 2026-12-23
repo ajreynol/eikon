@@ -2,9 +2,7 @@
 //!
 //! Implementation of expand definitions for an SMT engine.
 //!
-//! eikon: cvc5's local `orig`, which nothing reads, is left out
-//! (docs/cvc5-changes.md, "Code that nothing reaches"). The worklist and the
-//! result stack are vectors. The cache that `expandDefinitions` uses is
+//! eikon: the worklist and the result stack are vectors. The cache that `expandDefinitions` uses is
 //! borrowed for the whole expansion.
 
 use std::cell::RefCell;

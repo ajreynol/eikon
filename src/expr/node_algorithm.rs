@@ -259,11 +259,10 @@ pub fn hasBoundVar_fvs(n: &TNode, fvs: &HashSet<Node>) -> bool {
 /// Check variables internal, which is used as a helper to implement many of the
 /// methods in this file.
 ///
-/// This computes the free variables in n, that is, the subterms of n of kind
-/// BOUND_VARIABLE that are not bound in n or occur in scope, adds these to fvs
-/// if computeFv is true.
+/// This computes the free variables of the given terms relative to scope
+/// and adds them to fvs if computeFv is true.
 ///
-/// @param n The node under investigation
+/// @param visit Stack of terms to visit in the same scope
 /// @param fvs The set which free variables are added to
 /// @param scope The scope we are considering.
 /// @param wasShadow Flag set to true if variable shadowing was encountered.
@@ -273,9 +272,9 @@ pub fn hasBoundVar_fvs(n: &TNode, fvs: &HashSet<Node>) -> bool {
 /// @param checkShadow If this flag is true, we immediately return true if a
 /// variable is shadowing. If this flag is false, we give an assertion failure
 /// when this occurs.
-/// @return true iff this node contains a free variable.
+/// @return true if a term contains a free variable or shadowing was detected.
 fn checkVariablesInternal(
-    n: &TNode,
+    mut visit: Vec<TNode>,
     fvs: &mut HashSet<Node>,
     scope: &mut HashSet<TNode>,
     wasShadow: &mut bool,
@@ -285,8 +284,6 @@ fn checkVariablesInternal(
     let computeFv = computeFv.unwrap_or(true);
     let checkShadow = checkShadow.unwrap_or(false);
     let mut visited: HashSet<TNode> = HashSet::default();
-    let mut visit: Vec<TNode> = Vec::new();
-    visit.push(n.clone());
     while let Some(cur) = visit.pop() {
         // can skip if it doesn't have a bound variable
         if !hasBoundVar(&cur) {
@@ -316,9 +313,13 @@ fn checkVariablesInternal(
                         scope.insert(cn.clone());
                     }
                 }
-                // must make recursive call to use separate cache
+                // All children after the bound variable list share one visited set
+                // for this scope. Push them in reverse so we visit the body first.
                 if checkVariablesInternal(
-                    &cur[1],
+                    (1..cur.getNumChildren())
+                        .rev()
+                        .map(|i| cur[i].clone())
+                        .collect(),
                     fvs,
                     scope,
                     wasShadow,
@@ -353,7 +354,14 @@ fn getVariablesInternal(
 ) -> bool {
     let computeFv = computeFv.unwrap_or(true);
     let mut wasShadow = false;
-    checkVariablesInternal(n, fvs, scope, &mut wasShadow, Some(computeFv), Some(false))
+    checkVariablesInternal(
+        vec![n.clone()],
+        fvs,
+        scope,
+        &mut wasShadow,
+        Some(computeFv),
+        Some(false),
+    )
 }
 
 /// Whether n contains a bound variable that is free in n.
@@ -379,7 +387,14 @@ pub fn hasFreeOrShadowedVar(n: &TNode, wasShadow: &mut bool) -> bool {
     }
     let mut fvs = HashSet::default();
     let mut scope = HashSet::default();
-    checkVariablesInternal(n, &mut fvs, &mut scope, wasShadow, Some(false), Some(true))
+    checkVariablesInternal(
+        vec![n.clone()],
+        &mut fvs,
+        &mut scope,
+        wasShadow,
+        Some(false),
+        Some(true),
+    )
 }
 
 struct HasClosureTag;

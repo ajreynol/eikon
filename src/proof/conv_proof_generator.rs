@@ -20,7 +20,6 @@ use crate::context::context::Context;
 use crate::expr::metakind::metakind;
 use crate::expr::node::{Node, TNode};
 use crate::expr::term_context::TermContext;
-use crate::expr::term_context_node::TCtxNode;
 use crate::expr::term_context_stack::TCtxStack;
 use crate::proof::lazy_proof::LazyCDProof;
 use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
@@ -34,6 +33,7 @@ use crate::rewriter::rewrites::mkRewriteRuleNode;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::util::hash::HashMap;
+use crate::util::rational::Rational;
 use crate::{Assert, Kind, ProofRewriteRule, ProofRule, Unhandled};
 
 /// A policy for how rewrite steps are applied in TConvProofGenerator.
@@ -44,6 +44,12 @@ pub enum TConvPolicy {
     /// steps are applied once at pre-rewrite, common use case is
     /// PfRule::SUBS
     ONCE,
+}
+
+/// Represent a term and its context identifier by a single cache key.
+fn computeNodeHash(n: &Node, val: u32) -> Node {
+    let nm = n.getNodeManager();
+    nm.mkNode(Kind::SEXPR, (n, &nm.mkConstInt(&Rational::from(val))))
 }
 
 impl fmt::Display for TConvPolicy {
@@ -229,7 +235,7 @@ impl TConvProofGenerator {
     pub fn getRewriteStep(&self, t: &Node, tctx: Option<u32>, isPre: Option<bool>) -> Node {
         let mut thash = t.clone();
         if self.d_tcontext.is_some() {
-            thash = TCtxNode::computeNodeHash(t, tctx.unwrap_or(0));
+            thash = computeNodeHash(t, tctx.unwrap_or(0));
         }
         self.getRewriteStepInternal(&thash, isPre.unwrap_or(false))
     }
@@ -243,7 +249,7 @@ impl TConvProofGenerator {
         }
         let mut thash = t.clone();
         if self.d_tcontext.is_some() {
-            thash = TCtxNode::computeNodeHash(t, tctx);
+            thash = computeNodeHash(t, tctx);
         } else {
             // don't use term context ids if not using term context
             Assert!(tctx == 0);
@@ -339,7 +345,7 @@ impl TConvProofGenerator {
             let mut stack = TCtxStack::new(tc);
             stack.pushInitial(t);
             visitctx = Some(stack);
-            tinitialHash = TCtxNode::computeNodeHash(t, tc.initialValue());
+            tinitialHash = computeNodeHash(t, tc.initialValue());
         } else {
             visit.push(t.clone());
             tinitialHash = t.clone();
@@ -353,7 +359,7 @@ impl TConvProofGenerator {
                 let curPair = stack.getCurrent();
                 cur = curPair.0;
                 curCVal = curPair.1;
-                curHash = TCtxNode::computeNodeHash(&cur, curCVal);
+                curHash = computeNodeHash(&cur, curCVal);
                 stack.pop();
             } else {
                 cur = visit.pop().unwrap();
@@ -420,7 +426,7 @@ impl TConvProofGenerator {
                     // node, which should be finished now
                     let mut rcurHash = rcur.clone();
                     if tctx.is_some() {
-                        rcurHash = TCtxNode::computeNodeHash(&rcur, curCVal);
+                        rcurHash = computeNodeHash(&rcur, curCVal);
                     }
                     Assert!(cur != rcur);
                     // the final rewritten form of cur is the final form of rcur
@@ -455,7 +461,7 @@ impl TConvProofGenerator {
                         let cop = cur.getOperator();
                         let key = if let Some(tc) = tctx {
                             let coval = tc.computeValueOp(&TNode::from(&cur), curCVal);
-                            TCtxNode::computeNodeHash(&cop, coval)
+                            computeNodeHash(&cop, coval)
                         } else {
                             cop.clone()
                         };
@@ -474,7 +480,7 @@ impl TConvProofGenerator {
                         for i in 0..cur.getNumChildren() {
                             let cn = Node::from(&cur[i]);
                             let cnval = tc.computeValue(&TNode::from(&cur), curCVal, i);
-                            let cnHash = TCtxNode::computeNodeHash(&cn, cnval);
+                            let cnHash = computeNodeHash(&cn, cnval);
                             let it = visited.get(&cnHash);
                             Assert!(it.is_some());
                             let it = it.unwrap();
@@ -542,11 +548,11 @@ impl TConvProofGenerator {
                         // must update the hash
                         retHash = ret.clone();
                         if tctx.is_some() {
-                            retHash = TCtxNode::computeNodeHash(&ret, curCVal);
+                            retHash = computeNodeHash(&ret, curCVal);
                         }
                     } else if tctx.is_some() {
                         // now we need the hash
-                        retHash = TCtxNode::computeNodeHash(&cur, curCVal);
+                        retHash = computeNodeHash(&cur, curCVal);
                     }
                     // did we rewrite ret (at post-rewrite)?
                     let rret = self.getRewriteStepInternal(&retHash, false);

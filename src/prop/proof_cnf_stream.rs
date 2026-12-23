@@ -1,6 +1,4 @@
-//! Port of src/prop/proof_cnf_stream.{h,cpp}. Tracing, the unused DIMACS
-//! forwarding methods and the unreachable double negation branch of
-//! `convertAndAssert` are omitted (docs/cvc5-changes.md).
+//! Port of src/prop/proof_cnf_stream.{h,cpp}. Tracing is omitted.
 //!
 //! eikon: `convertAndAssert` spends a `CnfStep` resource per call, as
 //! `CnfStream::convertAndAssert` does, where cvc5's spends none
@@ -91,6 +89,7 @@ impl ProofCnfStream {
                 self.convertAndAssertIff(node, negated)
             }
             _ => {
+                // NOT has its own case above.
                 let nnode = Self::signedNode(node, negated);
                 let lit = self.toCNF(node, negated);
                 self.assertClause(&nnode, &[lit], false);

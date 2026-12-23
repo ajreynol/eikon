@@ -15,8 +15,16 @@ pub fn quoteSymbol(s: &str) -> String {
     // symbols
     const simple: &[u8] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789~!@$%^&*_-+=<>.?/";
-    let first = s.as_bytes()[0];
-    if s.bytes().all(|c| simple.contains(&c)) && !first.is_ascii_digit() {
+    let b = s.as_bytes();
+    if s.bytes().all(|c| simple.contains(&c))
+        && !b[0].is_ascii_digit()
+        && s != "!"
+        && s != "par"
+        // Proof readers also accept signed integer, rational and decimal
+        // literals. Quote symbols starting with a minus followed by a digit
+        // so that e.g. the variable |-1| is never read back as a number.
+        && !(b.len() > 1 && b[0] == b'-' && b[1].is_ascii_digit())
+    {
         return s.to_string();
     }
     let mut tmp = s;

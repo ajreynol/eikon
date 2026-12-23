@@ -1,5 +1,4 @@
-//! Port of src/decision/justify_cache.{h,cpp}. `hasValue`, which nothing
-//! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
+//! Port of src/decision/justify_cache.{h,cpp}.
 
 use std::rc::{Rc, Weak};
 

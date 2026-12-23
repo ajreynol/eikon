@@ -36,13 +36,10 @@ impl ProofPostprocessDsl {
     pub fn new(env: &Rc<Env>, rdb: &Rc<RewriteDb>) -> Self {
         let base = EnvObj::new(env);
         let d_true = base.nodeManager().mkConst(&true);
-        let d_tmode = if base.options().borrow().proof().proofGranularityMode
-            == crate::options::proof_options::ProofGranularityMode::DSL_REWRITE_STRICT
-        {
-            TheoryRewriteMode::RESORT
-        } else {
-            TheoryRewriteMode::STANDARD
-        };
+        // eikon: cvc5 uses TheoryRewriteMode::RESORT when
+        // --proof-granularity is dsl-rewrite-strict; that option is expert,
+        // and cvc5 sets it only to dsl-rewrite.
+        let d_tmode = TheoryRewriteMode::STANDARD;
         Self {
             base,
             d_true,
@@ -134,14 +131,11 @@ impl ProofNodeUpdaterCallback for ProofPostprocessDsl {
                 tm = TheoryRewriteMode::NEVER;
             }
         }
-        let (recLimit, stepLimit) = {
-            let opts = self.base.options();
-            let opts = opts.borrow();
-            (
-                opts.proof().proofRewriteRconsRecLimit as i64,
-                opts.proof().proofRewriteRconsStepLimit as i64,
-            )
-        };
+        // eikon: --proof-rewrite-rcons-rec-limit and
+        // --proof-rewrite-rcons-step-limit are expert, so their values are
+        // their defaults.
+        let recLimit: i64 = 5;
+        let stepLimit: i64 = 1000;
         // Attempt to reconstruct the proof of the equality into cdp using the
         // rewrite database proof reconstructor.
         // We record the subgoals in d_subgoals.

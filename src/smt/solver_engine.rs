@@ -40,10 +40,7 @@
 //! porting.md, "Not built"). cvc5's `Env::shutdown` destroys the rewriter
 //! and the resource manager early, the latter before the statistics
 //! registry; eikon's `Env` drops them in that order with its other members,
-//! so `shutdown` does not call it. Left out as nothing reaches them
-//! (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `getStatusOfLastCommand`, `getValues`, `getPfManager`, `setSolver` and
-//! `d_solver`, and `checkInterpol`, which is declared and never defined.
+//! so `shutdown` does not call it.
 //!
 //! `checkProof` gives the proof, once the proof manager has connected and
 //! checked it as cvc5's does, to pathos's checker, whose `correct` alone
@@ -366,10 +363,10 @@ impl SolverEngine {
             if !opts.smt().produceProofs
                 || opts.proof().proofGranularityMode != ProofGranularityMode::DSL_REWRITE
             {
-                Warning!(
-                    "WARNING: -o rare-db requires --produce-proofs and --proof-granularity=dsl-rewrite",
-                    endl
-                );
+                // eikon: cvc5 also asks for --proof-granularity=dsl-rewrite,
+                // an expert option that safe mode refuses and that cvc5 sets
+                // itself with proofs.
+                Warning!("WARNING: -o rare-db requires --produce-proofs", endl);
             }
         }
         // enable proof support in the environment/rewriter
@@ -1162,6 +1159,13 @@ impl SolverEngine {
         self.d_sygusSolver.getSygusAssumptions()
     }
 
+    /// @return The declared sygus variables, including those introduced for
+    /// invariant constraints, and the functions to synthesize.
+    pub fn getSygusSymbols(&self) -> Vec<Node> {
+        self.beginCall(None);
+        self.d_sygusSolver.getSygusSymbols()
+    }
+
     /// Add an invariant constraint.
     ///
     /// Invariant constraints are not explicitly declared: they are given in
@@ -1281,7 +1285,7 @@ impl SolverEngine {
     // --------------------------------------------------------------------------
 
     /// Declare pool whose initial value is the terms in initValue. A pool is
-    /// a variable of type (Set T) that is used in quantifier annotations and
+    /// a constant of type (Set T) that is used in quantifier annotations and
     /// does not occur in constraints.
     ///
     /// eikon: safe mode refuses pools, so the rest is left out.
@@ -1313,10 +1317,7 @@ impl SolverEngine {
         // eikon: check t as assertions are checked, which cvc5 does not
         // (docs/cvc5-changes.md, "`simplify` and `get-value` accept operators
         // safe mode refuses")
-        self.smtDriver()
-            .SmtDriver_data()
-            .d_illegalChecker
-            .checkTerm(t);
+        self.d_smtSolver.getIllegalChecker().checkTerm(t);
         let mut tt = t.clone();
         // if we are applying substitutions
         if applySubs {
@@ -1345,10 +1346,7 @@ impl SolverEngine {
             // eikon: check t as assertions are checked, which cvc5 does not
             // (docs/cvc5-changes.md, "`simplify` and `get-value` accept
             // operators safe mode refuses")
-            self.smtDriver()
-                .SmtDriver_data()
-                .d_illegalChecker
-                .checkTerm(t);
+            self.d_smtSolver.getIllegalChecker().checkTerm(t);
         }
         // see if another solver engine was responsible for the last status
         if let Some(ssolver) = self.d_state.getStatusSolver() {
@@ -2488,6 +2486,10 @@ impl SolverEngine {
             return;
         }
 
+        // This does not recover from a failure, since it does not reset e.g.
+        // the theory engine. Check this before the context manager pops any
+        // levels.
+        self.d_smtSolver.checkUsable();
         self.d_ctxManager.notifyResetAssertions();
 
         // reset SmtSolver, which will construct a new prop engine

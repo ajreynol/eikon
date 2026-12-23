@@ -17,8 +17,7 @@
 //! has not; `ArithNlCoveringStep`, which only the coverings solver spends
 //! (libpoly); `getTimeUsage` and `getResourceUsage`, which only trace output
 //! asks for; and, as nothing in cvc5 reads or spends them
-//! (docs/cvc5-changes.md, "Code that nothing reaches"), `getResourceRemaining`,
-//! `d_thisCallResourceBudget` and four resources.
+//! (docs/cvc5-changes.md, "Code that nothing reaches"), four resources.
 
 use std::cell::{Cell, RefCell};
 use std::fmt;

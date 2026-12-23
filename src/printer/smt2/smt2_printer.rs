@@ -17,8 +17,7 @@
 //! of `match`, `set.universe` and the other extended set operators, of
 //! codatatypes in datatype declarations, and the commands `declare-pool`,
 //! `declare-oracle-fun`, `define-fun-rec` and `declare-heap`, and the
-//! printing of a model's heap. Nor `toStreamWithLetify`, which cvc5 declares
-//! but does not define (docs/cvc5-changes.md, "Code that nothing reaches").
+//! printing of a model's heap.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;

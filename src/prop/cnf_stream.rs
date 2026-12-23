@@ -1,5 +1,4 @@
-//! Port of src/prop/cnf_stream.{h,cpp}. Tracing, the unused notify policies
-//! and the uncalled DIMACS exporter are omitted (docs/cvc5-changes.md).
+//! Port of src/prop/cnf_stream.{h,cpp}. Tracing is omitted.
 
 use std::cell::Cell;
 use std::rc::{Rc, Weak};

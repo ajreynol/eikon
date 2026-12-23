@@ -34,8 +34,7 @@ ${holder_mem_inits}$
 
 impl Options {
   // Options cannot be copied or assigned (`Options(const Options&)` and
-  // `operator=` are deleted), as they are given an explicit list of
-  // Listeners to respond to: Options is not `Clone`.
+  // `operator=` are deleted): Options is not `Clone`.
 
 ${holder_ref_decls}$
 

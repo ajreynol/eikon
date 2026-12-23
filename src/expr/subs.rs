@@ -168,6 +168,18 @@ impl Subs {
             drop(n);
         }
     }
+
+    /// If there are one or more mappings with key v then erase the first such
+    /// mapping, do nothing otherwise.
+    pub fn erase(&self, v: &Node) {
+        let index = self.d_vars.borrow().iter().position(|n| n == v);
+        if let Some(index) = index {
+            let n = self.d_vars.borrow_mut().remove(index);
+            drop(n);
+            let n = self.d_subs.borrow_mut().remove(index);
+            drop(n);
+        }
+    }
 }
 
 impl Drop for Subs {

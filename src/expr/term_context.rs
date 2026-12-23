@@ -12,8 +12,7 @@
 //! proof reconstruction uses (rewriter/rewrite_db_proof_cons). The other
 //! term-context
 //! implementations wait for their users; ArithSubsTermContext is in
-//! theory/arith/arith_subs. InQuantTermContext is left out: nothing in cvc5
-//! uses it (see "Code that nothing reaches" in docs/cvc5-changes.md).
+//! theory/arith/arith_subs.
 
 use crate::expr::kind::kindToTheoryId;
 use crate::expr::node::TNode;
@@ -109,9 +108,6 @@ impl TermContext for RtfTermContext {
 /// although neither is entailed.
 ///
 /// Notice that the hash of a child can be computed from the parent's hash only.
-///
-/// eikon: `getValue`, which nothing calls, is left out (see "Code that
-/// nothing reaches" in docs/cvc5-changes.md).
 #[derive(Default)]
 pub struct PolarityTermContext;
 
@@ -172,8 +168,7 @@ impl TermContext for PolarityTermContext {
     }
 }
 
-/// Theory leaf term context.
-/// Returns 1 for terms that are theory leafs of the given theory.
+/// Compute whether we are below a leaf of the given theory.
 pub struct TheoryLeafTermContext {
     d_theoryId: TheoryId,
 }

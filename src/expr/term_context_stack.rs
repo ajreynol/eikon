@@ -1,12 +1,11 @@
 //! Port of src/expr/term_context_stack.{h,cpp}: a stack of terms paired with
-//! their term context values. clear, size and getCurrentNode, which nothing
-//! in cvc5 uses, are left out (see "Code that nothing reaches" in
-//! docs/cvc5-changes.md), as are the traces.
+//! their term context values. The traces are not ported.
 
 use crate::Assert;
 use crate::expr::node::{Node, TNode};
 use crate::expr::term_context::TermContext;
 
+/// A stack of terms paired with their context identifiers.
 pub struct TCtxStack<'a> {
     /// The stack
     d_stack: Vec<(Node, u32)>,
@@ -42,7 +41,8 @@ impl<'a> TCtxStack<'a> {
         self.d_stack.push((Node::from(&t[index]), tcval));
     }
 
-    /// Push the operator of t, whose term context value is tval.
+    /// Push the operator of t to the stack, where tval is the term context hash
+    /// of t.
     pub fn pushOp(&mut self, t: &Node, tval: u32) {
         Assert!(t.hasOperator());
         let toval = self.d_tctx.computeValueOp(&TNode::from(t), tval);

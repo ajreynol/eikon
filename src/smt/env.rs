@@ -6,7 +6,7 @@
 //! (docs/porting.md, "User plugins are not supported"). The oracle checker and
 //! separation-logic heap are excluded by safe mode.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::base::configuration::Configuration;
@@ -44,8 +44,9 @@ pub struct Env {
     /// The proof manager, which the solver engine owns
     d_pfManager: RefCell<Weak<PfManager>>,
     d_rewriter: Rc<Rewriter>,
-    d_evalRew: Evaluator,
-    d_eval: Evaluator,
+    /// The evaluators, which finishInit makes
+    d_evalRew: OnceCell<Evaluator>,
+    d_eval: OnceCell<Evaluator>,
     /// The logic, which SolverEngine, a friend, sets.
     pub(crate) d_logic: RefCell<Rc<LogicInfo>>,
     d_options: Rc<RefCell<Options>>,
@@ -68,9 +69,6 @@ impl Env {
             Some(options.base().statisticsAll),
             None,
         ));
-        let alphaCard = Some(options.strings().stringsAlphaCard as u32);
-        let d_evalRew = Evaluator::new(Some(&d_rewriter), alphaCard);
-        let d_eval = Evaluator::new(None, alphaCard);
         d_statisticsRegistry
             .registerTimer("global::totalTime", None)
             .start();
@@ -86,8 +84,8 @@ impl Env {
             d_proofNodeManager: RefCell::default(),
             d_pfManager: RefCell::default(),
             d_rewriter,
-            d_evalRew,
-            d_eval,
+            d_evalRew: OnceCell::new(),
+            d_eval: OnceCell::new(),
             d_logic: RefCell::new(Rc::new(LogicInfo::new())),
             d_options,
             d_resourceManager,
@@ -114,7 +112,19 @@ impl Env {
     /// manager, for the unit tests and the comparison driver, which make
     /// their own as cvc5's test drivers do (by setting `d_proofNodeManager`
     /// as a friend).
+    ///
+    /// It begins with what begins cvc5's `finishInit`: the string alphabet
+    /// can be set after Env construction, so the evaluators are made once
+    /// the solver options have been finalized.
     pub fn finishInit_pnm(self: &Rc<Self>, pnm: Option<&Rc<ProofNodeManager>>) {
+        // The string alphabet can be set after Env construction. Initialize the
+        // evaluators once the solver options have been finalized.
+        let alphaCard = Some(self.d_options.borrow().strings().stringsAlphaCard as u32);
+        let evalRew = self
+            .d_evalRew
+            .set(Evaluator::new(Some(&self.d_rewriter), alphaCard));
+        let eval = self.d_eval.set(Evaluator::new(None, alphaCard));
+        Assert!(evalRew.is_ok() && eval.is_ok());
         if let Some(pnm) = pnm {
             Assert!(self.getProofNodeManager().is_none());
             *self.d_proofNodeManager.borrow_mut() = Rc::downgrade(pnm);
@@ -168,9 +178,11 @@ impl Env {
 
     pub fn getEvaluator(&self, useRewriter: bool) -> &Evaluator {
         if useRewriter {
-            &self.d_evalRew
+            self.d_evalRew
+                .get()
+                .expect("finishInit makes the evaluators")
         } else {
-            &self.d_eval
+            self.d_eval.get().expect("finishInit makes the evaluators")
         }
     }
 

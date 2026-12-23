@@ -1,8 +1,9 @@
 //! Port of src/smt/assertions.{h,cpp}.
 //! Safe mode uses first-order logic and quantified proofs of definitions.
 //! Recursive definitions are excluded and tracing is omitted, and so is the
-//! message for a definition with a free variable, which every definition
-//! avoids by becoming a substitution.
+//! check of a function definition with a free variable at the end of
+//! `addFormula`, which only a definition that is not processed as a
+//! substitution (a recursive one) reaches.
 
 use std::rc::Rc;
 
@@ -106,6 +107,29 @@ impl Assertions {
     }
 
     fn addFormula(&mut self, n: &Node, isFunDef: bool, maybeHasFv: bool) {
+        // Ensure that an assertion does not contain free variables. We check
+        // this before the assertion is added, and before the case below where
+        // an equality may be processed as a definition, which returns early.
+        // Function definitions are checked at the end of this method instead.
+        if maybeHasFv && !isFunDef {
+            // Note that API users and the smt2 parser may generate assertions
+            // with shadowed variables, which are resolved during rewriting.
+            // Hence we do not check for this here.
+            // We check the assertion after expanding the definitions it uses,
+            // since the body of a definition may refer to variables declared
+            // by declare-var, see below.
+            let ns = self.base.env().getTopLevelSubstitutions().apply(n, None);
+            if hasFreeVar(&ns) {
+                let mut se = String::from("Cannot process assertion with free variable.");
+                if language::isLangSygus(self.base.options().borrow().base().inputLanguage) {
+                    // Common misuse of SyGuS is to use top-level assert instead
+                    // of constraint when defining the synthesis conjecture.
+                    se.push_str(" Perhaps you meant `constraint` instead of `assert`?");
+                }
+                throw!(ModalException::new(se));
+            }
+        }
+        // add to assertion list
         self.d_assertionList.push_back(n);
         if n.getKind() == Kind::CONST_BOOLEAN && *n.getConst::<bool>() {
             return;
@@ -117,11 +141,6 @@ impl Assertions {
             let tsm = env.getTopLevelSubstitutions();
             let isLambda = n[1].getKind() == Kind::LAMBDA;
             if !isFunDef && (tsm.get().hasSubstitution(&n[0]) || !isLambda) {
-                // cvc5 returns here before its free-variable check, so a
-                // SyGuS `(assert (= x 0))` over a declare-var is solved as a
-                // constraint on a constant (docs/cvc5-changes.md, "A SyGuS
-                // assertion of an equality skips the free-variable check").
-                Self::checkFreeVariables(n, maybeHasFv);
                 return;
             }
 
@@ -218,18 +237,10 @@ impl Assertions {
             return;
         }
 
-        Self::checkFreeVariables(n, maybeHasFv);
-    }
-
-    /// Refuse an assertion with a free variable. A definition always takes
-    /// the substitution above, so cvc5's message for a definition with a free
-    /// variable is not kept.
-    fn checkFreeVariables(n: &Node, maybeHasFv: bool) {
-        if maybeHasFv && hasFreeVar(n) {
-            throw!(ModalException::new(
-                "Cannot process assertion with free variable. Perhaps you meant `constraint` instead of `assert`?"
-            ));
-        }
+        // eikon: cvc5 ends with a check that a function definition that is
+        // not processed as a substitution above, e.g. a recursive function
+        // definition, does not contain free variables. Only a recursive
+        // definition, which safe mode excludes, reaches it.
     }
 
     /// Build and justify the quantified form used when expanding an application.

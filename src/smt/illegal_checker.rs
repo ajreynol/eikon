@@ -3,6 +3,16 @@
 //! on function terms. The excluded theories, types and kinds have no nodes
 //! to check. Safe mode fixes the extension options and excludes higher-order
 //! and cardinality-constraint logics. Tracing is omitted.
+//!
+//! eikon: `d_illegalAssertionError`, which keeps the first legality error in
+//! the user context and throws it again on the next check, is not ported.
+//! cvc5 needs it because its traversals mark terms visited before checking
+//! them, so that a second check would skip what the failed one marked; that
+//! was its fix of "Illegal assertions can pass a second check"
+//! (docs/cvc5-changes.md). eikon's traversals publish their marks only when
+//! they succeed, as `checkTerm`, which cvc5 does not have, shares them: a
+//! second check of the same assertions finds the same first error, which is
+//! the error cvc5 keeps.
 
 use std::rc::Rc;
 
@@ -13,7 +23,7 @@ use crate::smt::assertions::Assertions;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
 use crate::smt::logic_exception::{LogicException, SafeLogicException};
-use crate::theory::{THEORY_ARITH, THEORY_ARRAYS};
+use crate::theory::{THEORY_ARITH, THEORY_ARRAYS, THEORY_DATATYPES};
 use crate::util::hash::HashSet;
 use crate::{Kind, Node, TNode, throw};
 
@@ -36,6 +46,12 @@ impl IllegalChecker {
         if logic.isTheoryEnabled(THEORY_ARITH) {
             d_illegalKinds.extend([Kind::POW2, Kind::INTS_LOG2]);
         }
+        if logic.isTheoryEnabled(THEORY_DATATYPES) {
+            // tuple projections are eliminated by the rewriter via the rule
+            // ProofRewriteRule::DT_TUPLE_PROJECT_ELIM, which is only supported
+            // in the expert signature
+            d_illegalKinds.insert(Kind::TUPLE_PROJECT);
+        }
         let user = env.getUserContext();
         Self {
             base: EnvObj::new(env),
@@ -46,7 +62,14 @@ impl IllegalChecker {
         }
     }
 
+    /// Check new assertions and throw the first legality error in the active
+    /// user context, if any.
     pub fn checkAssertions(&self, assertions: &Assertions) {
+        self.checkAssertionsInternal(assertions);
+    }
+
+    /// Scan unchecked assertions, throwing on the first illegal assertion.
+    fn checkAssertionsInternal(&self, assertions: &Assertions) {
         let list = assertions.getAssertionList();
         let size = list.size();
         let start = *self.d_assertionIndex.get();

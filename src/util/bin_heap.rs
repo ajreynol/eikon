@@ -14,9 +14,6 @@
 //! its one user gives its own. `begin()` is a Rust iterator over copies of
 //! the elements, in the heap's order; `end()` is not ported. Of the two
 //! `swap`s, the private one, of two positions, is `swap_at`.
-//!
-//! Left out: `swapPointers`, which nothing calls
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
 
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::{Rc, Weak};

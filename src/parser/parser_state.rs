@@ -17,14 +17,8 @@
 //! and `stripQuotes`, which only the values of the channel settings reach,
 //! expert options (src/parser/smt2/smt2_cmd_parser.rs);
 //! the branches for strings beyond SMT-LIB's alphabet are kept, as
-//! `--strings-alpha-card` is common. Also not ported, as nothing reaches
-//! them (docs/cvc5-changes.md, "Code that nothing reaches"):
-//! `getForcedLogic()` and `logicIsForced()`, declared but defined nowhere;
-//! `enableChecks()`, `disableChecks()`, `enableStrictMode()`,
-//! `disableStrictMode()` and `unimplementedFeature()`, which nothing calls,
-//! so that `d_checksEnabled` is always true and `d_parsingMode` is fixed at
-//! construction; and `d_commandQueue`, which nothing uses. The `Trace`
-//! statements are not ported (docs/porting.md, "Not built").
+//! `--strings-alpha-card` is common. The `Trace` statements are not ported
+//! (docs/porting.md, "Not built").
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -81,14 +75,10 @@ pub struct ParserState_data<'a> {
     /// Reference to the symbol manager, which manages the symbol table used by
     /// this parser.
     d_symman: Weak<SymManager>,
-    /// Are semantic checks enabled during parsing?
-    d_checksEnabled: bool,
     /// Are we parsing in strict mode?
     d_parsingMode: ParsingMode,
     /// Are we in parse-only mode?
     d_parseOnly: bool,
-    /// The set of operators available in the current logic.
-    d_logicOperators: RefCell<BTreeSet<Kind>>,
     /// The set of attributes already warned about.
     d_attributesWarnedAbout: RefCell<BTreeSet<String>>,
     /// A cache of variables, for implementing bindBoundVar when fresh is false
@@ -113,10 +103,8 @@ impl<'a> ParserState_data<'a> {
             d_tm: solver.getTermManager(),
             d_psc: psc,
             d_symman: Rc::downgrade(sm),
-            d_checksEnabled: true,
             d_parsingMode: parsingMode.unwrap_or(ParsingMode::DEFAULT),
             d_parseOnly: solver.getOptionInfo("parse-only").boolValue(),
-            d_logicOperators: RefCell::new(BTreeSet::new()),
             d_attributesWarnedAbout: RefCell::new(BTreeSet::new()),
             d_varCache: RefCell::new(BTreeMap::new()),
         }
@@ -253,9 +241,6 @@ pub trait ParserState<'a> {
     ) {
         let r#type = r#type.unwrap_or(SYM_VARIABLE);
         let notes = notes.unwrap_or("");
-        if !self.ParserState_data().d_checksEnabled {
-            return;
-        }
         let what = if r#type == SYM_VARIABLE {
             "variable"
         } else {
@@ -293,7 +278,7 @@ pub trait ParserState<'a> {
     /// @throws ParserException if checks are enabled and fun is not
     /// a function
     fn checkFunctionLike(&self, fun: &Term) {
-        if self.ParserState_data().d_checksEnabled && !self.isFunctionLike(fun) {
+        if !self.isFunctionLike(fun) {
             let ss = format!("Expecting function-like symbol, found '{fun}'");
             self.parseError(&ss);
         }
@@ -590,6 +575,18 @@ pub trait ParserState<'a> {
                 if self.isDeclared(&name, Some(SYM_SORT)) {
                     throw!(ParserException::new(format!("{name} already declared")));
                 }
+                // Nested recursion, e.g., a datatype D with a selector of sort
+                // (Array Int D), is not SMT-LIB compliant. Without this check,
+                // it would only be detected once a constraint involving D is
+                // solved.
+                // eikon: mkDatatypeSorts above refuses such a datatype
+                // already (docs/cvc5-changes.md, "Nested-recursive datatypes
+                // get past safe mode").
+                if self.strictModeEnabled() && dt.hasNestedRecursion() {
+                    throw!(ParserException::new(format!(
+                        "Datatype {name} has nested recursion, which is not allowed in strict parsing mode"
+                    )));
+                }
                 let mut consNames: HashSet<String> = HashSet::new();
                 let mut selNames: HashSet<String> = HashSet::new();
                 for j in 0..dt.getNumConstructors() {
@@ -833,16 +830,6 @@ pub trait ParserState<'a> {
             self.parseError(&ss);
         }
         t
-    }
-
-    /// Add an operator to the current legal set.
-    ///
-    /// @param kind the built-in operator to add
-    fn addOperator(&self, kind: Kind) {
-        self.ParserState_data()
-            .d_logicOperators
-            .borrow_mut()
-            .insert(kind);
     }
 
     /// Is fun a function (or function-like thing)?

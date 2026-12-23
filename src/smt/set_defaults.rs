@@ -458,10 +458,8 @@ impl SetDefaults {
         // if we check proofs, we require that they are checked for
         // completeness, unless the granularity is intentionally set to
         // lower.
-        if opts.smt().checkProofs
-            && (!opts.proof().proofGranularityModeWasSetByUser
-                || opts.proof().proofGranularityMode >= ProofGranularityMode::DSL_REWRITE)
-        {
+        // eikon: --proof-granularity is expert, so the user does not set it.
+        if opts.smt().checkProofs {
             SET_INTERNAL!(opts, proof, checkProofsComplete, true);
         }
         // bv-solver must be bitblast-internal for proofs, note this is
@@ -548,16 +546,14 @@ impl SetDefaults {
             // Default granularity is DSL rewrite if we are intentionally using
             // proofs, otherwise it is MACRO (e.g. if produce unsat cores is
             // true)
-            if !opts.proof().proofGranularityModeWasSetByUser
-                && opts.proof().proofGranularityMode < ProofGranularityMode::DSL_REWRITE
-            {
-                SET_AND_NOTIFY!(
-                    self,
+            // eikon: --proof-granularity is expert, so the user does not set
+            // it.
+            if opts.proof().proofGranularityMode < ProofGranularityMode::DSL_REWRITE {
+                SET_INTERNAL!(
                     opts,
                     proof,
                     proofGranularityMode,
-                    ProofGranularityMode::DSL_REWRITE,
-                    "enabling proofs"
+                    ProofGranularityMode::DSL_REWRITE
                 );
             }
             // unsat cores are available due to proofs being enabled, as long

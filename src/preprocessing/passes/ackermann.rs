@@ -16,6 +16,12 @@
 //! order of the Ackermann lemmas, and of the skolems that replace variables
 //! of uninterpreted sorts, may differ from cvc5's. Trace output is omitted,
 //! as in the safe build.
+//!
+//! eikon: the replacement of uninterpreted sorts by bit-vectors
+//! (`usortsToBitVectors`, with `getBVSkolemSize`, `collectUSortsToBV`,
+//! `USortToBVSizeMap`, `d_usVarsToBVVars` and `d_usortCardinality`) is not
+//! ported: safe mode refuses the input where it would replace anything
+//! (`applyInternal`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,7 +31,6 @@ use crate::expr::node::{Node, TNode};
 use crate::expr::node_algorithm as expr;
 use crate::expr::node_manager::NodeManager;
 use crate::expr::skolem_manager::SkolemManager;
-use crate::expr::type_node::TypeNode;
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
 use crate::preprocessing::preprocessing_pass::{
     PreprocessingPass, PreprocessingPass_data, PreprocessingPassResult,
@@ -36,7 +41,7 @@ use crate::proof::proof_generator::{CDPOverwrite, ProofGenerator};
 use crate::proof::proof_node::Pf;
 use crate::proof::proof_node_algorithm::getCongRule;
 use crate::proof::trust_id::TrustId;
-use crate::smt::logic_exception::LogicException;
+use crate::smt::logic_exception::{LogicException, SafeLogicException};
 use crate::theory::logic_info::LogicInfo;
 use crate::theory::substitutions::SubstitutionMap;
 use crate::theory::theory_id::THEORY_BV;
@@ -45,7 +50,6 @@ use crate::{AlwaysAssert, Assert, CVC5_EQUAL, Kind, ProofRule, throw};
 
 pub type TNodeSet = HashSet<TNode>;
 pub type FunctionToArgsMap = HashMap<TNode, TNodeSet>;
-pub type USortToBVSizeMap = HashMap<TypeNode, usize>;
 
 /// Add the proof of the Ackermann lemma
 ///   (=> (and (= a_1 b_1) ... (= a_n b_n)) (= (f a_1 ... a_n) (f b_1 ... b_n)))
@@ -227,31 +231,6 @@ fn collectFunctionsAndLemmas(
     }
 }
 
-/// Given a minimum capacity for an uninterpreted sort, return the size of the
-/// new BV type
-pub fn getBVSkolemSize(capacity: usize) -> usize {
-    (capacity as f64).log2() as usize + 1
-}
-
-/// Given the lowest capacity requirements for each uninterpreted sort, assign
-/// a sufficient bit-vector size.
-/// Populate usVarsToBVVars so that it maps variables with uninterpreted sort
-/// to the fresh skolem BV variables. variables
-pub fn collectUSortsToBV(
-    nm: &NodeManager,
-    vars: &HashSet<TNode>,
-    usortCardinality: &USortToBVSizeMap,
-    usVarsToBVVars: &SubstitutionMap,
-) {
-    for var in vars {
-        let r#type = var.getType(None);
-        let size = getBVSkolemSize(usortCardinality[&r#type]);
-        let skolem =
-            NodeManager::mkDummySkolem("ackermann.bv", &nm.mkBitVectorType(size as u32), None);
-        usVarsToBVVars.addSubstitution(var, &TNode::from(&skolem), None);
-    }
-}
-
 /// This function returns the list of terms with uninterpreted sort in the
 /// formula represented by assertions.
 pub fn getVarsWithUSorts(assertions: &AssertionPipeline) -> HashSet<TNode> {
@@ -271,48 +250,6 @@ pub fn getVarsWithUSorts(assertions: &AssertionPipeline) -> HashSet<TNode> {
     res
 }
 
-/// This is the top level of converting uninterpreted sorts to bit-vectors.
-/// We count the number of different variables for each uninterpreted sort.
-/// Then for each sort, we will assign a new bit-vector type with a sufficient
-/// size. The size is calculated to have enough capacity, that can accommodate
-/// the variables occured in the original formula. At the end, all variables of
-/// uninterpreted sorts will be converted into Skolem variables of BV
-pub fn usortsToBitVectors(
-    nm: &NodeManager,
-    d_logic: &LogicInfo,
-    assertions: &mut AssertionPipeline,
-    usortCardinality: &mut USortToBVSizeMap,
-    usVarsToBVVars: &SubstitutionMap,
-) {
-    let toProcess = getVarsWithUSorts(assertions);
-
-    if !toProcess.is_empty() {
-        // the current version only supports BV for removing uninterpreted
-        // sorts
-        if !d_logic.isTheoryEnabled(THEORY_BV) {
-            return;
-        }
-
-        for term in &toProcess {
-            let r#type = term.getType(None);
-            // Update the counts for each uninterpreted sort.
-            // For non-existing keys, C++ will create a new element for it,
-            // which has a default 0 value, before incrementing by 1.
-            *usortCardinality.entry(r#type).or_insert(0) += 1;
-        }
-
-        collectUSortsToBV(nm, &toProcess, usortCardinality, usVarsToBVVars);
-
-        for i in 0..assertions.size() {
-            let old = assertions[i].clone();
-            let newA = usVarsToBVVars.apply(&TNode::from(&assertions[i]), None);
-            if newA != old {
-                assertions.replace(i, &newA, None, Some(TrustId::PREPROCESS_ACKERMANN));
-            }
-        }
-    }
-}
-
 pub struct Ackermann {
     base: PreprocessingPass_data,
     /// Map each function to a set of terms associated with it
@@ -320,11 +257,6 @@ pub struct Ackermann {
     /// Map each function-application term to the new Skolem variable created
     /// by ackermannization
     d_funcToSkolem: SubstitutionMap,
-    /// Map each variable with uninterpreted sort to the new Skolem BV variable
-    /// created by ackermannization
-    d_usVarsToBVVars: SubstitutionMap,
-    /// Map each uninterpreted sort to the number of variables in this sort.
-    d_usortCardinality: RefCell<USortToBVSizeMap>,
     d_logic: Rc<LogicInfo>,
     /// Proof of the Ackermann lemmas, if proofs are enabled
     d_proof: Option<Rc<CDProof>>,
@@ -334,7 +266,6 @@ impl Ackermann {
     pub fn new(preprocContext: &Rc<PreprocessingPassContext>) -> Self {
         let base = PreprocessingPass_data::new(preprocContext, "ackermann");
         let d_funcToSkolem = SubstitutionMap::new(Some(&base.base.userContext()));
-        let d_usVarsToBVVars = SubstitutionMap::new(Some(&base.base.userContext()));
         let d_logic = base.base.logicInfo();
         let produceProofs = base.base.options().borrow().smt().produceProofs;
         let d_proof = if produceProofs {
@@ -356,8 +287,6 @@ impl Ackermann {
             base,
             d_funcToArgs: RefCell::new(FunctionToArgsMap::default()),
             d_funcToSkolem,
-            d_usVarsToBVVars,
-            d_usortCardinality: RefCell::new(USortToBVSizeMap::default()),
             d_logic,
             d_proof,
         }
@@ -410,14 +339,21 @@ impl PreprocessingPass for Ackermann {
             assertionsToPreprocess.replace(i, &a, None, Some(TrustId::PREPROCESS_ACKERMANN));
         }
 
-        // replace uninterpreted sorts with bit-vectors
-        usortsToBitVectors(
-            &nm,
-            &self.d_logic,
-            assertionsToPreprocess,
-            &mut self.d_usortCardinality.borrow_mut(),
-            &self.d_usVarsToBVVars,
-        );
+        // the replacement of uninterpreted sorts by bit-vectors below does
+        // not have proof support
+        // eikon: --safe-mode is expert, and safe: eikon is a safe build.
+        if self.d_logic.isTheoryEnabled(THEORY_BV)
+            && !getVarsWithUSorts(assertionsToPreprocess).is_empty()
+        {
+            throw!(SafeLogicException::new(
+                "Ackermannization of uninterpreted sorts to bit-vectors (e.g. as enabled by eager bit-blasting) is not supported in safe mode."
+            ));
+        }
+
+        // eikon: cvc5 then replaces uninterpreted sorts with bit-vectors
+        // (usortsToBitVectors), which does so only when the bit-vector
+        // theory is enabled, and the check above leaves it nothing to
+        // replace then.
 
         PreprocessingPassResult::NO_CONFLICT
     }

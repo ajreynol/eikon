@@ -11,9 +11,8 @@
 //! destructor, which writes it), the command completion
 //! (`commandCompletion`, `commandGenerator`, `smt2_commands` and
 //! `s_declarations`) and the branches that read a line with `readline`.
-//! `getParser`, which nothing calls, and the branch for an interrupted
-//! command, which no command is (docs/cvc5-changes.md, "Code that nothing
-//! reaches"), are left out too. The shell reads `std::cin`, the only input
+//! The branch for an interrupted command, which no command is
+//! (docs/cvc5-changes.md, "Code that nothing reaches"), is left out too. The shell reads `std::cin`, the only input
 //! stream that safe mode gives the driver (src/options/managed_streams.rs).
 //! cvc5 declares the class in `cvc5::internal`; here it is in the
 //! executable's crate with the rest of src/main. The `Trace("interactive")`

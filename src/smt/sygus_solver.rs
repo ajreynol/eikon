@@ -38,8 +38,8 @@ use crate::smt::smt_solver::SmtSolver;
 use crate::smt::solver_engine::SolverEngine;
 use crate::theory::datatypes::sygus_datatype_utils as dt_sygus_utils;
 use crate::theory::quantifiers::sygus::sygus_utils::SygusUtils;
-use crate::theory::smt_engine_subsolver::initializeSubsolver_env;
-use crate::util::hash::HashSet;
+use crate::theory::smt_engine_subsolver::{SubsolverSetupInfo, initializeSubsolver};
+use crate::util::hash::{HashMap, HashSet};
 use crate::util::result::{Result, Status};
 use crate::util::synth_result::{SynthResult, SynthResultStatus};
 use crate::{Assert, AssertEqual, InternalError, Kind, stream, throw};
@@ -201,6 +201,14 @@ impl SygusSolver {
     /// @return The list of sygus assumptions.
     pub fn getSygusAssumptions(&self) -> Vec<Node> {
         Self::listToVector(&self.d_sygusAssumps)
+    }
+
+    /// @return The declared sygus variables, including those introduced for
+    /// invariant constraints, and the functions to synthesize.
+    pub fn getSygusSymbols(&self) -> Vec<Node> {
+        let mut syms = Self::listToVector(&self.d_sygusVars);
+        syms.extend(Self::listToVector(&self.d_sygusFunSymbols));
+        syms
     }
 
     /// Add an invariant constraint.
@@ -393,7 +401,11 @@ impl SygusSolver {
                 let mut subsolver: Option<Rc<SolverEngine>> = None;
                 {
                     let as_ = smtSolver.getAssertions();
-                    self.initializeSygusSubsolver(&mut subsolver, &as_);
+                    // eikon: a copy of options(), as the parent's options are
+                    // in a RefCell.
+                    let mut opts = Options::default();
+                    opts.copyValues(&self.base.options().borrow());
+                    self.initializeSygusSubsolver(&mut subsolver, &as_, &opts);
                 }
                 let subsolver = subsolver.expect("a subsolver");
 
@@ -591,10 +603,15 @@ impl SygusSolver {
         // check all conjectures
         let nm = self.base.nodeManager();
         let smtSolver = self.d_smtSolver.get();
+        // eikon: cvc5 enables --cegqi-bv in checkOpts here, as sygus disables
+        // it; safe mode disables it in every solver (setDefaultsPre), and
+        // eikon has no such option.
+        let mut checkOpts = Options::default();
+        checkOpts.copyValues(&self.base.options().borrow());
         for conj in &conjs {
             // Start new SMT engine to check solutions
             let mut solChecker: Option<Rc<SolverEngine>> = None;
-            self.initializeSygusSubsolver(&mut solChecker, as_);
+            self.initializeSygusSubsolver(&mut solChecker, as_, &checkOpts);
             let solChecker = solChecker.expect("a subsolver");
             {
                 let opts = solChecker.getOptions();
@@ -711,6 +728,57 @@ impl SygusSolver {
                 }
             }
         }
+        // The grammar must derive a finite term, since otherwise enumerating
+        // the values of its datatype does not terminate. Compute the
+        // productive non-terminals as a least fixed point, in time linear in
+        // the size of the grammar: a constructor is productive once all of its
+        // non-terminal arguments are. Other arguments, such as the payload of
+        // (Constant T), are leaves.
+        let mut users: HashMap<TypeNode, Vec<usize>> = HashMap::default();
+        let mut pending: Vec<usize> = Vec::new();
+        let mut owner: Vec<TypeNode> = Vec::new();
+        let mut productive: Vec<TypeNode> = Vec::new();
+        let mut isProductive: HashSet<TypeNode> = HashSet::default();
+        for tnp in &toProcess {
+            for c in tnp.getDType().getConstructors().iter() {
+                let mut npending = 0;
+                for j in 0..c.getNumArgs() {
+                    let tnc = c.getArgType(j);
+                    if tnc.isSygusDatatype() {
+                        users.entry(tnc).or_default().push(owner.len());
+                        npending += 1;
+                    }
+                }
+                pending.push(npending);
+                owner.push(tnp.clone());
+                if npending == 0 && isProductive.insert(tnp.clone()) {
+                    productive.push(tnp.clone());
+                }
+            }
+        }
+        // productive doubles as the worklist
+        let mut i = 0;
+        while i < productive.len() {
+            if let Some(us) = users.get(&productive[i]) {
+                for &k in us {
+                    pending[k] -= 1;
+                    if pending[k] == 0 && isProductive.insert(owner[k].clone()) {
+                        productive.push(owner[k].clone());
+                    }
+                }
+            }
+            i += 1;
+        }
+        if !isProductive.contains(tn) {
+            let mut ss = crate::base::ostream::stringstream::new();
+            stream!(
+                &mut ss,
+                "ERROR: the grammar of ",
+                fn_,
+                " does not derive any finite term"
+            );
+            throw!(LogicException::new(ss.str()));
+        }
     }
 
     /// Converts a list of constraints to a vector
@@ -720,10 +788,16 @@ impl SygusSolver {
 
     /// Initialize SyGuS subsolver based on the assertions from the "main"
     /// solver. This is used for check-synth using a subsolver, and for
-    /// check-synth-sol. This constructs a subsolver se, and makes calls to
-    /// add all define-fun and auxilary assertions.
-    fn initializeSygusSubsolver(&self, se: &mut Option<Rc<SolverEngine>>, as_: &Assertions) {
-        initializeSubsolver_env(se, &self.base.env(), None, None);
+    /// check-synth-sol. This constructs a subsolver se with options opts, and
+    /// makes calls to add all define-fun and auxilary assertions.
+    fn initializeSygusSubsolver(
+        &self,
+        se: &mut Option<Rc<SolverEngine>>,
+        as_: &Assertions,
+        opts: &Options,
+    ) {
+        let ssi = SubsolverSetupInfo::new_env_opts(&self.base.env(), opts);
+        initializeSubsolver(&self.base.nodeManager(), se, &ssi, None, None);
         let se = se.as_ref().expect("a subsolver");
         let mut processed: HashSet<Node> = HashSet::default();
         // if we did not spawn a subsolver for the main check, the overall

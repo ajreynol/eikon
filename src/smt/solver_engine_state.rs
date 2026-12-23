@@ -2,9 +2,7 @@
 //!
 //! Utility for maintaining the state of the SMT engine.
 //!
-//! eikon: `notifyFullyInited`, which cvc5 declares and never defines or
-//! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
-//! `notifyQuantElim` (eikon only) counts a `get-qe` query as a query, which
+//! eikon: `notifyQuantElim` (eikon only) counts a `get-qe` query as a query, which
 //! cvc5 does not (docs/cvc5-changes.md, "A get-qe query stays asserted
 //! without `--incremental`"). The status solver, which cvc5's state points
 //! to without owning, is a `Weak`. The members that change are in `Cell`s and `RefCell`s, so that

@@ -25,8 +25,7 @@
 //! `const Cmd*` is `stream_out_ptr`.
 //!
 //! cvc5's `GetInstantiationsCommand`, `GetUnsatCoreCommand`,
-//! `GetUnsatCoreLemmasCommand`, `GetDifficultyCommand` and
-//! `GetTimeoutCoreCommand` keep pointers to the solver and the symbol
+//! `GetDifficultyCommand` and `GetTimeoutCoreCommand` keep pointers to the solver and the symbol
 //! manager they were invoked with, which `printResult` reads; a command here
 //! cannot keep them. `printResult` reads the solver it is given, which is
 //! the one `invoke` was given (only `invoke_out` and `invokeAndPrintResult`
@@ -35,11 +34,8 @@
 //! map) `invoke` reads into the eikon member `d_names`. No answer depends on
 //! this.
 //!
-//! Not ported: the `Trace` statements (docs/porting.md, "Not built");
-//! `DeclareSygusVarCommand::getVar`, which cvc5 declares and never defines,
-//! and `DeclareOracleFunCommand`, oracles, which nothing in cvc5 builds (the
-//! parser makes an `EmptyCommand` of `declare-oracle-fun`; docs/cvc5-changes.md,
-//! "Code that nothing reaches"); and `DeclareHeapCommand`, separation logic,
+//! Not ported: the `Trace` statements (docs/porting.md, "Not built"); and
+//! `DeclareHeapCommand`, separation logic,
 //! whose `Solver::declareSepHeap` is not ported (docs/porting.md, "Safe mode
 //! decides the scope"; docs/cvc5-changes.md, "`declare-heap` gets past safe
 //! mode"). The parser
@@ -2875,8 +2871,6 @@ impl Cmd for GetUnsatCoreCommand {
 /* class GetUnsatCoreLemmasCommand                                            */
 /* -------------------------------------------------------------------------- */
 
-/// eikon: without cvc5's `d_solver`, which it sets and never reads
-/// (docs/cvc5-changes.md, "Code that nothing reaches").
 #[derive(Clone, Default)]
 pub struct GetUnsatCoreLemmasCommand {
     base: Cmd_data,

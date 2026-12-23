@@ -2,10 +2,8 @@
 //!
 //! Preprocessing pass context for passes.
 //!
-//! eikon: `printSubstitution`, which cvc5 declares and never defines or
-//! calls, is left out (docs/cvc5-changes.md, "Code that nothing reaches").
-//! The theory engine, prop engine and circuit propagator, which cvc5's
-//! context points to without owning, are `Weak`s.
+//! eikon: the theory engine, prop engine and circuit propagator, which
+//! cvc5's context points to without owning, are `Weak`s.
 
 use std::rc::{Rc, Weak};
 

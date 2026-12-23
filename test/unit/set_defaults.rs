@@ -141,6 +141,7 @@ fn internalValue(opts: &Options, name: &str) -> Option<String> {
         "theoryof-mode" => opts.theory().theoryOfMode.to_string(),
         "minisat-simplification" => opts.prop().minisatSimpMode.to_string(),
         "check-proofs-complete" => opts.proof().checkProofsComplete.to_string(),
+        "proof-granularity" => opts.proof().proofGranularityMode.to_string(),
         "heuristic-pivots" => opts.arith().arithHeuristicPivots.to_string(),
         "pivot-threshold" => opts.arith().arithPivotThreshold.to_string(),
         "standard-effort-variable-order-pivots" => {

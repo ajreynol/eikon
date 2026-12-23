@@ -366,7 +366,10 @@ impl Implementation {
             Assert!(p.1.isUninterpretedSort());
             return p.1;
         }
-        if p.1.isDatatype() {
+        // Only instantiate the datatype's own declaration. A define-sort body
+        // such as (Pair Y X) already has arguments and needs substitution
+        // below.
+        if p.1.isDatatype() && !p.1.isInstantiated() {
             Assert!(
                 p.1.getDatatype().isParametric(),
                 "expected parametric datatype"

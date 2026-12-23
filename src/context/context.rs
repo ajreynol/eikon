@@ -28,9 +28,7 @@
 //!
 //! Not ported: `operator<<` of a `Context` and of a `Scope` and the `Trace`
 //! output, since only tracing prints them and the safe build has none
-//! (docs/porting.md, "Safe mode decides the scope");
-//! `ContextObj::makeSaveRestorePoint`, which nothing calls
-//! (docs/cvc5-changes.md, "Code that nothing reaches"); and the operators
+//! (docs/porting.md, "Safe mode decides the scope"); and the operators
 //! `new` and `delete` and `deleteSelf`, since Rust owns the objects. The
 //! protected `ContextObj::getContext` and `getCMM` are not ported either:
 //! only tracing calls the first, and there is no memory manager.

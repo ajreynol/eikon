@@ -45,10 +45,6 @@ use crate::{AlwaysAssert, Assert, DebugUnhandled, Kind, ProofRule, Rational};
 /// A callback class used by SolverEngine for post-processing proof nodes by
 /// connecting proofs of preprocessing, and expanding macro ProofRule
 /// applications.
-///
-/// cvc5's `d_wfAssumptions`, which `initializeUpdate` clears and nothing
-/// else uses, is left out (docs/cvc5-changes.md, "Code that nothing
-/// reaches").
 pub struct ProofPostprocessCallback {
     base: EnvObj,
     /// Common constants
@@ -162,9 +158,6 @@ impl ProofPostprocessCallback {
         let env = self.base.env();
         let nm = self.base.nodeManager();
         if id == ProofRule::TRUST {
-            // cvc5 reads the trust id of args[0] here into a local it never
-            // uses.
-            //
             // maybe we can show it rewrites to true based on rewriting
             // modulo original forms (MACRO_SR_PRED_INTRO).
             let psb = TheoryProofStepBuffer::new(Some(&self.pc()), None, None);
@@ -1417,10 +1410,6 @@ impl ProofPostprocess {
     /// post-processing. In particular, any proof having only free assumptions
     /// in assertions can be used to replace another subproof of the same
     /// formula.
-    ///
-    /// cvc5 also takes `doDebug`, whose one caller passes false; eikon's
-    /// updater has no such flag (docs/cvc5-changes.md, "Code that nothing
-    /// reaches").
     pub fn setAssertions(&mut self, assertions: &[Node]) {
         self.d_freeAssumps.clear();
         self.d_freeAssumps.extend_from_slice(assertions);

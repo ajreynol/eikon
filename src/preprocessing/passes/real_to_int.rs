@@ -43,7 +43,18 @@ impl RealToInt {
         }
         let nm = self.base.base.nodeManager();
         let mut ret = n.clone();
-        if n.getNumChildren() > 0 {
+        if n.getKind() == Kind::TO_REAL {
+            // Terms (to_real t) may occur, e.g. when a real variable x was
+            // eliminated in a previous call to this pass, and the
+            // substitution x -> (to_real k) is applied to a new assertion. We
+            // translate these to the translation of t, if it is an integer.
+            let nc = self.realToIntInternal(&Node::from(&n[0]), cache, var_eq);
+            if nc.getType(None).isInteger() {
+                ret = nc;
+            } else if nc != n[0] {
+                ret = nm.mkNode(Kind::TO_REAL, &[nc]);
+            }
+        } else if n.getNumChildren() > 0 {
             if (n.getKind() == Kind::EQUAL && n[0].getType(None).isReal())
                 || n.getKind() == Kind::GEQ
                 || n.getKind() == Kind::LT

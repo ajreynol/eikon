@@ -1,6 +1,5 @@
-//! Port of src/preprocessing/assertion_pipeline.{h,cpp}.
-//! Global negation is excluded in safe mode. The unused `d_true` and
-//! model-unsound bookkeeping are omitted along with tracing.
+//! Port of src/preprocessing/assertion_pipeline.{h,cpp}. Global negation is
+//! excluded in safe mode. Tracing is omitted.
 
 use std::ops::Index;
 use std::rc::{Rc, Weak};

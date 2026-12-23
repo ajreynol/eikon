@@ -9,8 +9,6 @@
 //! It is significantly lighter in memory usage than CDHashMap.
 //!
 //! See also:
-//!  CDTrailHashMap : A lightweight CD hash map with poor iteration
-//!    characteristics and some quirks in usage.
 //!  CDHashMap : A fully featured CD hash map. (The closest to <ext/hash_map>)
 //!
 //! Notes:
@@ -27,9 +25,7 @@
 //! lends the hash map and `key_begin()` the stack of keys, as `Ref`s, to
 //! iterate on; `end()` and `key_end()` are not ported. `find` returns the
 //! data, `None` for `end()`, and `operator[]` is the method `index`. Rust
-//! cannot refuse TNode keys as cvc5's specialization does. Not ported:
-//! `InsertHashMap::push_front` and `pop_front`, which nothing calls. An
-//! entry of the hash map is destroyed data first, as cvc5's `std::pair` is,
+//! cannot refuse TNode keys as cvc5's specialization does. An entry of the hash map is destroyed data first, as cvc5's `std::pair` is,
 //! and the hash map before the keys (docs/porting.md, "Order of
 //! destruction").
 

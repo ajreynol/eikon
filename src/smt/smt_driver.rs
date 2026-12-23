@@ -22,17 +22,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::Assert;
-use crate::base::exception::{catch, rethrow};
 use crate::base::pointer::Pointer;
 use crate::context::cdo::CDO;
-use crate::expr::node::{Node, TypeCheckingExceptionPrivate};
+use crate::expr::node::Node;
 use crate::include::cvc5::cvc5_types::UnknownExplanation;
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
 use crate::smt::context_manager::ContextManager;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
-use crate::smt::illegal_checker::IllegalChecker;
-use crate::smt::logic_exception::LogicException;
 use crate::smt::model_verifier::ModelVerifier;
 use crate::smt::smt_solver::SmtSolver;
 use crate::util::result::{Result, Status};
@@ -47,8 +44,6 @@ pub struct SmtDriver_data {
     pub d_ctx: Option<Weak<ContextManager>>,
     /// The assertions to be checked next.
     pub d_ap: RefCell<AssertionPipeline>,
-    /// The utility used for checking for illegal inputs
-    pub d_illegalChecker: IllegalChecker,
     /// Whether the current call to checkSat has assumptions. If so, the
     /// assertions given to checkSatNext in incremental mode are exactly the
     /// assumptions of that call, since all other assertions were pushed to
@@ -75,7 +70,6 @@ impl SmtDriver_data {
             d_smt: Rc::downgrade(smt),
             d_ctx: ctx.map(Rc::downgrade),
             d_ap: RefCell::new(d_ap),
-            d_illegalChecker: IllegalChecker::new(env),
             d_hasAssumptions: Cell::new(false),
             d_modelVerifier: ModelVerifier::new(env),
             d_satFromModelVerify: Cell::new(false),
@@ -127,88 +121,50 @@ impl dyn SmtDriver {
         if let Some(ctx) = &d.d_ctx {
             ctx.get().notifyCheckSat(hasAssumptions);
         }
+        d.smt().setAssumptions(assumptions);
         d.d_hasAssumptions.set(hasAssumptions);
-        let caught = catch(|| {
-            {
-                let smt = d.smt();
-                let mut r#as = smt.getAssertions();
-                // then, initialize the assertions
-                r#as.setAssumptions(assumptions);
-                // eikon: the illegal checker runs in getNextAssertionsInternal,
-                // after the global definitions join the assertions, where cvc5
-                // calls it here (docs/cvc5-changes.md, "Safe mode checks the
-                // assertions before global definitions join them").
-            }
 
-            // make the check, where notice smt engine should be fully inited
-            // by now
-
-            let rm = d.base.env().getResourceManager();
-            // if we are already out of (cumulative) resources, or termination
-            // has been requested
-            if rm.out() {
-                let mut why = UnknownExplanation::INTERRUPTED;
-                if rm.outOfResources() {
-                    why = UnknownExplanation::RESOURCEOUT;
-                } else if rm.outOfTime() {
-                    why = UnknownExplanation::TIMEOUT;
-                }
-                Result::new_unknown(Status::UNKNOWN, why, None)
-            } else {
-                loop {
-                    let result = {
-                        let mut ap = d.d_ap.borrow_mut();
-                        // get the next assertions, store in d_ap
-                        self.getNextAssertionsInternal(&mut ap);
-                        // check sat based on the driver strategy
-                        self.checkSatNext(&mut ap)
-                    };
-                    // if we were asked to check again
-                    if result.getStatus() == Status::UNKNOWN
-                        && result.getUnknownExplanation()
-                            == UnknownExplanation::REQUIRES_CHECK_AGAIN
-                    {
-                        // finish init to construct new theory/prop engine
-                        d.smt().finishInit();
-                    } else {
-                        break result;
-                    }
-                }
+        let rm = d.base.env().getResourceManager();
+        // if we are already out of (cumulative) resources, or termination has
+        // been requested
+        let mut result = if rm.out() {
+            let mut why = UnknownExplanation::INTERRUPTED;
+            if rm.outOfResources() {
+                why = UnknownExplanation::RESOURCEOUT;
+            } else if rm.outOfTime() {
+                why = UnknownExplanation::TIMEOUT;
             }
-        });
-        let mut result = match caught {
-            Ok(result) => result,
-            Err(t) => {
-                if t.is::<LogicException>() {
-                    // The exception may have been throw during solving,
-                    // backtrack to reset the decision level to the level
-                    // expected after this method finishes
-                    d.smt().getPropEngine().resetTrail();
-                } else if t.is::<TypeCheckingExceptionPrivate>() {
-                    // The exception has been throw during solving, backtrack
-                    // to reset the decision level to the level expected after
-                    // this method finishes. Note that we do not expect type
-                    // checking exceptions to occur during solving. However,
-                    // if they occur due to a bug, we don't want to
-                    // additionally cause an assertion failure.
-                    d.smt().getPropEngine().resetTrail();
+            Result::new_unknown(Status::UNKNOWN, why, None)
+        } else {
+            loop {
+                let result = {
+                    let mut ap = d.d_ap.borrow_mut();
+                    // get the next assertions, store in d_ap
+                    self.getNextAssertionsInternal(&mut ap);
+                    // check sat based on the driver strategy
+                    self.checkSatNext(&mut ap)
+                };
+                // if we were asked to check again
+                if result.getStatus() == Status::UNKNOWN
+                    && result.getUnknownExplanation() == UnknownExplanation::REQUIRES_CHECK_AGAIN
+                {
+                    // finish init to construct new theory/prop engine
+                    d.smt().finishInit();
+                } else {
+                    break result;
                 }
-                rethrow(t)
             }
         };
         // Check whether an unknown result can be strengthened to "sat", which
         // is the case if the candidate model can be verified to satisfy the
-        // input assertions. Note this is done before the context is popped
-        // below, so that the assumptions of this call are taken into account.
+        // input assertions and assumptions before the next call pops their
+        // context.
         if d.base.options().borrow().smt().modelVerify
             && result.getStatus() == Status::UNKNOWN
             && self.verifyUnknownModel(&result)
         {
             result = Result::new(Status::SAT, None);
             d.d_satFromModelVerify.set(true);
-        }
-        if let Some(ctx) = &d.d_ctx {
-            ctx.get().notifyCheckSatResult(hasAssumptions);
         }
         result
     }
@@ -285,21 +241,9 @@ impl dyn SmtDriver {
     /// assertions and calls the driver-specific getNextAssertions method.
     fn getNextAssertionsInternal(&self, ap: &mut AssertionPipeline) {
         ap.clear();
-        let d = self.SmtDriver_data();
-        {
-            let smt = d.smt();
-            let mut r#as = smt.getAssertions();
-            // must first refresh the assertions, in the case global
-            // declarations is true
-            r#as.refresh();
-            // eikon: the assertions are now finalized, with the global
-            // definitions among them, we call the illegal checker to verify
-            // that any new assertions are legal. cvc5 calls it in checkSat,
-            // before the refresh, and refreshAssertions not at all
-            // (docs/cvc5-changes.md, "Safe mode checks the assertions before
-            // global definitions join them").
-            d.d_illegalChecker.checkAssertions(&r#as);
-        }
+        // must first refresh the assertions, in the case global declarations
+        // is true
+        self.SmtDriver_data().smt().getAssertions().refresh();
         // get the next assertions based on the implementation of this driver
         self.getNextAssertions(ap);
     }

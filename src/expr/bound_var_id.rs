@@ -9,11 +9,11 @@
 //! `SETS_FIRST_INDEX` (`set.fold` and relational aggregation);
 //! `STRINGS_RE_ELIM_CONCAT_INDEX` and `STRINGS_RE_ELIM_STAR_INDEX`, which only
 //! the elimination of regular expressions makes (`--re-elim`, which safe
-//! mode refuses as it does not support proofs); nor `NONE`,
-//! `STRINGS_VALUE_FOR_LENGTH` and `QUANT_DT_EXPAND`, which nothing uses
-//! (docs/cvc5-changes.md, "Code that nothing reaches"). The identifiers are
-//! numbered without them. cvc5's `default: return "?"`, which only `NONE`
-//! reached, is left out.
+//! mode refuses as it does not support proofs); nor `EAGER_QUANT_VAR`,
+//! which only the eager E-matching core (src/theory/quantifiers/eager/)
+//! makes, and which nothing else in cvc5 uses yet. The identifiers are
+//! numbered without them. cvc5's `default: return "?"`, which no identifier
+//! reaches, is left out.
 
 use std::fmt;
 

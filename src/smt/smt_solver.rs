@@ -4,28 +4,34 @@
 //!
 //! eikon: without what safe mode cannot reach (docs/porting.md, "Safe mode
 //! decides the scope"): proof logging (`--proof-log` is expert, and cvc5
-//! sets it only off), the deep restart mode in
-//! `trackPreprocessedAssertions` (`--deep-restart` is expert), the
-//! model-unsound flag of the pipeline, which no pass of the safe build sets
-//! (src/preprocessing/assertion_pipeline.rs).
+//! sets it only off) and the deep restart mode in
+//! `trackPreprocessedAssertions` (`--deep-restart` is expert).
 //!
 //! The theory engine and prop engine are `Rc`s, which the other components
 //! point to with `Weak`s; the statistics, which cvc5's solver refers to
 //! without owning, are a `Weak`. The assertions are in a `RefCell`, as their
-//! methods change them.
+//! methods change them, and so is the illegal checker, which finishInit
+//! makes. A `catch (...)` that records a failure and throws again catches
+//! the exceptions (`catch`), and lets other panics, which are not
+//! exceptions, unwind. eikon adds `getIllegalChecker`, for the checks of the
+//! terms of `simplify` and `get-value` (smt/solver_engine).
 
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::rc::{Rc, Weak};
 
+use crate::base::exception::{Exception, catch, rethrow};
+use crate::base::modal_exception::ModalException;
 use crate::base::pointer::Pointer;
 use crate::context::cdhashmap::CDHashMap;
 use crate::context::cdlist::CDList;
+use crate::context::context::ScopedPush;
 use crate::expr::node::{Node, TNode};
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
 use crate::prop::prop_engine::PropEngine;
 use crate::smt::assertions::Assertions;
 use crate::smt::env::Env;
 use crate::smt::env_obj::EnvObj;
+use crate::smt::illegal_checker::IllegalChecker;
 use crate::smt::preprocess_proof_generator::PreprocessProofGenerator;
 use crate::smt::preprocessor::Preprocessor;
 use crate::smt::solver_engine_stats::SolverEngineStatistics;
@@ -37,7 +43,7 @@ use crate::theory::theory_traits::TheoryConstructor;
 use crate::util::resource_manager::Resource;
 use crate::util::result::Result;
 use crate::util::statistics_stats::CodeTimer;
-use crate::{Assert, stream};
+use crate::{Assert, stream, throw};
 
 /// A solver for SMT queries.
 ///
@@ -56,8 +62,12 @@ pub struct SmtSolver {
     base: EnvObj,
     /// The preprocessor of this SMT solver
     d_pp: Preprocessor,
-    /// The assertions of the parent solver engine
+    /// Assertions manager
     d_asserts: RefCell<Assertions>,
+    /// Validates the assertions for the active logic and options.
+    d_illegalChecker: RefCell<Option<IllegalChecker>>,
+    /// Whether processing or solving failed after changing internal state.
+    d_failed: Cell<bool>,
     /// Reference to the statistics of SolverEngine
     d_stats: Weak<SolverEngineStatistics>,
     /// The theory engine
@@ -80,6 +90,8 @@ impl SmtSolver {
             base,
             d_pp: Preprocessor::new(env, stats),
             d_asserts: RefCell::new(Assertions::new(env)),
+            d_illegalChecker: RefCell::new(None),
+            d_failed: Cell::new(false),
             d_stats: Rc::downgrade(stats),
             d_theoryEngine: RefCell::new(None),
             d_propEngine: RefCell::new(None),
@@ -91,6 +103,9 @@ impl SmtSolver {
     /// Create theory engine, prop engine based on the environment.
     pub fn finishInit(&self) {
         let env = self.base.env();
+        if self.d_illegalChecker.borrow().is_none() {
+            *self.d_illegalChecker.borrow_mut() = Some(IllegalChecker::new(&env));
+        }
         // We have mutual dependency here, so we add the prop engine to the
         // theory engine later (it is non-essential there)
         let te = TheoryEngine::new(&env);
@@ -151,20 +166,54 @@ impl SmtSolver {
         }
     }
 
+    /// Validate the active inputs and install the assumptions of the new
+    /// query.
+    pub fn setAssumptions(&self, assumptions: &[Node]) {
+        self.checkUsable();
+        let mut asserts = self.d_asserts.borrow_mut();
+        asserts.refresh();
+        self.illegalChecker().checkAssertions(&asserts);
+        if !assumptions.is_empty() {
+            // A rejected assumption must leave both the assertion list and the
+            // legality cache unchanged for the next query.
+            let _validationScope = ScopedPush::new(&self.base.userContext());
+            asserts.setAssumptions(assumptions);
+            self.illegalChecker().checkAssertions(&asserts);
+        }
+        asserts.setAssumptions(assumptions);
+    }
+
     /// Check satisfiability (used to check satisfiability and entailment)
     /// in SolverEngine. This is done via adding assumptions (when necessary)
     /// to assertions as, preprocessing and pushing assertions into the prop
     /// engine of this class, and checking for satisfiability via the prop
     /// engine.
     pub fn checkSatInternal(&self) -> Result {
-        // call the prop engine to check sat
-        self.getPropEngine().checkSat()
+        self.checkUsable();
+        match catch(|| self.getPropEngine().checkSat()) {
+            Ok(r) => r,
+            Err(t) => {
+                if t.is::<Exception>() {
+                    // Other exceptions, e.g. from a user plugin, only
+                    // interrupt the search, since the trail is reset before
+                    // the next call.
+                    self.recordFailure();
+                }
+                rethrow(t)
+            }
+        }
     }
 
     /// Preprocess the assertions. This calls the preprocessor on the
     /// assertions and sets the flag that the assertions have been
     /// preprocessed.
     pub fn preprocess(&self, ap: &mut AssertionPipeline) {
+        self.checkUsable();
+        // A push or another operation may preprocess assertions without
+        // starting a query. Validate the inputs before such an operation can
+        // mutate the solver.
+        self.illegalChecker()
+            .checkAssertions(&self.d_asserts.borrow());
         let stats = self.d_stats.get();
         let _paTimer = CodeTimer::new(&stats.d_processAssertionsTime, None);
         self.base
@@ -172,8 +221,13 @@ impl SmtSolver {
             .getResourceManager()
             .spendResource(Resource::PreprocessStep);
 
-        // process the assertions with the preprocessor
-        self.d_pp.process(ap);
+        if let Err(t) = catch(|| self.d_pp.process(ap)) {
+            // The assertions in ap were already taken from the assertion
+            // list, so after any error they would be missing from later
+            // queries.
+            self.recordFailure();
+            rethrow(t);
+        }
 
         // end: INVARIANT to maintain: no reordering of assertions or
         // introducing new ones
@@ -183,6 +237,7 @@ impl SmtSolver {
     /// preprocessed.
     pub fn assertToInternal(&self, ap: &mut AssertionPipeline, isAssumptions: Option<bool>) {
         let isAssumptions = isAssumptions.unwrap_or(false);
+        self.checkUsable();
         // carry information about soundness to the theory engine we are
         // sending to
         if ap.isRefutationUnsound() {
@@ -195,11 +250,17 @@ impl SmtSolver {
         // assert to prop engine, which will convert to CNF
         let verbose = self.base.env().verbose(2);
         stream!(&mut *verbose.borrow_mut(), "converting to CNF...\n");
-        self.getPropEngine().assertInputFormulas(
-            &assertions,
-            ap.getIteSkolemMap_mut(),
-            Some(isAssumptions),
-        );
+        if let Err(t) = catch(|| {
+            self.getPropEngine().assertInputFormulas(
+                &assertions,
+                ap.getIteSkolemMap_mut(),
+                Some(isAssumptions),
+            )
+        }) {
+            // As in preprocess, the assertions in ap would otherwise be lost.
+            self.recordFailure();
+            rethrow(t);
+        }
 
         // It is important to distinguish the input assertions from the skolem
         // definitions, as the decision justification heuristic treates the
@@ -297,11 +358,40 @@ impl SmtSolver {
         self.d_asserts.borrow_mut()
     }
 
+    /// eikon: the illegal checker, which finishInit makes, for the checks of
+    /// the terms of `simplify` and `get-value` (docs/cvc5-changes.md,
+    /// "`simplify` and `get-value` accept operators safe mode refuses").
+    pub fn getIllegalChecker(&self) -> Ref<'_, IllegalChecker> {
+        self.illegalChecker()
+    }
+
     //------------------------------------------ end access methods
+
+    /// Reject work after an error may have left the solver partially updated.
+    pub fn checkUsable(&self) {
+        if self.d_failed.get() {
+            throw!(ModalException::new(
+                "Cannot use this solver, since a previous call failed with an error that is not recoverable."
+            ));
+        }
+    }
 
     /// Whether we track information necessary for deep restarts and proofs
     fn trackPreprocessedAssertions(&self) -> bool {
         self.base.options().borrow().smt().produceProofs
+    }
+
+    /// Record a failure and unwind the decision trail.
+    fn recordFailure(&self) {
+        self.d_failed.set(true);
+        self.resetTrail();
+    }
+
+    /// `*d_illegalChecker`, which finishInit makes.
+    fn illegalChecker(&self) -> Ref<'_, IllegalChecker> {
+        Ref::map(self.d_illegalChecker.borrow(), |c| {
+            c.as_ref().expect("SmtSolver::finishInit was called")
+        })
     }
 
     /// Finish initialize the preprocessor

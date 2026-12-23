@@ -8,8 +8,7 @@
 //! state and the driver, which cvc5's manager points to without owning, are
 //! `Weak`s; the counters and the levels are in `Cell`s and a `RefCell`, so
 //! that the methods take `&self`. Tracing is not built (docs/porting.md,
-//! "Not built"). The private `pop`, which nothing calls, is left out
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
+//! "Not built").
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -76,29 +75,19 @@ impl ContextManager {
 
     /// Notify that we are about to call check-sat. This call is made prior to
     /// initializing the assertions. It processes pending pops and pushes a
-    /// (user) context if necessary.
+    /// (user) context if necessary. The next call to doPendingPops resets the
+    /// decision trail and pops that context, including if the query fails.
     ///
-    /// @param hasAssumptions Whether the call to check-satisfiability has
-    /// assumptions.
+    /// @param hasAssumptions Whether the call to check-sat has assumptions. If
+    /// so, we push a context.
     pub fn notifyCheckSat(&self, hasAssumptions: bool) {
-        // push if there are assumptions
         if hasAssumptions {
             self.internalPush();
-        }
-    }
-
-    /// Notify that the result of the last check-sat was r. This should be
-    /// called once immediately following notifyCheckSat() if the check-sat
-    /// call returned normal (i.e. it was not interupted).
-    ///
-    /// @param hasAssumptions Whether the prior call to check-satisfiability
-    /// had assumptions. If so, we pop a context.
-    pub fn notifyCheckSatResult(&self, hasAssumptions: bool) {
-        self.d_needPostsolve.set(true);
-        // Pop the context
-        if hasAssumptions {
+            // Queue the matching pop even if setting up or solving the query
+            // throws.
             self.internalPop(None);
         }
+        self.d_needPostsolve.set(true);
     }
 
     /// Setup the context, which makes a single push to maintain a global

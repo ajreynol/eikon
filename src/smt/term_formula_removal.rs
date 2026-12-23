@@ -1,9 +1,7 @@
 //! Port of src/smt/term_formula_removal.{h,cpp}: removal of term ITEs and
 //! of Boolean terms within terms, by skolems that purify them.
 //!
-//! Left out: `getTConvProofGenerator`, which nothing calls, and
-//! `isBooleanTermSkolem`, which is declared and never defined (Env has the
-//! one in use); docs/cvc5-changes.md lists both. Tracing is not ported.
+//! Tracing is not ported.
 
 use std::rc::Rc;
 

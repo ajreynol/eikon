@@ -1,6 +1,4 @@
-//! Port of src/prop/theory_preregistrar.{h,cpp}. The hooks that nothing
-//! overrides or calls are left out (docs/cvc5-changes.md, "Code that nothing
-//! reaches").
+//! Port of src/prop/theory_preregistrar.{h,cpp}.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -53,13 +51,12 @@ impl TheoryPreregistrar {
         }
     }
 
-    /// Lazy preregistration sends the atom when a polarity is asserted.
-    pub fn notifyAsserted(&self, n: &TNode) -> bool {
+    /// Preregister the atom of n on assertion in lazy mode.
+    pub fn notifyAsserted(&self, n: &TNode) {
         if !self.isEager() {
             let atom = if n.getKind() == Kind::NOT { &n[0] } else { n };
             self.theoryEngine().preRegister(atom);
         }
-        true
     }
 
     fn isEager(&self) -> bool {

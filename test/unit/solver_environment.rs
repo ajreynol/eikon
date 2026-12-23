@@ -832,6 +832,8 @@ fn rewrite_method_ids_preserve_default_arguments_and_evaluate() {
     use MethodId::*;
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
+    // which makes the evaluators
+    env.finishInit(None);
     let truth = nm.mkConst(&true);
     let formula = nm.mkNode(Kind::NOT, &[truth]);
     assert_eq!(env.rewriteViaMethod(&formula, RW_IDENTITY), formula);

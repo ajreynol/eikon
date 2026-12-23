@@ -5,7 +5,7 @@
 //! eikon: this file is also the root of the executable's crate, which
 //! declares the modules of src/main. main.h declares the globals that
 //! driver_unified.cpp and signal_handlers.cpp define, and `runCvc5`:
-//! `progPath` is left out, as nothing reads it; `progName` is a local of
+//! `progName` is a local of
 //! `runCvc5`, as its only other reader is the SIGSEGV handler, which eikon
 //! does not install (signal_handlers.rs); `segvSpin` is left out with the
 //! expert option `segv-spin`, which safe mode refuses. `pExecutor` holds the

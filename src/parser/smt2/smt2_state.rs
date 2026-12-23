@@ -6,7 +6,7 @@
 //! `base`, and overrides `logicIsSet`, `reset` and `getParametricSort`. Its
 //! own `addOperator`, `checkDeclaration` and `setLogic`, which hide the base
 //! class's in cvc5, are inherent methods; a call of the base class's is
-//! written `ParserState::addOperator(self, ...)`.
+//! written `ParserState::checkDeclaration(self, ...)`.
 //!
 //! Not ported, as safe mode excludes what they declare (docs/porting.md,
 //! "Safe mode decides the scope"): the symbols and sorts of floating point
@@ -28,9 +28,9 @@
 //! `d_skolemMap` and the case of `Kind::SKOLEM` in `applyParseOp`), which
 //! only `--parse-skolem-definitions`, an expert option, declares; the check
 //! of `lenientModeEnabled()` in `checkReservedSymbol` (see parser_state.rs);
-//! `isConstBv`, which only floating point uses; and `isConstInt`, `mkAnd`,
-//! `isIndexedOperatorEnabled` and `hasGrammars`, which nothing calls
-//! (docs/cvc5-changes.md, "Code that nothing reaches");
+//! `isConstBv`, which only floating point uses; and `isConstInt` and
+//! `mkAnd`, which nothing calls (docs/cvc5-changes.md, "Code that nothing
+//! reaches");
 //! and `d_allocGrammars`, as a grammar shares its internal grammar with its
 //! copies, so `mkGrammar` returns one. The `Trace` statements are not ported
 //! (docs/porting.md, "Not built").
@@ -105,8 +105,6 @@ impl<'a> Smt2State<'a> {
     fn addArithmeticOperators(&self) {
         self.addOperator(Kind::ADD, "+");
         self.addOperator(Kind::SUB, "-");
-        // SUB is converted to NEG if there is only a single operand
-        ParserState::addOperator(self, Kind::NEG);
         self.addOperator(Kind::MULT, "*");
         self.addOperator(Kind::LT, "<");
         self.addOperator(Kind::LEQ, "<=");
@@ -170,13 +168,8 @@ impl<'a> Smt2State<'a> {
 
     fn addDatatypesOperators(&self) {
         let d_tm = self.base.d_tm;
-        ParserState::addOperator(self, Kind::APPLY_CONSTRUCTOR);
-        ParserState::addOperator(self, Kind::APPLY_TESTER);
-        ParserState::addOperator(self, Kind::APPLY_SELECTOR);
-
         self.addIndexedOperator(Kind::APPLY_TESTER, "is");
         if !self.strictModeEnabled() {
-            ParserState::addOperator(self, Kind::APPLY_UPDATER);
             self.addIndexedOperator(Kind::APPLY_UPDATER, "update");
             // Tuple projection is both indexed and non-indexed (when indices are empty)
             self.addOperator(Kind::TUPLE_PROJECT, "tuple.project");
@@ -275,7 +268,6 @@ impl<'a> Smt2State<'a> {
     }
 
     pub fn addOperator(&self, kind: Kind, name: &str) {
-        ParserState::addOperator(self, kind);
         self.d_operatorKindMap
             .borrow_mut()
             .insert(name.to_owned(), kind);
@@ -289,7 +281,6 @@ impl<'a> Smt2State<'a> {
     ///              be`UNDEFINED_KIND`.
     /// @param name The name of the symbol (e.g. "extract")
     pub fn addIndexedOperator(&self, tKind: Kind, name: &str) {
-        ParserState::addOperator(self, tKind);
         self.d_indexedOpKindMap
             .borrow_mut()
             .insert(name.to_owned(), tKind);
@@ -628,10 +619,6 @@ impl<'a> Smt2State<'a> {
 
         // Core theory belongs to every logic
         self.addCoreSymbols();
-
-        if d_logic.isTheoryEnabled(THEORY_UF) {
-            ParserState::addOperator(self, Kind::APPLY_UF);
-        }
 
         if d_logic.isTheoryEnabled(THEORY_ARITH) {
             if d_logic.areIntegersUsed() {

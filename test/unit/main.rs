@@ -27,6 +27,10 @@ mod decision {
     mod justify_cache;
 }
 
+mod expr {
+    mod subs_erase_white;
+}
+
 mod node {
     mod aci_norm_white;
     mod attribute_black;

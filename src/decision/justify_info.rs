@@ -1,6 +1,4 @@
-//! Port of src/decision/justify_info.{h,cpp}. `revertChildIndex`, which
-//! nothing calls, is left out (docs/cvc5-changes.md, "Code that nothing
-//! reaches").
+//! Port of src/decision/justify_info.{h,cpp}.
 
 use crate::TNode;
 use crate::context::cdo::CDO;

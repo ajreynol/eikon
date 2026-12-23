@@ -1,5 +1,4 @@
-//! Port of src/smt/preprocess_proof_generator.{h,cpp}. The unused
-//! `checkEagerPedantic` helper and tracing are omitted.
+//! Port of src/smt/preprocess_proof_generator.{h,cpp}. Tracing is omitted.
 
 use std::rc::Rc;
 

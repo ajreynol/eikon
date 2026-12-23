@@ -89,7 +89,7 @@ fn lazy_preregistration_sends_the_atom_when_a_polarity_is_asserted() {
 
     preregistrar.notifySatLiteral(&p);
     assert!(registered(&fixture).is_empty());
-    assert!(preregistrar.notifyAsserted(&p.notNode()));
+    preregistrar.notifyAsserted(&p.notNode());
     assert_eq!(registered(&fixture), [p]);
     preregistrar.notifyBacktrack();
     assert!(registered(&fixture).is_empty());

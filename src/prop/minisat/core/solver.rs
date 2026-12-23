@@ -515,10 +515,21 @@ impl Solver {
         }
         ps.truncate(kept);
         if self.minisat_busy {
+            // The level cvc5's updateLemmas gives the lemma: the highest
+            // level at which one of its variables was introduced. It does
+            // not change until the lemma is added.
+            let level = if assertionLevelOnly {
+                self.getAssertionLevel()
+            } else {
+                ps.iter()
+                    .map(|p| self.intro_level(p.var()))
+                    .max()
+                    .unwrap_or(0)
+            };
             self.lemmas.push(Lemma {
                 lits: ps.clone(),
                 removable,
-                level: clause_level,
+                level,
             });
             return true;
         }
@@ -1902,14 +1913,23 @@ impl Solver {
             let cr = if tail.is_empty() {
                 CRef_Undef
             } else {
-                // As in cvc5, a lemma that is not removable takes the
-                // assertion level at which it is added, not the one at which
-                // it was queued. A removable lemma's level depends only on
-                // its variables.
-                let level = if lemma.removable && !self.assertionLevelOnly() {
-                    lemma.level
-                } else {
+                // Lemmas are only added during search, so this clause is a
+                // theory lemma or part of the clausification of one. These
+                // do not depend on the input assertions, and neither do the
+                // explanations of theory propagations (see Solver::reason).
+                // Thus, as for explanations, its level is the highest level
+                // at which one of its variables was introduced, and not
+                // necessarily the current assertion level. This is important
+                // for incremental solving: otherwise, the lemmas learned
+                // during a call to check-sat-assuming, which is solved in a
+                // user context pushed for the assumptions, are lost when that
+                // context is popped and must be relearned by later calls.
+                // Clauses that define a variable introduced at the current
+                // level remain at the current level.
+                let level = if self.assertionLevelOnly() {
                     self.getAssertionLevel()
+                } else {
+                    lemma.level
                 };
                 let cr = self.ca.alloc(level, &lemma.lits, lemma.removable);
                 // notify cnf stream that this clause's proof must be saved

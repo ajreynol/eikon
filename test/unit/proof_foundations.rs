@@ -456,54 +456,16 @@ fn proof_sexpr_shares_premises_and_decodes_argument_roles() {
 }
 
 #[test]
-fn pathos_reconstruction_preserves_requested_proof_granularity() {
-    use eikon::include::cvc5::cvc5::{Solver, TermManager};
-    use eikon::include::cvc5::cvc5_kind::Kind as ApiKind;
-    use eikon::include::cvc5::cvc5_types::modes::ProofFormat;
-
-    for (mode, rule) in [
-        ("macro", ProofRule::MACRO_SR_EQ_INTRO),
-        ("rewrite", ProofRule::MACRO_REWRITE),
-        ("theory-rewrite", ProofRule::TRUST_THEORY_REWRITE),
-    ] {
-        let tm = TermManager::new();
-        let slv = Solver::new(&tm);
-        slv.setOption("sat-solver", "minisat");
-        slv.setOption("check-proofs", "true");
-        slv.setOption("proof-granularity", mode);
-        slv.setLogic("QF_LIA");
-        slv.assertFormula(&tm.mkTerm(ApiKind::EQUAL, &[tm.mkInteger("0"), tm.mkInteger("1")]));
-        assert!(slv.checkSat().isUnsat());
-        let mut proof = slv.getProof(None);
-        let printed = slv.proofToString(proof[0].clone(), Some(ProofFormat::NONE), None);
-        assert!(printed.contains(rule.toString()), "{printed}");
-        let mut found = false;
-        while let Some(pn) = proof.pop() {
-            if pn.getRule() == rule {
-                if rule == ProofRule::TRUST_THEORY_REWRITE {
-                    assert_eq!(pn.getArgumentToString(1), "THEORY_ARITH");
-                }
-                found = true;
-                break;
-            }
-            proof.extend(pn.getChildren());
-        }
-        assert!(found);
-    }
-}
-
-#[test]
-fn subsolver_expands_macros_before_eliminating_arithmetic_subtypes() {
+fn subsolver_eliminates_arithmetic_subtypes_for_pathos() {
     use eikon::include::cvc5::cvc5::{Solver, TermManager};
     use eikon::include::cvc5::cvc5_kind::Kind as ApiKind;
 
-    // issue12630-timeout-core-mixed-arith with coarse proof output.
+    // issue12630-timeout-core-mixed-arith.
     let tm = TermManager::new();
     let slv = Solver::new(&tm);
     slv.setOption("sat-solver", "minisat");
     slv.setOption("check-proofs", "true");
     slv.setOption("produce-unsat-cores", "true");
-    slv.setOption("proof-granularity", "macro");
     slv.setLogic("ALL");
     let x = tm.mkConst(&tm.getIntegerSort(), Some("x"));
     let bound = tm.mkInteger("564838384999");

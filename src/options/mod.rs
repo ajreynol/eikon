@@ -4,9 +4,7 @@
 //! options files (`*_options.toml`), as in cvc5; eikon has those of the
 //! modules safe mode keeps (build.rs, `OPTIONS_TOML_FILES`). Items of cvc5's
 //! namespace `cvc5::internal::options` are re-exported here; those of
-//! `cvc5::internal` are re-exported by the crate root. Left out:
-//! options_listener.h, whose `OptionsListener` nothing uses
-//! (docs/cvc5-changes.md, "Code that nothing reaches").
+//! `cvc5::internal` are re-exported by the crate root.
 
 pub mod language;
 pub mod option_exception;

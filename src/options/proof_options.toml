@@ -52,37 +52,19 @@ name   = "Proof"
   type       = "bool"
   default    = "false"
 
+# eikon: an internal setting, which cvc5 has as the expert option
+# --proof-granularity, and sets itself. cvc5 sets it only to dsl-rewrite, so
+# its modes rewrite, theory-rewrite and dsl-rewrite-strict are left out.
 [[option]]
   name       = "proofGranularityMode"
-  category   = "common"
-  long       = "proof-granularity=MODE"
+  category   = "undocumented"
   type       = "ProofGranularityMode"
   default    = "MACRO"
-  help       = "modes for proof granularity"
   help_mode  = "Modes for proof granularity."
 [[option.mode.MACRO]]
   name = "macro"
-  help = "Allow macros. Do not improve the granularity of proofs."
-[[option.mode.REWRITE]]
-  name = "rewrite"
-  help = "Allow trusted rewrite or substitution steps, expand macros."
-[[option.mode.THEORY_REWRITE]]
-  name = "theory-rewrite"
-  help = "Allow trusted theory rewrite steps, expand macros, rewrite and substitution steps."
 [[option.mode.DSL_REWRITE]]
   name = "dsl-rewrite"
-  help = "Allow theory and DSL rewrite steps, expand macros, rewrite, substitution, and theory rewrite steps."
-[[option.mode.DSL_REWRITE_STRICT]]
-  name = "dsl-rewrite-strict"
-  help = "Allow theory and DSL rewrite steps giving preference to DSL rewrite steps."
-
-[[option]]
-  name       = "proofRewriteRconsRecLimit"
-  category   = "regular"
-  long       = "proof-rewrite-rcons-rec-limit=N"
-  type       = "uint64_t"
-  default    = "5"
-  help       = "the matching recursion limit for reconstructing proofs of theory rewrites"
 
 [[option]]
   name       = "proofChainMRes"
@@ -91,14 +73,6 @@ name   = "Proof"
   type       = "bool"
   default    = "true"
   help       = "Use chain multiset resolution"
-
-[[option]]
-  name       = "proofRewriteRconsStepLimit"
-  category   = "regular"
-  long       = "proof-rewrite-rcons-step-limit=N"
-  type       = "uint64_t"
-  default    = "1000"
-  help       = "the limit of steps considered for reconstructing proofs of theory rewrites"
 
 [[option]]
   name       = "optResReconSize"

@@ -13,6 +13,7 @@
 use std::rc::Rc;
 
 use crate::context::cdlist::CDList;
+use crate::context::context::Context;
 use crate::preprocessing::assertion_pipeline::AssertionPipeline;
 use crate::preprocessing::preprocessing_pass::{
     PreprocessingPass, PreprocessingPass_data, PreprocessingPassResult,
@@ -51,6 +52,20 @@ pub struct NonClausalSimp {
     /// A context-dependent list of trust substitution maps, which are required
     /// for storing proofs.
     d_tsubsList: CDList<Rc<TrustSubstitutionMap>>,
+    /// The context of the trust substitution maps created by applyInternal.
+    /// These maps are not modified after the call that creates them, and
+    /// their lifetime is determined by d_tsubsList, so they do not need to
+    /// depend on the user context. Using this context, which is never pushed
+    /// or popped, instead of the user context avoids registering their caches
+    /// to be notified on every user pop: d_tsubsList only shrinks on pops
+    /// below the level where the maps were added, so in incremental runs the
+    /// maps of all calls at the base level would otherwise accumulate and
+    /// make each pop linear in their number.
+    ///
+    /// eikon: declared after d_tsubsList, where cvc5 declares it before, so
+    /// that it is dropped after the maps, as cvc5 destroys it
+    /// (docs/porting.md, "Order of destruction").
+    d_tsubsContext: Rc<Context>,
 }
 
 impl NonClausalSimp {
@@ -77,6 +92,7 @@ impl NonClausalSimp {
             d_statistics,
             d_llpg,
             d_tsubsList: CDList::new(&userContext, None, None),
+            d_tsubsContext: Context::new(),
         }
     }
 
@@ -184,17 +200,17 @@ impl PreprocessingPass for NonClausalSimp {
         // No conflict, go through the literals and solve them
         let env = self.base.base.env();
         let nm = self.base.base.nodeManager();
-        let u = self.base.base.userContext();
+        let tctx = &self.d_tsubsContext;
         let rw = env.getRewriter();
         let ttls = preprocContext.getTopLevelSubstitutions();
         let top_level_substs = ttls.get();
         // constant propagations
         let constantPropagations =
-            TrustSubstitutionMap::new(&env, &u, Some("NonClausalSimp::cprop"), None, None);
+            TrustSubstitutionMap::new(&env, tctx, Some("NonClausalSimp::cprop"), None, None);
         let cps = constantPropagations.get();
         // new substitutions
         let newSubstitutions =
-            TrustSubstitutionMap::new(&env, &u, Some("NonClausalSimp::newSubs"), None, None);
+            TrustSubstitutionMap::new(&env, tctx, Some("NonClausalSimp::newSubs"), None, None);
         let nss = newSubstitutions.get();
 
         let mut j = 0;

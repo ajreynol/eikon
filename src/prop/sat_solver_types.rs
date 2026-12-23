@@ -1,5 +1,4 @@
-//! Port of src/prop/sat_solver_types.{h,cpp}. Clause order comes from Vec.
-//! The unused clause-set hasher is omitted (docs/cvc5-changes.md).
+//! Port of src/prop/sat_solver_types.h.
 
 use std::cmp::Ordering;
 use std::fmt;

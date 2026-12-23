@@ -17,9 +17,7 @@
 //! `--proof-format-mode`, and eikon's API does not offer them
 //! (docs/cvc5-changes.md, "The API prints proofs in the formats that safe
 //! mode refuses"); with them goes the copy of the proof that those formats
-//! make before printing. `d_false`, which cvc5 sets
-//! and never reads, is left out (docs/cvc5-changes.md, "Code that nothing
-//! reaches").
+//! make before printing.
 
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
@@ -110,15 +108,12 @@ impl PfManager {
     pub fn new(env: &Rc<Env>) -> Rc<Self> {
         let base = EnvObj::new(env);
         let opts = base.options();
-        let granularity = opts.borrow().proof().proofGranularityMode;
         let mut d_rewriteDb = None;
-        // The checker needs the rewrite database when reconstructing a
-        // coarse proof for pathos, even if the printed proof omits DSL steps.
-        let useDsl = granularity >= ProofGranularityMode::DSL_REWRITE;
-        if useDsl || opts.borrow().smt().checkProofs {
+        // construct the rewrite db only if DSL rewrites are enabled
+        // eikon: cvc5 also tests for dsl-rewrite-strict, a value of the
+        // expert option --proof-granularity that cvc5 never sets.
+        if opts.borrow().proof().proofGranularityMode == ProofGranularityMode::DSL_REWRITE {
             d_rewriteDb = Some(Rc::new(RewriteDb::new(&base.nodeManager())));
-        }
-        if useDsl {
             // maybe output rare rules?
             let isNormalOut = base.isOutputOn(OutputTag::RARE_DB);
             let isExpertOut = base.isOutputOn(OutputTag::RARE_DB_EXPERT);
@@ -236,16 +231,16 @@ impl PfManager {
             // The Alethe translation handles this macro directly via
             // la_generic
             pfpp.setEliminateRule(ProofRule::MACRO_ARITH_SCALE_SUM_UB);
-            if granularity != ProofGranularityMode::REWRITE {
-                pfpp.setEliminateRule(ProofRule::SUBS);
-                pfpp.setEliminateRule(ProofRule::MACRO_REWRITE);
-                // if in a DSL rewrite mode
-                if granularity != ProofGranularityMode::THEORY_REWRITE {
-                    // this eliminates theory rewriting steps with
-                    // finer-grained DSL rules
-                    pfpp.setEliminateAllTrustedRules();
-                }
-            }
+            // eikon: cvc5 tests here for the granularities rewrite and
+            // theory-rewrite, values of the expert option
+            // --proof-granularity that cvc5 sets only for Alethe proofs,
+            // which --proof-format-mode selects; that option is expert too.
+            pfpp.setEliminateRule(ProofRule::SUBS);
+            pfpp.setEliminateRule(ProofRule::MACRO_REWRITE);
+            // if in a DSL rewrite mode
+            // this eliminates theory rewriting steps with finer-grained DSL
+            // rules
+            pfpp.setEliminateAllTrustedRules();
             // theory-specific lazy proof reconstruction
             pfpp.setEliminateRule(ProofRule::MACRO_STRING_INFERENCE);
             pfpp.setEliminateRule(ProofRule::MACRO_BV_BITBLAST);
@@ -309,33 +304,26 @@ impl PfManager {
         Self::getAssertions(r#as, &mut assertions);
         let env = self.base.env();
         let opts = self.base.options();
+        // Proofs are checked only when they are produced, and then
+        // SetDefaults sets the granularity to dsl-rewrite.
         let granularity = opts.borrow().proof().proofGranularityMode;
+        Assert!(granularity == ProofGranularityMode::DSL_REWRITE);
         let mixed = !opts.borrow().proof().proofElimSubtypes;
-        if !mixed && granularity >= ProofGranularityMode::DSL_REWRITE {
+        if !mixed {
             return checkRefutation(&env, self.d_rewriteDb.as_ref(), pfn, &assertions);
         }
-        // Preserve the requested granularity for printing. On a copy, run
-        // the missing stages of DSL postprocessing in their usual order.
-        let mut pf = ProofNode::clone(pfn);
-        let mut pp = self.mkPostprocess(granularity.max(ProofGranularityMode::DSL_REWRITE));
-        let expand = granularity < ProofGranularityMode::THEORY_REWRITE;
-        if expand {
-            let pppg: Rc<dyn ProofGenerator> = self.d_pppg.clone();
-            pp.expand(&pf, Some(&pppg));
-        }
         // Internal subsolvers keep mixed arithmetic in both assertions and
-        // proofs. Make casts explicit on both sides of the scope check.
-        if mixed {
-            let senc = SubtypeElimNodeConverter::new(&self.base.nodeManager());
-            for a in &mut assertions {
-                *a = senc.convert(a, None);
-            }
+        // proofs. Make casts explicit on both sides of the scope check, on a
+        // copy of the proof.
+        let mut pf = ProofNode::clone(pfn);
+        let mut pp = self.mkPostprocess(granularity);
+        let senc = SubtypeElimNodeConverter::new(&self.base.nodeManager());
+        for a in &mut assertions {
+            *a = senc.convert(a, None);
         }
-        if mixed || expand {
-            pf = pp
-                .eliminateSubtypes(&pf)
-                .ok_or("failed to eliminate arithmetic subtypes from the proof")?;
-        }
+        pf = pp
+            .eliminateSubtypes(&pf)
+            .ok_or("failed to eliminate arithmetic subtypes from the proof")?;
         pp.reconstructTrusted(&pf);
         checkRefutation(&env, self.d_rewriteDb.as_ref(), &pf, &assertions)
     }

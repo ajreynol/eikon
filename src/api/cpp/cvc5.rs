@@ -4189,6 +4189,27 @@ impl Datatype {
         })
     }
 
+    /// Determine if this datatype has nested recursion.
+    ///
+    /// A datatype has nested recursion if, in the sorts of its selectors, it
+    /// occurs beneath a sort constructor that is not a datatype, either
+    /// directly or through other datatypes. For example, a datatype `D` with a
+    /// selector of sort `(Array Int D)` has nested recursion. If this datatype
+    /// is parametric, occurrences of its instances are also considered.
+    ///
+    /// Datatypes with nested recursion are only supported with the expert
+    /// option `dt-nested-rec`.
+    /// eikon: which safe mode refuses, so eikon refuses such datatypes when
+    /// it makes their sorts.
+    ///
+    /// @return True if this datatype has nested recursion.
+    pub fn hasNestedRecursion(&self) -> bool {
+        CVC5_API_TRY_CATCH!({
+            CVC5_API_CHECK_NOT_NULL!(self);
+            self.dtype().hasNestedRecursion()
+        })
+    }
+
     /// Determine if this Datatype is a null object.
     pub fn isNull(&self) -> bool {
         CVC5_API_TRY_CATCH!({ self.isNullHelper() })
@@ -6247,6 +6268,55 @@ impl Solver {
         }
     }
 
+    /// Check that the given term is a valid body of a function definition
+    /// whose formal arguments are the given bound variables, that is, that
+    /// every free variable of the body is one of these bound variables, a
+    /// declared sygus variable or a function to synthesize.
+    ///
+    /// @param bound_vars The formal arguments of the function.
+    /// @param body The body of the function.
+    fn ensureWellFormedFunctionBody(&self, bound_vars: &[Term], body: &Term) {
+        // only check if option is set
+        if self.slv().getOptions().borrow().expr().wellFormedChecking {
+            let mut fvs = internal::util::hash::HashSet::default();
+            internal::expr::node_algorithm::getFreeVariables(&body.d_node, &mut fvs);
+            let mut names = std::collections::HashSet::new();
+            for v in bound_vars {
+                fvs.remove(&*v.d_node);
+                names.insert(v.d_node.toString());
+            }
+            if !fvs.is_empty() {
+                // Variables declared via declareSygusVar and functions to
+                // synthesize may occur in the body, e.g., in SyGuS input files
+                // where define-fun refers to a declare-var or a synth-fun.
+                for v in self.slv().getSygusSymbols() {
+                    fvs.remove(&v);
+                }
+            }
+            if !fvs.is_empty() {
+                let mut se = internal::base::ostream::stringstream::new();
+                stream!(
+                    &mut se,
+                    "cannot process function body ",
+                    *body.d_node,
+                    " with free variables that are not arguments of the function:"
+                );
+                let mut sameName = false;
+                for v in &fvs {
+                    stream!(&mut se, " ", v);
+                    sameName = sameName || names.contains(&v.toString());
+                }
+                if sameName {
+                    stream!(
+                        &mut se,
+                        " (note that a variable created with the same name as an argument is a different variable)"
+                    );
+                }
+                throw!(CVC5ApiException::new(se.str()));
+            }
+        }
+    }
+
     /* Non-SMT-LIB commands                                                   */
     /* ---------------------------------------------------------------------- */
 
@@ -6446,6 +6516,7 @@ impl Solver {
             };
             let fun = self.d_tm.mkConst(&fun_sort, Some(symbol));
             CVC5_API_SOLVER_CHECK_BOUND_VARS_DEF_FUN_SORTS!(bound_vars, domain_sorts);
+            self.ensureWellFormedFunctionBody(bound_vars, term);
 
             self.slv().defineFunction(
                 &fun.d_node,
@@ -6508,6 +6579,7 @@ impl Solver {
             };
             let fun = self.d_tm.mkConst(&fun_sort, Some(symbol));
             CVC5_API_SOLVER_CHECK_BOUND_VARS_DEF_FUN_SORTS!(bound_vars, domain_sorts);
+            self.ensureWellFormedFunctionBody(bound_vars, term);
 
             self.slv().defineFunctionRec(
                 &fun.d_node,
@@ -6563,6 +6635,7 @@ impl Solver {
                     "function or nullary symbol"
                 );
             }
+            self.ensureWellFormedFunctionBody(bound_vars, term);
 
             let ebound_vars = Term::termVectorToNodes(bound_vars);
             self.slv().defineFunctionRec(
@@ -6650,6 +6723,7 @@ impl Solver {
                         "function or nullary symbol"
                     );
                 }
+                self.ensureWellFormedFunctionBody(bvars, term);
             }
             let efuns = Term::termVectorToNodes(funs);
             let ebound_vars: Vec<Vec<internal::Node>> = bound_vars
@@ -7400,15 +7474,21 @@ impl Solver {
     }
 
     /// Declare a symbolic pool of terms with the given initial value.
+    ///
+    /// The returned pool has sort (Set S), where S is the given sort, but it
+    /// can only be used in quantifier annotations: as a child of #INST_POOL,
+    /// or as the second child of #INST_ADD_TO_POOL or #SKOLEM_ADD_TO_POOL.
+    /// Using it as a set is an error.
     pub fn declarePool(&self, symbol: &str, sort: &Sort, initValue: &[Term]) -> Term {
         CVC5_API_TRY_CATCH!({
             CVC5_API_SOLVER_CHECK_SORT!(self, sort);
             CVC5_API_SOLVER_CHECK_TERMS!(self, initValue);
             let setType = self.d_tm.d_nm.mkSetType(&sort.d_type);
-            let pool = self.d_tm.mkVarHelper(&setType, Some(symbol));
+            // Pools are global symbols, so we use a constant rather than a
+            // variable.
+            let pool = self.d_tm.mkConstHelper(&setType, Some(symbol), Some(true));
             let initv = Term::termVectorToNodes(initValue);
             self.slv().declarePool(&pool, &initv);
-            self.d_tm.increment_vars_consts_stats(&setType, true);
             Term::new(self.nm(), &pool)
         })
     }

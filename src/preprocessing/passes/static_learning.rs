@@ -1,9 +1,6 @@
 //! Port of src/preprocessing/passes/static_learning.{h,cpp}.
 //!
 //! The static learning preprocessing pass.
-//!
-//! eikon: the vector `toProcess`, which cvc5 declares in `applyInternal` and
-//! never uses, is left out.
 
 use std::rc::Rc;
 

@@ -76,6 +76,8 @@ fn builtin_rewrite_rules_use_the_environment_and_reject_invalid_normalizations()
     use ProofRule::*;
     let nm = NodeManager::new();
     let env = Env::new(&nm, None);
+    // which makes the evaluators
+    env.finishInit(None);
     let pc = ProofChecker::new(&env.getStatisticsRegistry(), ProofCheckMode::EAGER, None);
     Rc::new(BuiltinProofRuleChecker::new(&nm, &env.getRewriter(), &env)).registerTo(&pc);
     let p = NodeManager::mkDummySkolem("p", &nm.booleanType(), None);

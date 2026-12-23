@@ -41,8 +41,9 @@
 //! singleton, which cvc5 computes only for codatatypes: `isRecursiveSingleton`
 //! returns false, and what only a recursive singleton reaches is not ported
 //! (`getNumRecursiveSingletonArgTypes`, `getRecursiveSingletonArgType`,
-//! `computeCardinalityRecSingleton` and the caches `d_cardRecSingleton` and
-//! `d_cardUAssume`).
+//! `computeCardinalityRecSingleton`, the caches `d_cardRecSingleton` and
+//! `d_cardUAssume`, and the cases of a recursive singleton in
+//! `computeCardinality` and `getCardinalityClass`).
 //!
 //! `std::hash<DType>` is `DTypeHashFunction::hash`, which hashes the name
 //! with Rust's default hasher where cvc5 uses the C++ standard library's

@@ -1,6 +1,4 @@
-//! Port of src/smt/witness_form.{h,cpp}. The unused rewriter pointer,
-//! purification proof store and set of skolem equalities
-//! (`getWitnessFormEqs`) are omitted (docs/cvc5-changes.md).
+//! Port of src/smt/witness_form.{h,cpp}.
 
 use std::cell::RefCell;
 use std::fmt;
