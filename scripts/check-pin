@@ -16,7 +16,16 @@ with it:
            ported ("Port of src/expr/node.{h,cpp}") exists at the commit;
   pathos   deps/pathos, from which Cargo.toml takes pathos's checker, is
            checked out at the commit that scripts/deps.lock pins for pathos
-           (scripts/fetch-pathos restores it).
+           (scripts/fetch-pathos restores it);
+  logos    cvc5 proves in the CPC signature of the logos commit it pins, and
+           pathos checks in the one its checker is generated from, so these
+           agree, as telos's pin of cvc5 agrees with its logos: the logos
+           commit cvc5 pins at the pin (contrib/get-logos-checker) is
+           scripts/deps.lock's cvc5.logos, the one deps/pathos's checker is
+           generated from (generated/cpc-checker/GENERATED.md) is
+           pathos.logos, and pathos.logos is cvc5.logos or a descendant of it
+           with the same signature (install/defs/Cpc.cached.eo). The history
+           of logos is fetched into deps/logos, a bare repository, as needed.
 
 Usage: scripts/check-pin [--reference]
 
@@ -79,6 +88,65 @@ def check_pathos():
                            capture_output=True, text=True)
         if r.stdout.strip():
             problems.append("deps/pathos has local changes; it must be the pinned source")
+    return problems
+
+
+LOGOS_SIGNATURE = "install/defs/Cpc.cached.eo"
+
+
+def logos_pins():
+    """The logos commits that scripts/deps.lock records for cvc5 and pathos."""
+    with open(os.path.join(ROOT, "scripts", "deps.lock")) as f:
+        lock = json.load(f)
+    return lock["cvc5"].get("logos"), lock["pathos"].get("logos")
+
+
+def logos_repo():
+    """deps/logos, a bare repository of logos's history (no checkout)."""
+    with open(os.path.join(ROOT, "scripts", "deps.json")) as f:
+        dep = json.load(f)["logos"]
+    repo = os.path.join(ROOT, dep["checkout"])
+    if not os.path.isdir(repo):
+        subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
+        subprocess.run(["git", "-C", repo, "remote", "add", "origin", dep["repo"]], check=True)
+    return repo
+
+
+def check_logos(commit):
+    cvc5_logos, pathos_logos = logos_pins()
+    if not cvc5_logos or not pathos_logos:
+        return ["scripts/deps.lock records no logos commit for cvc5 or for pathos"]
+    problems = []
+    if not check_source(commit):
+        text = read(os.path.join("deps", "cvc5", "contrib", "get-logos-checker")) or ""
+        m = re.search(r'^LOGOS_VERSION="([0-9a-f]+)"', text, re.M)
+        if not m or m.group(1) != cvc5_logos:
+            problems.append(f"cvc5 at the pin pins logos {m.group(1) if m else 'nothing'}, "
+                            f"not {cvc5_logos} (scripts/deps.lock, cvc5.logos)")
+    generated = read(os.path.join("deps", "pathos", "generated", "cpc-checker", "GENERATED.md"))
+    if generated is not None:
+        m = re.search(r"^\| logos \(.*\| `([0-9a-f]{40})` \|$", generated, re.M)
+        if not m or m.group(1) != pathos_logos:
+            problems.append(f"deps/pathos's checker is generated from logos "
+                            f"{m.group(1) if m else 'unknown'}, not {pathos_logos} "
+                            "(scripts/deps.lock, pathos.logos)")
+    repo = logos_repo()
+
+    def lg(*args):
+        return subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True)
+    for rev in (cvc5_logos, pathos_logos):
+        if lg("cat-file", "-e", f"{rev}^{{commit}}").returncode != 0:
+            lg("fetch", "-q", "--filter=blob:none", "origin", rev)
+    if lg("cat-file", "-e", f"{pathos_logos}^{{commit}}").returncode != 0 or \
+            lg("cat-file", "-e", f"{cvc5_logos}^{{commit}}").returncode != 0:
+        return problems + [f"cannot fetch logos {cvc5_logos[:8]} and {pathos_logos[:8]} into "
+                           "deps/logos: the signatures are not checked"]
+    if lg("merge-base", "--is-ancestor", cvc5_logos, pathos_logos).returncode != 0:
+        problems.append(f"pathos's logos {pathos_logos[:8]} is not cvc5's, {cvc5_logos[:8]}, "
+                        "nor a descendant of it")
+    elif lg("diff", "--quiet", cvc5_logos, pathos_logos, "--", LOGOS_SIGNATURE).returncode != 0:
+        problems.append(f"pathos's logos {pathos_logos[:8]} has another CPC signature than "
+                        f"cvc5's, {cvc5_logos[:8]} ({LOGOS_SIGNATURE})")
     return problems
 
 
@@ -227,12 +295,13 @@ def main():
         if not check_source(commit):
             problems += check_headers()
         problems += check_pathos()
+        problems += check_logos(commit)
     for p in problems:
         print(f"check-pin: {p}", file=sys.stderr)
     if problems:
         sys.exit(1)
     what = "deps/cvc5 and its build" if reference_only else \
-        "deps/cvc5, its build, the links into cvc5, the files' headers and pathos's pin"
+        "deps/cvc5, its build, the links into cvc5, the files' headers, pathos's pin and logos"
     print(f"check-pin: {what} agree with the pin, cvc5 {commit[:8]} of {date}")
 
 

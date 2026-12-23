@@ -18,5 +18,10 @@
     "ref": "main",
     "checkout": "deps/pathos",
     "why": "the verified checker for CPC: eikon answers unsat only when its compiled checker (generated/cpc-checker, the crate pathos-compiled-checker, a Cargo dependency at the same commit) returns correct; the pathos binary, built from this checkout, cross-checks the CPC text of a proof"
+  },
+  "logos": {
+    "repo": "https://github.com/cvc5/logos",
+    "checkout": "deps/logos",
+    "why": "the CPC signature that cvc5 proves in and pathos checks in: cvc5 pins a logos commit, and pathos's checker is generated from one; scripts/check-pin fetches the history of the two (a bare repository, no checkout) to check that pathos's is cvc5's or a descendant of it with the same signature (install/defs/Cpc.cached.eo)"
   }
 }

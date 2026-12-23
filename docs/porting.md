@@ -91,6 +91,22 @@ package of that name (CpcMini's checker). fetch-pathos also builds the
 to cross-check a proof's CPC text. check-pin checks that `deps/pathos` is at
 the pin. Never edit `deps/pathos`.
 
+**cvc5 and pathos agree on logos** (decided by the maintainer, 2026-12-23,
+the discipline of telos's pin of cvc5). cvc5 proves in the CPC signature of
+the [logos](https://github.com/cvc5/logos) commit it pins (`LOGOS_VERSION`
+in `contrib/get-logos-checker`), and pathos's checker is compiled from the
+signature of a logos commit (`generated/cpc-checker/GENERATED.md`).
+scripts/deps.lock records both, as `cvc5.logos` and `pathos.logos`, and
+check-pin requires pathos's to be cvc5's or a descendant of it with the
+same signature (`install/defs/Cpc.cached.eo`); it fetches logos's history
+into `deps/logos`, a bare repository, to check it. So the pins move
+together: cvc5 to a commit of `main`, and pathos to a commit whose logos
+agrees with the one that commit pins. At 2a078f06 they did not agree: cvc5
+pinned logos 926cb3a1, and pathos 3782c7fc's checker was compiled from
+03240ccd, whose signature has four more string rewrite rules, the
+corrected `dt-collapse-tester` and `str.replace_all` evaluation that cvc5
+took after 1.5.0.
+
 **What is wrong in cvc5 is written down for cvc5.** Porting cvc5 file by file
 is a close reading of it, and it finds things that are wrong: a bug, a check
 that lets through what safe mode means to exclude, a message that suggests

@@ -1,14 +1,16 @@
 {
-  "_comment": "The commits eikon is held to. Moved only deliberately, by the maintainer: see docs/porting.md, \"The reference\".",
+  "_comment": "The commits eikon is held to. Moved only deliberately, by the maintainer: see docs/porting.md, \"The reference\". cvc5.logos is the logos commit that cvc5 at its commit pins (LOGOS_VERSION in contrib/get-logos-checker), and pathos.logos the one pathos's checker is generated from (generated/cpc-checker/GENERATED.md); scripts/check-pin checks that the second is the first or a descendant of it with the same CPC signature.",
   "cvc5": {
     "ref": "main",
     "release": "cvc5-1.5.0",
     "commit": "2a078f06930b52bdfaa46e31d8443504b2a98c63",
-    "date": "2026-12-09"
+    "date": "2026-12-09",
+    "logos": "926cb3a112b288b417981f1ae2f8a4a64ef3d8d0"
   },
   "pathos": {
     "ref": "main",
     "commit": "3782c7fca75e6bf50e72963061a2d3d76321fffa",
-    "date": "2026-12-11"
+    "date": "2026-12-11",
+    "logos": "03240ccd6290e4543d6bcb53124083acb1bb720a"
   }
 }

@@ -59,8 +59,9 @@ commit or merge.
 - `scripts/fetch-pathos`: restore pinned pathos into `deps/pathos`, which the
   build needs (Cargo takes its checker from there), and build its binary;
   `--source` fetches only. Never edit `deps/pathos`.
-- `scripts/check-pin`: check the reference, its build, source links and port
-  headers. Comparison scripts check the reference themselves.
+- `scripts/check-pin`: check the reference, its build, source links, port
+  headers, and that pathos's logos agrees with the one cvc5 pins.
+  Comparison scripts check the reference themselves.
 - `scripts/pin-diff <commit>`: read-only report of what moving the pin touches.
 - `scripts/compare-generated`: compare generated tables and incremental enums.
 - `scripts/compare-arith --count N --seed N`: numeric/utilities comparison.
