@@ -194,7 +194,12 @@ fn mini_sat_backtracks_a_conflict_and_keeps_remaining_watches() {
     solver.cancelUntil(1);
     assert_eq!(solver.value(f), l_False);
     assert_eq!(solver.value(a), l_Undef);
-    assert_eq!(solver.level(d.var()), None);
+    // As in cvc5, backtracking keeps the reason and the level, which the SAT
+    // proof manager reads after backtracking; a decision needs a live
+    // assignment (docs/cvc5-changes.md, "MiniSat reports a decision after
+    // backtracking over it").
+    assert_eq!(solver.level(d.var()), Some(2));
+    assert_eq!(solver.reason(d.var()), 5);
     assert!(solver.isDecision(f.var()));
     assert!(!solver.isDecision(c.var()));
     solver.cancelUntil(0);

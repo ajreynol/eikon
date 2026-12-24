@@ -610,9 +610,10 @@ how the comparisons treat them:
 - MiniSat keeps a discovered root conflict across a budget-limited check
   ("MiniSat can lose a root conflict when its budget expires"). A subsequent
   unrestricted backend check reports the conflict.
-- MiniSat clears the decision level of every backtracked assignment
-  ("MiniSat reports a decision after backtracking over it"). The unit test
-  checks that `isDecision` is false after the variable leaves the trail.
+- MiniSat's `isDecision` requires a live assignment ("MiniSat reports a
+  decision after backtracking over it"). Backtracking keeps a variable's
+  reason and levels, as cvc5's does, because the SAT proof manager reads
+  them after the solver has backtracked. The unit test checks both.
 - MiniSat writes no progress table to standard output under `-v` ("MiniSat
   writes its progress table to standard output"). compare-regress drops
   those lines from cvc5's output (regress0/sygus/issue5512-vvv.sy runs with

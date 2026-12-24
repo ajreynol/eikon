@@ -699,21 +699,34 @@ impl Solver {
         }
         let limit = self.trail_lim[level];
         while self.trail.len() > limit {
-            self.undoAssignment();
+            self.undoAssignment(false);
         }
         self.qhead = limit;
         self.trail_lim.truncate(level);
         self.notify_backtrack = self.theoryProxy().is_some();
     }
 
-    fn undoAssignment(&mut self) {
+    /// Remove the last assignment of the trail. As in cvc5, backtracking
+    /// (`cancelUntil`) clears only the assignment and the trail index, and
+    /// keeps the variable's reason and levels: the SAT proof manager reads
+    /// the reasons of the literals that conflict analysis removed as
+    /// redundant after the solver has backtracked over them (`endResChain`
+    /// runs after `cancelUntil`, in `search`), and of literals that it
+    /// explains while finalizing the proof. A user `pop` resets the
+    /// variable's data, as cvc5's `pop` does.
+    fn undoAssignment(&mut self, resetVarData: bool) {
         let p = self
             .trail
             .pop()
             .expect("assigned literal above the backtrack level");
         let x = p.var() as usize;
         self.assigns.borrow_mut()[x] = l_Undef;
-        self.vardata[x] = VarData::unassigned(self.vardata[x].d_intro_level);
+        if resetVarData {
+            self.vardata[x] = VarData::unassigned(self.vardata[x].d_intro_level);
+        } else {
+            // cvc5's -1
+            self.vardata[x].d_trail_index = usize::MAX;
+        }
         // Full phase saving keeps the last polarity of unfrozen variables.
         if !self.polarity[x].frozen {
             self.polarity[x].sign = p.sign();
@@ -1802,7 +1815,7 @@ impl Solver {
             .last()
             .is_some_and(|p| self.vardata[p.var() as usize].d_user_level > level)
         {
-            self.undoAssignment();
+            self.undoAssignment(true);
         }
         // The head should be at the trail top, as in cvc5.
         self.qhead = self.trail.len();
@@ -2058,9 +2071,13 @@ impl Solver {
     }
 
     pub fn isDecision(&self, v: Var) -> bool {
-        // See "MiniSat reports a decision after backtracking over it".
-        // eikon clears the assignment level when removing it from the trail.
-        self.reason(v) == CRef_Undef && self.level(v).is_some_and(|level| level > 0)
+        // cvc5 reads the level and reason that backtracking leaves behind, so
+        // it reports a decision after backtracking over it; eikon requires a
+        // live assignment (docs/cvc5-changes.md, "MiniSat reports a decision
+        // after backtracking over it").
+        self.value(mkLit(v, false)) != l_Undef
+            && self.reason(v) == CRef_Undef
+            && self.level(v).is_some_and(|level| level > 0)
     }
 
     pub fn level(&self, v: Var) -> Option<usize> {
@@ -2086,7 +2103,10 @@ impl Solver {
         }
         let x = v as usize;
         let index = self.vardata[x].d_trail_index;
-        let propagated = self.trail[index];
+        // What's the literal we are trying to explain. As in cvc5, it is
+        // read from the value, not the trail: a lazy reason survives
+        // backtracking (`undoAssignment`).
+        let propagated = mkLit(v, self.value(mkLit(v, false)) != l_True);
         let proxy = self
             .theoryProxy()
             .expect("theory propagations require their proxy");

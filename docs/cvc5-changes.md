@@ -3180,8 +3180,13 @@ true. After `cancelUntil(0)`, `value(mkLit(p))` returns `l_Undef` and
 clears the assignment and trail index but retains the old decision level.
 [`Solver::isDecision`](https://github.com/cvc5/cvc5/blob/244089096a83abfc90721348eef7683cb1a805ad/src/prop/minisat/core/Solver.h#L637-L643)
 checks the retained level and reason. Require a live assignment in
-`isDecision`. eikon clears the assignment level and reason on backtrack,
-so the query returns false for a variable removed from the trail.
+`isDecision`. Keep retaining the reason and the levels on backtrack: the
+SAT proof manager reads the reason of a literal that the solver has
+backtracked over, in `processRedundantLit` (`endResChain` runs after
+`cancelUntil` in `Solver::search`) and when it explains the leaves of the
+final proof. eikon's `isDecision` requires a live assignment, so the query
+returns false for a variable removed from the trail; eikon keeps the
+reason and the levels on backtrack, as cvc5 does.
 
 ## A theory explanation keeps the literals it means to drop
 
