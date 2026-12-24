@@ -19,13 +19,18 @@ concurrency:
 
 jobs:
   regress:
-    # The platform of the daily validation, on which eikon is known to build.
-    runs-on: macos-latest
+    # Linux, whose hosted runners are easy to get: on macOS arm64 the first
+    # two runs were never given one. The daily validation runs on macOS, so
+    # the two platforms are both covered.
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - name: Prepare build tools
         id: tools
         run: |
@@ -34,7 +39,7 @@ jobs:
           rustc --version
           # eikon's generators: Python 3.11 or later, and pyparsing for the
           # RARE rules (src/rewriter/mkrewrites.py)
-          python3 -m venv "$RUNNER_TEMP/python"
+          python -m venv "$RUNNER_TEMP/python"
           "$RUNNER_TEMP/python/bin/pip" install --quiet pyparsing
           "$RUNNER_TEMP/python/bin/python3" -c 'import tomllib, pyparsing'
           echo "PYTHON=$RUNNER_TEMP/python/bin/python3" >> "$GITHUB_ENV"
