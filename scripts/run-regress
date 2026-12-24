@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""run-regress -- run eikon on its own regressions and check what they expect.
+
+eikon only. eikon's own regressions are .smt2 files under test/regress/cli,
+laid out as cvc5's are. Each says what it expects, as a cvc5 regression does
+for cvc5's test/regress/cli/run_regression.py: its `; EXPECT:` lines are the
+expected standard output, its `; EXPECT-ERROR:` lines the expected standard
+error, and `; EXIT:` the exit status (0 by default); a regression with
+neither EXPECT nor EXPECT-ERROR expects the `:status` that it sets. Each
+`; COMMAND-LINE:` of the file in turn (or none) is run twice, followed by
+`--sat-solver=minisat`: once as eikon runs by default, with its proofs
+checked by pathos (docs/porting.md, "The rule for `unsat`"), and once with
+`--no-check-proofs`. A run passes when its standard output, standard error
+and exit status are those expected.
+
+  scripts/run-regress [--eikon PATH] [--timeout SECONDS] [PATH...]
+
+PATH is a regression or a directory of them (default test/regress/cli).
+--eikon names eikon's executable (the default is target/release/eikon if it
+exists, else target/debug/eikon), and --timeout the time of one run (default
+60 seconds). It needs no reference build, so it runs on every push
+(.github/workflows/regress.yml); scripts/compare-regress compares the same
+regressions with cvc5 daily. It exits 0 when every run passes, 1 when some
+fails, and 2 when there is nothing to run.
+"""
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REGRESS = os.path.join(ROOT, "test", "regress", "cli")
+MODES = [[], ["--no-check-proofs"]]
+EXTRA = ["--sat-solver=minisat"]
+STATUS = re.compile(r"set-info\s*:status\s*(sat|unsat)")
+
+
+def default_eikon():
+    for profile in ("release", "debug"):
+        path = os.path.join(ROOT, "target", profile, "eikon")
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def regressions(paths):
+    found = []
+    for p in paths:
+        full = p if os.path.exists(p) else os.path.join(ROOT, p)
+        if os.path.isdir(full):
+            for d, _, files in os.walk(full):
+                found += [os.path.join(d, f) for f in files if f.endswith(".smt2")]
+        elif os.path.isfile(full):
+            found.append(full)
+        else:
+            print(f"run-regress: no regression {p}")
+            sys.exit(2)
+    return sorted(os.path.abspath(f) for f in found)
+
+
+def expectations(text):
+    """As cvc5's run_regression.py reads them: the command lines, and the
+    expected output, error and exit status, or None if it cannot tell."""
+    output, error, exit_status, command_lines = "", "", None, []
+    for line in text.splitlines():
+        if not line.startswith(";"):
+            continue
+        line = line[1:].lstrip()
+        if line.startswith("EXPECT:"):
+            output += line[len("EXPECT:"):].strip() + "\n"
+        elif line.startswith("EXPECT-ERROR:"):
+            error += line[len("EXPECT-ERROR:"):].strip() + "\n"
+        elif line.startswith("EXIT:"):
+            exit_status = int(line[len("EXIT:"):].strip())
+        elif line.startswith("COMMAND-LINE:"):
+            command_lines.append(line[len("COMMAND-LINE:"):].strip())
+    output, error = output.strip(), error.strip()
+    if output == "" and error == "":
+        status = STATUS.findall(text)
+        if status:
+            output = "\n".join(status)
+        elif exit_status is None:
+            return None
+    return command_lines or [""], output, error, 0 if exit_status is None else exit_status
+
+
+def run(binary, args, path, timeout):
+    try:
+        p = subprocess.run([binary] + args + [path], capture_output=True, timeout=timeout,
+                           cwd=os.path.dirname(path), stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return "timeout", "", ""
+
+
+def one_line(s, n=300):
+    return s.strip()[:n].replace("\n", "|")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Run eikon on its own regressions.")
+    ap.add_argument("--eikon", default=default_eikon())
+    ap.add_argument("--timeout", type=float, default=60)
+    ap.add_argument("paths", nargs="*", default=[REGRESS])
+    a = ap.parse_args()
+    if not a.eikon or not os.path.exists(a.eikon):
+        print("run-regress: no eikon executable; build it with "
+              "`cargo build --locked --release -p eikon-bin`")
+        return 2
+    # each run starts in its regression's directory
+    a.eikon = os.path.abspath(a.eikon)
+    files = regressions(a.paths)
+    if not files:
+        print("run-regress: nothing to run")
+        return 2
+    passed = failed = 0
+    for path in files:
+        name = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf-8", errors="replace") as f:
+            expected = expectations(f.read())
+        if expected is None:
+            print(f"FAIL      {name}: cannot determine what it expects")
+            failed += 1
+            continue
+        command_lines, output, error, exit_status = expected
+        for line in command_lines:
+            for mode in MODES:
+                args = shlex.split(line) + mode + EXTRA
+                code, out, err = run(a.eikon, args, path, a.timeout)
+                if code == exit_status and out.strip() == output and err.strip() == error:
+                    passed += 1
+                    continue
+                failed += 1
+                print(f"FAIL      {name} [{' '.join(args)}] exit {code}, expected {exit_status}")
+                print("   output  :", one_line(out), "|| expected:", one_line(output))
+                if err.strip() != error:
+                    print("   error   :", one_line(err), "|| expected:", one_line(error))
+    print(f"run-regress: PASS {passed}, FAIL {failed} ({a.eikon}, {len(files)} files)")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

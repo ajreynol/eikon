@@ -77,6 +77,10 @@ Add `--no-check-proofs` to compare with cvc5's default proof configuration
 or to run commands such as SyGuS synthesis that require proof checking to
 be disabled.
 
+eikon's own regressions, in `test/regress/cli`, say what they expect as
+cvc5's do; `scripts/run-regress` runs the release executable on them, and
+every push to `main` runs it in CI (`.github/workflows/regress.yml`).
+
 Differential tests compare components and whole solver runs with the pinned
 cvc5 safe build. Run `scripts/fetch-cvc5` to build it, then
 `scripts/compare-regress` or `scripts/compare-regress --check-proofs`.

@@ -85,3 +85,18 @@ toolchain (`share/doc/rust/COPYRIGHT-library.html` in a rustup toolchain).
 cvc5 itself includes third-party code ([cvc5-COPYING](cvc5-COPYING)). Of
 what safe mode keeps, eikon has not yet ported the CaDiCaL SAT solver, which
 cvc5 links against under the MIT license.
+
+## Test inputs from SMT-LIB
+
+Some of eikon's own regressions ([test/regress/cli](../test/regress/cli))
+are benchmarks of the [SMT-LIB](https://smt-lib.org) library, unchanged
+below a comment that eikon adds, each with the `:source` that credits its
+authors. SMT-LIB distributes its library under the Creative Commons
+Attribution 4.0 International license (CC BY 4.0), unless a benchmark names
+another with `:license`; these name none.
+
+- [sat-proof-backtracked-reason-open.smt2](../test/regress/cli/regress0/proofs/sat-proof-backtracked-reason-open.smt2)
+  is `QF_NIA/AProVE/aproveSMT233295163504864559.smt2`, by the AProVE team.
+- [sat-proof-backtracked-reason-cycle.smt2](../test/regress/cli/regress0/proofs/sat-proof-backtracked-reason-cycle.smt2)
+  is `QF_UFLIA/wisas/xs_12_22.smt2`, of the Wisconsin Safety Analyzer
+  benchmarks, translated to SMT-LIB by Hossein Sheini.

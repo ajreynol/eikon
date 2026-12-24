@@ -53,8 +53,9 @@ run scripts/check-pin
 run scripts/compare-generated
 run scripts/compare-arith --count "$COUNT" --seed "$SEED"
 if run cargo build --locked --release -p eikon-bin; then
-  run scripts/compare-regress --eikon target/release/eikon regress0
-  run scripts/compare-regress --check-proofs --eikon target/release/eikon regress0
+  run scripts/run-regress --eikon target/release/eikon
+  run scripts/compare-regress --eikon target/release/eikon regress0 test/regress/cli
+  run scripts/compare-regress --check-proofs --eikon target/release/eikon regress0 test/regress/cli
 fi
 
 # Keep feature builds grouped: all release comparisons, then assertions.

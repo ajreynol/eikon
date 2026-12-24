@@ -1,0 +1,55 @@
+name: Regressions
+
+# eikon's own regressions (test/regress/cli), run by scripts/run-regress on
+# every push to main and every pull request. It builds eikon only, not the
+# cvc5 reference; scripts/check-daily compares the same regressions with
+# cvc5, with everything else, once a day.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regress-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regress:
+    # The platform of the daily validation, on which eikon is known to build.
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        id: tools
+        run: |
+          # the toolchain rust-toolchain.toml pins, which rustup uses here
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+          rustc --version
+          # eikon's generators: Python 3.11 or later, and pyparsing for the
+          # RARE rules (src/rewriter/mkrewrites.py)
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pyparsing
+          "$RUNNER_TEMP/python/bin/python3" -c 'import tomllib, pyparsing'
+          echo "PYTHON=$RUNNER_TEMP/python/bin/python3" >> "$GITHUB_ENV"
+          echo "image=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned pathos and build outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            deps/pathos
+            target
+          key: regress-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.image }}-${{ hashFiles('scripts/deps.lock', 'scripts/deps.json', 'Cargo.lock', 'rust-toolchain.toml') }}
+      # eikon's build takes pathos's checker from deps/pathos (Cargo.toml)
+      - name: Fetch pinned pathos
+        run: scripts/fetch-pathos --source
+      - name: Build eikon
+        run: cargo build --locked --release -p eikon-bin
+      - name: Run eikon's regressions
+        run: scripts/run-regress --eikon target/release/eikon

@@ -1203,6 +1203,20 @@ Open: whether the output of other commands (`get-info`, `get-unsat-core`,
   of a proof is a difference. The daily plan runs regress0 both ways. Until
   CaDiCaL is ported, these are the only whole runs compared.
 
+- **eikon's own regressions.** Inputs that showed a bug of eikon's, reduced
+  where the bug survives reduction, are regressions of eikon's in
+  [test/regress/cli](../test/regress/cli), laid out as cvc5's are and saying
+  what they expect as cvc5's do (`; EXPECT:`, `; EXIT:`, `; COMMAND-LINE:`,
+  or the `:status` they set).
+  [scripts/run-regress](../scripts/run-regress) runs the `eikon` executable
+  on them, once as by default, with proofs checked, and once with
+  `--no-check-proofs`, both with `--sat-solver=minisat`, and checks the
+  output, the error output and the exit status. It needs no reference, so
+  it runs on every push to main and every pull request
+  ([.github/workflows/regress.yml](../.github/workflows/regress.yml)); the
+  daily plan also runs compare-regress on them, so that what they expect
+  stays what cvc5 answers.
+
 Below whole runs, the components are compared one by one:
 
 - **cvc5's unit tests, ported.** `test/unit/X/y.cpp` becomes

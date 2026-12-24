@@ -65,6 +65,12 @@ commit or merge.
 - `scripts/pin-diff <commit>`: read-only report of what moving the pin touches.
 - `scripts/compare-generated`: compare generated tables and incremental enums.
 - `scripts/compare-arith --count N --seed N`: numeric/utilities comparison.
+- `scripts/run-regress [PATH...]`: run the `eikon` executable on eikon's
+  own regressions (`test/regress/cli`, cvc5's layout and `EXPECT`
+  directives), with proofs checked and without; no reference needed. CI
+  runs it on every push to main (`.github/workflows/regress.yml`). A fixed
+  bug gets a small reduced input here, checked first against the
+  reference.
 - `scripts/compare-regress [PATH...]`: run the `eikon` executable and the
   reference binary on cvc5's regressions (default regress0) with
   `--no-check-proofs --sat-solver=minisat`, and compare their output;

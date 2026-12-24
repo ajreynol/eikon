@@ -32,7 +32,9 @@ as cvc5's does, but also statistics and timings. Only DIFF fails the check.
                           [--verbose] [PATH...]
 
 PATH is a regression or a directory of them, relative to the regressions'
-directory; the default is regress0. --eikon names eikon's executable (the
+directory; the default is regress0. eikon's own regressions, which
+scripts/run-regress checks against what they expect, are named relative to
+the repository (test/regress/cli). --eikon names eikon's executable (the
 default is target/release/eikon if it exists, else target/debug/eikon), and
 --timeout the time each executable has for one run (default 30 seconds).
 It needs the reference build (scripts/fetch-cvc5). It exits 0 when no run
@@ -178,6 +180,9 @@ def regressions(paths):
     found = []
     for p in paths:
         full = os.path.join(REGRESS, p)
+        if not os.path.exists(full) and os.path.exists(os.path.join(ROOT, p)):
+            # eikon's own regressions (test/regress/cli)
+            full = os.path.join(ROOT, p)
         if os.path.isdir(full):
             for d, _, files in os.walk(full):
                 found += [os.path.join(d, f) for f in files
@@ -252,7 +257,7 @@ def main():
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
         lines = re.findall(r"^; COMMAND-LINE:(.*)$", text, re.M) or [""]
-        name = os.path.relpath(path, REGRESS)
+        name = os.path.relpath(path, REGRESS if path.startswith(REGRESS + os.sep) else ROOT)
         for line in lines:
             args = shlex.split(line) + (EXTRA_CHECKED if a.check_proofs else EXTRA)
             er, eo, ee = run(a.eikon, args, path, a.timeout)

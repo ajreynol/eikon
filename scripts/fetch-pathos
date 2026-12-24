@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # fetch-pathos -- restore deps/pathos at the commit in scripts/deps.lock, and
 # build the pathos binary, deps/pathos/target/release/pathos, as
-# scripts/deps.json says. scripts/check-pathos uses it to cross-check the CPC
-# text of a proof. eikon's build does not need this checkout: Cargo fetches
-# pathos's checker at the same commit (Cargo.toml).
+# scripts/deps.json says. eikon's build needs this checkout: Cargo takes
+# pathos's checker from deps/pathos/generated/cpc-checker (Cargo.toml).
+# scripts/check-pathos uses the binary to cross-check the CPC text of a proof.
 #
 #   scripts/fetch-pathos            fetch if needed, then build
 #   scripts/fetch-pathos --source   fetch only
